@@ -172,7 +172,7 @@ export function usePdfAnnotations(o: {
       docId: o.docId,
       page: on,
       type: 'highlight',
-      color: '#ffe066',
+      color: '#8ed6f5',
       rects,
       ...(words ? { text: words } : {}),
       // keep the authoritative copy in PDF points so a cloud round trip does
@@ -224,7 +224,7 @@ export function usePdfAnnotations(o: {
           docId: o.docId,
           page: pos[0]?.page ?? prev?.page ?? 1,
         type: c.type === 'sticky_note' ? 'note' : 'highlight',
-        color: prev?.color ?? '#ffe066',
+        color: prev?.color ?? '#8ed6f5',
         rects: prev?.rects ?? [],
         // Mendeley keeps the rectangles and not the words, so its copy of a
         // highlight made here has no text; taking it would throw away the

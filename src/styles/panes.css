@@ -241,7 +241,7 @@ body.resizing {
 .paper-tab-close:focus-visible {
   color: var(--fg);
 }
-/* Drag affordances take the warm ink gradient: a drop target and a live
+/* Drag affordances take the cool brand gradient: a drop target and a live
    splitter are the two moments where the app points at itself. */
 .col-drop {
   background: linear-gradient(180deg, var(--brand-from), var(--brand-to));

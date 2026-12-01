@@ -9,6 +9,7 @@
  * the first window creation cannot disagree, and tests/title-bar-theme.test.ts
  * checks the CSS still matches.
  */
+import type { Theme } from './types'
 
 /** The single chrome row is the toolbar itself.  Its height has to match
  *  .toolbar's fixed height so the OS-drawn min/max/close controls line up. */
@@ -26,4 +27,16 @@ export function titleBarColorsFor(theme?: 'dark' | 'light'): TitleBarColors {
   return theme === 'light'
     ? { color: '#ffffff', symbolColor: '#1c1e21', height: TITLE_BAR_HEIGHT }
     : { color: '#212121', symbolColor: '#e8e8e8', height: TITLE_BAR_HEIGHT }
+}
+
+/** Resolve a stored preference against what the OS is using right now.
+ *  'system' never reaches the stylesheet: it becomes one of the two existing
+ *  palettes, so the CSS keeps exactly two --bg-2 / --fg definitions. */
+export function resolveTheme(
+  theme: Theme | undefined,
+  systemDark: boolean
+): 'dark' | 'light' {
+  if (theme === 'light') return 'light'
+  if (theme === 'dark') return 'dark'
+  return systemDark ? 'dark' : 'light'
 }

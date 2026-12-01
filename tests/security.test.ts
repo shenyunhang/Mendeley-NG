@@ -206,9 +206,11 @@ describe('safeConfigPatch', () => {
     expect(safeConfigPatch({ exportDir: null })).toEqual({})
   })
 
-  it('drops a theme that is not one of the two palettes', () => {
+  it('accepts exactly the three theme choices', () => {
     expect(safeConfigPatch({ theme: 'solarized' })).toEqual({})
     expect(safeConfigPatch({ theme: 'dark' })).toEqual({ theme: 'dark' })
+    expect(safeConfigPatch({ theme: 'light' })).toEqual({ theme: 'light' })
+    expect(safeConfigPatch({ theme: 'system' })).toEqual({ theme: 'system' })
   })
 
   it('accepts only the two interface languages', () => {

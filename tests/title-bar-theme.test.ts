@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { TITLE_BAR_HEIGHT, titleBarColorsFor } from '../shared/titleBarTheme'
+import { TITLE_BAR_HEIGHT, resolveTheme, titleBarColorsFor } from '../shared/titleBarTheme'
 
 /**
  * The window controls are OS chrome, so their colours cannot come from CSS
@@ -157,5 +157,44 @@ describe('the custom chrome stays wired end to end', () => {
     expect(app).toContain('syncBusy={busy}')
     expect(app).toContain('void syncAndFetchPdfs(true)')
     expect(read('src/lib/i18n.ts')).toContain("'重新全量同步'")
+  })
+})
+describe('following the OS keeps only two palettes', () => {
+  it('resolves system against the OS light/dark preference', () => {
+    expect(resolveTheme('system', true)).toBe('dark')
+    expect(resolveTheme('system', false)).toBe('light')
+    expect(resolveTheme(undefined, true)).toBe('dark')
+    expect(resolveTheme(undefined, false)).toBe('light')
+    expect(resolveTheme('dark', false)).toBe('dark')
+    expect(resolveTheme('light', true)).toBe('light')
+  })
+
+  it('the renderer follows the OS without writing a third data-theme value', () => {
+    const hook = read('src/lib/hooks/useConfig.ts')
+    expect(hook).toContain('onSystemTheme(')
+    expect(hook).toContain('prefers-color-scheme')
+    expect(hook).not.toContain("dataset.theme = 'system'")
+    expect([...read('src/styles/base.css').matchAll(/--bg-2:\s*#[0-9a-fA-F]{6};/g)]).toHaveLength(2)
+  })
+
+  it('an OS light/dark flip repaints the stored preference, not a cached theme', () => {
+    const win = read('electron/main/window.ts')
+    expect(win).toContain('applyTitleBarOverlay()')
+    expect(win).toContain('theme ?? loadConfig().theme')
+    expect(win).not.toContain('currentTheme')
+    expect(read('electron/main/index.ts')).toContain("nativeTheme.on('updated', pushSystemAppearance)")
+  })
+
+  it('the toggle command names the palette it actually switches to', () => {
+    expect(read('src/components/Toolbar.tsx')).toContain(
+      "p.theme === 'dark' ? t('切到浅色主题') : t('切到深色主题')"
+    )
+    expect(read('src/App.tsx')).toContain("const next = theme === 'light' ? 'dark' : 'light'")
+  })
+
+  it('a warm OS accent cannot put warm ink back into the cool palette', () => {
+    // Following the OS still covers light/dark and cool accents; a red or
+    // orange system colour is ignored so the authored ice-blue stays put.
+    expect(read('electron/main/index.ts')).toContain('if (r <= b) accent =')
   })
 })

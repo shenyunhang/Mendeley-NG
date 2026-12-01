@@ -38,7 +38,7 @@
   box-shadow: inset 2px 0 0 var(--err);
   padding-left: 8px;
 }
-/* a warm hairline closes the chrome block above the paper panes */
+/* a cool hairline closes the chrome block above the paper panes */
 .status-bar {
   border-bottom-color: color-mix(in srgb, var(--accent) 18%, var(--border));
 }

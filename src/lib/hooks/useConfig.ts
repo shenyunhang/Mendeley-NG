@@ -6,8 +6,11 @@ import {
   DEFAULT_FT_PAGES,
   DEFAULT_LANGUAGE,
   DEFAULT_PDF_TEMPLATE,
+  DEFAULT_THEME,
   FULL_TEXT_ALL_PAGES,
-  type Language
+  type Language,
+  type SystemTheme,
+  type Theme
 } from '../../../shared/types'
 import { restoredPageBudget } from '../../../shared/fullTextPages'
 import {
@@ -71,7 +74,17 @@ export function useConfig() {
    */
   const [leftW, setLeftW] = useState(DEFAULT_LEFT_W)
   const [rightPct, setRightPct] = useState(DEFAULT_RIGHT_PCT)
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
+  const [theme, setTheme] = useState<Theme>(DEFAULT_THEME)
+  /** What the OS is using right now.  matchMedia answers immediately, before
+   *  the main-process IPC round trip, and keeps a plain browser preview in
+   *  step as well. */
+  const [systemTheme, setSystemTheme] = useState<SystemTheme>(() => ({
+    dark:
+      typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        : true,
+    accent: null
+  }))
   const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE)
   const [fontSize, setFontSize] = useState(15)
   /**
@@ -116,7 +129,11 @@ export function useConfig() {
         setFtPages(restoredPageBudget(c.ftPages))
       if (typeof c.paneLeft === 'number') setLeftW(clampLeft(c.paneLeft))
       if (typeof c.paneRight === 'number') setRightPct(clampRight(c.paneRight))
-      setTheme(c.theme === 'light' ? 'light' : 'dark')
+      setTheme(
+        c.theme === 'dark' || c.theme === 'light' || c.theme === 'system'
+          ? c.theme
+          : DEFAULT_THEME
+      )
       // An old config has no language at all; it must keep showing Chinese
       // rather than silently switching the whole interface.
       setLanguage(c.language === 'en' ? 'en' : 'zh')
@@ -136,12 +153,43 @@ export function useConfig() {
     document.documentElement.style.setProperty('--ui-fs', fontSize + 'px')
   }, [fontSize])
 
-  // the palette is picked entirely by this attribute, including native
-  // scrollbars and form controls through color-scheme
+  // The OS appearance can change while the app is open.  The IPC push also
+  // carries the accent colour, which Chromium cannot see on its own;
+  // matchMedia is the immediate answer for light/dark and the fallback for
+  // any host without a preload bridge.
   useEffect(() => {
-    if (theme === 'light') document.documentElement.dataset.theme = 'light'
-    else delete document.documentElement.dataset.theme
-  }, [theme])
+    let off: (() => void) | undefined
+    try {
+      void window.api.getSystemTheme().then(setSystemTheme).catch(() => undefined)
+      off = window.api.onSystemTheme(setSystemTheme)
+    } catch {
+      /* plain browser preview: matchMedia below still follows the OS */
+    }
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const onMq = (e: MediaQueryListEvent) =>
+      setSystemTheme((s) => ({ ...s, dark: e.matches }))
+    mq?.addEventListener?.('change', onMq)
+    return () => {
+      off?.()
+      mq?.removeEventListener?.('change', onMq)
+    }
+  }, [])
+
+  // Only two palettes exist in CSS.  'system' resolves to one of them rather
+  // than adding a third set of --bg-2 / --fg definitions (those are mirrored
+  // into the OS title bar and guarded by tests).  The system accent is an
+  // inline override: every accent-derived token is a color-mix() of --accent,
+  // so one write recolours selections, focus rings, links and badges.
+  useEffect(() => {
+    const root = document.documentElement
+    const resolved: 'dark' | 'light' =
+      theme === 'system' ? (systemTheme.dark ? 'dark' : 'light') : theme
+    if (resolved === 'light') root.dataset.theme = 'light'
+    else delete root.dataset.theme
+    if (theme === 'system' && systemTheme.accent)
+      root.style.setProperty('--accent', systemTheme.accent)
+    else root.style.removeProperty('--accent')
+  }, [theme, systemTheme])
 
   const bumpFont = useCallback((d: number) => {
     const next = clampToRange(fontRef.current + d, MIN_FONT_SIZE, MAX_FONT_SIZE)

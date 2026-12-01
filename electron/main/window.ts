@@ -1,8 +1,8 @@
 import { BrowserWindow, app, screen } from 'electron'
 import path from 'node:path'
 import { loadConfig, saveConfig } from './store'
-import { titleBarColorsFor } from '../../shared/titleBarTheme'
-import type { SyncStatus } from '../../shared/types'
+import { titleBarColorsFor, resolveTheme } from '../../shared/titleBarTheme'
+import type { SyncStatus, Theme } from '../../shared/types'
 
 /**
  * The window, and the only way to reach it.
@@ -92,11 +92,24 @@ export function attachWindowMemory(w: BrowserWindow) {
  * window flashes the old theme before the first frame.  Non-Windows builds
  * keep their own title bar and have no overlay to update.
  */
-export function applyTitleBarOverlay(theme?: 'dark' | 'light') {
+/** The OS appearance is injected by the entry point rather than read here:
+ *  the IPC unit-test harness loads this module with a stubbed electron, and
+ *  a nativeTheme import at the top would break that harness. */
+let systemDark = true
+
+export function setSystemAppearance(dark: boolean) {
+  systemDark = dark
+  applyTitleBarOverlay()
+}
+
+/** `theme` is the preference that was just written.  When the OS itself
+ *  changed, read the stored preference instead of keeping a copy: a reader
+ *  who pinned light must keep a light strip even when the OS turns dark. */
+export function applyTitleBarOverlay(theme?: Theme) {
   if (process.platform !== 'win32') return
   const w = getWin()
   if (!w) return
-  const c = titleBarColorsFor(theme)
+  const c = titleBarColorsFor(resolveTheme(theme ?? loadConfig().theme, systemDark))
   try {
     w.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor, height: c.height })
     w.setBackgroundColor(c.color)
@@ -107,7 +120,7 @@ export function applyTitleBarOverlay(theme?: 'dark' | 'light') {
 
 export function createWindow() {
   const bounds = savedBounds()
-  const chrome = titleBarColorsFor(loadConfig().theme)
+  const chrome = titleBarColorsFor(resolveTheme(loadConfig().theme, systemDark))
   const customChrome = process.platform === 'win32'
   const w = new BrowserWindow({
     /**

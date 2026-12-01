@@ -8,10 +8,10 @@
  * nothing here is more than a few lines long and none of it is about the
  * details of syncing, indexing or the forty-odd channels the renderer calls.
  */
-import { app, BrowserWindow, net, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, net, protocol, systemPreferences } from 'electron'
 import { initUpdater, type UpdateState } from './updater'
 import { bringUp, wantsSingleInstance } from './instance'
-import { createWindow, getWin } from './window'
+import { createWindow, getWin, setSystemAppearance } from './window'
 import { installAppMenu } from './menu'
 import { initFt } from './ftops'
 import { registerIpc, setDemoMode } from './ipc'
@@ -19,6 +19,7 @@ import { runDemo } from './demo'
 import { runPerf } from './perf'
 import { loadConfig, loadLibrary } from './store'
 import { canServePdf } from '../../shared/pathPolicy'
+import type { SystemTheme } from '../../shared/types'
 
 /**
  * The papers whose PDFs live outside `pdfDir` are the only reason the
@@ -38,6 +39,31 @@ function knownLocalPdfs(): string[] {
   return files
 }
 
+/** The OS light/dark preference and its accent colour, if this platform has
+ *  one.  Accent is optional: Linux and older Electron builds keep the
+ *  palette's own accent rather than guessing a colour.  Electron reports it
+ *  as 6- or 8-digit hex; only the RGB part is handed to CSS, and only when
+ *  it is cool -- a warm OS accent would put orange back into a cool UI. */
+function systemAppearance(): SystemTheme {
+  let accent: string | null = null
+  try {
+    const raw =
+      process.platform === 'win32' || process.platform === 'darwin'
+        ? systemPreferences.getAccentColor()
+        : ''
+    const m = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(raw)
+    if (m) {
+      const hex = m[1]
+      const r = parseInt(hex.slice(0, 2), 16)
+      const b = parseInt(hex.slice(4, 6), 16)
+      if (r <= b) accent = '#' + hex
+    }
+  } catch {
+    /* no accent preference on this platform */
+  }
+  return { dark: nativeTheme.shouldUseDarkColors, accent }
+}
+
 const alone = !wantsSingleInstance(process.argv) || app.requestSingleInstanceLock()
 if (!alone) {
   // quit before anything else happens: a second copy that flashes a window
@@ -52,6 +78,7 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   if (!alone) return
+  setSystemAppearance(nativeTheme.shouldUseDarkColors)
   installAppMenu()
   // Serve local PDFs through our own scheme so webSecurity stays on.  The
   // scheme is not a second file API: only the library's own PDFs may be
@@ -141,4 +168,27 @@ registerIpc()
 
 // updater events are pushed to the renderer, which renders them in the toolbar
 initUpdater((s: UpdateState) => getWin()?.webContents.send('updater:state', s))
+
+// The OS appearance is a main-process fact.  Hand it over on request and
+// whenever the OS flips light/dark; the renderer mirrors it into the palette
+// and the title-bar overlay is repainted from the same resolved value.
+let lastAppearance: SystemTheme | null = null
+function pushSystemAppearance() {
+  const s = systemAppearance()
+  if (
+    lastAppearance &&
+    lastAppearance.dark === s.dark &&
+    lastAppearance.accent === s.accent
+  )
+    return
+  lastAppearance = s
+  setSystemAppearance(s.dark)
+  getWin()?.webContents.send('theme:system', s)
+}
+
+ipcMain.handle('theme:system', () => systemAppearance())
+nativeTheme.on('updated', pushSystemAppearance)
+// Windows has no dedicated "accent colour changed" event.  Coming back to
+// the app window is the moment a reader expects the new colour to be there.
+app.on('browser-window-focus', pushSystemAppearance)
 

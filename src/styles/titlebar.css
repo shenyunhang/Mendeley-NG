@@ -61,7 +61,7 @@ html.custom-title-bar .title-bar-tag {
   white-space: nowrap;
 }
 /* "本地优先" is the one piece of identity that is allowed colour: a quiet
-   terracotta capsule instead of a grey outline. */
+   ice-blue capsule instead of a grey outline. */
 html.custom-title-bar .title-bar-tag {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));

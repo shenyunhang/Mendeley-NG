@@ -20,6 +20,7 @@ import type {
   MetaCandidate,
   RefHit,
   SyncStatus,
+  SystemTheme,
   UpdateState
 } from '../shared/types'
 import type { PickedImportFile } from '../shared/importFileRules'
@@ -150,4 +151,6 @@ export interface Api {
   openExternal: (url: string) => Promise<{ ok: boolean; error?: string }>
   revealPdf: (p: string) => Promise<{ ok: boolean; error?: string }>
   openPdfExternally: (p: string) => Promise<{ ok: boolean; error?: string }>
+  getSystemTheme: () => Promise<SystemTheme>
+  onSystemTheme: (cb: (s: SystemTheme) => void) => () => void
 }

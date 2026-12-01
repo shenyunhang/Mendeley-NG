@@ -8,6 +8,7 @@ import {
   type Doc,
   type FtStatus,
   type SavedView,
+  type Theme,
   type UpdateState
 } from '../../shared/types'
 import ColumnPicker from './ColumnPicker'
@@ -119,8 +120,9 @@ interface Props {
   // How it looks.
   fontSize: number
   onFont: (d: number) => void
-  theme: 'dark' | 'light'
+  theme: Theme
   onTheme: () => void
+  onThemeSystem: () => void
 }
 
 /**
@@ -196,9 +198,14 @@ export default function Toolbar(p: Props) {
       run: () => p.onFont(1)
     },
     {
-      label: p.theme === 'light' ? t('切到深色主题') : t('切到浅色主题'),
+      label: p.theme === 'dark' ? t('切到浅色主题') : t('切到深色主题'),
       title: '与工具栏 ☾ / ☀ 相同，原生滚动条和窗口控制按钮也跟着变',
       run: () => p.onTheme()
+    },
+    {
+      label: t('跟随系统主题'),
+      title: '深浅色与强调色都跟着系统设置变化',
+      run: () => p.onThemeSystem()
     },
     {
       label: `${p.filtered.length} / ${p.docs.length} 篇`,

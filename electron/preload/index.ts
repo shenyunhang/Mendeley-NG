@@ -12,6 +12,7 @@ import type {
   MetaCandidate,
   RefHit,
   SyncStatus,
+  SystemTheme,
   UpdateState
 } from '../../shared/types'
 import type { PickedImportFile } from '../../shared/importFileRules'
@@ -204,6 +205,12 @@ const api: Api = {
     const h = (_e: unknown, s: UpdateState) => cb(s)
     ipcRenderer.on('updater:state', h)
     return () => ipcRenderer.removeListener('updater:state', h)
+  },
+  getSystemTheme: () => ipcRenderer.invoke('theme:system') as Promise<SystemTheme>,
+  onSystemTheme: (cb: (s: SystemTheme) => void) => {
+    const h = (_e: unknown, s: SystemTheme) => cb(s)
+    ipcRenderer.on('theme:system', h)
+    return () => ipcRenderer.removeListener('theme:system', h)
   },
 
   /** PDFs are served over the custom mendeley:// scheme registered in main */

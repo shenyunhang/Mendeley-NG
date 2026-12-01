@@ -429,8 +429,8 @@
 .row:active {
   background: var(--btn-hover);
 }
-/* Floating sheets carry the terracotta edge as well as the shared two-layer
-   shadow, so a card on the paper is unmistakably one of ours. */
+/* Floating sheets carry the cool accent edge as well as the shared two-layer
+   shadow, so a card on the page is unmistakably one of ours. */
 .modal,
 .col-picker {
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border));

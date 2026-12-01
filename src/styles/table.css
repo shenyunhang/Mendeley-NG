@@ -66,7 +66,7 @@
 }
 /* The catalogue is the deepest well: the side panes are raised surfaces, the
    chrome above them is neutral, and the list the reader actually scans sits
-   in the warm well underneath both. */
+   in the cool well underneath both. */
 .table-wrap {
   background: var(--surface-2);
 }

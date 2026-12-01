@@ -2533,7 +2533,7 @@ export async function runSmoke() {
         docId: 'a1',
         page: 7,
         type: 'highlight',
-        color: '#ffe066',
+        color: '#8ed6f5',
         rects: [],
         text: 'the sentence that mattered',
         pos: [{ page: 7, x: 1, y: 2, w: 3, h: 4 }],
@@ -2544,7 +2544,7 @@ export async function runSmoke() {
         docId: 'a1',
         page: 3,
         type: 'highlight',
-        color: '#ffe066',
+        color: '#8ed6f5',
         rects: [],
         text: 'an earlier one',
         note: 'my comment',
@@ -2557,7 +2557,7 @@ export async function runSmoke() {
         docId: 'a1',
         page: 4,
         type: 'note',
-        color: '#ffe066',
+        color: '#8ed6f5',
         rects: [],
         text: 'sticky words',
         note: 'sticky words',
@@ -2568,7 +2568,7 @@ export async function runSmoke() {
         docId: 'gone',
         page: 2,
         type: 'highlight',
-        color: '#ffe066',
+        color: '#8ed6f5',
         rects: [],
         text: 'orphan words',
         created: '2026-01-04T00:00:00.000Z'
@@ -4392,7 +4392,7 @@ export async function runSmoke() {
       docId: 'paper-a',
       page: 1,
       type: 'highlight',
-      color: '#ffe066',
+      color: '#8ed6f5',
       rects: [],
       created: '2026-01-01T00:00:00.000Z',
       ...o
@@ -4437,7 +4437,7 @@ export async function runSmoke() {
         const m = merged.find((a) => a.id === 'l1')
         return (
           !!m && m.text === 'the words' && m.note === 'my note' &&
-          m.color === '#ffe066' && m.remoteId === 'c1' && m.pos?.[0]?.page === 2
+          m.color === '#8ed6f5' && m.remoteId === 'c1' && m.pos?.[0]?.page === 2
         )
       })(),
       { known: merged.find((a) => a.id === 'l1') }

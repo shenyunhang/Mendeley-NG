@@ -166,7 +166,7 @@ const ann = (o: Partial<Annotation> = {}): Annotation => ({
   docId: 'd',
   page: 1,
   type: 'highlight',
-  color: '#ffe066',
+  color: '#8ed6f5',
   rects: [],
   created: '2020',
   ...o
@@ -1235,6 +1235,12 @@ describe('panes: dragged widths are clamped and rounded', () => {
 describe('pdfgeom: conversions between PDF points, page rects and bitmap keys', () => {
   it('the palette and scale bounds are exported as shared constants', () => {
     expect(PALETTE).toHaveLength(5)
+    // Highlight swatches follow the cool UI palette too: blue-dominant or
+    // neutral, never the warm yellow that used to be the default.
+    const cool = PALETTE.every(
+      (hex) => parseInt(hex.slice(1, 3), 16) <= parseInt(hex.slice(5, 7), 16)
+    )
+    expect(cool).toBe(true)
     expect(MIN_SCALE).toBe(0.2)
     expect(MAX_SCALE).toBe(6)
   })
@@ -2048,7 +2054,7 @@ describe('annotationMerge: additive cloud merge without losing local marks', () 
       docId: 'd',
       page: 2,
       type: 'highlight',
-      color: '#ffe066',
+      color: '#8ed6f5',
       text: 'hello',
       note: 'hello',
       created: 'TODAY',

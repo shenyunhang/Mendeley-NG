@@ -91,7 +91,7 @@ export function usePdfFind(o: {
    */
   const queryDriven = useRef(false)
 
-  /** Shutting the box takes its marks with it: an orange box left on the page
+  /** Shutting the box takes its marks with it: an blue box left on the page
    *  with nothing saying which word it belongs to is worse than none.
    *
    *  The cancel matters as much as the clearing. A scan still walking the
@@ -192,7 +192,7 @@ export function usePdfFind(o: {
             all.push(...hits)
             s.publish([...all])
             // The marks are on the page now. Waiting for the last page to
-            // open the bar left orange highlights with nothing naming their
+            // open the bar left blue highlights with nothing naming their
             // word for as long as a hundred-page walk takes — the very thing
             // the bar exists to prevent. The first publish already proves the
             // word is in *this* paper, which was the only reason to wait: a

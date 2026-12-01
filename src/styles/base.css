@@ -3,62 +3,62 @@
    rewriting this app rather than patching 1.19.8. */
 
 :root {
-  /* "Warm Paper" -- ivory sheets, terracotta ink and a wheat-gold edge.
+  /* "Cool Slate" -- blue-black wells, frosted panels and an ice-blue accent.
      The chrome stays the exact neutral the OS title-bar overlay paints
      (--bg-2 / --fg are mirrored in shared/titleBarTheme.ts and must not
-     move).  The decorative gradient deliberately leaves the logo's violet
-     -> cyan behind: on paper it is terracotta -> wheat, like a brushed book
-     edge.  Geometry is untouched; only colour, radius and shadow change. */
-  --bg: #17130f;
+     move).  The decorative gradient picks up the logo's own violet -> cyan,
+     so the busy dot and the pane edges agree with the icon.  Geometry is
+     untouched; only colour, radius and shadow change. */
+  --bg: #0e141c;
   --bg-2: #212121;
-  --bg-3: #29221c;
-  --border: #3b322a;
+  --bg-3: #1a2531;
+  --border: #33455a;
   --fg: #e8e8e8;
-  --fg-dim: #a89a89;
-  --accent: #e0a875;
-  --accent-dim: #6b4a2c;
-  --brand-from: #b9603a;
-  --brand-to: #d9a441;
-  /* Small radii and close, soft shadows: paper lies on a desk, it does not
-     float in front of a light source. */
+  --fg-dim: #9cb1c6;
+  --accent: #7cc7f5;
+  --accent-dim: color-mix(in srgb, var(--accent) 30%, var(--surface));
+  --brand-from: #6d3bf5;
+  --brand-to: #1fd1e5;
+  /* Small radii and close, soft shadows: a panel sits in the well rather
+     than floating in front of a light source. */
   --radius: 5px;
   --radius-sm: 3px;
   --radius-xs: 2px;
   --radius-pill: 999px;
-  --accent-soft: rgba(224, 168, 117, 0.16);
-  --accent-ring: rgba(224, 168, 117, 0.34);
-  --shadow-pop: 0 8px 24px rgba(10, 6, 2, 0.5), 0 1px 3px rgba(10, 6, 2, 0.4);
-  --shadow-raised: 0 2px 8px rgba(10, 6, 2, 0.32);
-  --field-shadow: inset 0 1px 2px rgba(10, 6, 2, 0.3);
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-ring: color-mix(in srgb, var(--accent) 34%, transparent);
+  --shadow-pop: 0 8px 24px rgba(2, 9, 20, 0.55), 0 1px 3px rgba(2, 9, 20, 0.42);
+  --shadow-raised: 0 2px 8px rgba(2, 9, 20, 0.36);
+  --field-shadow: inset 0 1px 2px rgba(2, 9, 20, 0.3);
   --t: 140ms;
-  --warn: #d9a441;
-  --ok: #8fae6b;
-  /* The panes and floating sheets are paper, the catalogue is the deeper
+  --warn: #a3b8ff;
+  --ok: #62d3c4;
+  /* The panes and floating sheets are frosted, the catalogue is the deeper
      well underneath them, and the OS chrome stays neutral above both. */
-  --surface: #221c17;
-  --surface-2: #1a1511;
+  --surface: #182430;
+  --surface-2: #111a25;
   --row-line: #2c2f35;
-  --hover: #2a221b;
-  --btn-hover: #3a2f24;
-  --mini-hover: #3a2f24;
-  --muted: #5c5044;
-  --multi: #3d2f22;
-  --pdf-bg: #120e0b;
+  --hover: #1e2d3d;
+  --btn-hover: #2a3d51;
+  --mini-hover: #2a3d51;
+  --muted: #52687f;
+  --multi: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --pdf-bg: #0a111b;
   --pdf-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
-  --panel-head: #1e1914;
-  --panel: #1c1712;
-  --cand-hover: #30271e;
-  --msg-bg: #2a2018;
-  --danger-border: #7a4438;
-  --danger-fg: #f0a48c;
-  --danger-bg: #48271f;
-  --err: #ef9a80;
-  --sep: #3b322a;
-  --keeper-bg: #22301f;
-  --star-on: #e8bd5c;
-  --star-off: #574b3f;
+  --panel-head: #16212d;
+  --panel: #131d28;
+  --cand-hover: #21364a;
+  --msg-bg: #172b3d;
+  --danger-border: #5c4a7d;
+  --danger-fg: #d9b3f5;
+  --danger-bg: #2a2138;
+  --err: #e0a9f2;
+  --sep: #33455a;
+  --keeper-bg: #16323b;
+  --star-on: #67d4f0;
+  --star-off: #465c72;
   /* One type scale, still driven by --ui-fs.  UI text stays sans-serif for
-     legibility at small sizes; only headings borrow a book face. */
+     legibility at small sizes; only headings borrow a serif face. */
   --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
   --font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia,
     'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
@@ -70,15 +70,15 @@
   --fs-xl: 1rem;
   --fs-2xl: 1.2rem;
   /* press surfaces, veils and highlights, all mirrored for the light theme */
-  --bevel: rgba(255, 240, 220, 0.06);
-  --veil: rgba(12, 8, 5, 0.6);
-  --veil-soft: rgba(12, 8, 5, 0.38);
-  --btn-active: #43362a;
-  --border-active: #8a6a48;
-  --mark-bg: #f0d58a;
-  --mark-fg: #2b1d0c;
-  --find-hit: #f0b45c;
-  --find-hit-cur: #e07a3c;
+  --bevel: rgba(214, 236, 255, 0.07);
+  --veil: rgba(4, 10, 20, 0.62);
+  --veil-soft: rgba(4, 10, 20, 0.38);
+  --btn-active: #324a60;
+  --border-active: color-mix(in srgb, var(--accent) 45%, var(--border));
+  --mark-bg: #86c9ef;
+  --mark-fg: #0b2233;
+  --find-hit: #63b3e8;
+  --find-hit-cur: #2f8fd8;
   /* folder indentation follows the same font knob as the labels do */
   --tree-indent: 0.533rem;
   --tree-step: 0.933rem;
@@ -94,52 +94,54 @@
 }
 
 :root[data-theme='light'] {
-  --bg: #f4efe6;
+  --bg: #eef4fb;
   --bg-2: #ffffff;
-  --bg-3: #f0e9dd;
-  --border: #ddd2c0;
+  --bg-3: #e4edf8;
+  --border: #c3d4e8;
   --fg: #1c1e21;
-  --fg-dim: #7b7060;
-  --accent: #a9522b;
-  --accent-dim: #e8d3bc;
-  --brand-from: #a9522b;
-  --brand-to: #c99a3f;
-  --accent-soft: rgba(169, 82, 43, 0.10);
-  --accent-ring: rgba(169, 82, 43, 0.28);
-  --shadow-pop: 0 8px 24px rgba(78, 58, 36, 0.16), 0 1px 3px rgba(78, 58, 36, 0.10);
-  --shadow-raised: 0 2px 8px rgba(78, 58, 36, 0.12);
-  --field-shadow: inset 0 1px 2px rgba(78, 58, 36, 0.08);
-  --warn: #9a6b1e;
-  --ok: #5c7d3f;
-  --surface: #fffaf0;
-  --surface-2: #f7f1e5;
+  --fg-dim: #5b6f86;
+  --accent: #1d6fb8;
+  --accent-dim: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  --brand-from: #5b46d6;
+  --brand-to: #128fa8;
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-ring: color-mix(in srgb, var(--accent) 28%, transparent);
+  --shadow-pop: 0 8px 24px rgba(24, 48, 82, 0.16), 0 1px 3px rgba(24, 48, 82, 0.10);
+  --shadow-raised: 0 2px 8px rgba(24, 48, 82, 0.12);
+  --field-shadow: inset 0 1px 2px rgba(24, 48, 82, 0.08);
+  --warn: #4a63b8;
+  --ok: #1a8f83;
+  --surface: #f8fcff;
+  --surface-2: #edf5fd;
   --row-line: #e6e9ef;
-  --hover: #f4ead9;
-  --btn-hover: #eadcc6;
-  --mini-hover: #eadcc6;
-  --muted: #b8ab98;
-  --multi: #f0dfc4;
-  --pdf-bg: #a89e90;
-  --pdf-shadow: 0 6px 20px rgba(60, 45, 30, 0.26);
-  --panel-head: #f6efe1;
-  --panel: #f2e9d8;
-  --cand-hover: #f0e3cb;
-  --msg-bg: #f6ead6;
-  --danger-border: #d3a08c;
-  --danger-fg: #9c3a26;
-  --danger-bg: #fae8df;
-  --err: #a53c28;
-  --sep: #ddd2c0;
-  --keeper-bg: #e6efd9;
-  --star-on: #c08a20;
-  --star-off: #c4b8a4;
+  --hover: #e1edfa;
+  --btn-hover: #d5e6f8;
+  --mini-hover: #d5e6f8;
+  --muted: #98acc2;
+  --multi: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --pdf-bg: #9db3c9;
+  --pdf-shadow: 0 6px 20px rgba(20, 44, 74, 0.26);
+  --panel-head: #f1f8ff;
+  --panel: #e9f3fd;
+  --cand-hover: #d9eafb;
+  --msg-bg: #e5f1fc;
+  --danger-border: #b49acd;
+  --danger-fg: #6f42a0;
+  --danger-bg: #f2ebfb;
+  --err: #6f42a0;
+  --sep: #c3d4e8;
+  --keeper-bg: #dcf0f3;
+  --star-on: #1683bf;
+  --star-off: #a3b7cc;
   --bevel: rgba(255, 255, 255, 0.85);
-  --veil: rgba(52, 38, 24, 0.28);
-  --veil-soft: rgba(52, 38, 24, 0.14);
-  --btn-active: #e2d0b4;
-  --border-active: #c2a179;
-  --mark-bg: #f5dfa0;
-  --mark-fg: #3a2810;
+  --veil: rgba(16, 36, 64, 0.28);
+  --veil-soft: rgba(16, 36, 64, 0.14);
+  --btn-active: #c5dcf2;
+  --border-active: color-mix(in srgb, var(--accent) 45%, var(--border));
+  --mark-bg: #b6dcf7;
+  --mark-fg: #0d2a40;
+  --find-hit: #a6d2f2;
+  --find-hit-cur: #3f8fd8;
   color-scheme: light;
 }
 
@@ -309,4 +311,3 @@ mark {
     opacity: 0.8;
   }
 }
-

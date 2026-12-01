@@ -5,7 +5,7 @@
  * far while the rest of the pages are still being read, and at the end it
  * opens the find bar.  Both of those are writes, and both belong to the word
  * that started the walk.  Keeping the word on every answer means the reader
- * never has to be told "ignore the orange boxes for a moment" — a word that
+ * never has to be told "ignore the blue boxes for a moment" — a word that
  * is no longer in the box simply has no answer on screen.
  *
  * Cancelling is only an invalidation.  It does not publish an empty answer or

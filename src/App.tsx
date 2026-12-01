@@ -529,6 +529,10 @@ export default function App() {
     setTheme(next)
     void writeConfig({ theme: next })
   }
+  const followSystemTheme = () => {
+    setTheme('system')
+    void writeConfig({ theme: 'system' })
+  }
 
   /** One translator for the whole window. App owns it so the root component
    *  can translate its own labels without sitting below its own provider;
@@ -2288,6 +2292,7 @@ export default function App() {
         onFont={bumpFont}
         theme={theme}
         onTheme={toggleTheme}
+        onThemeSystem={followSystemTheme}
       />
       <StatusBar upd={upd} status={status} />
 

@@ -152,7 +152,7 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
       if (typeof value !== 'number' || !Number.isFinite(value)) continue
     } else if (TEXT.has(key)) {
       if (typeof value !== 'string') continue
-      if (key === 'theme' && value !== 'dark' && value !== 'light') continue
+      if (key === 'theme' && value !== 'dark' && value !== 'light' && value !== 'system') continue
       if (key === 'language' && value !== 'zh' && value !== 'en') continue
     } else if (FLAGS.has(key)) {
       if (typeof value !== 'boolean') continue

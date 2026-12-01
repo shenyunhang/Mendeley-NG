@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FtStatus, Language, UpdateState } from '../../shared/types'
+import type { FtStatus, Language, Theme, UpdateState } from '../../shared/types'
 import { DEFAULT_PDF_TEMPLATE } from '../../shared/types'
 import { commitPageBudget } from '../lib/pageBudgetCommit'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
@@ -8,7 +8,7 @@ import { useI18n } from '../lib/i18nContext'
 import logoUrl from '../../assets/logo.svg'
 
 interface Props {
-  theme: 'dark' | 'light'
+  theme: Theme
   language: Language
   fontSize: number
   pdfDir: string
@@ -42,7 +42,7 @@ interface Props {
   onDownloadUpdate?: () => void
   onInstallUpdate?: () => void
   onClose: () => void
-  onTheme: (t: 'dark' | 'light') => void
+  onTheme: (t: Theme) => void
   onLanguage: (language: Language) => void
   onFont: (n: number) => void
   onPickPdfDir: () => void
@@ -150,6 +150,13 @@ export default function Settings({
             onClick={() => onTheme('light')}
           >
             {t('浅色')}
+          </button>
+          <button
+            className={theme === 'system' ? 'primary' : ''}
+            onClick={() => onTheme('system')}
+            title="深浅色与强调色都跟着系统设置变化"
+          >
+            {t('跟随系统')}
           </button>
         </div>
         <div className="set-row" data-lang-row>

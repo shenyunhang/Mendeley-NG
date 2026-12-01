@@ -52,6 +52,23 @@ describe('both palettes carry the same polish tokens', () => {
     expect(dark()).toContain('--row-line: #2c2f35;')
     expect(light()).toContain('--row-line: #e6e9ef;')
   })
+
+  it('no stylesheet reintroduces a warm colour', () => {
+    // "Cool Slate" means every colour is blue-dominant or neutral.  A warm
+    // token (red/orange/yellow, r > b) would stand out twice: against the
+    // palette, and against the violet -> cyan icon.
+    const warm: string[] = []
+    for (const name of fs.readdirSync(path.join(ROOT, 'src/styles'))) {
+      if (!name.endsWith('.css')) continue
+      for (const m of read(`src/styles/${name}`).matchAll(/#([0-9a-fA-F]{6})\b/g)) {
+        const r = parseInt(m[1].slice(0, 2), 16)
+        const b = parseInt(m[1].slice(4, 6), 16)
+        if (r > b) warm.push(`${name}:${m[0]}`)
+      }
+    }
+    expect(warm).toEqual([])
+    expect(read('src/styles/base.css')).not.toContain('Warm Paper')
+  })
 })
 
 describe('selection stays a soft wash with an edge, not a filled blue row', () => {

@@ -180,6 +180,19 @@ export type Language = 'zh' | 'en'
 
 export const DEFAULT_LANGUAGE: Language = 'zh'
 
+/** 'system' follows the OS light/dark setting and its accent colour.  The
+ *  two fixed values keep old configs exactly as their reader left them. */
+export type Theme = 'dark' | 'light' | 'system'
+
+export const DEFAULT_THEME: Theme = 'system'
+
+/** What the OS looks like, as observed by the main process.  The renderer
+ *  mirrors `dark` into the palette and `accent` into --accent. */
+export interface SystemTheme {
+  dark: boolean
+  accent: string | null
+}
+
 export interface AppConfig {
   pdfDir: string
   lastSync?: string
@@ -189,9 +202,9 @@ export interface AppConfig {
    *  already showed. */
   language?: Language
   savedSearches?: SavedSearch[]
-  /** 'dark' unless the user has switched; drives a data attribute on <html>
-   *  and the whole palette with it. */
-  theme?: 'dark' | 'light'
+  /** Absent or 'system' follows the OS; the two fixed values pin a palette.
+   *  Drives a data attribute on <html> and the title-bar overlay with it. */
+  theme?: Theme
   /** Scroll all pages in one column instead of one page at a time. */
   pdfContinuous?: boolean
   /** Which columns the document table shows, in order. */

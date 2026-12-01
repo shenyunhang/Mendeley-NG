@@ -122,7 +122,7 @@ export default function PdfViewer({
    *
    * It is off until asked for.  A tool that is always on turns every drag
    * across a page into a mark on it, so the ordinary act of selecting a
-   * sentence to copy leaves a yellow box behind — and the reader has no way
+   * sentence to copy leaves a blue box behind — and the reader has no way
    * to know it happened until the page is full of them.
    *
    * It is deliberately not remembered, unlike continuous scrolling.  A
@@ -870,7 +870,7 @@ export default function PdfViewer({
         top: `${d.y * 100}%`,
         width: `${d.w * 100}%`,
         height: `${d.h * 100}%`,
-        background: '#ffe066',
+        background: '#8ed6f5',
         opacity: 0.35,
         pointerEvents: 'none'
       }}

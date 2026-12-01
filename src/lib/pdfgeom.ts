@@ -40,8 +40,10 @@ export interface FindHit {
   rects: Rect[]
 }
 
-/** Highlight colours, roughly the ones Mendeley Desktop offered. */
-export const PALETTE = ['#ffe066', '#a9e34b', '#74c0fc', '#ffa8a8', '#d0bfff']
+/** Highlight colours, all on the cool side of the wheel: ice blue, teal,
+ *  sky blue and two violets.  Kept as five distinct swatches so a reader can
+ *  still tell marks apart without any warm swatch. */
+export const PALETTE = ['#8ed6f5', '#5fd6c8', '#74c0fc', '#a99bf5', '#d0bfff']
 
 /**
  * How the zoom is chosen.  `fit-width` and `fit-page` are recomputed from the

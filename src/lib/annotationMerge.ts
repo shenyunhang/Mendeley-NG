@@ -58,7 +58,7 @@ export function mergeCloudAnnotations(
             docId,
             page: pos[0]?.page ?? 1,
             type: c.type === 'sticky_note' ? 'note' : 'highlight',
-            color: '#ffe066',
+            color: '#8ed6f5',
             rects: [],
             text: c.text,
             note: c.text,

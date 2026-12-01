@@ -118,7 +118,7 @@ export function useLibrary(syncOnStart: boolean, onError: (message: string | nul
    * on the other machine.  Incremental, because a full pull of five thousand
    * papers is long enough to be noticed and nothing here needs it.
    *
-   * Silent, and that is the whole design: a red banner on every launch that
+   * Silent, and that is the whole design: an error banner on every launch that
    * happened to be offline is worse than a list that is a few hours behind,
    * and the reader never asked to be told.  Whoever wants to know can press
    * the button, which is loud on purpose.

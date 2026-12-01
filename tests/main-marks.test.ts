@@ -95,7 +95,7 @@ function ann(over: Partial<Annotation> = {}): Annotation {
     docId: 'd1',
     page: 1,
     type: 'highlight',
-    color: '#ffe066',
+    color: '#8ed6f5',
     rects: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }],
     created: 'now',
     ...over
