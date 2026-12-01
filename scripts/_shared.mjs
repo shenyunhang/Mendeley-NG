@@ -37,7 +37,13 @@ export function cleanEnv() {
   return env
 }
 
-/** Let the child's exit code be the script's exit code. */
+/** Let the child's exit code be the script's exit code. A signal, a crash or
+ *  a spawn failure leaves `code` null; treating that as 0 would make a dead
+ *  Electron look like a passing `npm start` / smoke / demo run. */
 export function propagateExit(child) {
-  child.on('close', (code) => process.exit(code ?? 0))
+  child.on('error', (e) => {
+    console.error(String(e))
+    process.exit(1)
+  })
+  child.on('close', (code, signal) => process.exit(signal ? 1 : (code ?? 1)))
 }

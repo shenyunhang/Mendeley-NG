@@ -61,8 +61,10 @@ export function ftDocs(): Doc[] {
  */
 export function startBuild(rebuild = false): FtStatus {
   const docs = ftDocs()
-  void ftBuild(docs, (s) => getWin()?.webContents.send('ft:progress', s), rebuild).catch(
-    () => undefined
+  // A background build has no caller to report to; at least name the failure
+  // in the main-process log instead of dropping a rejected promise silently.
+  void ftBuild(docs, (s) => getWin()?.webContents.send('ft:progress', s), rebuild).catch((e) =>
+    console.error('[ft] build failed', String(e))
   )
   return ftStatus(docs)
 }
@@ -92,7 +94,7 @@ export function indexAdded(doc: Doc) {
       if (n > 0) getWin()?.webContents.send('ft:progress', ftStatus(ftDocs()))
       if (n > 0 && wasVoid && ftDocs().filter((d) => d.localPdf).length > 1) startBuild()
     })
-    .catch(() => undefined)
+    .catch((e) => console.error('[ft] index-added failed', String(e)))
 }
 
 export { ftCancel, ftClear }

@@ -5,7 +5,10 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
-    resolve: { alias: { '@shared': resolve('shared') } },
+    // Resolve from this file, not process.cwd(): every other path in this
+    // config uses __dirname, so a bare 'shared' breaks a build invoked with
+    // an absolute --config path from another directory.
+    resolve: { alias: { '@shared': resolve(__dirname, 'shared') } },
     build: {
       rollupOptions: {
         input: { index: resolve(__dirname, 'electron/main/index.ts') },

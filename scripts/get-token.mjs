@@ -57,6 +57,9 @@ if (!code) {
 let res
 try {
   res = await fetch(TOKEN_URL, {
+    // A silent Cloudflare/API hang would leave the interactive prompt waiting
+    // forever; Node 20 (CI's version) provides AbortSignal.timeout natively.
+    signal: AbortSignal.timeout(15000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',

@@ -25,7 +25,11 @@ const entries = fs.readdirSync(mainDir)
 const smokeChunks = entries.filter((name) => /^smoke-.*\.js$/.test(name))
 if (smokeChunks.length === 0) fail('no out/main/smoke-*.js chunk was produced')
 
-const toCheck = [path.join(mainDir, 'index.js')]
+// preload is an entry point too: a truncated or syntactically broken bundle
+// would otherwise pass the existsSync-only check and fail at contextBridge
+// time on an installed machine.
+const preload = path.join(root, 'out', 'preload', 'index.js')
+const toCheck = [path.join(mainDir, 'index.js'), preload]
 for (const name of smokeChunks) toCheck.push(path.join(mainDir, name))
 for (const file of toCheck) {
   if (!fs.existsSync(file)) fail('missing ' + file)
@@ -37,9 +41,7 @@ for (const file of toCheck) {
   console.log('node --check OK  ' + path.relative(root, file))
 }
 
-const preload = path.join(root, 'out', 'preload', 'index.js')
 const renderer = path.join(root, 'out', 'renderer', 'index.html')
-if (!fs.existsSync(preload)) fail('missing ' + preload)
 if (!fs.existsSync(renderer)) fail('missing ' + renderer)
 console.log('preload + renderer OK')
 

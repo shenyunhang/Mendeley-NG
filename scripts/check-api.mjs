@@ -45,6 +45,9 @@ async function refresh() {
       Buffer.from(`${tok.client_id}:${tok.client_secret}`).toString('base64')
   }
   const res = await fetch(BASE + '/oauth/token', {
+    // Node 20 (the CI runner) provides AbortSignal.timeout natively; without
+    // it a silent endpoint leaves this script hanging after the prompt.
+    signal: AbortSignal.timeout(15000),
     method: 'POST',
     headers,
     body: new URLSearchParams({
@@ -59,6 +62,7 @@ async function refresh() {
 async function get(pathname, params, token) {
   const u = BASE + pathname + (params ? '?' + new URLSearchParams(params) : '')
   const r = await fetch(u, {
+    signal: AbortSignal.timeout(15000),
     headers: { Authorization: 'Bearer ' + token, 'User-Agent': UA, Accept: '*/*' }
   })
   if (!r.ok) return { status: r.status, body: (await r.text()).slice(0, 200) }
@@ -91,6 +95,13 @@ async function main() {
   }
   const f = await get('/folders', { limit: '5' }, token)
   console.log('4) /folders ->', f.status, f.json ? f.json.length + ' 个' : f.body ?? '')
+
+  // This script is a gate for the data layer: an HTTP error or a non-JSON
+  // answer must not exit 0 just because nothing threw.
+  if (!(r.status === 200 && Array.isArray(r.json) && f.status === 200 && Array.isArray(f.json))) {
+    console.error('check-api 失败: /documents 或 /folders 没有返回可用的 JSON')
+    process.exitCode = 1
+  }
 }
 
 main().catch((e) => {
