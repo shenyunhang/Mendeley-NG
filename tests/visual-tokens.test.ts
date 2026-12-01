@@ -180,17 +180,24 @@ describe('interaction details', () => {
   })
 })
 
-describe('the brand hairline spans the viewport, not the scrolling toolbar', () => {
-  it('is a fixed, pointer-transparent strip over the whole top edge', () => {
+describe('the brand hairlines span the viewport, not the scrolling toolbar', () => {
+  it('shares one fixed, pointer-transparent definition for both edges', () => {
     const css = read('src/styles/layout.css')
     const block = css.slice(css.indexOf('body::before'))
     const rule = block.slice(0, block.indexOf('}'))
+    expect(rule).toContain('body::after')
     expect(rule).toContain('position: fixed;')
     expect(rule).toContain('left: 0;')
     expect(rule).toContain('right: 0;')
     expect(rule).toContain('height: 2px;')
     expect(rule).toContain('pointer-events: none;')
     expect(rule).toContain('linear-gradient(90deg, var(--brand-from), var(--brand-to))')
+  })
+
+  it('anchors one strip to each edge', () => {
+    const css = read('src/styles/layout.css')
+    expect(css).toMatch(/body::before\s*\{\s*top: 0;/)
+    expect(css).toMatch(/body::after\s*\{\s*bottom: 0;/)
   })
 
   it('is no longer painted into the toolbar background', () => {

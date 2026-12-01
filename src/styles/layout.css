@@ -217,22 +217,29 @@ button.primary:active:not(:disabled) {
 .search-clear:focus-visible {
   color: var(--fg);
 }
-/* The brand hairline belongs to the window, not to the toolbar.  The bar is
+/* The brand hairlines belong to the window, not to the toolbar.  The bar is
    a horizontal scroller and its background is sized against the scrollable
    content, so a gradient painted there is stretched past the visible right
-   edge and can leave a gap once the bar has been scrolled.  A fixed strip
-   spans the viewport in every window size and scroll state; pointer events
-   pass through so the title-bar drag regions keep working. */
-body::before {
+   edge and can leave a gap once the bar has been scrolled.  Two fixed strips
+   share one definition and span the viewport at every window size and scroll
+   state; pointer events pass through so the title-bar drag regions and the
+   bottom row keep working. */
+body::before,
+body::after {
   content: '';
   position: fixed;
-  top: 0;
   left: 0;
   right: 0;
   height: 2px;
   z-index: 70;
   pointer-events: none;
   background: linear-gradient(90deg, var(--brand-from), var(--brand-to));
+}
+body::before {
+  top: 0;
+}
+body::after {
+  bottom: 0;
 }
 .menu-pop {
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
