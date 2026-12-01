@@ -7,7 +7,7 @@
   padding: 7px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--msg-bg);
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
   line-height: 1.6;
 }
 .setup-hint span {
@@ -26,14 +26,14 @@
 }
 .setup h2 {
   margin: 0 0 10px;
-  font-size: 1.2rem;
+  font-size: var(--fs-2xl);
   font-weight: 600;
 }
 .setup .lede {
   margin: 0 0 18px;
   color: var(--fg-dim);
   line-height: 1.7;
-  font-size: 0.933rem;
+  font-size: var(--fs-lg);
 }
 /* the one thing on this page that is not an instruction: what it costs.  It
    is set apart because it is the answer to a question the reader has already
@@ -43,17 +43,17 @@
   margin: 0 0 14px;
   padding: 10px 14px;
   border-left: 3px solid var(--accent);
-  background: var(--bg-2);
+  background: var(--msg-bg);
   border-radius: 0 4px 4px 0;
   color: var(--fg);
   line-height: 1.7;
-  font-size: 0.933rem;
+  font-size: var(--fs-lg);
 }
 .setup .steps {
   margin: 0 0 22px;
   padding-left: 1.4em;
   line-height: 1.85;
-  font-size: 0.933rem;
+  font-size: var(--fs-lg);
 }
 .setup .steps li {
   margin-bottom: 10px;
@@ -62,11 +62,11 @@
    inherit the UI font scale that would reflow them */
 .setup code {
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: var(--bg-3);
   color: var(--fg);
-  font-family: ui-monospace, Consolas, 'Courier New', monospace;
-  font-size: 0.867rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-base);
   overflow-wrap: anywhere;
 }
 .setup .steps b {
@@ -96,11 +96,11 @@
   min-width: 0;
   padding: 5px 9px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg-3);
   color: var(--fg);
-  font-family: ui-monospace, Consolas, 'Courier New', monospace;
-  font-size: 0.867rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-base);
 }
 .setup-id:focus {
   outline: none;
@@ -109,7 +109,7 @@
 .setup-err {
   margin: 0 0 14px;
   color: var(--err);
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
   line-height: 1.6;
 }
 .setup-actions {
@@ -123,7 +123,7 @@
   padding-top: 14px;
   border-top: 1px solid var(--sep);
   color: var(--fg-dim);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   line-height: 1.75;
 }
 
@@ -139,7 +139,7 @@
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   color: var(--fg-dim);
   position: sticky;
   top: 0;
@@ -151,7 +151,7 @@
   gap: 8px;
   padding: 5px 10px;
   border-bottom: 1px solid var(--row-line);
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
   cursor: pointer;
 }
 .cand-row:hover {
@@ -165,7 +165,7 @@
 }
 .cand-row .n {
   color: var(--fg-dim);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 .pdf-msg {
@@ -173,7 +173,7 @@
   border-bottom: 1px solid var(--border);
   background: var(--msg-bg);
   color: var(--fg-dim);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   cursor: default;
 }
 .ann-box {
@@ -183,7 +183,7 @@
   padding: 5px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-head);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   /* the swatches are the same story as the bar above: squeezed, they shrink
      to nothing rather than overflow, and a row of eight colours is the only
      way to pick one */
@@ -205,7 +205,7 @@
 .pdf-bar::-webkit-scrollbar-thumb,
 .ann-box::-webkit-scrollbar-thumb {
   background: var(--sep);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 .pdf-bar::-webkit-scrollbar-track,
 .ann-box::-webkit-scrollbar-track {
@@ -216,7 +216,7 @@
   height: 1.15rem;
   padding: 0;
   border: 1px solid var(--sep);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   outline-offset: 1px;
 }
@@ -234,7 +234,7 @@
 .cite-hot:hover {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
-  background: rgba(90, 170, 255, 0.16);
+  background: var(--accent-soft);
 }
 .cite-pop {
   z-index: 40;
@@ -244,7 +244,7 @@
   border: 1px solid var(--sep);
   border-radius: var(--radius);
   box-shadow: var(--shadow-pop);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   line-height: 1.45;
 }
 .cite-row {
@@ -270,5 +270,40 @@
 .cite-open {
   flex: none;
   padding: 1px 6px;
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
+}
+/* ---- shared polish ---- */
+.swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.swatch:active {
+  border-color: var(--accent);
+}
+.cand-row:focus-visible {
+  background: var(--cand-hover);
+}
+.setup code.copyable:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.setup-id:focus {
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.setup-err {
+  padding-left: 10px;
+  border-left: 2px solid var(--err);
+}
+.cite-hot:focus-visible {
+  outline: 1px solid var(--accent);
+  background: var(--accent-soft);
+}
+/* citation cards use the same surface as every other floating sheet */
+.cite-pop {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+}
+/* the guide's one display heading is set in the book face */
+.setup h2 {
+  font-family: var(--font-serif);
 }

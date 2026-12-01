@@ -3,95 +3,143 @@
    rewriting this app rather than patching 1.19.8. */
 
 :root {
-  /* A cool, slightly layered palette: the panes are no longer three copies
-     of the same grey.  --bg-2 and --fg are deliberately left alone: the
-     Windows title-bar overlay is OS chrome and its colours live in
-     shared/titleBarTheme.ts, mirrored against exactly these two values. */
-  --bg: #17181c;
+  /* "Warm Paper" -- ivory sheets, terracotta ink and a wheat-gold edge.
+     The chrome stays the exact neutral the OS title-bar overlay paints
+     (--bg-2 / --fg are mirrored in shared/titleBarTheme.ts and must not
+     move).  The decorative gradient deliberately leaves the logo's violet
+     -> cyan behind: on paper it is terracotta -> wheat, like a brushed book
+     edge.  Geometry is untouched; only colour, radius and shadow change. */
+  --bg: #17130f;
   --bg-2: #212121;
-  --bg-3: #2b2e34;
-  --border: #363a42;
+  --bg-3: #29221c;
+  --border: #3b322a;
   --fg: #e8e8e8;
-  --fg-dim: #a0a0a0;
-  --accent: #5aa4ff;
-  --accent-dim: #2d5f8f;
-  /* shared polish tokens: one radius scale, soft selection washes, focus
-     rings, floating-panel shadow and a single interaction duration */
-  --radius: 6px;
-  --radius-sm: 4px;
-  --accent-soft: rgba(90, 164, 255, 0.14);
-  --accent-ring: rgba(90, 164, 255, 0.32);
-  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --fg-dim: #a89a89;
+  --accent: #e0a875;
+  --accent-dim: #6b4a2c;
+  --brand-from: #b9603a;
+  --brand-to: #d9a441;
+  /* Small radii and close, soft shadows: paper lies on a desk, it does not
+     float in front of a light source. */
+  --radius: 5px;
+  --radius-sm: 3px;
+  --radius-xs: 2px;
+  --radius-pill: 999px;
+  --accent-soft: rgba(224, 168, 117, 0.16);
+  --accent-ring: rgba(224, 168, 117, 0.34);
+  --shadow-pop: 0 8px 24px rgba(10, 6, 2, 0.5), 0 1px 3px rgba(10, 6, 2, 0.4);
+  --shadow-raised: 0 2px 8px rgba(10, 6, 2, 0.32);
+  --field-shadow: inset 0 1px 2px rgba(10, 6, 2, 0.3);
   --t: 140ms;
-  --warn: #d4a24a;
-  --ok: #5cb85c;
-  /* named slots for what used to be literals: a second theme only works if
-     every colour is a variable */
+  --warn: #d9a441;
+  --ok: #8fae6b;
+  /* The panes and floating sheets are paper, the catalogue is the deeper
+     well underneath them, and the OS chrome stays neutral above both. */
+  --surface: #221c17;
+  --surface-2: #1a1511;
   --row-line: #2c2f35;
-  --hover: #24272c;
-  --btn-hover: #34383f;
-  --mini-hover: #3d3d3d;
-  --muted: #555;
-  --multi: #2b3a4d;
-  --pdf-bg: #151515;
-  --pdf-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
-  --panel-head: #1c1e22;
-  --panel: #1b1f27;
-  --cand-hover: #262b34;
-  --msg-bg: #1c2430;
-  --danger-border: #7a3b3b;
-  --danger-fg: #ff9b9b;
-  --danger-bg: #4a2626;
-  --err: #ff8080;
-  --sep: #333;
-  --keeper-bg: #1f2a20;
-  --star-on: #ffd43b;
-  --star-off: #4d4d4d;
+  --hover: #2a221b;
+  --btn-hover: #3a2f24;
+  --mini-hover: #3a2f24;
+  --muted: #5c5044;
+  --multi: #3d2f22;
+  --pdf-bg: #120e0b;
+  --pdf-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  --panel-head: #1e1914;
+  --panel: #1c1712;
+  --cand-hover: #30271e;
+  --msg-bg: #2a2018;
+  --danger-border: #7a4438;
+  --danger-fg: #f0a48c;
+  --danger-bg: #48271f;
+  --err: #ef9a80;
+  --sep: #3b322a;
+  --keeper-bg: #22301f;
+  --star-on: #e8bd5c;
+  --star-off: #574b3f;
+  /* One type scale, still driven by --ui-fs.  UI text stays sans-serif for
+     legibility at small sizes; only headings borrow a book face. */
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  --font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia,
+    'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
+  --fs-xs: 0.667rem;
+  --fs-sm: 0.733rem;
+  --fs-md: 0.8rem;
+  --fs-base: 0.867rem;
+  --fs-lg: 0.933rem;
+  --fs-xl: 1rem;
+  --fs-2xl: 1.2rem;
+  /* press surfaces, veils and highlights, all mirrored for the light theme */
+  --bevel: rgba(255, 240, 220, 0.06);
+  --veil: rgba(12, 8, 5, 0.6);
+  --veil-soft: rgba(12, 8, 5, 0.38);
+  --btn-active: #43362a;
+  --border-active: #8a6a48;
+  --mark-bg: #f0d58a;
+  --mark-fg: #2b1d0c;
+  --find-hit: #f0b45c;
+  --find-hit-cur: #e07a3c;
+  /* folder indentation follows the same font knob as the labels do */
+  --tree-indent: 0.533rem;
+  --tree-step: 0.933rem;
   --row-h: 2rem;
   /* one search result: a title (up to two lines), the authors and two
-     matched fields.  Sized for the tallest honest card so the row never has
-     to clip the last line without saying so. */
+     matched fields.  Sized for the tallest honest card. */
   --res-h: 6.4rem;
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei',
-    'PingFang SC', sans-serif;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system,
+    BlinkMacSystemFont, 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC',
+    sans-serif;
   font-size: var(--ui-fs, 15px);
 }
 
 :root[data-theme='light'] {
-  --bg: #f5f6f9;
+  --bg: #f4efe6;
   --bg-2: #ffffff;
-  --bg-3: #eceff4;
-  --border: #d9dee6;
+  --bg-3: #f0e9dd;
+  --border: #ddd2c0;
   --fg: #1c1e21;
-  --fg-dim: #666b72;
-  --accent: #0b62d6;
-  --accent-dim: #c9ddf7;
-  --accent-soft: rgba(11, 98, 214, 0.10);
-  --accent-ring: rgba(11, 98, 214, 0.28);
-  --shadow-pop: 0 12px 32px rgba(24, 38, 60, 0.18);
-  --warn: #a0641a;
-  --ok: #2e7d32;
+  --fg-dim: #7b7060;
+  --accent: #a9522b;
+  --accent-dim: #e8d3bc;
+  --brand-from: #a9522b;
+  --brand-to: #c99a3f;
+  --accent-soft: rgba(169, 82, 43, 0.10);
+  --accent-ring: rgba(169, 82, 43, 0.28);
+  --shadow-pop: 0 8px 24px rgba(78, 58, 36, 0.16), 0 1px 3px rgba(78, 58, 36, 0.10);
+  --shadow-raised: 0 2px 8px rgba(78, 58, 36, 0.12);
+  --field-shadow: inset 0 1px 2px rgba(78, 58, 36, 0.08);
+  --warn: #9a6b1e;
+  --ok: #5c7d3f;
+  --surface: #fffaf0;
+  --surface-2: #f7f1e5;
   --row-line: #e6e9ef;
-  --hover: #eef1f6;
-  --btn-hover: #e4e8ef;
-  --mini-hover: #dfe3e9;
-  --muted: #b6bcc4;
-  --multi: #cfe2f8;
-  --pdf-bg: #8b8f95;
-  --pdf-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
-  --panel-head: #f0f2f5;
-  --panel: #eaeff7;
-  --cand-hover: #d9e4f5;
-  --msg-bg: #e3edfa;
-  --danger-border: #d09a9a;
-  --danger-fg: #a4262c;
-  --danger-bg: #f7dcdd;
-  --err: #b3261e;
-  --sep: #cfd4da;
-  --keeper-bg: #dff0e3;
-  --star-on: #e0a800;
-  --star-off: #b8bec6;
+  --hover: #f4ead9;
+  --btn-hover: #eadcc6;
+  --mini-hover: #eadcc6;
+  --muted: #b8ab98;
+  --multi: #f0dfc4;
+  --pdf-bg: #a89e90;
+  --pdf-shadow: 0 6px 20px rgba(60, 45, 30, 0.26);
+  --panel-head: #f6efe1;
+  --panel: #f2e9d8;
+  --cand-hover: #f0e3cb;
+  --msg-bg: #f6ead6;
+  --danger-border: #d3a08c;
+  --danger-fg: #9c3a26;
+  --danger-bg: #fae8df;
+  --err: #a53c28;
+  --sep: #ddd2c0;
+  --keeper-bg: #e6efd9;
+  --star-on: #c08a20;
+  --star-off: #c4b8a4;
+  --bevel: rgba(255, 255, 255, 0.85);
+  --veil: rgba(52, 38, 24, 0.28);
+  --veil-soft: rgba(52, 38, 24, 0.14);
+  --btn-active: #e2d0b4;
+  --border-active: #c2a179;
+  --mark-bg: #f5dfa0;
+  --mark-fg: #3a2810;
   color-scheme: light;
 }
 
@@ -111,7 +159,7 @@ body,
 
 button {
   font-family: inherit;
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
   background: var(--bg-3);
   color: var(--fg);
   border: 1px solid var(--border);
@@ -120,30 +168,42 @@ button {
   cursor: pointer;
   transition: background-color var(--t) ease, border-color var(--t) ease,
     box-shadow var(--t) ease, color var(--t) ease;
+  box-shadow: inset 0 1px 0 var(--bevel);
 }
 button:hover:not(:disabled) {
   background: var(--btn-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border-color: var(--border-active);
+  box-shadow: inset 0 1px 0 var(--bevel), var(--shadow-raised);
+}
+/* A press has to be visible, not just a brighter hover.  Background colour
+   rather than a transform: the smoke run measures button rectangles, and a
+   transform would move them. */
+button:active:not(:disabled) {
+  background: var(--btn-active);
+  border-color: var(--border-active);
 }
 button:disabled {
   opacity: 0.45;
   cursor: default;
+  box-shadow: none;
 }
 button.primary {
   background: var(--accent-soft);
   border-color: var(--accent);
+  color: var(--accent);
 }
 
 input,
 select,
 textarea {
   font-family: inherit;
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
   background: var(--bg-3);
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 5px 8px;
+  box-shadow: var(--field-shadow);
   transition: border-color var(--t) ease, box-shadow var(--t) ease;
 }
 /* A ring instead of a hard outline: the old 1px accent line made every
@@ -164,6 +224,56 @@ textarea:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
+/* Rows, links and other composite controls are often divs with a role.  Give
+   them the same ring as native controls so keyboard focus never depends on
+   which component happened to be written last.  The two elements that draw
+   their own focus indicator keep it. */
+[role='button']:focus-visible,
+[role='treeitem']:focus-visible,
+[role='row']:focus-visible,
+[role='option']:focus-visible,
+[role='link']:focus-visible,
+[tabindex]:focus-visible:not(.splitter):not(.pdf-pane) {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+/* One highlight for every occurrence of the search word, in every pane and
+   in both themes.  Panels may add their own padding/radius, never a colour. */
+mark {
+  background: var(--mark-bg);
+  color: var(--mark-fg);
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: var(--fg);
+}
+
+/* A shared busy affordance.  It sits next to prose, so it must not reserve
+   space that would shift the sentence when the operation finishes. */
+.busy-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.4rem;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  vertical-align: middle;
+  animation: busy-pulse 1.2s ease-in-out infinite;
+}
+@keyframes busy-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 /* Thin, quiet scrollbars that still brighten under the pointer. */
 ::-webkit-scrollbar {
   width: 10px;
@@ -176,10 +286,13 @@ textarea:focus-visible {
   background: color-mix(in srgb, var(--fg-dim) 30%, transparent);
   background-clip: padding-box;
   border: 2px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--fg-dim) 50%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -188,6 +301,12 @@ textarea:focus-visible {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+  /* A looping 0.01ms animation still repaints forever; a steady dot says
+     "busy" just as well when motion is off. */
+  .busy-dot {
+    animation: none;
+    opacity: 0.8;
   }
 }
 

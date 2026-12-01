@@ -9,7 +9,7 @@
   align-items: center;
   padding: 4px 10px;
   cursor: pointer;
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
   white-space: nowrap;
   transition: background-color var(--t) ease, box-shadow var(--t) ease;
 }
@@ -27,6 +27,13 @@
 .folder-row .n {
   margin-left: auto;
   color: var(--fg-dim);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
 }
 
+/* Keep the selected wash when a row is focused, and make a press readable. */
+.folder-row:not(.sel):focus-visible {
+  background: var(--bg-3);
+}
+.folder-row:active {
+  background: var(--btn-hover);
+}

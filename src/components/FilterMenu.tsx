@@ -50,7 +50,7 @@ export default function FilterMenu({
       <div className="col-picker-head">
         <b>{t('筛选')}</b>
         <span style={{ flex: 1 }} />
-        <button className="mini" title="关闭" onClick={onClose}>
+        <button className="mini" title="关闭" aria-label="关闭" onClick={onClose}>
           ✕
         </button>
       </div>

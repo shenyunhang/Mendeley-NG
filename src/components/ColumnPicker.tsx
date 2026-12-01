@@ -59,7 +59,7 @@ export default function ColumnPicker({
       <div className="col-picker-head">
         <b>{t('列')}</b>
         <span style={{ flex: 1 }} />
-        <button className="mini" title="关闭" onClick={onClose}>
+        <button className="mini" title="关闭" aria-label="关闭" onClick={onClose}>
           ✕
         </button>
       </div>
@@ -78,7 +78,7 @@ export default function ColumnPicker({
                 <button
                   className="mini"
                   disabled={!on || i <= 0}
-                  title="上移"
+                  title="上移" aria-label="上移"
                   onClick={() => move(i, -1)}
                 >
                   ↑
@@ -86,7 +86,7 @@ export default function ColumnPicker({
                 <button
                   className="mini"
                   disabled={!on || i < 0 || i >= cols.length - 1}
-                  title="下移"
+                  title="下移" aria-label="下移"
                   onClick={() => move(i, 1)}
                 >
                   ↓
@@ -119,7 +119,7 @@ export default function ColumnPicker({
               <span className="acts">
                 <button
                   className="mini"
-                  title="删除这个视图"
+                  title="删除这个视图" aria-label="删除这个视图"
                   onClick={(e) => {
                     e.stopPropagation()
                     onDeleteView(v.id)

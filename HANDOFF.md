@@ -95,9 +95,10 @@ DPI 靠 Chromium 按系统 scale factor 缩放 CSS 像素，不加任何 DPI 补
 - **浏览器扩展抓取、AI 摘要 / 问答**：前者已被覆盖，后者会把「不联网也能用」这个
   最大优点搭进去。
 - **双栏重排（reflow）与引文网络推荐**：前者要重排整篇 PDF，后者要联网要语义。
-- **全文检索只索引每篇前 N 页**（默认 3）：这是能力取舍不是缺陷，但必须让人看得见——
-  搜不到时的空态要写明读了多少、这证明了什么、去哪改页数并重建，别让人误判成库里没有。
-  改页数会丢索引，因为它描述的已经是另一份语料。
+- **全文检索默认读完整篇 PDF**；「设置 ▸ 全文检索」仍可改成只索引前 1–50 页来省空间，
+  那是能力取舍不是缺陷。选了限量档就要让人看得见：搜不到时的空态要写明读了多少、
+  这证明了什么、去哪改页数并重建，别让人误判成库里没有。改页数会丢索引，因为它
+  描述的已经是另一份语料；配置里显式写过的页数保留，不随默认值迁移。
 
 ---
 
@@ -173,10 +174,11 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
 
 ### 自检口径
 
-`--smoke` 拍 `mendeley-ng-smoke.png` 与 `mendeley-ng-smoke-light.png` 到系统临时目录，
-浅色是临时改 DOM 拍完还原，不动用户配置。两张都在点开第一行 PDF **之前**；点开之后
-改为读 canvas 后备尺寸与 CSS 尺寸（前者应是后者的 `dpr` 倍）——这是验证高 DPI 是否
-生效的唯一可靠办法，比肉眼看截图靠谱。
+`--smoke` 拍三张到系统临时目录：`mendeley-ng-smoke.png`、
+`mendeley-ng-smoke-light.png` 与点开 PDF 之后的 `mendeley-ng-smoke-pdf.png`；浅色是
+临时改 DOM 拍完还原，不动用户配置。前两张都在点开第一行 PDF **之前**；点开之后另读
+canvas 后备尺寸与 CSS 尺寸（前者应是后者的 `dpr` 倍）——这是验证高 DPI 是否生效的
+唯一可靠办法，比肉眼看截图靠谱。
 
 自检会造一次合成选区验证文本层能选出文字并算出正确矩形，然后把配置与
 `annotations.json` 按文件快照恢复回去。开跑前检查有没有第二份 Mendeley NG 在跑
@@ -652,6 +654,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   返回 true 就停；退出阅读视图与清多选排在后面，不属于浮层。
 - ↑↓/Delete/Space/Ctrl+A 只在焦点不在 INPUT/TEXTAREA/按钮时当导航键；
   Ctrl+F 用 capture 抢（App 先注册了 bubble 监听）。
+- 文件夹行是带 roving tab stop 的 div，不是按钮，`claimed` 看不见它。全局列表
+  导航还要用 `src/lib/keyboardScope.ts` 的 `isTreeRowFocus` 挡一层，否则在文件夹行
+  上按 Delete 会删掉列表里的文献。树自己接 ↑↓ 选行、←→ 折叠展开、Enter/Space
+  选中，首尾行也要把方向键吞掉；F2 仍由 App 全局认，不受这条影响。
 - Esc / Ctrl+A 仍由 App 统一管理，但 handler 依赖数组现在带的是
   `closeTopOnEscape`（hook 在四个浮层状态变化时重建它）、`folderId` 与 `view.kind`，
   不再逐个列 `settings` / `showCols`。少任何一个都会让闭包抓到旧值，Esc 彻底没反应。
@@ -673,6 +679,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   dasharray；矢量和位图要真的画进 canvas 读回像素比过。
 - 颜色写在 inline style 里优先级高于 class，光改 CSS 变量没用，必须删掉 inline
   那行让 `[data-theme=light]` 去翻。
+- `base.css` 的全局 `::selection` 给选中文字上 `--fg` 色；PDF 文本层 `span.tx`
+  平时是 `color: transparent`，字形由 canvas 画，只靠一层半透明 wash 表示选区。
+  因此 `.tx-layer span.tx::selection` 必须显式写 `color: transparent`，否则深色
+  主题下选中的正文会变成近白字压在白纸上。
 - **视觉打磨是令牌驱动的**。`base.css` 的 `:root` 与 `[data-theme=light]` 各自定义
   `--radius` / `--radius-sm` / `--accent-soft` / `--accent-ring` / `--shadow-pop` / `--t`；
   选中态（`.row.sel`、`.res-row.sel`、`.folder-row.sel`）从整块 `--accent-dim`
@@ -1027,7 +1037,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都还留在入口：它们共享闭包状态或依赖源码串计数，拆之前要先给这些依赖解耦。
   新增子模块只能用静态 import，且必须与 `smoke.ts` 同级，否则产物里多一层目录
   会让 `__dirname` 定位的 preload / renderer / 仓库根全部失效。
-- `src/styles.css` 是十二行 `@import`，规则逐字留在 `src/styles/` 的分片里。
+- `src/styles.css` 只按顺序列出 `src/styles/` 全部分片的 `@import`，规则逐字留在分片里。
   顺序就是层叠顺序：改动时先按顺序拼接与 `HEAD` 逐字节比对，别为了归类去重排。
 - 主进程侧 `system`、PDF 写入、同步 pull、标注与阅读位置四类都有行为单测；
   渲染层浮层优先级有纯规则单测（Esc 逐层关闭的 UI 行为仍由 smoke 实测）。

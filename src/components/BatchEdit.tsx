@@ -113,8 +113,8 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
 
   return (
     <div className="modal-veil" onMouseDown={onClose}>
-      <div className="modal batch-edit" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head">批量修改 {count} 条的字段</div>
+      <div className="modal batch-edit" role="dialog" aria-modal="true" aria-labelledby="batch-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head" id="batch-dialog-title">批量修改 {count} 条的字段</div>
         <div className="be-row">
           <span className="be-key">{t('字段')}</span>
           <select value={op} onChange={(e) => { setOp(e.target.value as BatchOp); setVal('') }}>

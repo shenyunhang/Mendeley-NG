@@ -21,7 +21,7 @@
   gap: 6px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   flex: 0 0 auto;
   /* one row, always, and for the same reason the toolbar is one row: a bar
      that cannot fit stands its own labels up in a column, which is what
@@ -63,7 +63,7 @@
   padding: 5px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-head);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
 }
 .pdf-find > * {
   flex: 0 0 auto;
@@ -79,13 +79,13 @@
 /* a hit is deliberately louder than a highlight: it is transient, and it has
    to be findable on a page that already carries several of them */
 .find-hit {
-  background: #ff922b;
+  background: var(--find-hit);
   opacity: 0.4;
   mix-blend-mode: multiply;
   pointer-events: none;
 }
 .find-hit.cur {
-  background: #ff6b35;
+  background: var(--find-hit-cur);
   opacity: 0.6;
   box-shadow: 0 0 0 1.5px var(--accent);
 }
@@ -104,9 +104,9 @@
   min-width: 0;
   overflow: auto;
   border-right: 1px solid var(--border);
-  background: var(--bg-2);
+  background: var(--surface);
   padding: 4px 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
 }
 
 .ol-row {
@@ -122,3 +122,19 @@
   background: var(--bg-3);
 }
 
+/* Both one-row bars scroll sideways.  Pin the other axis so a larger UI font
+   cannot give a chrome row its own vertical scrollbar. */
+.pdf-bar,
+.pdf-find {
+  overflow-y: hidden;
+}
+.pdf-bar::-webkit-scrollbar,
+.pdf-find::-webkit-scrollbar {
+  height: 6px;
+}
+.ol-row:focus-visible {
+  background: var(--bg-3);
+}
+.ol-row:active {
+  background: var(--btn-hover);
+}

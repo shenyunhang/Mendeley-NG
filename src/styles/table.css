@@ -54,3 +54,19 @@
   opacity: 0.45;
 }
 
+/* Header cells are sorting controls; they need the same states as the rows. */
+.col-head > div {
+  transition: background-color var(--t) ease;
+}
+.col-head > div:focus-visible {
+  background: var(--hover);
+}
+.col-head > div:active {
+  background: var(--btn-hover);
+}
+/* The catalogue is the deepest well: the side panes are raised surfaces, the
+   chrome above them is neutral, and the list the reader actually scans sits
+   in the warm well underneath both. */
+.table-wrap {
+  background: var(--surface-2);
+}

@@ -85,12 +85,14 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
         className={primary ? 'primary' : ''}
         disabled={disabled}
         title={title}
+        aria-haspopup="menu"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         {label} ▾
       </button>
       {open && (
-        <div className="menu-pop" ref={pop} style={spot ?? undefined}>
+        <div className="menu-pop" role="menu" ref={pop} style={spot ?? undefined}>
           {items.map((it, i) =>
             it.sep ? (
               <div key={'s' + i} className="menu-sep" />
@@ -98,6 +100,7 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
               <button
                 key={it.label}
                 className={'menu-item' + (it.danger ? ' danger' : '')}
+                role="menuitem"
                 disabled={it.disabled}
                 title={it.title}
                 onClick={() => {

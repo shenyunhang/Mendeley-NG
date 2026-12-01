@@ -44,7 +44,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
       <div className="col-picker-head">
         <b>{t('排序')}</b>
         <span style={{ flex: 1 }} />
-        <button className="mini" title="关闭" onClick={onClose}>
+        <button className="mini" title="关闭" aria-label="关闭" onClick={onClose}>
           ✕
         </button>
       </div>

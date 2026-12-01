@@ -12,7 +12,7 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: var(--bg-2);
+  background: var(--surface);
 }
 .body.reading > .pdf-pane {
   flex: 1;
@@ -33,7 +33,7 @@
      horizontal scroll bar */
   flex: 0 1 240px;
   min-width: 140px;
-  background: var(--bg-2);
+  background: var(--surface);
 }
 .pane-mid {
   /* basis 0, not auto: an `auto` basis sizes the pane to its content, and the
@@ -47,7 +47,7 @@
 }
 .pane-right {
   flex: 0 0 46%;
-  background: var(--bg-2);
+  background: var(--surface);
 }
 
 /* The draggable edge between two panes.  The visible part is a hairline; the
@@ -143,7 +143,7 @@ body.resizing {
 }
 .pane-head {
   padding: 6px 10px;
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--fg-dim);
@@ -207,7 +207,7 @@ body.resizing {
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -217,7 +217,7 @@ body.resizing {
   border: 0;
   background: none;
   color: var(--fg-dim);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   line-height: 1.2;
   cursor: pointer;
 }
@@ -225,3 +225,29 @@ body.resizing {
   color: var(--fg);
 }
 
+/* On a narrow window the detail pane gives way rather than being cut off by
+   overflow:hidden on the root element.  Its designed 46% is unchanged when
+   there is room for it. */
+.body {
+  min-width: 0;
+}
+.pane-right {
+  flex: 0 1 46%;
+  min-width: 180px;
+}
+.paper-tab:not(.active):hover {
+  border-color: var(--fg-dim);
+}
+.paper-tab-close:focus-visible {
+  color: var(--fg);
+}
+/* Drag affordances take the warm ink gradient: a drop target and a live
+   splitter are the two moments where the app points at itself. */
+.col-drop {
+  background: linear-gradient(180deg, var(--brand-from), var(--brand-to));
+}
+.splitter:hover::before,
+.splitter.on::before,
+.splitter:focus-visible::before {
+  background: linear-gradient(180deg, var(--brand-from), var(--brand-to));
+}

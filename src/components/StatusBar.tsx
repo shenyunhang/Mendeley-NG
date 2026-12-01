@@ -32,6 +32,7 @@ export default function StatusBar({
       {update && (
         <div
           className={'status-line' + (upd?.phase === 'error' ? ' err' : ' update')}
+          aria-live={upd?.phase === 'error' ? 'assertive' : undefined}
           title={detail ?? undefined}
         >
           {t(update)}

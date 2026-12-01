@@ -7,7 +7,7 @@
   width: 12px;
   flex: 0 0 12px;
   color: var(--fg-dim);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   text-align: center;
   cursor: default;
 }
@@ -22,7 +22,7 @@
 }
 button.mini {
   padding: 0 4px;
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   background: transparent;
   border-color: transparent;
@@ -36,7 +36,7 @@ button.mini:hover {
   flex: 1;
   min-width: 0;
   padding: 1px 4px;
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
 }
 .drop-root {
   flex: 1;
@@ -56,7 +56,7 @@ button.danger:hover:not(:disabled) {
   gap: 8px;
   padding: 5px 10px;
   border-bottom: 1px solid var(--row-line);
-  font-size: 0.867rem;
+  font-size: var(--fs-base);
 }
 .trash-row .t {
   flex: 1;
@@ -66,7 +66,7 @@ button.danger:hover:not(:disabled) {
 }
 .trash-row .n {
   color: var(--fg-dim);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 /* the row that survives a merge; it had its background as a literal, so in
@@ -101,11 +101,11 @@ button.danger:hover:not(:disabled) {
   margin-bottom: 12px;
   border-left: 3px solid var(--accent);
   background: var(--hover);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 .trash-doc-title {
-  font-size: 1rem;
+  font-size: var(--fs-xl);
   line-height: 1.45;
 }
 .trash-doc-abs {
@@ -113,7 +113,7 @@ button.danger:hover:not(:disabled) {
   white-space: pre-wrap;
 }
 .trash-doc-pdf {
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   word-break: break-all;
 }
 .app.dropping {
@@ -126,9 +126,9 @@ button.danger:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--veil-soft);
   color: var(--fg);
-  font-size: 1.2rem;
+  font-size: var(--fs-2xl);
   pointer-events: none;
   z-index: 50;
 }
@@ -150,7 +150,13 @@ button.danger:hover:not(:disabled) {
   cursor: text;
 }
 .tx-layer span.tx::selection {
-  background: rgba(90, 170, 255, 0.4);
+  /* The global ::selection rule paints selected text with the UI foreground.
+     On a white PDF page in the dark theme that is near-white, so the text
+     layer would draw a light glyph over the canvas instead of staying
+     invisible.  Here the wash alone marks the selection; keep the glyph
+     transparent in both themes. */
+  color: transparent;
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 /* highlighting is opt-in, so being in it has to be visible without reading
@@ -175,7 +181,7 @@ button.danger:hover:not(:disabled) {
 .pdf-link:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
-  background: rgba(90, 170, 255, 0.14);
+  background: var(--accent-soft);
 }
 /* A link that leaves the paper and lands on a paper already on the shelf is
    not a link out: it says so instead of showing the arrow, so the reader
@@ -208,5 +214,33 @@ button.danger:hover:not(:disabled) {
   gap: 8px;
   padding: 5px 10px;
   background: var(--panel-head);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
+}
+/* ---- shared polish: keyboard-reachable row actions ---- */
+/* The row itself can hold focus, and :focus-within includes the row, so the
+   edit/delete buttons appear for a keyboard reader just as they do on hover. */
+.folder-row:focus-within .acts {
+  display: flex;
+}
+button.mini {
+  min-width: 1.4rem;
+}
+button.mini:active:not(:disabled) {
+  background: var(--btn-active);
+  color: var(--fg);
+}
+button.mini:disabled {
+  opacity: 0.35;
+}
+.dupe-group .trash-row:focus-visible,
+.trash-list .trash-row:focus-visible {
+  background: var(--hover);
+}
+.dupe-group .trash-row:active,
+.trash-list .trash-row:active {
+  background: var(--btn-hover);
+}
+/* a paper's title, read in the bin, is set in the book face */
+.trash-doc-title {
+  font-family: var(--font-serif);
 }

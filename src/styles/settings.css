@@ -10,7 +10,7 @@
   overflow: auto;
 }
 .set-sec {
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   color: var(--fg-dim);
   border-bottom: 1px solid var(--border);
   padding-bottom: 3px;
@@ -21,7 +21,7 @@
   align-items: center;
   gap: var(--set-column-gap);
   margin-bottom: 6px;
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
 }
 .set-key {
   flex: 0 0 var(--set-key-width);
@@ -44,7 +44,7 @@
   text-align: left;
 }
 .set-note {
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   color: var(--fg-dim);
   margin: 2px 0 2px var(--set-value-start);
 }
@@ -97,7 +97,7 @@
   margin-top: 6px;
 }
 .about-upd .upd-line {
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   color: var(--fg-dim);
 }
 .about-upd .upd-line.err {
@@ -115,7 +115,7 @@
 .be-key {
   flex: 0 0 40px;
   color: var(--fg-dim);
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
 }
 .be-row select,
 .be-row input {
@@ -123,18 +123,18 @@
 }
 .be-hint {
   color: var(--fg-dim);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   margin-bottom: 10px;
 }
 .row-menu {
   position: fixed;
   z-index: 60;
-  background: var(--bg-2);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-pop);
   padding: 4px 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
 }
 .row-menu-head {
   padding: 4px 10px 6px;
@@ -173,7 +173,7 @@
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
   margin-left: -1px;
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   padding: 3px 2px;
   max-width: 110px;
 }
@@ -181,3 +181,18 @@
    statusbar.css.  Keeping a `.status` rule here would silently reintroduce
    the ellipsis that made the end of every sync message unreadable. */
 
+/* A sheet wider than the window loses its buttons: the root clips overflow.
+   min() keeps the designed width on a normal window and gives way otherwise. */
+.settings {
+  width: min(520px, calc(100vw - 32px));
+}
+.batch-edit {
+  min-width: min(380px, calc(100vw - 32px));
+}
+.row-menu-item:focus-visible {
+  background: var(--accent-soft);
+}
+/* the row menu is a floating sheet too */
+.row-menu {
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+}

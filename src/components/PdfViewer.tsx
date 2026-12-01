@@ -1164,6 +1164,7 @@ export default function PdfViewer({
         <button
           onClick={() => goPage(page - 1)}
           disabled={page <= 1}
+          aria-label="上一页"
         >
           ←
         </button>
@@ -1182,12 +1183,13 @@ export default function PdfViewer({
         <button
           onClick={() => goPage(page + 1)}
           disabled={page >= numPages}
+          aria-label="下一页"
         >
           →
         </button>
         <span style={{ marginLeft: 8 }} />
         <button
-          title="缩小（Ctrl + 滚轮也行）"
+          title="缩小（Ctrl + 滚轮也行）" aria-label="缩小"
           onClick={() => {
             setZoomMode('manual')
             setScale((s) => clampScale(s - 0.2))
@@ -1202,7 +1204,7 @@ export default function PdfViewer({
           {Math.round(scale * 100)}%
         </span>
         <button
-          title="放大（Ctrl + 滚轮也行）"
+          title="放大（Ctrl + 滚轮也行）" aria-label="放大"
           onClick={() => {
             setZoomMode('manual')
             setScale((s) => clampScale(s + 0.2))
@@ -1355,14 +1357,14 @@ export default function PdfViewer({
           />
           <button
             disabled={!findHits.length}
-            title="上一个 (Shift+Enter)"
+            title="上一个 (Shift+Enter)" aria-label="上一个匹配"
             onClick={() => gotoHit(findAt - 1)}
           >
             ↑
           </button>
           <button
             disabled={!findHits.length}
-            title="下一个 (Enter / F3)"
+            title="下一个 (Enter / F3)" aria-label="下一个匹配"
             onClick={() => gotoHit(findAt + 1)}
           >
             ↓
@@ -1376,7 +1378,7 @@ export default function PdfViewer({
                   ? '无匹配'
                   : ''}
           </span>
-          <button title="关闭 (Esc)" onClick={closeFind}>
+          <button title="关闭 (Esc)" aria-label="关闭查找" onClick={closeFind}>
             ×
           </button>
         </div>

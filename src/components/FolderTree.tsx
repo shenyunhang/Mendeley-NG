@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Folder, SavedSearch } from '../../shared/types'
 import { FILTER_LABEL, type ListFilter } from '../lib/filters'
 import { buildTree, isSelfOrDescendant } from '../lib/tree'
@@ -126,6 +126,63 @@ export default function FolderTree({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renameRequest])
 
+  // One tab stop for the whole tree: the selected row owns it.  Arrow keys
+  // move between visible rows and Enter/Space select.  These keys stop here so
+  // the library's own global arrows and Enter do not also move the document
+  // list while the tree has focus.
+  const rovingId =
+    activeSearch && saved?.some((s) => s.id === activeSearch)
+      ? `s:${activeSearch}`
+      : selected && rows.some((r) => r.folder.id === selected)
+        ? `f:${selected}`
+        : 'all'
+
+  const setFolderCollapsed = (id: string, collapsedState: boolean) => {
+    setCollapsed((s) => {
+      const n = new Set(s)
+      if (collapsedState) n.add(id)
+      else n.delete(id)
+      return n
+    })
+  }
+
+  const onTreeKey = (
+    e: ReactKeyboardEvent<HTMLDivElement>,
+    folderId?: string,
+    hasChildren = false
+  ) => {
+    // A rename field and the row's own action buttons own their keys.  Taking
+    // Space from the field would make a folder name impossible to type.
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      e.stopPropagation()
+      e.currentTarget.click()
+      return
+    }
+    // aria-expanded is only honest if a keyboard reader can change it.  The
+    // twisty is a span with aria-hidden, so Left/Right are its keyboard form.
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (folderId && hasChildren) setFolderCollapsed(folderId, e.key === 'ArrowLeft')
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    // Swallow the arrow even at the first or last row: falling through here
+    // used to let the global handler move the document list instead.
+    e.preventDefault()
+    e.stopPropagation()
+    const items = Array.from(
+      e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []
+    )
+    const i = items.indexOf(e.currentTarget)
+    const next = items[i + (e.key === 'ArrowDown' ? 1 : -1)]
+    if (!next) return
+    next.focus()
+    next.click()
+  }
+
   const commitRename = (id: string) => {
     const name = draft.trim()
     setEditing(null)
@@ -142,9 +199,13 @@ export default function FolderTree({
           onChange={(e) => setFilter(e.target.value)}
         />
       </div>
-      <div className="folders" onDragOver={(e) => e.preventDefault()}>
+      <div className="folders" role="tree" onDragOver={(e) => e.preventDefault()}>
         <div
           className={'folder-row' + (selected === null ? ' sel' : '')}
+          role="treeitem"
+          aria-selected={selected === null && !activeSearch}
+          tabIndex={rovingId === 'all' ? 0 : -1}
+          onKeyDown={onTreeKey}
           onClick={() => onSelect(null)}
         >
           <span className="name">{t('全部文献')}</span>
@@ -162,7 +223,12 @@ export default function FolderTree({
                 (selected === f.id ? ' sel' : '') +
                 (dragging ? ' drag' : '')
               }
-              style={{ paddingLeft: 8 + depth * 14 }}
+              style={{ paddingLeft: `calc(var(--tree-indent) + ${depth} * var(--tree-step))` }}
+              role="treeitem"
+              aria-selected={selected === f.id && !activeSearch}
+              aria-expanded={kids.length ? !collapsed.has(f.id) : undefined}
+              tabIndex={rovingId === `f:${f.id}` ? 0 : -1}
+              onKeyDown={(e) => onTreeKey(e, f.id, kids.length > 0)}
               // the gesture has no other affordance, and a reader who does not
               // know it is there will not discover it by accident
               title={`${f.name} · 可以把文献拖到这里`}
@@ -193,15 +259,11 @@ export default function FolderTree({
             >
               <span
                 className="twisty"
+                aria-hidden="true"
                 onClick={(e) => {
                   e.stopPropagation()
                   if (!kids.length) return
-                  setCollapsed((s) => {
-                    const n = new Set(s)
-                    if (n.has(f.id)) n.delete(f.id)
-                    else n.add(f.id)
-                    return n
-                  })
+                  setFolderCollapsed(f.id, !collapsed.has(f.id))
                 }}
               >
                 {kids.length ? (collapsed.has(f.id) ? '▸' : '▾') : ''}
@@ -229,7 +291,7 @@ export default function FolderTree({
               <span className="acts">
                 <button
                   className="mini"
-                  title="重命名"
+                  title="重命名" aria-label="重命名"
                   onClick={(e) => {
                     e.stopPropagation()
                     setDraft(f.name)
@@ -240,7 +302,7 @@ export default function FolderTree({
                 </button>
                 <button
                   className="mini"
-                  title="删除文件夹（其中的文献不会被删）"
+                  title="删除文件夹（其中的文献不会被删）" aria-label="删除文件夹（其中的文献不会被删）"
                   onClick={(e) => {
                     e.stopPropagation()
                     onDelete?.(f.id)
@@ -260,6 +322,10 @@ export default function FolderTree({
               <div
                 key={s.id}
                 className={'folder-row' + (activeSearch === s.id ? ' sel' : '')}
+                role="treeitem"
+                aria-selected={activeSearch === s.id}
+                tabIndex={rovingId === `s:${s.id}` ? 0 : -1}
+                onKeyDown={onTreeKey}
                 title={searchTip(s)}
                 onClick={() => onSelectSearch?.(s)}
               >
@@ -268,7 +334,7 @@ export default function FolderTree({
                 <span className="acts">
                   <button
                     className="mini"
-                    title="删除这个保存的搜索"
+                    title="删除这个保存的搜索" aria-label="删除这个保存的搜索"
                     onClick={(e) => {
                       e.stopPropagation()
                       onDeleteSearch?.(s.id)

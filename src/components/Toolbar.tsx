@@ -303,8 +303,8 @@ export default function Toolbar(p: Props) {
       >
         {t('阅读')}
       </button>
-      <button onClick={() => p.onSync(false)} disabled={p.busy}>
-        {p.busy ? t('同步中…') : t('同步云端')}
+      <button onClick={() => p.onSync(false)} disabled={p.busy} aria-busy={p.busy}>
+        {p.busy ? <><span className="busy-dot" />{t('同步中…')}</> : t('同步云端')}
       </button>
       <MenuButton
         label={t('导出')}
@@ -495,9 +495,17 @@ export default function Toolbar(p: Props) {
           const next = p.view.kind !== 'fulltext'
           p.onView(next ? { kind: 'fulltext' } : LIBRARY)
           if (next) {
-            const s = await window.api.ftStatus()
-            p.onFtStatus(s)
+            // Carry the query over before the IPC: a failed ftStatus must not
+            // leave the reader in body search with an empty query, nor surface
+            // as an unhandled rejection from this async handler.
             if (!p.ftQuery.trim()) p.onFtQuery(p.query.trim())
+            const s = await window.api
+              .ftStatus()
+              .catch((e) => {
+                console.warn('[ft] status unavailable', String(e))
+                return null
+              })
+            if (s) p.onFtStatus(s)
           }
         }}
         title="按 PDF 正文搜索，而不是只搜书目字段"

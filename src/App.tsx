@@ -65,6 +65,7 @@ import {
   type OpenPaper
 } from './lib/openPapers'
 import { paperForDoubleClick } from './lib/doubleClickRead'
+import { isTreeRowFocus } from './lib/keyboardScope'
 import {
   ALL_HAVE_PDF_MESSAGE_VISIBLE_MS,
   BATCH_CLEAN_MESSAGE_VISIBLE_MS,
@@ -596,6 +597,10 @@ export default function App() {
         !!t &&
         (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(t.tagName) ||
           !!t.isContentEditable)
+      // A focused folder row is a div with a roving tab stop, so `claimed`
+      // does not see it.  The tree owns arrows, Enter and Space itself; the
+      // list must not also move, open or delete a paper from that focus.
+      const inTreeRow = isTreeRowFocus(e.target)
       // Ctrl+A is the one shortcut with a meaning inside a text field, and
       // that meaning wins there: what is being asked for is the text that was
       // typed, not every paper in the library.
@@ -624,7 +629,7 @@ export default function App() {
         lastIdx.current = null
         return
       }
-      if (!claimed && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!claimed && !inTreeRow && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.key === 'ArrowDown') {
           e.preventDefault()
           navRef.current.step(1)
@@ -1393,7 +1398,10 @@ export default function App() {
     if (next === 'body') {
       setView({ kind: 'fulltext' })
       if (!ftQuery.trim()) setFtQuery(query.trim())
-      void window.api.ftStatus().then(setFtStat).catch(() => undefined)
+      void window.api
+        .ftStatus()
+        .then(setFtStat)
+        .catch((e) => console.warn('[ft] status unavailable', String(e)))
     } else if (next === 'references') {
       setView(LIBRARY)
     } else {
@@ -1524,7 +1532,15 @@ export default function App() {
     const next = clampFullTextPages(n)
     setFtPages(next)
     await writeConfig({ ftPages: next })
-    setFtStat(await window.api.ftStatus())
+    // A status read failing must not turn an already-saved page budget into
+    // an unhandled rejection; keep the last known status in that case.
+    const stat = await window.api
+      .ftStatus()
+      .catch((e) => {
+        console.warn('[ft] status unavailable', String(e))
+        return null
+      })
+    if (stat) setFtStat(stat)
   }
 
   const { bodyRef, dragLeft, dragRight, setLeft, setRight } = usePaneWidths({

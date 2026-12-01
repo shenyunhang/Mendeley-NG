@@ -57,9 +57,9 @@ export default function ConfirmDialog({
 
   return (
     <div className="modal-veil" onMouseDown={onCancel}>
-      <div className="modal confirm-modal" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head">{title}</div>
-        {body ? <div className="confirm-body">{body}</div> : null}
+      <div className="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby={body ? "confirm-dialog-body" : undefined} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head" id="confirm-dialog-title">{title}</div>
+        {body ? <div className="confirm-body" id="confirm-dialog-body">{body}</div> : null}
         <div className="modal-acts">
           <button className="danger" onClick={onOk}>
             {t(ok)}

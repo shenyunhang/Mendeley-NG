@@ -47,8 +47,8 @@ export default function AskDialog({
 
   return (
     <div className="modal-veil" onMouseDown={onCancel}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head">{title}</div>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head" id="ask-dialog-title">{title}</div>
         <input
           ref={ref}
           value={v}

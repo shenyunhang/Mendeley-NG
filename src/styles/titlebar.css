@@ -36,7 +36,7 @@ html.custom-title-bar .title-bar-mark {
 }
 
 html.custom-title-bar .title-bar-name {
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--fg);
@@ -52,11 +52,18 @@ html.custom-title-bar .title-bar-sep {
 
 html.custom-title-bar .title-bar-tag {
   flex: 0 0 auto;
-  font-size: 0.68rem;
+  font-size: var(--fs-xs);
   line-height: 1.15rem;
   padding: 0 0.45rem;
   color: var(--fg-dim);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   white-space: nowrap;
+}
+/* "本地优先" is the one piece of identity that is allowed colour: a quiet
+   terracotta capsule instead of a grey outline. */
+html.custom-title-bar .title-bar-tag {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
 }

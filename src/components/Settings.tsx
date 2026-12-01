@@ -129,9 +129,12 @@ export default function Settings({
         className="modal settings"
         ref={sheet}
         data-focus={focus ?? undefined}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-dialog-title"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">{t('设置')}</div>
+        <div className="modal-head" id="settings-dialog-title">{t('设置')}</div>
 
         <div className="set-sec">{t('外观')}</div>
         <div className="set-row">
@@ -168,11 +171,11 @@ export default function Settings({
         </div>
         <div className="set-row">
           <span className="set-key">{t('字号')}</span>
-          <button onClick={() => onFont(fontSize - 1)} title={t('缩小界面字号')}>
+          <button onClick={() => onFont(fontSize - 1)} title={t('缩小界面字号')} aria-label={t('缩小界面字号')}>
             A−
           </button>
           <span className="set-val">{fontSize}px</span>
-          <button onClick={() => onFont(fontSize + 1)} title={t('放大界面字号')}>
+          <button onClick={() => onFont(fontSize + 1)} title={t('放大界面字号')} aria-label={t('放大界面字号')}>
             A＋
           </button>
           <span className="set-note">{t('只影响界面，不影响 PDF 的清晰度')}</span>

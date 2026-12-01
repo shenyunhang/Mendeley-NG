@@ -9,7 +9,7 @@
 }
 .field label {
   display: block;
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   font-weight: 500;
   letter-spacing: 0.02em;
   color: var(--fg-dim);
@@ -55,7 +55,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--accent);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
 }
 .source-link-kind {
   flex: 0 0 auto;
@@ -69,7 +69,7 @@
   white-space: nowrap;
 }
 .source-links-empty {
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   color: var(--fg-dim);
 }
 /* The full cached record sits below the scrolling form, so it stays visible
@@ -86,7 +86,7 @@
   gap: 0.4rem;
   padding: 0.25rem 0.45rem;
   background: var(--panel-head);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 .all-fields-count {
@@ -97,7 +97,7 @@
 .all-fields-toggle {
   flex: 0 0 auto;
   padding: 0 0.35rem;
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
 }
 /* A height rather than a max-height: CSS resize changes the used height, so
    a max-height left at the starting value would cap the drag where it began.
@@ -110,7 +110,7 @@
   resize: vertical;
   overflow: auto;
   border-top: 1px solid var(--border);
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
 }
 /* The native corner grip is nearly invisible against a dark scroll corner.
    Give its square a surface and two edges without drawing a second control. */
@@ -143,7 +143,7 @@
   width: 100%;
   min-width: 0;
   padding: 0 0.25rem;
-  font-size: 0.733rem;
+  font-size: var(--fs-sm);
 }
 .meta-actions {
   display: flex;

@@ -149,7 +149,7 @@ export default memo(function DetailsPanel({
         if (!scope.current.isCurrent(doc.id)) return
         if (n && typeof n[doc.id] === 'string' && !noteDirty.current) setNote(n[doc.id])
       })
-      .catch(() => undefined)
+      .catch((e) => console.warn('[notes] load failed', String(e)))
   }, [doc.id])
 
   // The whole cached record, including fields the editable form never drew.
