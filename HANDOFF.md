@@ -169,7 +169,7 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
   `npm run typecheck && npm test`，再做同一道产物检查，并拒绝版本与
   `package.json` / `package-lock.json` 不一致或不是 annotated 的 tag；手动触发
   没有 tag，这一步整个跳过。tag 可以指向任意提交，不能假定它走过 CI。
-- **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个真正显示的窗口，还要量按键那一帧
+- **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个本地桌面会话，还要量按键那一帧
   的主线程耗时，托管 runner 给不出诚实的答案。
 
 ### 自检口径
@@ -236,7 +236,8 @@ shared/                  三端共享：类型、规则常量、原子写、安�
                          fulltextRules.ts：全文表的形状、偏移、页码与 worker 故障
                          librarySync.ts：把云端回答变成同步提议的三条纯规则
                          pdfFontOptions.ts：pdf.js 字体资源的目录名与两种取法
-                         titleBarTheme.ts：单行 chrome 的高度与两套主题色（CSS 变量的镜像）
+                         titleBarTheme.ts：单行 chrome 的高度、两套主题色（CSS 变量的镜像）
+                         与把 system 解析成深 / 浅的 resolveTheme
 tests/                   Vitest 单测：shared / renderer-pure / security / refactor-regression
                          main-ipc-system / main-ipc-files（Electron 用替身，捕获 handler）
                          main-library / main-marks（同步 pull、标注与阅读位置的接线）
@@ -290,6 +291,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - `library/` 下：`library.json`（文献与文件夹）、`annotations.json`（标注）、
   `config.json`（偏好）、`notes.json`（文献级笔记，只在本机、界面写明不同步）、
   `reading.json`（阅读位置）、以及全文索引文件。换机器要重新导入 token。
+- `config.json` 的 `theme` 取 `dark` / `light` / `system`，缺省与非法值都按 `system`
+  处理；显式写过 `dark` / `light` 的旧配置保持原样，不随默认值迁移。
 - 提交前确认没有 `token.json` / `.env` / 硬编码个人路径入库，`.gitignore` 已拦截。
 - 原子写盘统一走 `shared/atomicJson.ts` 的 tmp + rename。`token.json` 等凭据与
   `saveConfig` 的内联写法是**刻意例外**：前者涉及 inode / 明文 tmp / 文件权限，后者
@@ -400,8 +403,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `shared/importFileRules.ts`，一次可混选，渲染层分流后 PDF 走与拖放同一条
   `doc:importPdf`。别把它改成「渲染层给路径、主进程读字节」的形状。
 - `shell:openExternal` 只放行 `http:` / `https:`（`isSafeExternalUrl`）。
+- `theme:system` 是主进程单向告知 OS 深浅色与系统强调色（`SystemTheme`），渲染层
+  只读、不传路径：`getSystemTheme` 取初值，`onSystemTheme` 订阅 `nativeTheme` 变化
+  与窗口重新聚焦时的推送。
 - `config:set` 只接受 `safeConfigPatch` 白名单内的键与类型；未知键、非有限数值、
-  非法 `theme`、`__proto__` 类键一律丢弃。白名单用
+  `theme` 不在 `dark` / `light` / `system` 之内、`__proto__` 类键一律丢弃。白名单用
   `satisfies Record<keyof AppConfig, true>` 声明，新增配置字段却忘了决定是否可写，
   是编译错误而不是静默忽略。写入 `ftPages` 时同步调 `setFullTextPages` 让索引立刻生效。
 
@@ -693,7 +699,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `tests/title-bar-theme.test.ts` 逐值盯着；改这两个值必须同步改 TS。
   焦点用 `box-shadow` ring 而非 `outline`，滚动条细化，所有过渡在
   `prefers-reduced-motion: reduce` 下关掉。`tests/visual-tokens.test.ts` 锁住
-  两套主题都有令牌、浮层共用一份阴影、选中态不再回到饱和蓝。
+  两套主题都有令牌、浮层共用一份阴影、选中态不再回到饱和蓝。软 wash、焦点环、
+  多选底色与活动边框都是 `--accent` 的 `color-mix()` 派生值；跟随系统主题时渲染层
+  只 inline 覆盖 `--accent`，一处改动就换掉全部派生色。
 - **第二遍打磨只动层级，不动尺寸**。列头从 `--bg-2` 换成更深的
   `--panel-head`、字距加 `0.02em`、hover 反馈、排序列用 `inset 0 -2px 0`
   下划线而不是只靠颜色；详情面板字段标签与 `.pane-head` 加字重/字距，
@@ -709,8 +717,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   作为工具栏第一个子元素；`TitleBarControls` 在最后占 138px 给系统按钮。
   `shared/titleBarTheme.ts` 的 `TITLE_BAR_HEIGHT = 46` 必须与 `.toolbar`
   的 `height` 相等，否则系统控件垂直不对齐；色值仍是唯一一份，
-  建窗时和 `config:set` 收到 `theme` 时各刷一次 `setTitleBarOverlay` /
-  `setBackgroundColor`，`tests/title-bar-theme.test.ts` 断言它与
+  建窗、`config:set` 收到 `theme`、`nativeTheme` 变化与窗口重新聚焦时各刷一次
+  `setTitleBarOverlay` / `setBackgroundColor`，`resolveTheme` 把 `system` 解析成
+  深 / 浅两套之一；`tests/title-bar-theme.test.ts` 断言它与
   `base.css` 的 `--bg-2` / `--fg` 逐值一致。
   合并需要约 300px：身份 176 + 控件 138。腾法是把字号/主题簇、「全量」和
   「撤销」收进「更多」（`筛选 / 排序 / 列` 实测仍放得下，留在栏上），
