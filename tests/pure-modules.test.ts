@@ -224,7 +224,7 @@ describe('updateText.ts: one wording for every updater phase', () => {
     expect(updateLine(state('checking'), '1.0.0')).toBe('检查更新…（当前 1.0.0）')
     expect(updateLine(state('checking'), '')).toBe('检查更新…')
     expect(updateLine(state('available', { version: '2.0.0' }), '1.0.0')).toBe(
-      '新版本 2.0.0（当前 1.0.0），开始下载'
+      '新版本 2.0.0（当前 1.0.0），在「更多」或设置里下载'
     )
     expect(updateLine(state('not-available'), '1.0.0')).toBe('已是最新版本（当前 1.0.0）')
     expect(updateLine(state('downloading', { version: '2.0.0', percent: 42 }), '1.0.0')).toBe(
@@ -239,6 +239,12 @@ describe('updateText.ts: one wording for every updater phase', () => {
     expect(updateLine(state('unsupported', { message: 'portable build' }), '1.0.0')).toBe(
       'portable build'
     )
+  })
+
+  it('does not claim a download started before the reader asked for one', () => {
+    const line = updateLine(state('available', { version: '2.0.0' }), '1.0.0') ?? ''
+    expect(line).not.toContain('开始下载')
+    expect(line).not.toContain('下载中')
   })
 
   it('has a defined answer for all eight phases, including the degraded ones', () => {

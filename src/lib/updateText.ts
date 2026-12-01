@@ -27,10 +27,14 @@ const UPDATE_LINE: Record<UpdatePhase, LineFn> = {
   idle: () => null,
   checking: (_upd, current) =>
     current ? `检查更新…（当前 ${current}）` : '检查更新…',
+  // 'available' only means a version was found.  autoDownload is off, so
+  // nothing is transferred until the reader picks the download command in
+  // 更多 or the settings sheet; wording that says otherwise reads as a
+  // download that never happened.
   available: (upd, current) =>
     current && upd.version
-      ? `新版本 ${upd.version}（当前 ${current}），开始下载`
-      : `发现新版本 ${upd.version ?? ''}，开始下载`,
+      ? `新版本 ${upd.version}（当前 ${current}），在「更多」或设置里下载`
+      : `发现新版本 ${upd.version ?? ''}，在「更多」或设置里下载`,
   'not-available': (_upd, current) =>
     current ? `已是最新版本（当前 ${current}）` : '已是最新版本',
   downloading: (upd) =>
