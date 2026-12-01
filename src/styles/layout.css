@@ -217,14 +217,22 @@ button.primary:active:not(:disabled) {
 .search-clear:focus-visible {
   color: var(--fg);
 }
-/* The brand hairline rides the top of the only chrome row.  It is painted
-   into the background, so the fixed 46px geometry and the OS window controls
-   are exactly where they were. */
-.toolbar {
-  background-image: linear-gradient(90deg, var(--brand-from), var(--brand-to));
-  background-size: 100% 2px;
-  background-repeat: no-repeat;
-  background-position: 0 0;
+/* The brand hairline belongs to the window, not to the toolbar.  The bar is
+   a horizontal scroller and its background is sized against the scrollable
+   content, so a gradient painted there is stretched past the visible right
+   edge and can leave a gap once the bar has been scrolled.  A fixed strip
+   spans the viewport in every window size and scroll state; pointer events
+   pass through so the title-bar drag regions keep working. */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 70;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--brand-from), var(--brand-to));
 }
 .menu-pop {
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border));

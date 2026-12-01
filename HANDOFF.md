@@ -709,6 +709,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   空状态用 `.empty:not([style])` 变成虚线卡片——列表里那些紧凑提示自己
   带 inline padding，正好用 `[style]` 做免类名的例外，不必在十几个调用点
   各加一个 class。全部是颜色 / 字重 / 内阴影，几何一律没碰。
+- 顶端品牌渐变线用 `body::before` 的 `position: fixed` 铺满视口，不画在
+  `.toolbar` 的背景上：工具栏是横向滚动容器，背景按滚动内容区计算，内容溢出时
+  渐变会被拉长，可见右端留一截空白。`tests/visual-tokens.test.ts` 盯着这条。
 - 官方标记是别人的商标，公开分发留意使用范围。
 - 窗口顶栏不再用系统那条白底英文菜单：Windows 上 `titleBarStyle: 'hidden'` +
   `titleBarOverlay` 只留系统画的最小化/最大化/关闭。原来是「34px 标题条 +

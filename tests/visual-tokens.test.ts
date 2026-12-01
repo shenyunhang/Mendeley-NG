@@ -179,3 +179,23 @@ describe('interaction details', () => {
     expect(panel).not.toContain("style={{ display: 'flex', alignItems: 'center', gap: 6 }}")
   })
 })
+
+describe('the brand hairline spans the viewport, not the scrolling toolbar', () => {
+  it('is a fixed, pointer-transparent strip over the whole top edge', () => {
+    const css = read('src/styles/layout.css')
+    const block = css.slice(css.indexOf('body::before'))
+    const rule = block.slice(0, block.indexOf('}'))
+    expect(rule).toContain('position: fixed;')
+    expect(rule).toContain('left: 0;')
+    expect(rule).toContain('right: 0;')
+    expect(rule).toContain('height: 2px;')
+    expect(rule).toContain('pointer-events: none;')
+    expect(rule).toContain('linear-gradient(90deg, var(--brand-from), var(--brand-to))')
+  })
+
+  it('is no longer painted into the toolbar background', () => {
+    const css = read('src/styles/layout.css')
+    expect(css).not.toContain('background-size: 100% 2px')
+    expect(css).not.toMatch(/\.toolbar\s*\{\s*background-image/)
+  })
+})
