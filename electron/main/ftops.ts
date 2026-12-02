@@ -11,6 +11,7 @@ import {
 import { dataDir, loadConfig, loadLibrary } from './store'
 import { getWin } from './window'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtStatus } from '../../shared/types'
+import { restoredPageBudget } from '../../shared/fullTextPages'
 
 /**
  * The full-text index, driven.
@@ -38,10 +39,10 @@ export function initFt() {
   // renderer's restore path now calls it too (163).
   //
   // Zero is a real choice now, not a missing value: it is the all-pages
-  // budget. Skipping it when the module already starts there is harmless,
-  // but a config that explicitly wrote it has to go through the same path as
-  // any other number, or the restore rule and the builder could drift.
-  const p = Number(loadConfig().ftPages ?? FULL_TEXT_ALL_PAGES)
+  // budget. Read it through the same restore rule the renderer uses, so a
+  // hand-edited config cannot make the index cover a different set of pages
+  // than the settings sheet claims.
+  const p = restoredPageBudget(loadConfig().ftPages)
   if (Number.isFinite(p) && p >= FULL_TEXT_ALL_PAGES) setFullTextPages(p)
 }
 

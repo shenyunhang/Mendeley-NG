@@ -294,35 +294,16 @@ import type { SmokeCtx } from './smoke-ctx'
 let cfgSnapshot: Record<string, unknown> | null = null
 
 /**
- * Put back the keys the run is free to change, whether it finished or not.
- * Safe to call twice: a run that got to its own last line already did this,
- * and the caller cannot tell.
+ * Put the reader's config back, whether the run finished or not.  Safe to
+ * call twice: a run that got to its own last line already did this, and the
+ * caller cannot tell.  A whole-file restore is the only shape that works:
+ * the run can add and remove keys (exportDir, views, window bounds), and a
+ * fixed list of keys cannot put back what it never named.
  */
 export function restoreSmokeConfig() {
   if (!cfgSnapshot) return
-  const putBack = [
-    'cols',
-    'sort',
-    'fontSize',
-    'citeStyle',
-    'pdfNameTemplate',
-    'pdfContinuous',
-    'syncPdfsOnSync',
-    'ftPages',
-    'dupeIgnores',
-    'paneLeft',
-    'paneRight'
-  ] as const
-  const end = loadConfig() as unknown as Record<string, unknown>
-  for (const k of putBack) {
-    if (cfgSnapshot[k] !== undefined) end[k] = cfgSnapshot[k]
-    else delete end[k]
-  }
-  saveConfig(end as never)
-  console.log(
-    '[smoke] config put back',
-    putBack.map((k) => `${k}:${cfgSnapshot![k] === undefined ? '-' : 'set'}`).join(' ')
-  )
+  saveConfig(cfgSnapshot as never)
+  console.log('[smoke] config put back in full')
 }
 
 /**
@@ -379,6 +360,11 @@ export async function runSmoke() {
     if (process.env.SMOKE_ALLOW_OTHER_INSTANCE !== '1') throw new Error(msg)
     log('continuing anyway because SMOKE_ALLOW_OTHER_INSTANCE=1')
   }
+
+  // Take the snapshot before the first config write.  It used to be taken at
+  // the column-picker section, so a crash anywhere earlier left every change
+  // before that point in the reader's real config for good.
+  cfgSnapshot = loadConfig() as unknown as Record<string, unknown>
 
   const disp = screen.getPrimaryDisplay()
   log('display', disp.size.width + 'x' + disp.size.height, 'scaleFactor', disp.scaleFactor)
@@ -1713,7 +1699,8 @@ export async function runSmoke() {
       '(async()=>JSON.stringify(await window.api.getConfig()))()'
     )
   )
-  cfgSnapshot = cfg0 as Record<string, unknown>
+  // cfg0 is the config as the column-picker section sees it; the restore
+  // snapshot was already taken at the top of the run.
   const headCols = () =>
     w.webContents.executeJavaScript(
       'JSON.stringify([...document.querySelectorAll(".col-head > div")].map(d=>d.dataset.col))'
@@ -1798,7 +1785,7 @@ export async function runSmoke() {
       // only name the keys that were already there, so the run does not leave
       // a null behind for a setting the user never touched
       ...(cfg0.cols ? { cols: cfg0.cols } : {}),
-      views: cfg0.views ?? []
+      ...(cfg0.views ? { views: cfg0.views } : {})
     })});return 1})()`
   )
   await new Promise((r) => setTimeout(r, 300))
@@ -2484,7 +2471,9 @@ export async function runSmoke() {
   expect('cancelling the export says nothing', afterCancel.err === false, afterCancel)
   ;(dialog as unknown as { showSaveDialog: unknown }).showSaveDialog = realSaveDialog
   fs.rmSync(exportDir, { recursive: true, force: true })
-  saveConfig({ ...loadConfig(), exportDir: undefined })
+  // Leave exportDir alone: deleting the key here destroyed the reader's last
+  // export folder even on a successful run.  The whole-file restore at the
+  // end puts back whatever was there before the run.
 
   // A note is the only data in the app with no other copy: Mendeley has no
   // /notes endpoint, so it lives in one local file that no bibliography

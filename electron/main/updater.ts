@@ -32,6 +32,9 @@ let send: (s: UpdateState) => void = () => {}
  * process instead of trusting the renderer to call things in the right order.
  */
 let updateAvailable = false
+/** quitAndInstall with nothing downloaded exits the app without reinstalling,
+ *  so the install channel must not answer ok until update-downloaded fired. */
+let downloaded = false
 /** The check whose events are currently in flight, and whether it was quiet.
  *  Events fire outside the invoke, so they read this to know whose they are.
  *  Keyed by a per-check token so one run's `finally` cannot clear the quiet
@@ -49,7 +52,10 @@ function installHandlers() {
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
 
-  autoUpdater.on('checking-for-update', () => send({ phase: 'checking' }))
+  autoUpdater.on('checking-for-update', () => {
+    downloaded = false
+    send({ phase: 'checking' })
+  })
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
     updateAvailable = true
@@ -71,6 +77,7 @@ function installHandlers() {
 
   autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
     offered = info.version
+    downloaded = true
     send({ phase: 'downloaded', version: info.version })
   })
 
@@ -154,6 +161,7 @@ export function initUpdater(emit: (s: UpdateState) => void) {
 
   /** quits and runs the installer, which relaunches the app when it is done */
   ipcMain.handle('updater:install', () => {
+    if (!downloaded) return { ok: false }
     autoUpdater.quitAndInstall(false, true)
     return { ok: true }
   })

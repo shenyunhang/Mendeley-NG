@@ -4,9 +4,9 @@ import path from 'node:path'
 import { importTokenFrom } from '../mendeley'
 import { authorize } from '../auth'
 import { resetClient } from '../library'
-import { DEFAULT_PDF_DIR, loadConfig, saveConfig } from '../store'
+import { DEFAULT_PDF_DIR, loadConfig, loadLibrary, saveConfig } from '../store'
 import { getWin } from '../window'
-import { isSafeExternalUrl, resolveInside } from '../../../shared/pathPolicy'
+import { canServePdf, isSafeExternalUrl, resolveInside } from '../../../shared/pathPolicy'
 import { isPdfImportFileName } from '../../../shared/importFileRules'
 import type { LeaveProgress } from '../../../shared/types'
 
@@ -328,8 +328,21 @@ export function registerSystemIpc() {
     return { ok: true }
   })
 
-  ipcMain.handle('pdf:openExternal', (_e, p: string) => {
+  ipcMain.handle('pdf:openExternal', async (_e, p: string) => {
     if (!p) return { ok: false, error: 'no path' }
-    return shell.openPath(p)
+    // shell.openPath launches the file with the reader's default program, so
+    // this channel must not become a way to run an arbitrary path the page
+    // supplied.  The same rule as the mendeley:// protocol applies.
+    const lib = loadLibrary()
+    const allowed = canServePdf({
+      candidate: p,
+      roots: [loadConfig().pdfDir],
+      knownFiles: (lib?.docs ?? []).map((d) => d.localPdf)
+    })
+    if (!allowed) return { ok: false, error: 'path is not a library PDF' }
+    // shell.openPath resolves to '' on success and to an error string on
+    // failure; the renderer contract is {ok, error}, not a bare string.
+    const err = await shell.openPath(p)
+    return err ? { ok: false, error: err } : { ok: true }
   })
 }
