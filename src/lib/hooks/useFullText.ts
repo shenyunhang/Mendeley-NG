@@ -87,6 +87,11 @@ export function useFullText(active: boolean) {
     window.api.ftBuild(rebuild).then((s) => {
       setFtStat(s)
       wasBuilding.current = !!s.building
+      // ftBuild answers with the status the run *starts* with.  When that
+      // answer is already idle (a build that was refused, or one too short to
+      // report progress) no edge will ever arrive, so end the search's wait
+      // here instead of leaving "not found" over a library that has changed.
+      if (!s.building) setFtEpoch((e) => e + 1)
     }).catch((_e: unknown) => {
       // The progress subscription owns the index state and will answer with
       // what the index is really doing.  What must not happen is an unhandled
@@ -95,7 +100,11 @@ export function useFullText(active: boolean) {
   }, [])
 
   const cancel = useCallback(() => {
-    window.api.ftCancel().then(setFtStat).catch((_e: unknown) => {
+    window.api.ftCancel().then((s) => {
+      setFtStat(s)
+      wasBuilding.current = false
+      setFtEpoch((e) => e + 1)
+    }).catch((_e: unknown) => {
       // As above: the next progress event is the authority on the index.
     })
   }, [])
@@ -107,6 +116,9 @@ export function useFullText(active: boolean) {
       setFtStat(s)
       search.current?.cancel()
       setAnswer(null)
+      // answer === null means "still searching" to the view; without a new
+      // epoch the search effect would never re-ask and that phase would hang.
+      setFtEpoch((e) => e + 1)
     }).catch((_e: unknown) => {
       // The hits stay up until a progress event proves the index changed;
       // a failed clear must not quietly blank a working search either.

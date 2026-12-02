@@ -248,16 +248,23 @@ export function usePdfFind(o: {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      // A document without a local PDF (or one that failed to open) returns
+      // before the pane is mounted, and the find bar lives after that return.
+      // With no pane there is nothing to find in, so the global shortcuts
+      // must stay with the library instead of being swallowed here.
+      if (!paneRef.current) return
       const t = e.target as HTMLElement | null
       const typing =
         !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || !!t.isContentEditable)
-      const mine = !!t && !!paneRef.current && paneRef.current.contains(t)
+      const mine = !!t && paneRef.current.contains(t)
 
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
         // The library search owns Ctrl+F only while the caret is in it.  While
         // the user is reading, the same key has to mean "find in this PDF",
-        // which is what every other reader does.
+        // which is what every other reader does.  A press over the list, the
+        // sidebar or the toolbar is not reading the PDF: leave it to App.
         if (typing && !mine) return
+        if (!mine && !findOpen) return
         e.preventDefault()
         e.stopPropagation()
         setFindOpen(true)

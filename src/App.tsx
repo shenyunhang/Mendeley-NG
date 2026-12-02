@@ -681,6 +681,11 @@ export default function App() {
         e.preventDefault()
         bumpFont(-1)
       }
+      // Undo and citation-copy are data operations, not text operations.
+      // In a search box, note box or rename field they must stay with the
+      // field's own undo / copy; running the library-level undo here would
+      // restore a deleted paper while the reader meant to undo a typo.
+      if (claimed) return
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
         e.preventDefault()
         undoRef.current()

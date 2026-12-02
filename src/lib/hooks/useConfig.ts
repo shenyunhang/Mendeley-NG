@@ -153,6 +153,12 @@ export function useConfig() {
     document.documentElement.style.setProperty('--ui-fs', fontSize + 'px')
   }, [fontSize])
 
+  // index.html ships with lang="zh-CN"; screen readers, spell check and CJK
+  // font fallback all read the attribute, so an English session has to move it.
+  useEffect(() => {
+    document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'
+  }, [language])
+
   // The OS appearance can change while the app is open.  The IPC push also
   // carries the accent colour, which Chromium cannot see on its own;
   // matchMedia is the immediate answer for light/dark and the fallback for
