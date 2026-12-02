@@ -160,57 +160,60 @@ export default function Toolbar(p: Props) {
     {
       label: t('查重'),
       disabled: !p.docs.length,
-      title: '按 DOI / arXiv id / 标题找重复条目',
+      title: t('按 DOI / arXiv id / 标题找重复条目'),
       run: () => p.onView({ kind: 'dupes', groups: findDuplicates(p.docs) })
     },
     {
       label: t('全部标注'),
-      title: '列出全部标注，跨所有文献，点一条直接翻到那一页',
+      title: t('列出全部标注，跨所有文献，点一条直接翻到那一页'),
       run: () => void p.onNotes()
     },
     {
       label: t('回收站'),
-      title: '浏览回收站并恢复',
+      title: t('浏览回收站并恢复'),
       run: () => void p.onTrash()
     },
     {
       label: t('保存搜索'),
       disabled: !p.canSaveSearch,
-      title: '把当前的文件夹 + 搜索词 + 筛选存成一个虚拟文件夹',
+      title: t('把当前的文件夹 + 搜索词 + 筛选存成一个虚拟文件夹'),
       run: p.onSaveSearch
     },
     { sep: true },
     {
-      label: p.undoLabel ? `撤销：${p.undoLabel}` : t('撤销'),
+      label: p.undoLabel ? t('撤销：{label}', { label: p.undoLabel }) : t('撤销'),
       disabled: !p.undoLabel,
-      title: '撤销上一次批量操作  (Ctrl+Z)',
+      title: t('撤销上一次批量操作  (Ctrl+Z)'),
       run: () => p.onUndo()
     },
     { sep: true },
     {
       label: t('缩小界面字号'),
-      title: `当前 ${p.fontSize}px；与 A− / Ctrl+− 相同`,
+      title: t('当前 {size}px；与 A− / Ctrl+− 相同', { size: p.fontSize }),
       run: () => p.onFont(-1)
     },
     {
       label: t('放大界面字号'),
-      title: `当前 ${p.fontSize}px；与 A+ / Ctrl+= 相同`,
+      title: t('当前 {size}px；与 A+ / Ctrl+= 相同', { size: p.fontSize }),
       run: () => p.onFont(1)
     },
     {
       label: p.theme === 'dark' ? t('切到浅色主题') : t('切到深色主题'),
-      title: '与工具栏 ☾ / ☀ 相同，原生滚动条和窗口控制按钮也跟着变',
+      title: t('与工具栏 ☾ / ☀ 相同，原生滚动条和窗口控制按钮也跟着变'),
       run: () => p.onTheme()
     },
     {
       label: t('跟随系统主题'),
-      title: '深浅色与强调色都跟着系统设置变化',
+      title: t('深浅色与强调色都跟着系统设置变化'),
       run: () => p.onThemeSystem()
     },
     {
-      label: `${p.filtered.length} / ${p.docs.length} 篇`,
+      label: t('{filtered} / {total} 篇', {
+        filtered: p.filtered.length,
+        total: p.docs.length
+      }),
       disabled: true,
-      title: '当前筛选结果 / 库内总数',
+      title: t('当前筛选结果 / 库内总数'),
       run: () => {}
     }
   ]
@@ -223,7 +226,7 @@ export default function Toolbar(p: Props) {
   const imports: MenuItem[] = [
     {
       label: t('导入文件…'),
-      title: '导入 BibTeX / RIS / EndNote XML / PDF',
+      title: t('导入 BibTeX / RIS / EndNote XML / PDF'),
       run: async () => {
         const files = await window.api.openRefFiles()
         const { pdfs, bibliographies } = splitPickedImportFiles(files)
@@ -239,7 +242,7 @@ export default function Toolbar(p: Props) {
     },
     {
       label: t('按标识符添加…'),
-      title: '按 DOI / arXiv id / 标题添加条目，不需要 PDF',
+      title: t('按 DOI / arXiv id / 标题添加条目，不需要 PDF'),
       run: () => p.onView({ kind: 'add' })
     }
   ]
@@ -252,26 +255,31 @@ export default function Toolbar(p: Props) {
   const setup: MenuItem[] = [
     {
       label: t('设置…'),
-      title: '主题、字号、PDF 目录、命名模板、全文索引',
+      title: t('主题、字号、PDF 目录、命名模板、全文索引'),
       run: () => p.onSettings()
     },
     {
       label: t('导入 token…'),
-      title: '选择 get-token 生成的 token.json',
+      title: t('选择 get-token 生成的 token.json'),
       run: () => {
         void window.api.importToken().then((r) => {
           if (r?.ok) return p.onSync(false)
-          if (r) p.onErr('导入 token 失败：' + (r.error ?? '未选择文件'))
+          if (r) p.onErr(t('导入 token 失败：') + (r.error ?? t('未选择文件')))
         })
       }
     },
     { sep: true },
     {
-      label: p.upd?.phase === 'available' ? `更新到 ${p.upd.version}` : t('检查更新'),
+      label:
+        p.upd?.phase === 'available'
+          ? t('更新到 {version}', { version: p.upd.version ?? '' })
+          : t('检查更新'),
       disabled: !!p.upd && ['checking', 'downloading', 'downloaded'].includes(p.upd.phase),
       title: p.upd?.current
-        ? `当前 ${p.upd.current}。从 GitHub Releases 拉取最新版本并自动安装重启`
-        : '从 GitHub Releases 拉取最新版本并自动安装重启',
+        ? t('当前 {version}。从 GitHub Releases 拉取最新版本并自动安装重启', {
+            version: p.upd.current
+          })
+        : t('从 GitHub Releases 拉取最新版本并自动安装重启'),
       run: () => {
         void window.api.checkUpdate().then((r) => {
           if (r?.unsupported || r?.error || !r?.available) return
@@ -284,7 +292,7 @@ export default function Toolbar(p: Props) {
       // the others do, and a menu item that opens a browser without saying so
       // is a surprise rather than a convenience
       label: t('项目主页 ↗'),
-      title: '在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志',
+      title: t('在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志'),
       run: () => void window.api.openExternal(PROJECT_URL)
     }
   ]
@@ -304,8 +312,8 @@ export default function Toolbar(p: Props) {
         disabled={p.view.kind !== 'reader' && !p.canRead}
         title={
           p.view.kind === 'reader'
-            ? '回到列表（Esc 也可以）'
-            : '把这篇 PDF 放到整个窗口里读（Esc 回到列表）'
+            ? t('回到列表（Esc 也可以）')
+            : t('把这篇 PDF 放到整个窗口里读（Esc 回到列表）')
         }
       >
         {t('阅读')}
@@ -315,7 +323,7 @@ export default function Toolbar(p: Props) {
       </button>
       <MenuButton
         label={t('导出')}
-        title="把当前筛选结果写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown"
+        title={t('把当前筛选结果写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown')}
         disabled={!p.filtered.length}
         items={[
           { label: 'BibTeX', run: p.onExportBib },
@@ -329,16 +337,16 @@ export default function Toolbar(p: Props) {
             // has to exist, and has to be visible even when there is nothing
             // to carry
             title: p.canExportNotes
-              ? '笔记只存在本机（Mendeley 没有 /notes 接口），这是把它们带走的方式'
-              : '当前这些文献没有写笔记',
+              ? t('笔记只存在本机（Mendeley 没有 /notes 接口），这是把它们带走的方式')
+              : t('当前这些文献没有写笔记'),
             run: p.onExportNotes
           },
           {
             label: t('标注（Markdown）'),
             disabled: !p.canExportAnnotations,
             title: p.canExportAnnotations
-              ? '高亮与批注按篇分组导出，带页码和被划的那句话'
-              : '当前这些文献没有任何标注',
+              ? t('高亮与批注按篇分组导出，带页码和被划的那句话')
+              : t('当前这些文献没有任何标注'),
             run: p.onExportAnnotations
           },
           { sep: true },
@@ -351,10 +359,8 @@ export default function Toolbar(p: Props) {
             label:
               p.target.length === p.docs.length
                 ? t('带走整个库…')
-                : `带走这 ${p.target.length} 篇…`,
-            title:
-              '书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，' +
-              '附一份说明哪个文件是什么、哪两样别处 import 不了',
+                : t('带走这 {n} 篇…', { n: p.target.length }),
+            title: t('书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处 import 不了'),
             run: p.onLeave
           }
         ]}
@@ -363,7 +369,7 @@ export default function Toolbar(p: Props) {
         <button
           onClick={() => p.onCopyCitation()}
           disabled={!p.target.length}
-          title="把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)"
+          title={t('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
         >
           {t('复制引文')}
         </button>
@@ -374,7 +380,7 @@ export default function Toolbar(p: Props) {
             if (!isCiteStyle(s)) return
             p.onCiteStyle(s)
           }}
-          title="引文样式"
+          title={t('引文样式')}
         >
           {CITE_STYLES.map((c) => (
             <option key={c.key} value={c.key} title={c.sample}>
@@ -386,21 +392,25 @@ export default function Toolbar(p: Props) {
 
       <MenuButton
         label={t('导入')}
-        title="把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）"
+        title={t('把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）')}
         items={imports}
       />
       <MenuButton
         label={t('设置')}
-        title="主题、字号、PDF 目录、命名模板、全文索引；导入 token、检查更新与项目主页也在这里"
+        title={t('主题、字号、PDF 目录、命名模板、全文索引；导入 token、检查更新与项目主页也在这里')}
         items={setup}
       />
-      <MenuButton label={t('更多')} title="查重、全部标注、回收站、保存搜索、撤销与字号主题" items={more} />
+      <MenuButton
+        label={t('更多')}
+        title={t('查重、全部标注、回收站、保存搜索、撤销与字号主题')}
+        items={more}
+      />
       <div style={{ position: 'relative', display: 'inline-flex' }}>
         <button
           ref={filterBtn}
           className={p.filters.length ? 'primary' : ''}
           onClick={() => p.onShowFilters(!p.showFilters)}
-          title="按星标 / 未读 / 有没有 PDF / 归没归文件夹来收窄列表"
+          title={t('按星标 / 未读 / 有没有 PDF / 归没归文件夹来收窄列表')}
         >
           {t('筛选')}{p.filters.length ? `（${p.filters.length}）` : ''}
         </button>
@@ -420,7 +430,7 @@ export default function Toolbar(p: Props) {
           ref={sortBtn}
           className={p.showSort ? 'primary' : ''}
           onClick={() => p.onShowSort(!p.showSort)}
-          title="按哪个字段排，以及从哪一头开始读"
+          title={t('按哪个字段排，以及从哪一头开始读')}
         >
           {t('排序')}
         </button>
@@ -438,7 +448,7 @@ export default function Toolbar(p: Props) {
           ref={colsBtn}
           className={p.showCols ? 'primary' : ''}
           onClick={() => p.onShowCols(!p.showCols)}
-          title="选择要显示哪些列、按什么顺序，并可以存成视图"
+          title={t('选择要显示哪些列、按什么顺序，并可以存成视图')}
         >
           {t('列')}
         </button>
@@ -462,8 +472,8 @@ export default function Toolbar(p: Props) {
           className="scope-select"
           value={p.scope}
           onChange={(e) => p.onScope(e.target.value as SearchScope)}
-          title="选择这次搜索只查哪个范围"
-          aria-label="搜索范围"
+          title={t('选择这次搜索只查哪个范围')}
+          aria-label={t('搜索范围')}
         >
           {SEARCH_SCOPES.map((s) => (
             <option key={s} value={s}>
@@ -476,10 +486,10 @@ export default function Toolbar(p: Props) {
           ref={p.searchRef}
           placeholder={
             p.view.kind === 'fulltext'
-              ? '搜索 PDF 正文（默认读完整篇）  (Ctrl+F)'
-              : '搜索标题 / 作者 / 期刊 / 摘要 / 标签 / 笔记  (Ctrl+F)'
+              ? t('搜索 PDF 正文（默认读完整篇）  (Ctrl+F)')
+              : t('搜索标题 / 作者 / 期刊 / 摘要 / 标签 / 笔记  (Ctrl+F)')
           }
-          title="标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记"
+          title={t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记')}
           value={p.view.kind === 'fulltext' ? p.ftQuery : p.query}
           onChange={(e) => (p.view.kind === 'fulltext' ? p.onFtQuery : p.onQuery)(e.target.value)}
           // room for the ×, so a long term does not run underneath it
@@ -488,8 +498,12 @@ export default function Toolbar(p: Props) {
         {showClear && (
           <button
             className="search-clear"
-            title={p.view.kind === 'fulltext' ? '退出全文搜索，回到书目字段' : '清空搜索'}
-            aria-label="清空搜索"
+            title={
+              p.view.kind === 'fulltext'
+                ? t('退出全文搜索，回到书目字段')
+                : t('清空搜索')
+            }
+            aria-label={t('清空搜索')}
             onClick={p.onClearSearch}
           >
             ×
@@ -515,7 +529,7 @@ export default function Toolbar(p: Props) {
             if (s) p.onFtStatus(s)
           }
         }}
-        title="按 PDF 正文搜索，而不是只搜书目字段"
+        title={t('按 PDF 正文搜索，而不是只搜书目字段')}
       >
         {t('全文')}
       </button>

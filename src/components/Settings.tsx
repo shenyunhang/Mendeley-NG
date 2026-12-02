@@ -123,6 +123,10 @@ export default function Settings({
     onFtPages(applied)
   }
 
+  // updateLine returns a key + vars now; render it through the translator so
+  // the about panel and the status bar agree in both languages.
+  const update = updateLine(upd, version)
+
   return (
     <div className="modal-veil" onMouseDown={onClose}>
       <div
@@ -154,7 +158,7 @@ export default function Settings({
           <button
             className={theme === 'system' ? 'primary' : ''}
             onClick={() => onTheme('system')}
-            title="深浅色与强调色都跟着系统设置变化"
+            title={t('深浅色与强调色都跟着系统设置变化')}
           >
             {t('跟随系统')}
           </button>
@@ -302,9 +306,9 @@ export default function Settings({
                 the fixed one or the one they reported, and that is a question
                 about two versions, not one. */}
             <div className="about-upd">
-              {updateLine(upd, version) ? (
+              {update ? (
                 <span className={upd?.phase === 'error' ? 'upd-line err' : 'upd-line'}>
-                  {t(updateLine(upd, version) ?? '')}
+                  {t(update.key, update.vars)}
                 </span>
               ) : (
                 <span className="upd-line">{t('当前 {version}', { version })}</span>

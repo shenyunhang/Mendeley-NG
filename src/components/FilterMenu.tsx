@@ -50,14 +50,14 @@ export default function FilterMenu({
       <div className="col-picker-head">
         <b>{t('筛选')}</b>
         <span style={{ flex: 1 }} />
-        <button className="mini" title="关闭" aria-label="关闭" onClick={onClose}>
+        <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
           ✕
         </button>
       </div>
       <div className="col-list">
         {ITEMS.map((it) => (
           <div className="col-row" key={it.key}>
-            <label title={it.title}>
+            <label title={t(it.title)}>
               <input
                 type="checkbox"
                 checked={on.includes(it.key)}

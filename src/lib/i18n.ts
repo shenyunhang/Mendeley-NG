@@ -255,6 +255,218 @@ const EN: Record<string, string> = {
   '无标题': 'Untitled',
   '未设置 PDF 目录': 'No PDF folder set',
   '关掉这条提示': 'Dismiss this message',
+  // ---- updater status lines: updateLine now returns a key + vars ----
+  '检查更新…（当前 {current}）': 'Checking for updates… (current {current})',
+  '检查更新…': 'Checking for updates…',
+  '新版本 {version}（当前 {current}），在「更多」或设置里下载':
+    'Version {version} available (current {current}); download it from More or Settings',
+  '发现新版本 {version}，在「更多」或设置里下载':
+    'Version {version} found; download it from More or Settings',
+  '已是最新版本（当前 {current}）': 'Already up to date (current {current})',
+  '已是最新版本': 'Already up to date',
+  '下载 {version} {percent}%': 'Downloading {version} {percent}%',
+  '{version} 已就绪（当前 {current}），重启安装':
+    '{version} is ready (current {current}); restart to install',
+  '{version} 已就绪，重启安装': '{version} is ready; restart to install',
+  '安装并重启…': 'Installing and restarting…',
+  '更新失败：{message}': 'Update failed: {message}',
+  '当前环境不支持更新': 'Updates are not supported in this environment',
+  // ---- shared tooltips, placeholders and short labels ----
+  '深浅色与强调色都跟着系统设置变化': 'Light/dark theme and accent colour follow the system',
+  '库内': 'In library',
+  '按 DOI / arXiv id / 标题找重复条目': 'Find duplicates by DOI / arXiv id / title',
+  '列出全部标注，跨所有文献，点一条直接翻到那一页':
+    'List every annotation across all papers; click one to jump to its page',
+  '浏览回收站并恢复': 'Browse the trash and restore papers',
+  '把当前的文件夹 + 搜索词 + 筛选存成一个虚拟文件夹':
+    'Save the current folder + search + filters as a virtual folder',
+  '撤销上一次批量操作  (Ctrl+Z)': 'Undo the last batch operation  (Ctrl+Z)',
+  '当前 {size}px；与 A− / Ctrl+− 相同': 'Current {size}px; same as A− / Ctrl+−',
+  '当前 {size}px；与 A+ / Ctrl+= 相同': 'Current {size}px; same as A+ / Ctrl+=',
+  '与工具栏 ☾ / ☀ 相同，原生滚动条和窗口控制按钮也跟着变':
+    'Same as the ☾ / ☀ button; native scrollbars and window controls follow too',
+  '当前筛选结果 / 库内总数': 'Filtered results / total papers',
+  '导入 BibTeX / RIS / EndNote XML / PDF': 'Import BibTeX / RIS / EndNote XML / PDF',
+  '按 DOI / arXiv id / 标题添加条目，不需要 PDF':
+    'Add an entry by DOI / arXiv id / title, no PDF needed',
+  '主题、字号、PDF 目录、命名模板、全文索引':
+    'Theme, font size, PDF folder, name template, full-text index',
+  '选择 get-token 生成的 token.json': 'Choose the token.json produced by get-token',
+  '导入 token 失败：': 'Failed to import token: ',
+  '未选择文件': 'No file chosen',
+  '当前 {version}。从 GitHub Releases 拉取最新版本并自动安装重启':
+    'Current {version}. Fetch the latest build from GitHub Releases, install and restart',
+  '从 GitHub Releases 拉取最新版本并自动安装重启':
+    'Fetch the latest build from GitHub Releases, install and restart',
+  '在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志':
+    'Open the GitHub repo in the default browser: docs, source, changelog',
+  '回到列表（Esc 也可以）': 'Back to the list (Esc works too)',
+  '把这篇 PDF 放到整个窗口里读（Esc 回到列表）':
+    'Read this PDF in the whole window (Esc returns to the list)',
+  '把当前筛选结果写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown':
+    'Write the filtered results as BibTeX / RIS / EndNote XML, or export the notes and annotations written here as Markdown',
+  '笔记只存在本机（Mendeley 没有 /notes 接口），这是把它们带走的方式':
+    'Notes live only on this machine (Mendeley has no /notes API); this is how to take them with you',
+  '当前这些文献没有写笔记': 'None of these papers have notes',
+  '高亮与批注按篇分组导出，带页码和被划的那句话':
+    'Highlights and comments exported grouped by paper, with the page number and the marked sentence',
+  '当前这些文献没有任何标注': 'None of these papers have annotations',
+  '书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处 import 不了':
+    'Bibliography (BibTeX + RIS + EndNote XML), notes, annotations and PDFs written to one folder in one go, with a readme saying what each file is and which two cannot be imported elsewhere',
+  '把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)':
+    'Copy the formatted citation of the selected papers to the clipboard  (Ctrl+Shift+C)',
+  '把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）':
+    'Bring entries into the library: read a bibliography file, or add by DOI / arXiv id / title (no PDF needed)',
+  '主题、字号、PDF 目录、命名模板、全文索引；导入 token、检查更新与项目主页也在这里':
+    'Theme, font size, PDF folder, name template and full-text index; importing a token, checking for updates and the project page live here too',
+  '查重、全部标注、回收站、保存搜索、撤销与字号主题':
+    'Find duplicates, all annotations, trash, save search, undo, font size and theme',
+  '按星标 / 未读 / 有没有 PDF / 归没归文件夹来收窄列表':
+    'Narrow the list by starred / unread / having a PDF / being in a folder',
+  '按哪个字段排，以及从哪一头开始读': 'Which field to sort by, and which end to start from',
+  '选择要显示哪些列、按什么顺序，并可以存成视图':
+    'Choose which columns to show and in what order, and save the layout as a view',
+  '选择这次搜索只查哪个范围': 'Choose which field this search is limited to',
+  '搜索 PDF 正文（默认读完整篇）  (Ctrl+F)': 'Search PDF text (whole document by default)  (Ctrl+F)',
+  '搜索标题 / 作者 / 期刊 / 摘要 / 标签 / 笔记  (Ctrl+F)':
+    'Search title / authors / journal / abstract / tags / notes  (Ctrl+F)',
+  '标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记':
+    'Title, authors, journal, citation key, DOI, abstract, type, keywords, tags, and the local notes written on this paper',
+  '退出全文搜索，回到书目字段': 'Leave full-text search and return to the bibliographic fields',
+  '按 PDF 正文搜索，而不是只搜书目字段': 'Search the PDF text rather than only the bibliographic fields',
+  // ---- sort menu ----
+  '{dir}　·　点一下反过来': '{dir}　·　click to reverse',
+  '旧的在前': 'Oldest first',
+  '新的在前': 'Newest first',
+  '没星的在前': 'Unstarred first',
+  '有星的在前': 'Starred first',
+  '最早添加的在前': 'Oldest added first',
+  '最近添加的在前': 'Newest added first',
+  // ---- column picker / filter menu ----
+  '回到默认那几列': 'Back to the default columns',
+  '只看打了星的': 'Only starred papers',
+  '只看还没标为已读的': 'Only papers not marked as read',
+  '本地没有 PDF 的，无论云端有没有': 'No local PDF, whether or not the cloud has one',
+  'Mendeley 上有附件，本地还没下载': 'Mendeley has an attachment, not downloaded to this disk',
+  '不属于任何文件夹的': 'Papers not in any folder',
+  // ---- dialog titles and bodies handed in by App ----
+  '给这个搜索起个名字': 'Name this search',
+  '给这个视图起个名字': 'Name this view',
+  '新文件夹名称': 'New folder name',
+  'PDF 文件名模板（可用 {title} {year} {authors} {journal} {key} {type} {doi}）':
+    'PDF file name template (available: {title} {year} {authors} {journal} {key} {type} {doi})',
+  '把这条文献移入回收站？': 'Move this paper to the trash?',
+  '删除这条标注？': 'Delete this annotation?',
+  '清空全文索引并从头重建？': 'Clear the full-text index and rebuild from scratch?',
+  '删除全文索引？': 'Delete the full-text index?',
+  '此操作不可恢复，云端那条记录也会一并删掉。': 'This cannot be undone; the cloud copy is deleted too.',
+  '会逐条彻底删除，云端记录一并删掉，不能恢复；当前筛选不影响清空范围。':
+    'Every item is deleted permanently along with its cloud record and cannot be restored; the current filter does not limit what is emptied.',
+  '保存的搜索没有回收站，删掉就没了。': 'Saved searches have no trash; deleting one is final.',
+  '视图只是一套列的排布，删掉不影响文献本身。':
+    'A view is only a column layout; deleting it does not touch the papers.',
+  '其中的文献不会被删除，只是不再属于这个文件夹。':
+    'The papers in it are not deleted; they just leave this folder.',
+  '会重新读取全部本地 PDF，几千篇要几分钟。中途可以停，已经读进去的会留着。':
+    'All local PDFs are read again; a few thousand take several minutes. You can stop midway and what was read is kept.',
+  '搜索正文前需要重建一次。文献本身不受影响。':
+    'The index must be rebuilt before searching full text. The papers themselves are unaffected.',
+  '删除文件夹': 'Delete folder',
+  '删除标注': 'Delete annotation',
+  '改名': 'Rename',
+  '合并': 'Merge',
+  '删除索引': 'Delete index',
+  // ---- notes view ----
+  '{n} 条 · {m} 篇': '{n} annotations · {m} papers',
+  '在标注里筛选（笔记内容、篇名）': 'Filter annotations (note text, paper title)',
+  '只看写了笔记的': 'Only ones with notes',
+  '把当前筛选出来的标注文本复制到剪贴板': 'Copy the filtered annotation text to the clipboard',
+  '(已不在库中)': '(no longer in the library)',
+  '打开 {title} 第 {page} 页': 'Open {title} at page {page}',
+  '这篇已不在库中': 'This paper is no longer in the library',
+  '复制这条标注的文本': 'Copy the text of this annotation',
+  '删除这条标注': 'Delete this annotation',
+  '笔记': 'Note',
+  '高亮': 'Highlight',
+  // ---- search results, references and full-text panels ----
+  '没有完全匹配的结果，这是按词形相近找到的':
+    'No exact match; this was found by similar word forms',
+  '已索引 {indexed} / {total} 篇': '{indexed} / {total} papers indexed',
+  '读取每篇本地 PDF 末尾的参考文献段；已索引且文件未变的会跳过':
+    'Read the references section at the end of each local PDF; files already indexed and unchanged are skipped',
+  '正在读取参考文献 {done} / {total}（{pct}%）': 'Reading references {done} / {total} ({pct}%)',
+  '只读取每篇 PDF 末尾的参考文献段': 'Only the references section at the end of each PDF is read',
+  '建索引时出错了。': 'Something went wrong while building the index.',
+  '库里还没有带本地 PDF 的文献。参考文献是从 PDF 末尾现读的，先同步或下载 PDF。':
+    'No papers in the library have a local PDF yet. References are read from the end of a PDF, so sync or download the PDFs first.',
+  '还没有参考文献索引。': 'No references index yet.',
+  '建索引会读一遍每篇本地 PDF 的末尾几页，找「References / 参考文献」那一段。':
+    'Building the index reads the last few pages of each local PDF looking for the "References" section.',
+  '参考文献索引是单独建的，从每篇 PDF 末尾现读，和正文索引互不影响。':
+    'The references index is built separately, read live from the end of each PDF, and does not affect the full-text index.',
+  '建索引（{n} 篇）': 'Build index ({n} papers)',
+  '正在建立索引，稍后就能搜「{query}」…': 'Building the index; you will be able to search for "{query}" shortly…',
+  '参考文献里没找到「{query}」。': 'No references mention "{query}".',
+  '只搜每篇 PDF 末尾识别出的参考文献段；找不到该段的文献不在这次范围内。':
+    'Only the references section recognised at the end of each PDF is searched; papers without such a section are out of scope.',
+  '打开这一页': 'Open this page',
+  '还有 {n} 处…': '{n} more…',
+  '{n} 篇没能进索引，搜不到的词可能就在其中：':
+    '{n} papers could not be indexed; the word you cannot find may be among them:',
+  '等 {n} 篇': 'and {n} more papers',
+  '把还没索引的本地 PDF 补进索引': 'Add local PDFs that are not indexed yet',
+  '清空并从头重建（已删文献留下的空洞只有重建能回收）':
+    'Clear and rebuild from scratch (only a rebuild reclaims the holes left by deleted papers)',
+  '正在读取 PDF 正文 {done} / {total}（{pct}%）': 'Reading PDF text {done} / {total} ({pct}%)',
+  '停下。已经读进去的会留着，下次接着读': 'Stop. What has been read is kept and resumes next time',
+  '库里还没有带本地 PDF 的文献。设好 PDF 目录、把文件同步或下载下来之后，正文才有东西可读。':
+    'No papers in the library have a local PDF yet. Once the PDF folder is set and the files are synced or downloaded, there is text to read.',
+  'pdf.js 起不来，不是这些 PDF 的问题。': 'pdf.js cannot start; the PDFs are not the problem.',
+  '读的时候 pdf.js 报的是：': 'pdf.js reported: ',
+  '读完了，但一篇正文都没读出来。': 'The run finished but not a single page of text was read.',
+  '重建索引': 'Rebuild index',
+  '索引要重建一次。': 'The index needs to be rebuilt once.',
+  '还没有索引。': 'No index yet.',
+  '继续索引': 'Continue indexing',
+  '正在查找「{query}」…': 'Searching for "{query}"…',
+  '正文里没找到「{query}」。': 'No PDF text mentions "{query}".',
+  '打开设置': 'Open settings',
+  // ---- add-by-id, batch edit, doc table ----
+  '每行一个：DOI、doi.org 链接、arXiv id 或标题': 'One per line: DOI, doi.org link, arXiv id or title',
+  'DOI 先查 Mendeley 自己的目录，再退到 Crossref':
+    'DOIs are looked up in Mendeley first, then Crossref',
+  '已添加 {n} 条': 'Added {n} papers',
+  '已添加 {n} 条，失败 {m} 条': 'Added {n} papers, {m} failed',
+  '追加标签': 'Add tag',
+  '移除标签': 'Remove tag',
+  '改类型': 'Change type',
+  '设星标': 'Set star',
+  '设已读': 'Set read',
+  '要加的标签，例如 to-read': 'Tag to add, e.g. to-read',
+  '要删掉的标签': 'Tag to remove',
+  '追加到每条原有的标签之后，不会覆盖': 'Appended after each paper’s existing tags, without overwriting',
+  '只删这一个标签，其余保留': 'Removes only this tag; the rest are kept',
+  '整条覆盖，不保留原类型': 'Overwrites the type; the old one is not kept',
+  '覆盖，不取反': 'Overwrites rather than toggling',
+  '加星': 'Star',
+  '取消星': 'Unstar',
+  '应用到 {n} 条': 'Apply to {n} papers',
+  '期刊论文': 'Journal article',
+  '会议论文': 'Conference paper',
+  '书': 'Book',
+  '章节': 'Book section',
+  '学位论文': 'Thesis',
+  '报告': 'Report',
+  '工作论文': 'Working paper',
+  '网页': 'Web page',
+  '专利': 'Patent',
+  '杂志文章': 'Magazine article',
+  '报纸文章': 'Newspaper article',
+  '程序': 'Computer program',
+  '其他': 'Other',
+  '按{label}排序　·　': 'Sort by {label}　·　',
+  '左右拖动可以把「{label}」挪到别的位置': 'Drag left or right to move 「{label}」 elsewhere',
+  '拖动改变「{label}」的宽度，双击复位': 'Drag to resize 「{label}」, double-click to reset',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

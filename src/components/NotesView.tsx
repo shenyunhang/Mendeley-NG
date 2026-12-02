@@ -93,7 +93,7 @@ export default function NotesView({
         <span>{tr('全部标注')}</span>
         <span className="grow" />
         <span style={{ color: 'var(--fg-dim)' }}>
-          {rows.length} 条 · {groups.length} 篇
+          {tr('{n} 条 · {m} 篇', { n: rows.length, m: groups.length })}
         </span>
         <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={onClose}>
           {tr('返回库')}
@@ -102,7 +102,7 @@ export default function NotesView({
       <div className="notes-bar">
         <input
           style={{ flex: 1 }}
-          placeholder="在标注里筛选（笔记内容、篇名）"
+          placeholder={tr('在标注里筛选（笔记内容、篇名）')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -112,10 +112,10 @@ export default function NotesView({
             checked={onlyNotes}
             onChange={(e) => setOnlyNotes(e.target.checked)}
           />
-          只看写了笔记的
+          {tr('只看写了笔记的')}
         </label>
         <button
-          title="把当前筛选出来的标注文本复制到剪贴板"
+          title={tr('把当前筛选出来的标注文本复制到剪贴板')}
           disabled={!rows.length}
           onClick={() =>
             void window.api.copyText(
@@ -134,27 +134,42 @@ export default function NotesView({
         ) : (
           groups.map((g, i) => (
             <div key={g.doc?.id ?? i} className="notes-group">
-              <div className="notes-doc" title={g.doc?.title ?? '(已不在库中)'}>
+              <div className="notes-doc" title={g.doc?.title ?? tr('(已不在库中)')}>
                 <span className="notes-count">{g.rows.length}</span>
-                {g.doc?.title ?? '(已不在库中)'}
+                {g.doc?.title ?? tr('(已不在库中)')}
               </div>
               {g.rows.map(({ a, doc, page }) => (
                 <div
                   key={a.id}
                   data-id={doc?.id ?? ''}
                   className="notes-row"
-                  title={doc ? `打开 ${doc.title} 第 ${page} 页` : '这篇已不在库中'}
+                  role="button"
+                  tabIndex={0}
+                  title={
+                    doc
+                      ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
+                      : tr('这篇已不在库中')
+                  }
                   onClick={() => doc && onOpen(doc, page)}
+                  onKeyDown={(e) => {
+                    // The copy/delete buttons inside own their own keys; only
+                    // answer Enter/Space when the row itself holds focus.
+                    if (e.target !== e.currentTarget) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      if (doc) onOpen(doc, page)
+                    }
+                  }}
                 >
                   <span className="ann-dot" style={{ background: a.color }} />
                   <span className="pg">p{page}</span>
-                  <span className="notes-text" title={label(a)}>
-                    {label(a)}
+                  <span className="notes-text" title={tr(label(a))}>
+                    {tr(label(a))}
                   </span>
                   <span className="grow" />
                   <button
                     className="notes-act"
-                    title="复制这条标注的文本"
+                    title={tr('复制这条标注的文本')}
                     onClick={(e) => {
                       e.stopPropagation()
                       onCopy(a, doc)
@@ -164,7 +179,7 @@ export default function NotesView({
                   </button>
                   <button
                     className="notes-act danger"
-                    title="删除这条标注"
+                    title={tr('删除这条标注')}
                     onClick={(e) => {
                       e.stopPropagation()
                       onDelete(a.id)

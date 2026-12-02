@@ -111,7 +111,9 @@ export default function FullTextView({
    */
   const skipNote = status?.skipped.length ? (
     <div className="ft-skipped">
-      <span>{status.skipped.length} 篇没能进索引，搜不到的词可能就在其中：</span>
+      <span>
+        {t('{n} 篇没能进索引，搜不到的词可能就在其中：', { n: status.skipped.length })}
+      </span>
       {status.skipped.slice(0, 6).map((s) => (
         <span key={s.name} className="ft-skip" title={`${s.name} · ${s.why}`}>
           {s.name} · {s.why}
@@ -122,7 +124,7 @@ export default function FullTextView({
           className="ft-skip"
           title={status.skipped.map((s) => s.name).join('、')}
         >
-          等 {status.skipped.length} 篇
+          {t('等 {n} 篇', { n: status.skipped.length })}
         </span>
       ) : null}
     </div>
@@ -141,15 +143,15 @@ export default function FullTextView({
         <button
           style={{ padding: '2px 6px', fontSize: '0.733rem' }}
           disabled={building}
-          title="把还没索引的本地 PDF 补进索引"
+          title={t('把还没索引的本地 PDF 补进索引')}
           onClick={() => onBuild(false)}
         >
-          {building ? `索引中 ${pct}%` : t('建索引')}
+          {building ? t('索引中 {pct}%', { pct }) : t('建索引')}
         </button>
         <button
           style={{ padding: '2px 6px', fontSize: '0.733rem' }}
           disabled={building}
-          title="清空并从头重建（已删文献留下的空洞只有重建能回收）"
+          title={t('清空并从头重建（已删文献留下的空洞只有重建能回收）')}
           onClick={() => onBuild(true)}
         >
           {t('重建')}
@@ -157,7 +159,7 @@ export default function FullTextView({
         <button
           style={{ padding: '2px 6px', fontSize: '0.733rem' }}
           disabled={building}
-          title="删除索引"
+          title={t('删除索引')}
           onClick={() => onClear()}
         >
           {t('清空')}
@@ -170,7 +172,11 @@ export default function FullTextView({
       {building && (
         <div className="batch-bar">
           <span>
-            正在读取 PDF 正文 {status?.done ?? 0} / {status?.total ?? 0}（{pct}%）
+            {t('正在读取 PDF 正文 {done} / {total}（{pct}%）', {
+              done: status?.done ?? 0,
+              total: status?.total ?? 0,
+              pct
+            })}
           </span>
           {/* which file is the only honest answer to "is it stuck?": a bar
               that has not moved for a minute looks exactly like a hang */}
@@ -181,7 +187,7 @@ export default function FullTextView({
           <button
             className="danger"
             style={{ padding: '2px 6px', fontSize: '0.733rem' }}
-            title="停下。已经读进去的会留着，下次接着读"
+            title={t('停下。已经读进去的会留着，下次接着读')}
             onClick={onCancel}
           >
             {t('停止')}
@@ -220,9 +226,9 @@ export default function FullTextView({
               fails the same way, so the only honest thing to show is what the
               reader said and that it is not the papers' fault — anything else
               sends somebody off to "fix" files that were never broken. */}
-          <p>pdf.js 起不来，不是这些 PDF 的问题。</p>
+          <p>{t('pdf.js 起不来，不是这些 PDF 的问题。')}</p>
           <p className="sub">
-            读的时候 pdf.js 报的是：<code className="ft-err">{status.reader}</code>
+            {t('读的时候 pdf.js 报的是：')}<code className="ft-err">{status.reader}</code>
           </p>
           <p className="sub">
             最常见的成因是包里少了 pdf.js 的 worker 线程文件——那样<strong>每一篇</strong>
@@ -232,7 +238,7 @@ export default function FullTextView({
         </div>
       ) : !building && status && !status.indexed && status.done > 0 && status.skipped.length ? (
         <div className="empty">
-          <p>读完了，但一篇正文都没读出来。</p>
+          <p>{t('读完了，但一篇正文都没读出来。')}</p>
           <p className="sub">
             下面是最前面几篇失败的原因。如果条条都是「文件不在原处」，
             是 PDF 目录变了、或者文件被挪走了——去设置里重新指一次目录再同步；
@@ -241,7 +247,7 @@ export default function FullTextView({
           </p>
           {skipNote}
           <button style={{ marginTop: 10 }} onClick={() => onBuild(true)}>
-            重建索引
+            {t('重建索引')}
           </button>
         </div>
       ) : !status?.indexed && !building ? (
@@ -253,7 +259,7 @@ export default function FullTextView({
               one they could not: told an update ate their build, a reader
               goes looking for a version to roll back instead of a number to
               put back. */}
-          <p>{status?.legacy ? '索引要重建一次。' : '还没有索引。'}</p>
+          <p>{t(status?.legacy ? '索引要重建一次。' : '还没有索引。')}</p>
           <p className="sub">
             {status?.voided === 'budget'
               ? `「每篇索引页数」从「${budgetWords(status.voidedPages ?? FULL_TEXT_ALL_PAGES)}」改成了「${budgetWords(status.pages)}」：`
@@ -272,7 +278,7 @@ export default function FullTextView({
           </p>
           {status?.total ? (
             <button style={{ marginTop: 10 }} onClick={() => onBuild(false)}>
-              建索引（{status.total} 篇）
+              {t('建索引（{n} 篇）', { n: status.total })}
             </button>
           ) : null}
         </div>
@@ -284,7 +290,7 @@ export default function FullTextView({
             还有 {status.total - status.indexed} 篇没有索引，它们不在这次的搜索范围内——
             找不到的词可能就在其中。
           </span>
-          <button onClick={() => onBuild(false)}>继续索引</button>
+          <button onClick={() => onBuild(false)}>{t('继续索引')}</button>
         </div>
       ) : null}
 
@@ -293,7 +299,7 @@ export default function FullTextView({
           {!query.trim() ? (
             <div className="empty">{t('输入要找的词')}</div>
           ) : searching ? (
-            <div className="empty">正在查找「{query}」…</div>
+            <div className="empty">{t('正在查找「{query}」…', { query })}</div>
           ) : !groups.length ? (
             /* An empty answer over an index is not an empty answer over the
                library, and the reader has no way to tell the two apart
@@ -303,7 +309,7 @@ export default function FullTextView({
                not prove, and offers the one press that widens it -- or, when
                every page was read, the one that rebuilds it. */
             <div className="empty">
-              <p>正文里没找到「{query}」。</p>
+              <p>{t('正文里没找到「{query}」。', { query })}</p>
               <p className="sub">
                 {everyPage ? (
                   <>
@@ -324,7 +330,7 @@ export default function FullTextView({
                 style={{ marginTop: 10 }}
                 onClick={everyPage ? () => onBuild(true) : onOpenSettings}
               >
-                {everyPage ? '重建索引' : '打开设置'}
+                {t(everyPage ? '重建索引' : '打开设置')}
               </button>
             </div>
           ) : (
@@ -333,7 +339,16 @@ export default function FullTextView({
                 <div key={id} data-id={id} className="ft-row">
                   <div
                     className="ft-title"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => d && onOpen(d, list[0].page)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        if (d) onOpen(d, list[0].page)
+                      }
+                    }}
                     title={d?.title}
                   >
                     {d?.title || t('(无标题)')}
@@ -342,7 +357,7 @@ export default function FullTextView({
                       {d?.source ? ` · ${d.source}` : ''}
                     </span>
                     {list.some((h) => h.near) ? (
-                      <span className="ft-near" title="没有完全匹配的结果，这是按词形相近找到的">
+                      <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
                         {t('相近')}
                       </span>
                     ) : null}
@@ -351,8 +366,17 @@ export default function FullTextView({
                     <div
                       key={i}
                       className="ft-hit"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => d && onOpen(d, h.page)}
-                      title="打开这一页"
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          if (d) onOpen(d, h.page)
+                        }
+                      }}
+                      title={t('打开这一页')}
                     >
                       <span className="pg">p{h.page}</span>
                       <span className="ft-snip" title={h.snippet}>
@@ -365,7 +389,7 @@ export default function FullTextView({
                     </div>
                   ))}
                   {list.length > 4 && (
-                    <div className="ft-more">还有 {list.length - 4} 处…</div>
+                    <div className="ft-more">{t('还有 {n} 处…', { n: list.length - 4 })}</div>
                   )}
                 </div>
               )

@@ -96,15 +96,20 @@ export default function RefsView({
         <span>{t('参考文献')}</span>
         <span className="grow" />
         <span style={{ fontSize: '0.733rem', color: 'var(--fg-dim)' }}>
-          {status ? `已索引 ${status.indexed} / ${status.total} 篇` : '…'}
+          {status
+            ? t('已索引 {indexed} / {total} 篇', {
+                indexed: status.indexed,
+                total: status.total
+              })
+            : '…'}
         </span>
         <button
           style={{ padding: '2px 6px', fontSize: '0.733rem' }}
           disabled={building}
-          title="读取每篇本地 PDF 末尾的参考文献段；已索引且文件未变的会跳过"
+          title={t('读取每篇本地 PDF 末尾的参考文献段；已索引且文件未变的会跳过')}
           onClick={onBuild}
         >
-          {building ? `索引中 ${pct}%` : t('建索引')}
+          {building ? t('索引中 {pct}%', { pct }) : t('建索引')}
         </button>
         <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={onClose}>
           {t('返回列表')}
@@ -114,34 +119,38 @@ export default function RefsView({
       {building && (
         <div className="batch-bar">
           <span>
-            正在读取参考文献 {progress?.done ?? 0} / {progress?.total ?? 0}（{pct}%）
+            {t('正在读取参考文献 {done} / {total}（{pct}%）', {
+              done: progress?.done ?? 0,
+              total: progress?.total ?? 0,
+              pct
+            })}
           </span>
-          <span className="ft-current">只读取每篇 PDF 末尾的参考文献段</span>
+          <span className="ft-current">{t('只读取每篇 PDF 末尾的参考文献段')}</span>
         </div>
       )}
 
       {error ? (
         <div className="empty">
-          <p>建索引时出错了。</p>
+          <p>{t('建索引时出错了。')}</p>
           <p className="sub">{error}</p>
         </div>
       ) : !building && status && !status.total ? (
         <div className="empty">
           <p>{t('没有可索引的 PDF。')}</p>
           <p className="sub">
-            库里还没有带本地 PDF 的文献。参考文献是从 PDF 末尾现读的，先同步或下载 PDF。
+            {t('库里还没有带本地 PDF 的文献。参考文献是从 PDF 末尾现读的，先同步或下载 PDF。')}
           </p>
         </div>
       ) : !building && !status?.indexed ? (
         <div className="empty">
-          <p>还没有参考文献索引。</p>
+          <p>{t('还没有参考文献索引。')}</p>
           <p className="sub">
-            建索引会读一遍每篇本地 PDF 的末尾几页，找「References / 参考文献」那一段。
-            参考文献索引是单独建的，从每篇 PDF 末尾现读，和正文索引互不影响。
+            {t('建索引会读一遍每篇本地 PDF 的末尾几页，找「References / 参考文献」那一段。')}{' '}
+            {t('参考文献索引是单独建的，从每篇 PDF 末尾现读，和正文索引互不影响。')}
           </p>
           {status?.total ? (
             <button style={{ marginTop: 10 }} onClick={onBuild}>
-              建索引（{status.total} 篇）
+              {t('建索引（{n} 篇）', { n: status.total })}
             </button>
           ) : null}
         </div>
@@ -150,12 +159,12 @@ export default function RefsView({
           {!query.trim() ? (
             <div className="empty">{t('输入要找的词')}</div>
           ) : building ? (
-            <div className="empty">正在建立索引，稍后就能搜「{query}」…</div>
+            <div className="empty">{t('正在建立索引，稍后就能搜「{query}」…', { query })}</div>
           ) : !groups.length ? (
             <div className="empty">
-              <p>参考文献里没找到「{query}」。</p>
+              <p>{t('参考文献里没找到「{query}」。', { query })}</p>
               <p className="sub">
-                只搜每篇 PDF 末尾识别出的参考文献段；找不到该段的文献不在这次范围内。
+                {t('只搜每篇 PDF 末尾识别出的参考文献段；找不到该段的文献不在这次范围内。')}
               </p>
             </div>
           ) : (
@@ -165,7 +174,16 @@ export default function RefsView({
               <div key={id} data-id={id} className="ft-row" {...READ_ON_DOUBLE_CLICK_PROPS}>
                 <div
                   className="ft-title"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => d && onOpen(d, hs[0]!.page)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      if (d) onOpen(d, hs[0]!.page)
+                    }
+                  }}
                   title={d?.title}
                 >
                   {d?.title || t('(无标题)')}
@@ -174,7 +192,7 @@ export default function RefsView({
                     {d?.source ? ` · ${d.source}` : ''}
                   </span>
                   {hs.some((h) => h.near) ? (
-                    <span className="ft-near" title="没有完全匹配的结果，这是按词形相近找到的">
+                    <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
                       {t('相近')}
                     </span>
                   ) : null}
@@ -183,8 +201,17 @@ export default function RefsView({
                   <div
                     key={i}
                     className="ft-hit"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => d && onOpen(d, h.page)}
-                    title="打开这一页"
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        if (d) onOpen(d, h.page)
+                      }
+                    }}
+                    title={t('打开这一页')}
                   >
                     <span className="pg">p{h.page}</span>
                     <span className="ft-snip" title={h.snippet}>
@@ -196,7 +223,9 @@ export default function RefsView({
                     </span>
                   </div>
                 ))}
-                {hs.length > 4 && <div className="ft-more">还有 {hs.length - 4} 处…</div>}
+                {hs.length > 4 && (
+                  <div className="ft-more">{t('还有 {n} 处…', { n: hs.length - 4 })}</div>
+                )}
               </div>
             ))
           )}

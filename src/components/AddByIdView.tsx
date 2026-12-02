@@ -111,7 +111,11 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       }
     }
     setBusy(false)
-    setMsg(`已添加 ${created.length} 条${failed ? `，失败 ${failed} 条` : ''}`)
+    setMsg(
+      failed
+        ? t('已添加 {n} 条，失败 {m} 条', { n: created.length, m: failed })
+        : t('已添加 {n} 条', { n: created.length })
+    )
     onAdded(created)
     setPicked([])
   }
@@ -122,7 +126,9 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
         <span>{t('按标识符添加')}</span>
         <span className="grow" />
         {found.length > 0 && (
-          <span style={{ color: 'var(--fg-dim)' }}>已选 {picked.length} 条</span>
+          <span style={{ color: 'var(--fg-dim)' }}>
+            {t('已选 {n} 条', { n: picked.length })}
+          </span>
         )}
         <button
           className="primary"
@@ -145,14 +151,17 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}
-          placeholder={'每行一个：DOI、doi.org 链接、arXiv id 或标题\n10.1109/CVPR.2016.90\n1602.04938'}
+          placeholder={
+            t('每行一个：DOI、doi.org 链接、arXiv id 或标题') +
+            '\n10.1109/CVPR.2016.90\n1602.04938'
+          }
         />
         <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
           <button className="primary" disabled={busy || !text.trim()} onClick={resolve}>
             {busy ? t('查询中…') : t('查询')}
           </button>
           <span style={{ color: 'var(--fg-dim)', fontSize: '0.733rem' }}>
-            DOI 先查 Mendeley 自己的目录，再退到 Crossref
+            {t('DOI 先查 Mendeley 自己的目录，再退到 Crossref')}
           </span>
         </div>
       </div>
@@ -165,7 +174,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
             <div className="dupe-head">
               <span className="t">{f.query}</span>
               <span className="grow" />
-              <span className="badge">{f.cands.length} 条结果</span>
+              <span className="badge">{t('{n} 条结果', { n: f.cands.length })}</span>
             </div>
             {f.error && <div className="err">{f.error}</div>}
             {!f.cands.length && !f.error && (

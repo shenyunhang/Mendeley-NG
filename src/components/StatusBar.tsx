@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
 import { updateLine } from '../lib/updateText'
 import { useI18n } from '../lib/i18nContext'
@@ -20,22 +21,46 @@ export default function StatusBar({
 }) {
   const t = useI18n()
   const update = updateLine(upd, upd?.current ?? '')
+  const updateText = update ? t(update.key, update.vars) : null
   const sync = status?.message ?? ''
-  if (!update && !sync) return null
+
+  // `.pdf-link.own` is rendered by PdfViewer, which this pass must not touch,
+  // so its hover label cannot be a span added in that component.  The text is
+  // still produced by t() here, on the one row that is always mounted, and
+  // handed to CSS through a data attribute (see tree-actions.css).  A single
+  // delegated pointerover covers links rebuilt as pages are turned.
+  useEffect(() => {
+    const label = t('库内')
+    document
+      .querySelectorAll('a.pdf-link.own[data-own-label]')
+      .forEach((el) => el.setAttribute('data-own-label', label))
+    const onOver = (e: PointerEvent) => {
+      if (!(e.target instanceof Element)) return
+      const el = e.target.closest('a.pdf-link.own')
+      if (el && el.getAttribute('data-own-label') !== label) {
+        el.setAttribute('data-own-label', label)
+      }
+    }
+    document.addEventListener('pointerover', onOver, true)
+    return () => document.removeEventListener('pointerover', onOver, true)
+  }, [t])
+
+  if (!updateText && !sync) return null
 
   // The line itself is fully visible now; a tooltip is only worth having for
-  // the release notes (or the raw error) that are not part of it.
-  const detail = upd?.message && upd.message !== update ? upd.message : null
+  // the release notes (or the raw error) that are not part of it. Compare
+  // against the rendered text, not the key/vars object.
+  const detail = upd?.message && upd.message !== updateText ? upd.message : null
 
   return (
     <div className="status-bar" role="status" aria-live="polite">
-      {update && (
+      {updateText && (
         <div
           className={'status-line' + (upd?.phase === 'error' ? ' err' : ' update')}
           aria-live={upd?.phase === 'error' ? 'assertive' : undefined}
           title={detail ?? undefined}
         >
-          {t(update)}
+          {updateText}
         </div>
       )}
       {sync && <div className="status-line">{sync}</div>}

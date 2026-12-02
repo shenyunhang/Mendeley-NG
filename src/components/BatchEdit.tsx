@@ -114,13 +114,15 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   return (
     <div className="modal-veil" onMouseDown={onClose}>
       <div className="modal batch-edit" role="dialog" aria-modal="true" aria-labelledby="batch-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head" id="batch-dialog-title">批量修改 {count} 条的字段</div>
+        <div className="modal-head" id="batch-dialog-title">
+          {t('批量修改 {n} 条的字段', { n: count })}
+        </div>
         <div className="be-row">
           <span className="be-key">{t('字段')}</span>
           <select value={op} onChange={(e) => { setOp(e.target.value as BatchOp); setVal('') }}>
             {OPS.map((o) => (
               <option key={o.key} value={o.key}>
-                {o.label}
+                {t(o.label)}
               </option>
             ))}
           </select>
@@ -132,7 +134,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
               <option value="">{t('请选择…')}</option>
               {def.options.map((o) => (
                 <option key={o.value} value={o.value}>
-                  {o.label}
+                  {t(o.label)}
                 </option>
               ))}
             </select>
@@ -140,7 +142,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
             <input
               ref={ref}
               value={val}
-              placeholder={def.placeholder}
+              placeholder={def.placeholder ? t(def.placeholder) : undefined}
               onChange={(e) => setVal(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void run()
@@ -148,10 +150,10 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
             />
           )}
         </div>
-        <div className="be-hint">{def.hint}</div>
+        <div className="be-hint">{t(def.hint)}</div>
         <div className="modal-acts">
           <button className="primary" disabled={!ready} onClick={() => void run()}>
-            {busy ? t('应用中…') : `应用到 ${count} 条`}
+            {busy ? t('应用中…') : t('应用到 {n} 条', { n: count })}
           </button>
           <button onClick={onClose}>{t('取消')}</button>
         </div>

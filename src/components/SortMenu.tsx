@@ -44,7 +44,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
       <div className="col-picker-head">
         <b>{t('排序')}</b>
         <span style={{ flex: 1 }} />
-        <button className="mini" title="关闭" aria-label="关闭" onClick={onClose}>
+        <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
           ✕
         </button>
       </div>
@@ -52,12 +52,17 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
         {SORT_KEYS.map((k) => {
           const mine = sort.key === k
           const [up, down] = SORT_DIR_TEXT[k]
+          const dirText = t(sort.dir === 1 ? up : down)
           return (
             <div className="col-row" key={k}>
               <button
                 className="sort-pick"
                 data-sort={k}
-                title={mine ? `${sort.dir === 1 ? up : down}　·　点一下反过来` : `按${SORT_LABEL[k]}排`}
+                title={
+                  mine
+                    ? t('{dir}　·　点一下反过来', { dir: dirText })
+                    : t('按{label}排', { label: t(SORT_LABEL[k]) })
+                }
                 onClick={() => onPick(k)}
               >
                 <span className="sort-arrow">
@@ -65,7 +70,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
                 </span>
                 {t(SORT_LABEL[k])}
                 <span style={{ flex: 1 }} />
-                {mine && <span className="sort-dir">{sort.dir === 1 ? up : down}</span>}
+                {mine && <span className="sort-dir">{dirText}</span>}
               </button>
             </div>
           )

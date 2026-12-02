@@ -152,6 +152,8 @@ export default function SearchResults({
                 className={
                   'res-row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
                 }
+                role="button"
+                tabIndex={0}
                 draggable
                 onDragStart={(e) => {
                   // the gesture means the selection, not the card it started
@@ -164,6 +166,11 @@ export default function SearchResults({
                 onClick={(e) =>
                   onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
                 }
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return
+                  e.preventDefault()
+                  onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
+                }}
                 onContextMenu={(e) => {
                   if (!multiSet.has(d.id)) onSelect(d, vi.index, { shift: false, add: false })
                   onContextMenu?.(d, e)
@@ -182,7 +189,7 @@ export default function SearchResults({
                     <Runs parts={m.title} />
                   </span>
                   {nearTerms?.has(d.id) ? (
-                    <span className="res-near" title="没有完全匹配的结果，这是按词形相近找到的">
+                    <span className="res-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
                       {t('相近')}
                     </span>
                   ) : null}

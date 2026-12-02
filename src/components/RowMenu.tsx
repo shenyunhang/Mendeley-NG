@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useI18n } from '../lib/i18nContext'
 
 export interface RowMenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -32,6 +33,7 @@ const MARGIN = 8
  * of IPC for every item.
  */
 export default function RowMenu({ x, y, head, items, onClose }: Props) {
+  const t = useI18n()
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
 
@@ -79,25 +81,27 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
     <div
       ref={ref}
       className="row-menu"
+      role="menu"
       style={{ left: pos.left, top: pos.top, width: W }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {head && <div className="row-menu-head" title={head}>{head}</div>}
+      {head && <div className="row-menu-head" title={t(head)}>{t(head)}</div>}
       {items.map((it, i) =>
         it.sep ? (
-          <div key={'s' + i} className="row-menu-sep" />
+          <div key={'s' + i} className="row-menu-sep" role="separator" />
         ) : (
           <button
             key={it.label}
             className={'row-menu-item' + (it.danger ? ' danger' : '')}
+            role="menuitem"
             disabled={it.disabled}
-            title={it.title}
+            title={it.title ? t(it.title) : undefined}
             onClick={() => {
               onClose()
               it.run?.()
             }}
           >
-            {it.label}
+            {t(it.label ?? '')}
           </button>
         )
       )}

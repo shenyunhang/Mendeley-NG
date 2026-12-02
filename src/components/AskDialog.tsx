@@ -48,11 +48,11 @@ export default function AskDialog({
   return (
     <div className="modal-veil" onMouseDown={onCancel}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head" id="ask-dialog-title">{title}</div>
+        <div className="modal-head" id="ask-dialog-title">{t(title)}</div>
         <input
           ref={ref}
           value={v}
-          placeholder={placeholder}
+          placeholder={placeholder ? t(placeholder) : undefined}
           onChange={(e) => setV(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') onOk(v.trim())

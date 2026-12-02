@@ -260,8 +260,12 @@ export default function DocTable({
               overflow: 'hidden'
             }}
             title={
-              (c.sort ? `按${c.label || '此列'}排序　·　` : '') +
-              `左右拖动可以把「${c.label || '此列'}」挪到别的位置`
+              (c.sort
+                ? t('按{label}排序　·　', { label: t(c.label || '此列') })
+                : '') +
+              t('左右拖动可以把「{label}」挪到别的位置', {
+                label: t(c.label || '此列')
+              })
             }
           >
             <span
@@ -278,7 +282,9 @@ export default function DocTable({
             </span>
             <span
               className={'col-grip' + (dragKey === c.key ? ' on' : '')}
-              title={`拖动改变「${c.label || '此列'}」的宽度，双击复位`}
+              title={t('拖动改变「{label}」的宽度，双击复位', {
+                label: t(c.label || '此列')
+              })}
               onMouseDown={(e) => {
                 // without this the press also lands on the header, which
                 // would start a reorder drag on top of the width one
@@ -325,6 +331,14 @@ export default function DocTable({
                   className={
                     'row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
                   }
+                  // The window's global keyboard handler owns row navigation;
+                  // this row is only made focusable and announced as a row.
+                  // No Enter/Space action is added here on purpose, so the
+                  // two never fight over the same key. The right-click menu
+                  // is announced by aria-haspopup (see RowMenu).
+                  role="row"
+                  tabIndex={0}
+                  aria-haspopup="menu"
                   // A double click on a row asks to read this paper in the
                   // whole window; the window-level handler owns the gesture.
                   {...READ_ON_DOUBLE_CLICK_PROPS}
@@ -381,7 +395,7 @@ export default function DocTable({
                           <span
                             className="star"
                             style={{ color: d.starred ? 'var(--star-on)' : 'var(--star-off)' }}
-                            title={d.starred ? '取消星标' : '加星标'}
+                            title={t(d.starred ? '取消星标' : '加星标')}
                             onClick={(e) => {
                               // without this the click also selects the row,
                               // and a star toggle is not a request to open it

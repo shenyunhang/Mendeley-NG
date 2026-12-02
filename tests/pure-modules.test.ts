@@ -14,6 +14,7 @@ import {
 import { parseBibtex, parseRis, safeType } from '../src/lib/importText'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../src/lib/doctypes'
 import { updateIdleDelayMs, updateLine } from '../src/lib/updateText'
+import { translate } from '../src/lib/i18n'
 import { UPDATE_NOT_AVAILABLE_VISIBLE_MS } from '../src/lib/timing'
 
 /**
@@ -221,30 +222,37 @@ describe('updateText.ts: one wording for every updater phase', () => {
   })
 
   it('puts both version numbers side by side where the phase has one', () => {
-    expect(updateLine(state('checking'), '1.0.0')).toBe('检查更新…（当前 1.0.0）')
-    expect(updateLine(state('checking'), '')).toBe('检查更新…')
-    expect(updateLine(state('available', { version: '2.0.0' }), '1.0.0')).toBe(
-      '新版本 2.0.0（当前 1.0.0），在「更多」或设置里下载'
-    )
-    expect(updateLine(state('not-available'), '1.0.0')).toBe('已是最新版本（当前 1.0.0）')
-    expect(updateLine(state('downloading', { version: '2.0.0', percent: 42 }), '1.0.0')).toBe(
-      '下载 2.0.0 42%'
-    )
-    expect(updateLine(state('downloaded', { version: '2.0.0' }), '1.0.0')).toBe(
-      '2.0.0 已就绪（当前 1.0.0），重启安装'
-    )
-    expect(updateLine(state('error', { message: 'network down' }), '1.0.0')).toBe(
-      '更新失败：network down'
-    )
-    expect(updateLine(state('unsupported', { message: 'portable build' }), '1.0.0')).toBe(
-      'portable build'
-    )
+    expect(updateLine(state('checking'), '1.0.0')).toEqual({
+      key: '检查更新…（当前 {current}）', vars: { current: '1.0.0' }
+    })
+    expect(updateLine(state('checking'), '')).toEqual({ key: '检查更新…' })
+    expect(updateLine(state('available', { version: '2.0.0' }), '1.0.0')).toEqual({
+      key: '新版本 {version}（当前 {current}），在「更多」或设置里下载',
+      vars: { version: '2.0.0', current: '1.0.0' }
+    })
+    expect(updateLine(state('not-available'), '1.0.0')).toEqual({
+      key: '已是最新版本（当前 {current}）', vars: { current: '1.0.0' }
+    })
+    expect(updateLine(state('downloading', { version: '2.0.0', percent: 42 }), '1.0.0')).toEqual({
+      key: '下载 {version} {percent}%', vars: { version: '2.0.0', percent: 42 }
+    })
+    expect(updateLine(state('downloaded', { version: '2.0.0' }), '1.0.0')).toEqual({
+      key: '{version} 已就绪（当前 {current}），重启安装',
+      vars: { version: '2.0.0', current: '1.0.0' }
+    })
+    expect(updateLine(state('error', { message: 'network down' }), '1.0.0')).toEqual({
+      key: '更新失败：{message}', vars: { message: 'network down' }
+    })
+    expect(updateLine(state('unsupported', { message: 'portable build' }), '1.0.0')).toEqual({
+      key: '{message}', vars: { message: 'portable build' }
+    })
   })
 
   it('does not claim a download started before the reader asked for one', () => {
-    const line = updateLine(state('available', { version: '2.0.0' }), '1.0.0') ?? ''
-    expect(line).not.toContain('开始下载')
-    expect(line).not.toContain('下载中')
+    const line = updateLine(state('available', { version: '2.0.0' }), '1.0.0')
+    const shown = line ? translate('zh', line.key, line.vars) : ''
+    expect(shown).not.toContain('开始下载')
+    expect(shown).not.toContain('下载中')
   })
 
   it('has a defined answer for all eight phases, including the degraded ones', () => {
@@ -254,8 +262,11 @@ describe('updateText.ts: one wording for every updater phase', () => {
     ]
     for (const phase of phases) {
       const line = updateLine(state(phase), '')
-      expect(line === null || typeof line === 'string', phase).toBe(true)
-      if (phase !== 'idle') expect(line, phase).not.toBe('')
+      expect(
+        line === null || (typeof line === 'object' && typeof line.key === 'string'),
+        phase
+      ).toBe(true)
+      if (phase !== 'idle') expect(line, phase).not.toBeNull()
     }
   })
 
