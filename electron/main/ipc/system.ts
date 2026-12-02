@@ -7,8 +7,29 @@ import { resetClient } from '../library'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrary, saveConfig } from '../store'
 import { getWin } from '../window'
 import { canServePdf, isSafeExternalUrl, resolveInside } from '../../../shared/pathPolicy'
-import { isPdfImportFileName } from '../../../shared/importFileRules'
+import { isPdfImportFileName, type PickedImportFile } from '../../../shared/importFileRules'
 import type { LeaveProgress } from '../../../shared/types'
+
+/**
+ * The PDF sources an export may copy.
+ *
+ * `c.from` in export:leave and the `files` handed to export:pdfPlan are
+ * renderer-supplied absolute paths. Without a check, a crafted caller could
+ * name token.json, a browser profile or any other file on the machine and
+ * have fs.copyFileSync copy it into the chosen export folder. A normal export
+ * supplies doc.localPdf paths, so a registered attachment (or a file inside
+ * pdfDir) is exactly what has to pass. The same canServePdf rule that gates
+ * the mendeley:// scheme and pdf:openExternal is reused, so the trust boundary
+ * stays in one place.
+ */
+function libraryPdfGuard(): (p: string) => boolean {
+  const cfg = loadConfig()
+  const lib = loadLibrary()
+  const roots = [cfg.pdfDir]
+  const knownFiles = (lib?.docs ?? []).map((d) => d.localPdf)
+  return (p: string) =>
+    typeof p === 'string' && canServePdf({ candidate: p, roots, knownFiles })
+}
 
 export function registerSystemIpc() {
   // The page draws the min/max/close buttons, so it needs a narrow way to
@@ -92,10 +113,14 @@ export function registerSystemIpc() {
    * same filename and the second one must not overwrite the first.
    */
   ipcMain.handle('export:pdfPlan', async (_e, files: string[]) => {
+    const allowed = libraryPdfGuard()
     const taken = new Map<string, number>()
     const copies: { from: string; to: string }[] = []
     let bytes = 0
     for (const f of files) {
+      // Only library PDFs may be planned: a source that is not a registered
+      // attachment (or inside pdfDir) is dropped rather than copied.
+      if (!allowed(f)) continue
       let size = 0
       try {
         size = fs.statSync(f).size
@@ -144,9 +169,14 @@ export function registerSystemIpc() {
           if (!abs || typeof f?.text !== 'string') throw new Error(`不安全的导出文件名: ${String(f?.name)}`)
           return { name: f.name, text: f.text, abs }
         })
+        const allowed = libraryPdfGuard()
         const safeCopies = copies.map((c) => {
           const abs = resolveInside(root, c?.to)
           if (!abs || typeof c?.from !== 'string') throw new Error(`不安全的 PDF 目标名: ${String(c?.to)}`)
+          // The destination is resolved above; the source is checked here.
+          // A renderer-supplied `c.from` must be a library PDF, not an
+          // arbitrary path the page wants copied into the export folder.
+          if (!allowed(c.from)) throw new Error(`不安全的 PDF 源: ${String(c.from)}`)
           return { from: c.from, to: c.to, abs }
         })
         fs.mkdirSync(root, { recursive: true })
@@ -285,21 +315,30 @@ export function registerSystemIpc() {
       ]
     })
     if (r.canceled || !r.filePaths.length) return []
-    return r.filePaths.map((p) => {
-      const name = path.basename(p)
-      if (isPdfImportFileName(name)) {
-        // A PDF's bytes are the upload. Reading it as UTF-8 would replace
-        // every binary stream with replacement characters and the server
-        // would receive a corrupt file.
-        const raw = fs.readFileSync(p)
-        const bytes = raw.buffer.slice(
-          raw.byteOffset,
-          raw.byteOffset + raw.byteLength
-        ) as ArrayBuffer
-        return { name, bytes }
-      }
-      return { name, text: fs.readFileSync(p, 'utf-8') }
-    })
+    return r.filePaths
+      .map((p): PickedImportFile | null => {
+        const name = path.basename(p)
+        try {
+          if (isPdfImportFileName(name)) {
+            // A PDF's bytes are the upload. Reading it as UTF-8 would replace
+            // every binary stream with replacement characters and the server
+            // would receive a corrupt file.
+            const raw = fs.readFileSync(p)
+            const bytes = raw.buffer.slice(
+              raw.byteOffset,
+              raw.byteOffset + raw.byteLength
+            ) as ArrayBuffer
+            return { name, bytes }
+          }
+          return { name, text: fs.readFileSync(p, 'utf-8') }
+        } catch {
+          // A file that vanished or cannot be read while the dialog was open
+          // must not reject the whole handler: the rest of the picked files
+          // still import.
+          return null
+        }
+      })
+      .filter((f): f is PickedImportFile => f !== null)
   })
 
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {
@@ -324,6 +363,16 @@ export function registerSystemIpc() {
   // user already chose.
   ipcMain.handle('pdf:reveal', (_e, p: string) => {
     if (!p) return { ok: false, error: 'no path' }
+    // The same trust boundary as pdf:openExternal: a renderer-supplied path
+    // must not turn "show in folder" into a way to locate an arbitrary file
+    // on the machine. Only library PDFs may be revealed.
+    const lib = loadLibrary()
+    const allowed = canServePdf({
+      candidate: p,
+      roots: [loadConfig().pdfDir],
+      knownFiles: (lib?.docs ?? []).map((d) => d.localPdf)
+    })
+    if (!allowed) return { ok: false, error: 'path is not a library PDF' }
     shell.showItemInFolder(p)
     return { ok: true }
   })

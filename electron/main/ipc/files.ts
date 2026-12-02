@@ -6,7 +6,7 @@ import { pdfNameFor } from '../pdfname'
 import { attachPdfs } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus } from '../fulltext'
 import { ftDocs, indexAdded, startBuild } from '../ftops'
-import { DEFAULT_PDF_DIR, loadConfig, loadLibrary, saveLibrary } from '../store'
+import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, saveLibrary } from '../store'
 import type { Doc } from '../../../shared/types'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
 
@@ -20,8 +20,7 @@ export function registerFilesIpc() {
   ipcMain.handle(
     'pdf:rename',
     async (_e, template: string, apply: boolean) => {
-      const lib = loadLibrary()
-      if (!lib) return { total: 0, renamed: 0, skipped: 0, sample: [] as string[] }
+      const lib = ensureLibrary()
       const plan: { doc: Doc; from: string; to: string }[] = []
       for (const d of lib.docs) {
         const from = d.localPdf
@@ -72,8 +71,7 @@ export function registerFilesIpc() {
    *  the settings while the list still pointed at the old one. */
   ipcMain.handle('pdf:reattach', () => {
     const cfg = loadConfig()
-    const lib = loadLibrary()
-    if (!lib) return [] as Doc[]
+    const lib = ensureLibrary()
     for (const d of lib.docs) d.localPdf = undefined
     attachPdfs(lib.docs, cfg.pdfDir || DEFAULT_PDF_DIR)
     saveLibrary(lib.docs, lib.folders)
@@ -89,24 +87,26 @@ export function registerFilesIpc() {
       // A 200 with an empty body is not a PDF: do not write a zero-byte file
       // or point localPdf at one.  Same guard as doc:importPdf.
       if (!buf.length) return { ok: false, error: '下载内容为空' }
+      // Resolve the local row before writing anything. If the library has no
+      // document with this id, the bytes would land on disk with no record
+      // able to open them — an orphan PDF — so refuse the download instead.
+      const lib = ensureLibrary()
+      const doc = lib.docs.find((d) => d.id === docId)
+      if (!doc) return { ok: false, error: '本地库里没有这篇文献，请先同步' }
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR
       fs.mkdirSync(dir, { recursive: true })
-      const lib = loadLibrary()
-      const doc = lib?.docs.find((d) => d.id === docId)
       const wanted = pdfNameFor(doc, meta.file_name, cfg.pdfNameTemplate)
       // The write claims the free name atomically; a concurrent download that
       // won the race makes this one fall through to the next candidate.
       const dest = writeUniquePdf(dir, wanted, buf)
       // Every candidate name is taken: skip rather than overwrite a PDF.
       if (!dest) return { ok: false, error: '没有可用的文件名' }
-      if (lib && doc) {
-        doc.localPdf = dest
-        saveLibrary(lib.docs, lib.folders)
-        // a paper pulled down from the cloud is as new to the index as one that
-        // was imported; it has to be searchable for the same reason
-        indexAdded(doc)
-      }
+      doc.localPdf = dest
+      saveLibrary(lib.docs, lib.folders)
+      // a paper pulled down from the cloud is as new to the index as one that
+      // was imported; it has to be searchable for the same reason
+      indexAdded(doc)
       return { ok: true, path: dest, size: buf.length }
     } catch (e) {
       return { ok: false, error: String(e) }

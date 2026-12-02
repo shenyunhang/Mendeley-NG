@@ -84,30 +84,50 @@ export function registerMarksIpc() {
       try {
         const cloud = await c.listAnnotations(docId)
         const mine = loadAnnotations().filter((a) => a.docId === docId)
-        const { merged, toPush } = mergeCloudAnnotations(
+        const { merged } = mergeCloudAnnotations(
           docId,
           mine,
           cloud,
           new Date().toISOString()
         )
-        saveAnnotations(applyMergedAnnotations(loadAnnotations(), docId, merged))
+        // Only cloud-owned rows may be written back. The local-only part of
+        // `merged` is a snapshot: a mark deleted while the requests above
+        // were in flight must not be appended again by applyMergedAnnotations.
+        // Everything local-only already lives in the file, so keeping it out
+        // of the merge leaves the current file authoritative for those rows.
+        const cloudOwned = merged.filter((m) => !!m.remoteId)
+        saveAnnotations(applyMergedAnnotations(loadAnnotations(), docId, cloudOwned))
         out.pulled += cloud.length
-        if (!toPush.length) continue
+        // The upload list is taken from the file, not from the merge snapshot:
+        // a mark deleted (or already pushed) during the awaits above must not
+        // be uploaded. "不 push 旧项" — local-only rows always come from the
+        // current file.
+        const candidates = loadAnnotations()
+          .filter((a) => a.docId === docId && !a.remoteId && !!a.pos?.length)
+          .map((a) => ({ id: a.id, pos: a.pos! }))
+        if (!candidates.length) continue
         const hash = await c.fileHash(docId)
         if (!hash) continue
-        for (const item of toPush) {
+        for (const item of candidates) {
+          // fileHash and each createAnnotation are awaits: re-read before
+          // every upload and only push a mark that still exists locally and
+          // is still un-pushed. This also stops a deleted mark from being
+          // resurrected on the cloud by a stale snapshot entry.
+          const fresh = loadAnnotations()
+          const still = fresh.find((a) => a.id === item.id && a.docId === docId)
+          if (!still || still.remoteId || !still.pos?.length) continue
           const created = await c.createAnnotation({
             document_id: docId,
             filehash: hash,
             type: 'highlight',
-            positions: item.pos.map((p) => ({
+            positions: still.pos.map((p) => ({
               top_left: { x: p.x, y: p.y },
               bottom_right: { x: p.x + p.w, y: p.y + p.h },
               page: p.page
             }))
           })
           if (created?.id) {
-            saveAnnotations(markPushed(loadAnnotations(), item.id, created.id, item.pos))
+            saveAnnotations(markPushed(loadAnnotations(), item.id, created.id, still.pos))
             out.pushed += 1
           }
         }

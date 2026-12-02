@@ -133,9 +133,77 @@ const TEXT = new Set<string>([
   'exportDir'
 ])
 const FLAGS = new Set<string>(['pdfContinuous', 'syncOnStart', 'syncPdfsOnSync'])
-const ARRAYS = new Set<string>(['savedSearches', 'views', 'cols', 'dupeIgnores'])
-const OBJECTS = new Set<string>(['colWidths', 'sort', 'window'])
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype'])
+
+/**
+ * The array and object keys used to be accepted on their outermost type only:
+ * `Array.isArray(value)` said nothing about the elements, and
+ * `typeof value === 'object'` said nothing about the fields. A config write
+ * has to persist shapes the rest of the app can read, so the nested values are
+ * checked here too. These are deliberately value-shape checks, not type
+ * assertions: `unknown` stays `unknown` until it has passed.
+ */
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v)
+}
+function isString(v: unknown): v is string {
+  return typeof v === 'string'
+}
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every(isString)
+}
+function isStringArrayArray(v: unknown): v is string[][] {
+  return Array.isArray(v) && v.every(isStringArray)
+}
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v)
+}
+
+/** window: x/y/width/height finite numbers, maximized a boolean when present. */
+function validWindow(v: unknown): boolean {
+  if (!isPlainObject(v)) return false
+  if (
+    !isFiniteNumber(v.x) ||
+    !isFiniteNumber(v.y) ||
+    !isFiniteNumber(v.width) ||
+    !isFiniteNumber(v.height)
+  ) return false
+  return v.maximized === undefined || typeof v.maximized === 'boolean'
+}
+
+/** colWidths: each column width is a finite number. */
+function validColWidths(v: unknown): boolean {
+  return isPlainObject(v) && Object.values(v).every(isFiniteNumber)
+}
+
+/** sort: exactly { key: string, dir: 1 | -1 }. */
+function validSort(v: unknown): boolean {
+  return isPlainObject(v) && isString(v.key) && (v.dir === 1 || v.dir === -1)
+}
+
+/** One saved search: id/name/query strings, a nullable folder, a boolean
+ *  starred and an optional list of string filters. Older configs may omit
+ *  starred/folderId, so those are allowed to be absent. */
+function validSavedSearch(v: unknown): boolean {
+  if (!isPlainObject(v)) return false
+  if (!isString(v.id) || !isString(v.name) || !isString(v.query)) return false
+  if (v.folderId !== undefined && v.folderId !== null && !isString(v.folderId)) return false
+  if (v.starred !== undefined && typeof v.starred !== 'boolean') return false
+  if (v.filters !== undefined && !isStringArray(v.filters)) return false
+  return true
+}
+
+/** One view: id, name and an ordered list of column keys. */
+function validSavedView(v: unknown): boolean {
+  return isPlainObject(v) && isString(v.id) && isString(v.name) && isStringArray(v.cols)
+}
+
+function isSavedSearchArray(v: unknown): boolean {
+  return Array.isArray(v) && v.every(validSavedSearch)
+}
+function isSavedViewArray(v: unknown): boolean {
+  return Array.isArray(v) && v.every(validSavedView)
+}
 
 /** Keep only the keys and value shapes a config file can actually hold.
  *  `undefined` is skipped rather than written, because callers that restore
@@ -156,10 +224,20 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
       if (key === 'language' && value !== 'zh' && value !== 'en') continue
     } else if (FLAGS.has(key)) {
       if (typeof value !== 'boolean') continue
-    } else if (ARRAYS.has(key)) {
-      if (!Array.isArray(value)) continue
-    } else if (OBJECTS.has(key)) {
-      if (typeof value !== 'object' || Array.isArray(value)) continue
+    } else if (key === 'cols') {
+      if (!isStringArray(value)) continue
+    } else if (key === 'dupeIgnores') {
+      if (!isStringArrayArray(value)) continue
+    } else if (key === 'savedSearches') {
+      if (!isSavedSearchArray(value)) continue
+    } else if (key === 'views') {
+      if (!isSavedViewArray(value)) continue
+    } else if (key === 'colWidths') {
+      if (!validColWidths(value)) continue
+    } else if (key === 'sort') {
+      if (!validSort(value)) continue
+    } else if (key === 'window') {
+      if (!validWindow(value)) continue
     } else {
       continue
     }

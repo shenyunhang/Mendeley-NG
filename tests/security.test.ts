@@ -242,8 +242,72 @@ describe('safeConfigPatch', () => {
   })
 
   it('never carries functions, symbols or bigints into the file', () => {
-    expect(safeConfigPatch({ savedSearches: [1], citeStyle: () => 'x', window: 10n })).toEqual({
-      savedSearches: [1]
+    const search = { id: 's1', name: 'n', query: 'q', folderId: null, starred: false }
+    expect(
+      safeConfigPatch({
+        savedSearches: [search],
+        citeStyle: () => 'x',
+        window: 10n
+      })
+    ).toEqual({ savedSearches: [search] })
+  })
+
+  it('validates the window rectangle and its maximized flag', () => {
+    const good = { x: 0, y: 0, width: 800, height: 600 }
+    expect(safeConfigPatch({ window: good })).toEqual({ window: good })
+    expect(safeConfigPatch({ window: { ...good, maximized: true } })).toEqual({
+      window: { ...good, maximized: true }
     })
+    expect(safeConfigPatch({ window: { x: 0, y: 0, width: 800 } })).toEqual({})
+    expect(safeConfigPatch({ window: { ...good, width: Infinity } })).toEqual({})
+    expect(safeConfigPatch({ window: { ...good, maximized: 'yes' } })).toEqual({})
+    expect(safeConfigPatch({ window: [1, 2, 3, 4] })).toEqual({})
+  })
+
+  it('validates every colWidths value is a finite number', () => {
+    expect(safeConfigPatch({ colWidths: { title: 300, year: 56 } })).toEqual({
+      colWidths: { title: 300, year: 56 }
+    })
+    expect(safeConfigPatch({ colWidths: { title: 'wide' } })).toEqual({})
+    expect(safeConfigPatch({ colWidths: { title: NaN } })).toEqual({})
+    expect(safeConfigPatch({ colWidths: { title: 10 }, injected: 1 } as unknown)).toEqual({
+      colWidths: { title: 10 }
+    })
+  })
+
+  it('validates sort is { key: string, dir: 1 | -1 }', () => {
+    expect(safeConfigPatch({ sort: { key: 'year', dir: -1 } })).toEqual({
+      sort: { key: 'year', dir: -1 }
+    })
+    expect(safeConfigPatch({ sort: { key: 42, dir: 1 } })).toEqual({})
+    expect(safeConfigPatch({ sort: { key: 'year', dir: 0 } })).toEqual({})
+    expect(safeConfigPatch({ sort: { key: 'year' } })).toEqual({})
+    expect(safeConfigPatch({ sort: [] })).toEqual({})
+  })
+
+  it('validates array element types', () => {
+    expect(safeConfigPatch({ cols: ['title', 'year'] })).toEqual({ cols: ['title', 'year'] })
+    expect(safeConfigPatch({ cols: ['title', 3] })).toEqual({})
+    expect(safeConfigPatch({ dupeIgnores: [['a', 'b'], ['c']] })).toEqual({
+      dupeIgnores: [['a', 'b'], ['c']]
+    })
+    expect(safeConfigPatch({ dupeIgnores: [['a'], 'b'] })).toEqual({})
+    expect(safeConfigPatch({ savedSearches: [1] })).toEqual({})
+    expect(safeConfigPatch({ views: [1] })).toEqual({})
+  })
+
+  it('accepts a well-shaped saved search and view but rejects malformed fields', () => {
+    const search = {
+      id: 's1', name: 'n', query: 'q', folderId: null, starred: false,
+      filters: ['unread', 'nopdf']
+    }
+    const view = { id: 'v1', name: 'compact', cols: ['title', 'year'] }
+    expect(safeConfigPatch({ savedSearches: [search], views: [view] })).toEqual({
+      savedSearches: [search],
+      views: [view]
+    })
+    expect(safeConfigPatch({ savedSearches: [{ ...search, filters: [1] }] })).toEqual({})
+    expect(safeConfigPatch({ savedSearches: [{ ...search, starred: 'no' }] })).toEqual({})
+    expect(safeConfigPatch({ views: [{ ...view, cols: [1] }] })).toEqual({})
   })
 })

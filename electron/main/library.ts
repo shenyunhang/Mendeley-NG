@@ -107,7 +107,21 @@ async function pull(full: boolean) {
     current: current?.docs ?? null,
     trashedIds
   })
-  saveLibraryFromSync(finalDocs, folders)
+  // Folders are a cloud-wide answer fetched at the top, but the same pull ran
+  // for seconds while the reader may have created, renamed or deleted a folder
+  // locally. Running them through the same three-way reconcile keeps those
+  // in-flight local edits instead of overwriting the table with the snapshot
+  // taken before the network calls. Folders have no trash channel, so the
+  // deleted-id set is empty; a full-pull cloud deletion is still respected
+  // because a row that was in `started` but is gone from `proposed` is not a
+  // local addition.
+  const finalFolders = reconcileSyncWrite({
+    started: prev?.folders ?? [],
+    proposed: folders,
+    current: current?.folders ?? null,
+    trashedIds: new Set<string>()
+  })
+  saveLibraryFromSync(finalDocs, finalFolders)
   // Read again rather than carrying the `cfg` from the top of the function:
   // a sync runs for seconds, and everything the reader changed while it ran —
   // a column pressed, a pane dragged, a sort chosen — would be written back
@@ -120,9 +134,9 @@ async function pull(full: boolean) {
     total: finalDocs.length,
     message: since
       ? `增量同步：改动 ${changed.length} 条，回收站对账 ${trashedIds.size} 条，共 ${finalDocs.length} 条文献`
-      : `同步完成：${finalDocs.length} 条文献，${folders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${trashedIds.size} 条`
+      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${trashedIds.size} 条`
   })
-  return { docs: finalDocs, folders }
+  return { docs: finalDocs, folders: finalFolders }
 }
 
 /**

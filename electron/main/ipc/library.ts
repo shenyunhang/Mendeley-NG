@@ -34,7 +34,16 @@ export function registerLibraryIpc() {
   })
 
   ipcMain.handle('library:sync', async (_e, full: boolean) => {
-    if (demoMode) return loadLibrary()
+    if (demoMode) {
+      // The demo must answer the same { docs, folders } shape as a real sync
+      // (not Library | null) and close the progress phase, or the toolbar
+      // sits at "syncing" for the whole screenshot run.
+      const lib = loadLibrary()
+      const docs = lib?.docs ?? []
+      const folders = lib?.folders ?? []
+      status({ phase: 'done', done: docs.length, total: docs.length, message: '演示模式' })
+      return { docs, folders }
+    }
     try {
       return await sync(full)
     } catch (e) {

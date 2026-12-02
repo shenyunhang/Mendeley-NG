@@ -78,6 +78,11 @@ vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadConfig: () => ({ pdfDir: stub.state.pdfDir, pdfNameTemplate: '{title}' }),
   loadLibrary: () => ({ docs: stub.state.docs, folders: [] }),
+  // The write handlers start from a guaranteed library; the harness always
+  // has a cache, so it returns the very same row objects (and array) as
+  // loadLibrary, which is what lets an in-place `doc.localPdf = ...` show up
+  // in the assertions below.
+  ensureLibrary: () => ({ docs: stub.state.docs, folders: [] }),
   saveLibrary: (docs: Doc[], folders: unknown[]) => {
     stub.state.saved.push({ docs, folders })
   },
@@ -230,6 +235,19 @@ describe('pdf:download', () => {
       expect(r.ok).toBe(false)
       expect(r.error).toContain('network down')
       expect(fs.readdirSync(dir)).toEqual([])
+    })
+  })
+
+  it('does not leave an orphan PDF when the local library has no such doc', async () => {
+    await withTmpDir(async (dir) => {
+      stub.state.pdfDir = dir
+      stub.state.docs = [{ id: 'someone-else', title: 'Other' }]
+      const r = (await invoke('pdf:download', 'd1')) as { ok: boolean; error: string }
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain('请先同步')
+      expect(fs.readdirSync(dir)).toEqual([])
+      expect(stub.state.saved).toEqual([])
+      expect(stub.state.indexed).toEqual([])
     })
   })
 })

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -32,7 +32,15 @@ const stub = vi.hoisted(() => {
   const openDialogResult: { value: { canceled: boolean; filePaths: string[] } } = {
     value: { canceled: true, filePaths: [] }
   }
-  return { handlers, clipboardText, calls, openExternalImpl, openDialogResult }
+  // The store is stubbed so export source validation can be driven from the
+  // test: a normal export supplies doc.localPdf paths, so `knownPdfs` is the
+  // set of registered attachments. pdfDir is deliberately empty so acceptance
+  // has to come from those registrations rather than a permissive root.
+  const store = {
+    knownPdfs: [] as string[],
+    pdfDir: ''
+  }
+  return { handlers, clipboardText, calls, openExternalImpl, openDialogResult, store }
 })
 
 vi.mock('electron', () => ({
@@ -74,6 +82,25 @@ vi.mock('electron', () => ({
   screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) }
 }))
 
+vi.mock('../electron/main/store', () => ({
+  DEFAULT_PDF_DIR: '/tmp/mendeley-ng-ipc-default-pdfs',
+  loadConfig: () => ({ pdfDir: stub.store.pdfDir }),
+  loadLibrary: () => ({
+    docs: stub.store.knownPdfs.map((p, i) => ({ id: 'd' + i, localPdf: p })),
+    folders: []
+  }),
+  saveConfig: () => {},
+  saveLibrary: () => {},
+  saveLibraryFromSync: () => {},
+  loadAnnotations: () => [],
+  saveAnnotations: () => {},
+  loadNotes: () => ({}),
+  saveNotes: () => {},
+  loadReading: () => ({}),
+  saveReading: () => {},
+  dataDir: () => '/tmp/mendeley-ng-ipc-test/library'
+}))
+
 type Handler = (...args: unknown[]) => unknown
 
 /** Call a captured channel the way ipcRenderer.invoke would. */
@@ -102,6 +129,12 @@ async function withTmpDir<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
 beforeAll(async () => {
   const { registerSystemIpc } = await import('../electron/main/ipc/system')
   registerSystemIpc()
+})
+
+beforeEach(() => {
+  // No source is a library PDF unless a test registers it explicitly.
+  stub.store.knownPdfs = []
+  stub.store.pdfDir = ''
 })
 
 describe('the harness', () => {
@@ -181,6 +214,9 @@ describe('export:pdfPlan', () => {
       fs.mkdirSync(other)
       const dup = path.join(other, 'one.pdf')
       fs.writeFileSync(dup, '12')
+      // Register every source as a library attachment, including the missing
+      // one so it still reaches the statSync "skip missing files" branch.
+      stub.store.knownPdfs = [a, b, c, dup, path.join(dir, 'gone.pdf')]
 
       const r = (await invoke('export:pdfPlan', [
         a,
@@ -203,6 +239,25 @@ describe('export:pdfPlan', () => {
   it('an empty plan costs nothing', async () => {
     expect(await invoke('export:pdfPlan', [])).toEqual({ copies: [], bytes: 0 })
   })
+
+  it('filters out a source that is not a library PDF', async () => {
+    await withTmpDir(async (dir) => {
+      const pdf = path.join(dir, 'paper.pdf')
+      const secret = path.join(dir, 'token.json')
+      fs.writeFileSync(pdf, '12345')
+      fs.writeFileSync(secret, 'do not copy me')
+      // Only the real attachment is registered; token.json is not a library
+      // PDF and must never appear in the plan.
+      stub.store.knownPdfs = [pdf]
+      const r = (await invoke('export:pdfPlan', [pdf, secret])) as {
+        copies: { from: string; to: string }[]
+        bytes: number
+      }
+      expect(r.copies.map((x) => x.from)).toEqual([pdf])
+      expect(r.copies[0]?.to).toBe('pdf/paper.pdf')
+      expect(r.bytes).toBe(5)
+    })
+  })
 })
 
 describe('export:leave', () => {
@@ -211,6 +266,7 @@ describe('export:leave', () => {
       const out = path.join(dir, 'out')
       const src = path.join(dir, 'paper.pdf')
       fs.writeFileSync(src, 'pdf bytes')
+      stub.store.knownPdfs = [src]
 
       const r = (await invoke(
         'export:leave',
@@ -254,6 +310,7 @@ describe('export:leave', () => {
       const out = path.join(dir, 'out')
       const src = path.join(dir, 'paper.pdf')
       fs.writeFileSync(src, 'x')
+      stub.store.knownPdfs = [src]
       const r = (await invoke('export:leave', out, [], [
         { from: src, to: '../stolen.pdf' }
       ])) as { error?: string }
@@ -269,10 +326,28 @@ describe('export:leave', () => {
       const b = path.join(dir, 'b.pdf')
       fs.writeFileSync(a, 'first')
       fs.writeFileSync(b, 'second')
+      stub.store.knownPdfs = [a, b]
       await invoke('export:leave', out, [], [{ from: a, to: 'pdf/paper.pdf' }])
       await invoke('export:leave', out, [], [{ from: b, to: 'pdf/paper.pdf' }])
       expect(fs.readFileSync(path.join(out, 'pdf', 'paper.pdf'), 'utf8')).toBe('first')
       expect(fs.readFileSync(path.join(out, 'pdf', 'paper-2.pdf'), 'utf8')).toBe('second')
+    })
+  })
+
+  it('refuses to copy a source that is not a library PDF', async () => {
+    await withTmpDir(async (dir) => {
+      const out = path.join(dir, 'out')
+      const secret = path.join(dir, 'token.json')
+      fs.writeFileSync(secret, 'do not copy me')
+      // Nothing is registered, so the renderer-supplied source is refused
+      // before any copy happens.
+      stub.store.knownPdfs = []
+      const r = (await invoke('export:leave', out, [], [
+        { from: secret, to: 'pdf/stolen.json' }
+      ])) as { error?: string; files?: string[] }
+      expect(String(r.error)).toContain('不安全的 PDF 源')
+      expect(r.files).toBeUndefined()
+      expect(fs.existsSync(path.join(out, 'pdf', 'stolen.json'))).toBe(false)
     })
   })
 })
@@ -292,6 +367,26 @@ describe('the small system channels', () => {
     expect(await invoke('pdf:openExternal', '')).toEqual({ ok: false, error: 'no path' })
     expect(stub.calls.showItemInFolder).toEqual([])
     expect(stub.calls.openPath).toEqual([])
+  })
+
+  it('reveals a registered library PDF but refuses an arbitrary path', async () => {
+    await withTmpDir(async (dir) => {
+      const pdf = path.join(dir, 'paper.pdf')
+      const other = path.join(dir, 'token.json')
+      fs.writeFileSync(pdf, 'x')
+      fs.writeFileSync(other, 'secret')
+      stub.calls.showItemInFolder.length = 0
+      stub.store.knownPdfs = [pdf]
+
+      expect(await invoke('pdf:reveal', pdf)).toEqual({ ok: true })
+      expect(stub.calls.showItemInFolder).toEqual([pdf])
+
+      const r = (await invoke('pdf:reveal', other)) as { ok: boolean; error: string }
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain('library PDF')
+      // The refused path must not have been handed to the shell.
+      expect(stub.calls.showItemInFolder).toEqual([pdf])
+    })
   })
 })
 
@@ -349,6 +444,17 @@ describe('dialog:openFiles', () => {
       stub.openDialogResult.value = { canceled: false, filePaths: [text] }
       const answer = (await invoke('dialog:openFiles')) as PickedImportFile[]
       expect(answer).toEqual([{ name: 'paper.pdf.txt', text: 'notes about a pdf' }])
+    })
+  })
+
+  it('skips a file that disappeared instead of rejecting the handler', async () => {
+    await withTmpDir(async (dir) => {
+      const good = path.join(dir, 'refs.bib')
+      fs.writeFileSync(good, '@article{a}', 'utf-8')
+      const vanished = path.join(dir, 'gone.bib')
+      stub.openDialogResult.value = { canceled: false, filePaths: [vanished, good] }
+      const answer = (await invoke('dialog:openFiles')) as PickedImportFile[]
+      expect(answer).toEqual([{ name: 'refs.bib', text: '@article{a}' }])
     })
   })
 })

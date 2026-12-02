@@ -129,6 +129,26 @@ export function loadLibrary(): Library | null {
   }
 }
 
+/**
+ * The base every write handler starts from.
+ *
+ * `loadLibrary()` deliberately answers null when `library.json` does not exist
+ * yet (first start, no token, a cache that was deleted), so a read and the
+ * sync watermark keep their meaning. A write is different: a cloud document
+ * that has just been created, or a PDF that has just landed on disk, must be
+ * persisted even when there is no file to merge into, or the local library
+ * would stay empty for ever and the next read would still answer null.
+ *
+ * This gives write handlers an empty library to edit. `saveLibrary()` then
+ * creates the file on the first write and keeps the epoch watermark, which the
+ * next pull reads as "do a full sync". The cache/stamp logic above is left
+ * untouched: the answer is the same copy `loadLibrary()` hands out, so an
+ * edit a caller never saves cannot linger in the cache.
+ */
+export function ensureLibrary(): Library {
+  return loadLibrary() ?? { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
+}
+
 function writeLibrary(docs: Doc[], folders: Folder[], syncedAt: string) {
   const lib: Library = { docs, folders, syncedAt }
   atomicWriteJson(libFile(), lib)

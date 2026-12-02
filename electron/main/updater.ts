@@ -35,11 +35,29 @@ let updateAvailable = false
 /** quitAndInstall with nothing downloaded exits the app without reinstalling,
  *  so the install channel must not answer ok until update-downloaded fired. */
 let downloaded = false
-/** The check whose events are currently in flight, and whether it was quiet.
- *  Events fire outside the invoke, so they read this to know whose they are.
- *  Keyed by a per-check token so one run's `finally` cannot clear the quiet
- *  flag of another run that started later. */
-let activeCheck: { token: symbol; quiet: boolean } | null = null
+
+type CheckResult =
+  | { unsupported: true }
+  | { version: string | null; available: boolean }
+  | { error: string }
+
+/**
+ * Only one check may be in flight.
+ *
+ * electron-updater emits its three outcome events globally, with nothing in
+ * them that says which `checkForUpdates()` call they belong to. Two checks
+ * running together would read the same slot, so a quiet start-up check could
+ * be reported as the loud button press (or vice versa), a quiet error could
+ * push the UI to the error phase, and one run's not-available could clear
+ * another run's updateAvailable. The single in-flight slot carries the
+ * quiet flag the event handlers read plus the result a concurrent caller
+ * adopts instead of starting a second, un-attributable check.
+ */
+let activeCheck: {
+  token: symbol
+  quiet: boolean
+  result: Promise<CheckResult>
+} | null = null
 /**
  * The version on offer, kept because the progress events do not repeat it.
  * A download that says "42%" without saying what is at 42% leaves the reader
@@ -47,6 +65,25 @@ let activeCheck: { token: symbol; quiet: boolean } | null = null
  * and one restart ago.
  */
 let offered = ''
+
+/**
+ * The network part of a check. It never rejects: a failure is returned in the
+ * same shape the renderer expects, and a concurrent caller awaiting
+ * `activeCheck.result` therefore always gets an answer.
+ */
+async function runCheck(quiet: boolean, idle: () => void): Promise<CheckResult> {
+  try {
+    updateAvailable = false
+    const r = await autoUpdater.checkForUpdates()
+    const available = r?.isUpdateAvailable ?? false
+    if (quiet && !available) idle()
+    return { version: r?.updateInfo?.version ?? null, available }
+  } catch (e) {
+    if (quiet) idle()
+    else send({ phase: 'error', message: String(e) })
+    return { error: String(e) }
+  }
+}
 
 function installHandlers() {
   autoUpdater.autoDownload = false
@@ -108,8 +145,12 @@ export function initUpdater(emit: (s: UpdateState) => void) {
    * business failing out loud — starting up offline should not leave
    * "更新失败" sitting in the toolbar all session.
    */
-  ipcMain.handle('updater:check', async (_e, quiet?: boolean) => {
+  ipcMain.handle('updater:check', async (_e, quiet?: boolean): Promise<CheckResult> => {
     const idle = () => send({ phase: 'idle' as const })
+    // A check already in flight owns the global events. Adopt its answer
+    // rather than starting a second, un-attributable checkForUpdates.
+    const inFlight = activeCheck
+    if (inFlight) return await inFlight.result
     if (!app.isPackaged) {
       if (quiet) {
         idle()
@@ -124,21 +165,13 @@ export function initUpdater(emit: (s: UpdateState) => void) {
       return { unsupported: true }
     }
     const token = Symbol()
+    const result = runCheck(!!quiet, idle)
+    activeCheck = { token, quiet: !!quiet, result }
     try {
-      updateAvailable = false
-      activeCheck = { token, quiet: !!quiet }
-      const r = await autoUpdater.checkForUpdates()
-      const available = r?.isUpdateAvailable ?? false
-      if (quiet && !available) idle()
-      return {
-        version: r?.updateInfo?.version ?? null,
-        available
-      }
-    } catch (e) {
-      if (quiet) idle()
-      else send({ phase: 'error', message: String(e) })
-      return { error: String(e) }
+      return await result
     } finally {
+      // Clear only if this check is still the active one; a stale finally
+      // must never clear a newer run's slot.
       if (activeCheck?.token === token) activeCheck = null
     }
   })

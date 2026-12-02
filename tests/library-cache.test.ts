@@ -108,3 +108,31 @@ describe('stamp-checked library cache', () => {
     expect(mod.loadLibrary()).toBeNull()
   })
 })
+
+describe('ensureLibrary for first writes', () => {
+  it('gives an empty library when the file is missing, and the first write creates it', () => {
+    fs.rmSync(file)
+    expect(mod.loadLibrary()).toBeNull()
+    const empty = mod.ensureLibrary()
+    expect(empty.docs).toEqual([])
+    expect(empty.folders).toEqual([])
+    expect(empty.syncedAt).toBe(new Date(0).toISOString())
+
+    // A write handler edits the copy and persists it: a cache that did not
+    // exist before must no longer answer null.
+    empty.docs.push({ id: 'first', title: 'First' })
+    mod.saveLibrary(empty.docs, empty.folders)
+    expect(fs.existsSync(file)).toBe(true)
+    const after = mod.loadLibrary()!
+    expect(after.docs.map((d) => d.id)).toEqual(['first'])
+    // The epoch watermark tells the next pull to do a full sync.
+    expect(after.syncedAt).toBe(new Date(0).toISOString())
+  })
+
+  it('returns the real cache, still behind the stamp check, when a file exists', () => {
+    const a = mod.ensureLibrary()
+    expect(a.docs).toHaveLength(40)
+    writeLib(3)
+    expect(mod.ensureLibrary().docs).toHaveLength(3)
+  })
+})

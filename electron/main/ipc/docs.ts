@@ -6,18 +6,19 @@ import { lookup, resolveIdentifier } from '../lookup'
 import { attachPdfs, parseName } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
-import { DEFAULT_PDF_DIR, loadConfig, loadLibrary, saveLibrary } from '../store'
+import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, saveLibrary } from '../store'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
     const c = ensureClient()
     const updated = await c.patchDocument(id, body)
-    const lib = loadLibrary()
-    if (lib) {
-      const i = lib.docs.findIndex((d) => d.id === id)
-      if (i >= 0) lib.docs[i] = { ...lib.docs[i], ...updated }
-      saveLibrary(lib.docs, lib.folders)
-    }
+    // ensureLibrary gives an empty base when library.json does not exist yet:
+    // the cloud PATCH has already succeeded, so its result must be persisted
+    // even on a machine that has never synced or whose cache was deleted.
+    const lib = ensureLibrary()
+    const i = lib.docs.findIndex((d) => d.id === id)
+    if (i >= 0) lib.docs[i] = { ...lib.docs[i], ...updated }
+    saveLibrary(lib.docs, lib.folders)
     return updated
   })
 
@@ -28,8 +29,8 @@ export function registerDocsIpc() {
   ipcMain.handle('doc:trash', async (_e, id: string) => {
     const c = ensureClient()
     await c.trashDocument(id)
-    const lib = loadLibrary()
-    if (lib) saveLibrary(lib.docs.filter((d) => d.id !== id), lib.folders)
+    const lib = ensureLibrary()
+    saveLibrary(lib.docs.filter((d) => d.id !== id), lib.folders)
     return { ok: true }
   })
 
@@ -61,14 +62,10 @@ export function registerDocsIpc() {
     async (_e, folderId: string, docId: string) => {
       const c = ensureClient()
       await c.addToFolder(folderId, docId)
-      const lib = loadLibrary()
-      if (lib) {
-        const d = lib.docs.find((x) => x.id === docId)
-        if (d) {
-          d.folder_uuids = [...(d.folder_uuids ?? []), folderId]
-          saveLibrary(lib.docs, lib.folders)
-        }
-      }
+      const lib = ensureLibrary()
+      const d = lib.docs.find((x) => x.id === docId)
+      if (d) d.folder_uuids = [...(d.folder_uuids ?? []), folderId]
+      saveLibrary(lib.docs, lib.folders)
       return { ok: true }
     }
   )
@@ -78,14 +75,10 @@ export function registerDocsIpc() {
     async (_e, folderId: string, docId: string) => {
       const c = ensureClient()
       await c.removeFromFolder(folderId, docId)
-      const lib = loadLibrary()
-      if (lib) {
-        const d = lib.docs.find((x) => x.id === docId)
-        if (d) {
-          d.folder_uuids = (d.folder_uuids ?? []).filter((f) => f !== folderId)
-          saveLibrary(lib.docs, lib.folders)
-        }
-      }
+      const lib = ensureLibrary()
+      const d = lib.docs.find((x) => x.id === docId)
+      if (d) d.folder_uuids = (d.folder_uuids ?? []).filter((f) => f !== folderId)
+      saveLibrary(lib.docs, lib.folders)
       return { ok: true }
     }
   )
@@ -95,8 +88,8 @@ export function registerDocsIpc() {
     async (_e, id: string, body: { name?: string; parent_id?: string | null }) => {
       const c = ensureClient()
       const f = await c.patchFolder(id, body)
-      const lib = loadLibrary()
-      if (lib) saveLibrary(lib.docs, lib.folders.map((x) => (x.id === id ? f : x)))
+      const lib = ensureLibrary()
+      saveLibrary(lib.docs, lib.folders.map((x) => (x.id === id ? f : x)))
       return f
     }
   )
@@ -104,30 +97,30 @@ export function registerDocsIpc() {
   ipcMain.handle('folder:delete', async (_e, id: string) => {
     const c = ensureClient()
     await c.deleteFolder(id)
-    const lib = loadLibrary()
-    if (lib) saveLibrary(lib.docs, lib.folders.filter((x) => x.id !== id && x.parent_id !== id))
+    const lib = ensureLibrary()
+    saveLibrary(lib.docs, lib.folders.filter((x) => x.id !== id && x.parent_id !== id))
     return { ok: true }
   })
 
   ipcMain.handle('folder:create', async (_e, name: string) => {
     const c = ensureClient()
     const f = await c.createFolder(name)
-    const lib = loadLibrary()
-    if (lib) saveLibrary(lib.docs, [...lib.folders, f])
+    const lib = ensureLibrary()
+    saveLibrary(lib.docs, [...lib.folders, f])
     return f
   })
 
   ipcMain.handle('doc:create', async (_e, body: Record<string, unknown>) => {
     const c = ensureClient()
     const doc = await c.createDocument(body)
-    const lib = loadLibrary()
-    if (lib) saveLibrary([...lib.docs, doc], lib.folders)
+    const lib = ensureLibrary()
+    saveLibrary([...lib.docs, doc], lib.folders)
     return doc
   })
 
   ipcMain.handle('meta:lookup', async (_e, docId: string) => {
-    const lib = loadLibrary()
-    const doc = lib?.docs.find((d) => d.id === docId)
+    const lib = ensureLibrary()
+    const doc = lib.docs.find((d) => d.id === docId)
     if (!doc) return []
     return lookup(doc)
   })
@@ -199,13 +192,11 @@ export function registerDocsIpc() {
           doc.file_attached = true
         }
       }
-      const lib = loadLibrary()
-      if (lib) {
-        saveLibrary(
-          lib.docs.some((d) => d.id === doc.id) ? lib.docs : [...lib.docs, doc],
-          lib.folders
-        )
-      }
+      const lib = ensureLibrary()
+      saveLibrary(
+        lib.docs.some((d) => d.id === doc.id) ? lib.docs : [...lib.docs, doc],
+        lib.folders
+      )
       indexAdded(doc)
       return doc
     }
