@@ -103,4 +103,33 @@ if (!unpack.some((p) => /out\/renderer\/cmaps/.test(p))) fail('build.asarUnpack 
 if (!unpack.some((p) => /out\/renderer\/standard_fonts/.test(p))) fail('build.asarUnpack no longer unpacks standard_fonts')
 console.log('font resource wiring OK')
 
+// The preload casts every invoke with `as Promise<...>`, so a channel whose
+// handler disappeared cannot be caught by the type checker. Compare the three
+// lists here; the hosted gates should refuse a bridge that points at nothing.
+const preloadSrc = fs.readFileSync(path.join(root, 'electron/preload/index.ts'), 'utf8')
+const mainSources = []
+const walkMain = (dir) => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) walkMain(full)
+    else if (entry.name.endsWith('.ts')) mainSources.push(fs.readFileSync(full, 'utf8'))
+  }
+}
+walkMain(path.join(root, 'electron/main'))
+const mainSrc = mainSources.join('\n')
+
+const collectChannels = (src, re) => new Set([...src.matchAll(re)].map((m) => m[1]))
+const invokes = collectChannels(preloadSrc, /invoke\(\s*['"]([^'"]+)['"]/g)
+const handles = collectChannels(mainSrc, /ipcMain\.handle\(\s*['"]([^'"]+)['"]/g)
+const listens = collectChannels(preloadSrc, /ipcRenderer\.on\(\s*['"]([^'"]+)['"]/g)
+const sends = collectChannels(mainSrc, /webContents\.send\(\s*['"]([^'"]+)['"]/g)
+
+for (const channel of invokes) {
+  if (!handles.has(channel)) fail(`preload invokes ${channel} but no ipcMain.handle registers it`)
+}
+for (const channel of listens) {
+  if (!sends.has(channel)) fail(`preload listens for ${channel} but no webContents.send emits it`)
+}
+console.log(`ipc contract OK  ${invokes.size} invokes, ${listens.size} subscriptions`)
+
 console.log('build artifacts OK')
