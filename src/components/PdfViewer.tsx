@@ -449,9 +449,11 @@ export default function PdfViewer({
 
   // the fitted scale depends on the viewport, which changes with the window,
   // the font size knob and the pane split; a ResizeObserver is what keeps it
-  // honest without polling
+  // honest without polling.  Observe the pane rather than one of the two
+  // scrollers: single-page and continuous mode swap which of them is mounted,
+  // and an observer left on the unmounted one goes deaf.
   useEffect(() => {
-    const el = scrollRef.current
+    const el = paneRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => setTick((t) => t + 1))
     ro.observe(el)
@@ -460,7 +462,9 @@ export default function PdfViewer({
 
   useEffect(() => {
     if (zoomMode === 'manual') return
-    const el = scrollRef.current
+    // The two modes mount different scrollers; reading the one that is not
+    // mounted would leave the fit buttons dead in continuous mode.
+    const el = continuous ? contRef.current : scrollRef.current
     // In continuous mode the scale must not depend on which page happens to be
     // at the top: it would change as the user scrolls, which relaid out the
     // column and moved the scroll position, which changed the page again.
@@ -482,6 +486,15 @@ export default function PdfViewer({
       zoomMode === 'fit-width' ? byWidth : Math.min(byWidth, availH / s.h)
     setScale(clampScale(next))
   }, [zoomMode, page, sizes, tick, continuous])
+
+  /** A press has to re-fit even when the mode did not change: setting the
+   *  same state skips the render, so a pane whose ResizeObserver missed a
+   *  resize would keep the old scale until something else moved.  The tick
+   *  drives the one fit effect above. */
+  const applyZoomMode = (mode: 'fit-width' | 'fit-page') => {
+    setZoomMode(mode)
+    setTick((t) => t + 1)
+  }
 
   /** Bitmaps of the pages next to this one.  The cache itself — what to keep,
    *  what to drop, what is already in flight — is none of this component's
@@ -1214,15 +1227,17 @@ export default function PdfViewer({
         </button>
         <button
           className={zoomMode === 'fit-width' ? 'primary' : ''}
+          aria-pressed={zoomMode === 'fit-width'}
           title="缩放到页宽，跟着窗口一起变"
-          onClick={() => setZoomMode('fit-width')}
+          onClick={() => applyZoomMode('fit-width')}
         >
           适宽
         </button>
         <button
           className={zoomMode === 'fit-page' ? 'primary' : ''}
+          aria-pressed={zoomMode === 'fit-page'}
           title="缩放让整页完整可见"
-          onClick={() => setZoomMode('fit-page')}
+          onClick={() => applyZoomMode('fit-page')}
         >
           整页
         </button>
