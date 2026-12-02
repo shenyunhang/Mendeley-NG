@@ -63,8 +63,13 @@ export function useLibrary(syncOnStart: boolean, onError: (message: string | nul
   useEffect(() => {
     window.api.loadLibrary().then((r) => {
       if (r && !('error' in r) && r.docs) {
-        setLib(r)
-        setFolders(r.folders ?? [])
+        // The start-up sync runs in parallel with this disk read. If its
+        // answer landed first, the cache is the older of the two and must
+        // not replace it; libRef is set synchronously by applyPull.
+        if (libRef.current === null) {
+          setLib(r)
+          setFolders(r.folders ?? [])
+        }
       }
     }).catch((_e: unknown) => {
       // A cache that cannot be read is an empty library, and the first-run

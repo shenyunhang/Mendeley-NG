@@ -105,6 +105,9 @@ export default memo(function DetailsPanel({
    */
   const scope = useRef(createDocumentScope(doc.id))
   scope.current.switchTo(doc.id)
+  // One epoch for this render: every async action below carries it across its
+  // awaits, so a quick A -> B -> A switch cannot land an old answer on A.
+  const at = scope.current.epoch()
 
   const visibleCands = cands ? (valueForDocument(cands, doc.id) ?? []) : []
   const candOwnerId = cands?.docId ?? doc.id
@@ -146,7 +149,7 @@ export default memo(function DetailsPanel({
         // `doc.id` here is the id that started this read. The old comment
         // said the doc may have changed while the notes were in flight and
         // then checked with that same old id, which proved nothing.
-        if (!scope.current.isCurrent(doc.id)) return
+        if (!scope.current.isCurrent(doc.id, at)) return
         if (n && typeof n[doc.id] === 'string' && !noteDirty.current) setNote(n[doc.id])
       })
       .catch((e) => console.warn('[notes] load failed', String(e)))
@@ -233,15 +236,15 @@ export default memo(function DetailsPanel({
     }
     try {
       const updated = await window.api.patchDoc(id, body)
-      if (!scope.current.isCurrent(id)) return
+      if (!scope.current.isCurrent(id, at)) return
       onSaved({ ...doc, ...updated })
       setFieldEdits({})
       setMsg('已保存到云端')
     } catch (e) {
-      if (!scope.current.isCurrent(id)) return
+      if (!scope.current.isCurrent(id, at)) return
       setMsg('保存失败：' + String(e))
     } finally {
-      if (scope.current.isCurrent(id)) setSaving(false)
+      if (scope.current.isCurrent(id, at)) setSaving(false)
     }
   }
 
@@ -253,7 +256,7 @@ export default memo(function DetailsPanel({
     noteDirty.current = false
     try {
       const all = await window.api.loadNotes()
-      if (!scope.current.isCurrent(id)) return
+      if (!scope.current.isCurrent(id, at)) return
       const text = note.trim()
       if (text) all[id] = text
       else delete all[id]
@@ -262,7 +265,7 @@ export default memo(function DetailsPanel({
       // them; it has no way of knowing this happened otherwise
       onNoteSaved?.(id, text)
     } catch {
-      if (scope.current.isCurrent(id)) setMsg('笔记保存失败')
+      if (scope.current.isCurrent(id, at)) setMsg('笔记保存失败')
     }
   }
 
@@ -274,10 +277,10 @@ export default memo(function DetailsPanel({
     setMsg(null)
     try {
       const updated = await window.api.patchDoc(id, patch)
-      if (!scope.current.isCurrent(id)) return
+      if (!scope.current.isCurrent(id, at)) return
       onSaved({ ...doc, ...updated })
     } catch (e) {
-      if (scope.current.isCurrent(id)) setMsg('保存失败：' + String(e))
+      if (scope.current.isCurrent(id, at)) setMsg('保存失败：' + String(e))
     }
   }
 
@@ -300,32 +303,32 @@ export default memo(function DetailsPanel({
     setMsg(null)
     try {
       const list = await window.api.lookupMeta(id)
-      if (!scope.current.isCurrent(id)) return
+      if (!scope.current.isCurrent(id, at)) return
       // The answer carries the id of the paper it was looked up for, so a
       // list that outlives its paper can neither be drawn nor applied.
       setCands({ docId: id, value: list })
       if (!list.length) setMsg('没找到可信的匹配（阈值 0.90，宁缺勿错）')
     } catch (e) {
-      if (!scope.current.isCurrent(id)) return
+      if (!scope.current.isCurrent(id, at)) return
       setMsg('查询失败：' + String(e))
     } finally {
-      if (scope.current.isCurrent(id)) setLooking(false)
+      if (scope.current.isCurrent(id, at)) setLooking(false)
     }
   }
 
   const applyCandidate = async (c: MetaCandidate, ownerId: string) => {
-    if (!scope.current.isCurrent(ownerId)) return
+    if (!scope.current.isCurrent(ownerId, at)) return
     setSaving(true)
     try {
       const updated = await window.api.patchDoc(ownerId, c.patch)
-      if (!scope.current.isCurrent(ownerId)) return
+      if (!scope.current.isCurrent(ownerId, at)) return
       onSaved({ ...doc, ...updated })
       setCands(null)
       setMsg('已按 ' + c.from + ' 补全')
     } catch (e) {
-      if (scope.current.isCurrent(ownerId)) setMsg('写入失败：' + String(e))
+      if (scope.current.isCurrent(ownerId, at)) setMsg('写入失败：' + String(e))
     } finally {
-      if (scope.current.isCurrent(ownerId)) setSaving(false)
+      if (scope.current.isCurrent(ownerId, at)) setSaving(false)
     }
   }
 

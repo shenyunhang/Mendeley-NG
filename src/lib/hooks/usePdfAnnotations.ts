@@ -92,12 +92,36 @@ export function usePdfAnnotations(o: {
   const setJustMade = (id: string | null) =>
     setJustMadeAnswer({ docId: o.docId, value: id })
 
-  /** A local edit wins over a read that is already on its way. Without the
-   *  cancel, making a highlight just as the file comes back would have the
-   *  old file contents silently replace the mark that was just drawn. */
-  const setAnns = (next: Annotation[]) => {
-    loader.current?.cancel()
-    setAnnotationsAnswer({ docId: o.docId, value: next })
+  /**
+   * saveAnnotations replaces the whole file, so two quick edits that each
+   * read the old file would lose one another. Every write is queued and its
+   * transform is applied to the file as it is at the moment of writing, not
+   * to a snapshot taken when the button was pressed.
+   */
+  const docIdRef = useRef(o.docId)
+  docIdRef.current = o.docId
+  const writeQueue = useRef<Promise<void>>(Promise.resolve())
+  type AnnotationTransform = (all: Annotation[]) => Annotation[] | Promise<Annotation[]>
+
+  const enqueueWrite = (
+    transform: AnnotationTransform,
+    docId: string
+  ): Promise<void> => {
+    const run = async () => {
+      const all = await window.api.loadAnnotations()
+      const next = await transform(all)
+      await window.api.saveAnnotations(next)
+      // A write started under paper A must not repaint paper B.
+      if (docIdRef.current === docId) {
+        loader.current?.cancel()
+        setAnnotationsAnswer({
+          docId,
+          value: next.filter((a) => a.docId === docId)
+        })
+      }
+    }
+    writeQueue.current = writeQueue.current.then(run, run)
+    return writeQueue.current
   }
 
   // A highlight that was just made out of a text selection, so that it can be
@@ -144,13 +168,6 @@ export function usePdfAnnotations(o: {
     return out
   }
 
-  const persist = async (next: Annotation[]) => {
-    const all = await window.api.loadAnnotations()
-    const others = all.filter((a) => a.docId !== o.docId)
-    await window.api.saveAnnotations([...others, ...next])
-    setAnns(next)
-  }
-
   /**
    * Save a highlight on page `on`, in that page's own 0..1 rects.
    *
@@ -180,23 +197,24 @@ export function usePdfAnnotations(o: {
       pos: s ? rects.map((r) => rectToPos(r, on, s)) : undefined,
       created: new Date().toISOString()
     }
-    const all = await window.api.loadAnnotations()
-    const next = [...all, a]
-    await window.api.saveAnnotations(next)
-    setAnns(next.filter((x) => x.docId === o.docId))
-    setSel(a.id)
+    const docId = o.docId
+    await enqueueWrite((all) => [...all, a], docId)
+    if (docIdRef.current === docId) setSel(a.id)
     return a.id
   }
 
   /** Take the last highlight back, locally first and then in the cloud. */
   const undoHighlight = async (id: string) => {
-    const all = await window.api.loadAnnotations()
-    const gone = all.find((a) => a.id === id)
-    const next = all.filter((a) => a.id !== id)
-    await window.api.saveAnnotations(next)
-    setAnns(next.filter((x) => x.docId === o.docId))
-    setSel(null)
-    setJustMade(null)
+    const docId = o.docId
+    let gone: Annotation | undefined
+    await enqueueWrite((all) => {
+      gone = all.find((a) => a.id === id)
+      return all.filter((a) => a.id !== id)
+    }, docId)
+    if (docIdRef.current === docId) {
+      setSel(null)
+      setJustMade(null)
+    }
     // after the local copy is safely written, so a failure here leaves a stray
     // cloud highlight rather than a lost local one
     if (gone?.remoteId) {
@@ -204,62 +222,77 @@ export function usePdfAnnotations(o: {
     }
   }
 
-  /** Pull cloud annotations, merge them in, then push anything local-only. */
+  /** Pull cloud annotations, merge them in, then push anything local-only.
+   *  The whole run holds the write queue, so a highlight made while the
+   *  cloud is answering cannot be overwritten by a snapshot taken at start. */
   const syncCloud = async () => {
     if (o.busy) return
+    const docId = o.docId
     o.onBusy(true)
     o.onMsg('正在与云端同步…')
+    let pushed = 0
+    let cloudCount = 0
+    let hash: string | null = ''
     try {
-      const cloud = await window.api.pullAnnotations(o.docId)
-      const mine = anns
-      const byRemote = new Map(mine.filter((a) => a.remoteId).map((a) => [a.remoteId!, a]))
-      const merged: Annotation[] = []
-      for (const c of cloud) {
-        const pos = fromCloudPositions(c)
-        if (!pos.length && c.type !== 'sticky_note') continue
-        const prev = byRemote.get(c.id)
-        byRemote.delete(c.id)
-        merged.push({
-          id: prev?.id ?? 'cloud-' + c.id,
-          docId: o.docId,
-          page: pos[0]?.page ?? prev?.page ?? 1,
-        type: c.type === 'sticky_note' ? 'note' : 'highlight',
-        color: prev?.color ?? '#8ed6f5',
-        rects: prev?.rects ?? [],
-        // Mendeley keeps the rectangles and not the words, so its copy of a
-        // highlight made here has no text; taking it would throw away the
-        // only record of what was marked
-        text: prev?.text ?? c.text,
-        note: prev?.note ?? c.text,
-          created: prev?.created ?? c.created ?? new Date().toISOString(),
-          remoteId: c.id,
-          pos
-        })
-      }
-      // local-only ones survive; anything we knew from the cloud but that the
-      // cloud no longer lists was deleted elsewhere, so it is dropped
-      const localOnly = mine.filter((a) => !a.remoteId)
-      let pushed = 0
-      const hash = await window.api.fileHash(o.docId)
-      for (const a of localOnly) {
-        if (!hash) break
-        const items = await posFor(a)
-        if (!items.length) continue
-        try {
-          const created = await window.api.pushAnnotations(o.docId, hash, items)
-          if (created[0]?.id) {
-            a.remoteId = created[0].id
-            a.pos = items
-            pushed++
-          }
-        } catch {
-          /* leave it local-only and try again next time */
+      await enqueueWrite(async (all) => {
+        const cloud = await window.api.pullAnnotations(docId)
+        cloudCount = cloud.length
+        // The file as it is when this write gets its turn, not as it was
+        // when the button was pressed.
+        const mine = all.filter((a) => a.docId === docId)
+        const byRemote = new Map(
+          mine.filter((a) => a.remoteId).map((a) => [a.remoteId!, a])
+        )
+        const merged: Annotation[] = []
+        for (const c of cloud) {
+          const pos = fromCloudPositions(c)
+          if (!pos.length && c.type !== 'sticky_note') continue
+          const prev = byRemote.get(c.id)
+          byRemote.delete(c.id)
+          merged.push({
+            id: prev?.id ?? 'cloud-' + c.id,
+            docId,
+            page: pos[0]?.page ?? prev?.page ?? 1,
+            type: c.type === 'sticky_note' ? 'note' : 'highlight',
+            color: prev?.color ?? '#8ed6f5',
+            rects: prev?.rects ?? [],
+            // Mendeley keeps the rectangles and not the words, so its copy of
+            // a highlight made here has no text; taking it would throw away
+            // the only record of what was marked
+            text: prev?.text ?? c.text,
+            note: prev?.note ?? c.text,
+            created: prev?.created ?? c.created ?? new Date().toISOString(),
+            remoteId: c.id,
+            pos
+          })
         }
-      }
-      const next = [...merged, ...localOnly]
-      await persist(next)
+        // local-only ones survive; anything we knew from the cloud but that
+        // the cloud no longer lists was deleted elsewhere, so it is dropped
+        const localOnly = mine.filter((a) => !a.remoteId)
+        hash = await window.api.fileHash(docId)
+        for (const a of localOnly) {
+          if (!hash) break
+          const items = await posFor(a)
+          if (!items.length) continue
+          try {
+            const created = await window.api.pushAnnotations(docId, hash, items)
+            if (created[0]?.id) {
+              a.remoteId = created[0].id
+              a.pos = items
+              pushed++
+            }
+          } catch {
+            /* leave it local-only and try again next time */
+          }
+        }
+        return [
+          ...all.filter((a) => a.docId !== docId),
+          ...merged,
+          ...localOnly
+        ]
+      }, docId)
       o.onMsg(
-        `云端 ${cloud.length} 条${hash ? ` · 新上传 ${pushed} 条` : ' · 云端无 filehash，本地高亮未上传'}`
+        `云端 ${cloudCount} 条${hash ? ` · 新上传 ${pushed} 条` : ' · 云端无 filehash，本地高亮未上传'}`
       )
     } catch (e) {
       o.onMsg('同步失败：' + String(e))
@@ -290,16 +323,22 @@ export function usePdfAnnotations(o: {
         /* the cloud copy may already be gone; drop it locally regardless */
       }
     }
-    setSel(null)
-    await persist(anns.filter((a) => a.id !== id))
+    if (docIdRef.current === o.docId) setSel(null)
+    await enqueueWrite((all) => all.filter((a) => a.id !== id), o.docId)
   }
 
   const recolor = async (id: string, color: string) => {
-    await persist(anns.map((a) => (a.id === id ? { ...a, color } : a)))
+    await enqueueWrite(
+      (all) => all.map((a) => (a.id === id ? { ...a, color } : a)),
+      o.docId
+    )
   }
 
   const saveNote = async (id: string, text: string) => {
-    await persist(anns.map((a) => (a.id === id ? { ...a, note: text } : a)))
+    await enqueueWrite(
+      (all) => all.map((a) => (a.id === id ? { ...a, note: text } : a)),
+      o.docId
+    )
   }
 
   /** Everything on this document, in reading order, for the sidebar. */

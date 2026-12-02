@@ -94,21 +94,33 @@ export function createDocumentLoad<T>(
  */
 export interface DocumentScope {
   switchTo(docId: string): void
-  isCurrent(docId: string): boolean
+  /** Pass the epoch captured before an await: a value comparison alone
+   *  cannot tell A -> B -> A from never having left A. */
+  isCurrent(docId: string, epoch?: number): boolean
   current(): string
+  epoch(): number
 }
 
 export function createDocumentScope(initialDocId: string): DocumentScope {
   let docId = initialDocId
+  let epoch = 0
   return {
     switchTo(id: string) {
-      docId = id
+      // Only a real switch advances the epoch. switchTo runs on every
+      // render, so counting re-renders would reject every pending action.
+      if (id !== docId) {
+        docId = id
+        epoch++
+      }
     },
-    isCurrent(id: string) {
-      return id === docId
+    isCurrent(id: string, at: number = epoch) {
+      return id === docId && at === epoch
     },
     current() {
       return docId
+    },
+    epoch() {
+      return epoch
     }
   }
 }
