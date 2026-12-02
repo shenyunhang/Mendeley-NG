@@ -30,6 +30,7 @@ export default function TitleBar() {
  * transparent background lets the hairline run underneath.
  */
 export function TitleBarControls() {
+  const t = useI18n()
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
     let off: (() => void) | undefined
@@ -55,8 +56,8 @@ export function TitleBarControls() {
       <button
         type="button"
         className="window-button"
-        aria-label="最小化"
-        title="最小化"
+        aria-label={t('最小化')}
+        title={t('最小化')}
         onClick={() => void window.api.windowMinimize()}
       >
         <span aria-hidden="true">─</span>
@@ -64,8 +65,8 @@ export function TitleBarControls() {
       <button
         type="button"
         className="window-button"
-        aria-label={maximized ? '还原' : '最大化'}
-        title={maximized ? '还原' : '最大化'}
+        aria-label={t(maximized ? '还原' : '最大化')}
+        title={t(maximized ? '还原' : '最大化')}
         onClick={toggle}
       >
         <span aria-hidden="true">{maximized ? '❐' : '□'}</span>
@@ -73,8 +74,8 @@ export function TitleBarControls() {
       <button
         type="button"
         className="window-button close"
-        aria-label="关闭"
-        title="关闭"
+        aria-label={t('关闭')}
+        title={t('关闭')}
         onClick={() => void window.api.windowClose()}
       >
         <span aria-hidden="true">✕</span>

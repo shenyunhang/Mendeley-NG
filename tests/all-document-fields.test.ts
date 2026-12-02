@@ -237,8 +237,13 @@ describe('the details pane edits the full record', () => {
   })
 
   it('stays visible below the scrolling form and can be folded away', () => {
-    expect(panel()).toContain('Outside `.details` on purpose')
-    expect(panel()).toContain('setFieldsOpen((v) => !v)')
+    const src = panel()
+    // Guard the rendered structure, not the JSX comment that describes it.
+    const form = src.indexOf('className="details"')
+    const block = src.indexOf('className="all-fields"')
+    expect(form).toBeGreaterThan(-1)
+    expect(block).toBeGreaterThan(form)
+    expect(src).toContain('setFieldsOpen((v) => !v)')
     expect(panel()).toContain('className="all-fields-toggle"')
     expect(read('src/styles/details.css')).toContain('flex: 0 0 auto')
   })
@@ -258,7 +263,10 @@ describe('the details pane edits the full record', () => {
   })
 
   it('keeps every row outside the editable form', () => {
-    expect(panel()).toContain('It is not a `.field`')
+    const src = panel()
+    const block = src.slice(src.indexOf('className="all-fields"'))
+    expect(block).toContain('className="all-fields-row"')
+    expect(block).not.toContain('className="field"')
     expect(read('src/styles/details.css')).toContain('.all-fields-row')
   })
 

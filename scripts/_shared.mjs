@@ -6,7 +6,7 @@
  * variables that make Electron boot as plain Node from inside Electron-based
  * IDE terminals. `UA` is the browser-looking string Cloudflare demands; the
  * TypeScript half of the project keeps the same literal in
- * shared/userAgent.ts and tests/refactor-regression.test.ts proves the two
+ * shared/userAgent.ts and tests/refactor-2026-11-16.test.ts proves the two
  * copies agree, so a change to one cannot silently leave the other behind.
  */
 import path from 'node:path'

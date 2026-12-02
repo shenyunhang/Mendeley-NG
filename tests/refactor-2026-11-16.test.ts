@@ -37,7 +37,8 @@ function repoRoot(): string {
 }
 
 const ROOT = repoRoot()
-const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf-8')
+const read = (p: string): string =>
+  fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
 describe('page budget: the shared clamp matches the old expression where it could answer', () => {
   /** The default before whole-document indexing became the starting point.

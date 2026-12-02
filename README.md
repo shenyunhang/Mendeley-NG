@@ -252,7 +252,7 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | 复制引文 | 六种样式（作者（年份）/ 全作者 / 编号 / 完整条目 / BibTeX key / BibTeX 条目），Ctrl+Shift+C |
 | 检查更新 | 一键从 GitHub Releases 拉新版、下载、安装并重启 |
 | 安装包签名 | CI 已接好，配上证书即签名；`npm run signcheck` 可自查是否签上 |
-| 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 依次跑 `npm run typecheck`、`npm test`、`npm run build`、`npm run verify:build`；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
+| 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 依次跑 `npm run typecheck`、`npm test`、`npm run build`、`node scripts/verify-build.mjs`（本地等价 `npm run verify:build`）；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
 
 ### 附带（保留，但不占工具栏主位）
 

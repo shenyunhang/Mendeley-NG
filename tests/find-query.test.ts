@@ -24,7 +24,8 @@ function repoRoot(): string {
   return process.cwd()
 }
 const ROOT = repoRoot()
-const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf-8')
+const read = (p: string): string =>
+  fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
 /** Copied verbatim from usePdfFind.ts before the change. */
 const legacyKey = (s: string): string => s.trim().toLowerCase()

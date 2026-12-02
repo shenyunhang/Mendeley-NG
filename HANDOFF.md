@@ -586,7 +586,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `window.addEventListener("wheel", h, { passive: false, capture: true })`，
   不能用 React `onWheel`（passive 忽略 `preventDefault`），也不能挂 pane 元素
   （文档没加载时不在 DOM）。
-- 查找条 `position: absolute` 挂在 `.pdf-body`（给 `relative`），不挂 `.pdf-scroll`。
+- 查找条是 `.pdf-bar` 与 `.pdf-body` 之间**独立一行**（`flex: 0 0 auto`、
+  `--panel-head` 底色、底边框），不在 `.pdf-body` 里做 `position: absolute`
+  浮层，也不挂 `.pdf-scroll`；`tests/find-bar.test.ts` 盯着两者的先后顺序。
   命中标记标检索词而不是命中片段；扫描能在查找条关着时跑，`findOpen` 只进条件
   不进依赖；词驱动时只 `setFindAt` 当前页首个命中、绝不 `setPage`。
 - 画布「画过了」要读 `getImageData` 数 alpha 非零点（`canvas.width` 默认 300，

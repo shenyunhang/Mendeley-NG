@@ -20,7 +20,8 @@ function repoRoot(): string {
 }
 
 const ROOT = repoRoot()
-const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf-8')
+const read = (p: string): string =>
+  fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
 describe('status prose has a row of its own', () => {
   it('the app renders the row and retires only the idle answer', () => {

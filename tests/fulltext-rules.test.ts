@@ -32,7 +32,8 @@ function repoRoot(): string {
   return process.cwd()
 }
 const ROOT = repoRoot()
-const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf-8')
+const read = (p: string): string =>
+  fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
 const entry = (start: number, len: number, bounds: number[] = [start + len]): FullTextEntry => ({
   start,
