@@ -99,23 +99,19 @@ let systemDark = true
 
 export function setSystemAppearance(dark: boolean) {
   systemDark = dark
-  applyTitleBarOverlay()
+  applyWindowChrome()
 }
 
 /** `theme` is the preference that was just written.  When the OS itself
  *  changed, read the stored preference instead of keeping a copy: a reader
- *  who pinned light must keep a light strip even when the OS turns dark. */
-export function applyTitleBarOverlay(theme?: Theme) {
-  if (process.platform !== 'win32') return
+ *  who pinned light must keep a light window even when the OS turns dark.
+ *  The min/max/close buttons are drawn in the page now, so the only native
+ *  colour left to refresh is the pre-render window background. */
+export function applyWindowChrome(theme?: Theme) {
   const w = getWin()
   if (!w) return
   const c = titleBarColorsFor(resolveTheme(theme ?? loadConfig().theme, systemDark))
-  try {
-    w.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor, height: c.height })
-    w.setBackgroundColor(c.color)
-  } catch {
-    /* an Electron build without overlay support keeps the default chrome */
-  }
+  w.setBackgroundColor(c.color)
 }
 
 export function createWindow() {
@@ -137,20 +133,12 @@ export function createWindow() {
     // no zoomFactor and no DPI overrides on purpose: Chromium already renders
     // at the system scale factor, which is the whole point of this rewrite
     backgroundColor: chrome.color,
-    // The default Electron menu is an English File/Edit/View bar drawn on a
-    // white Windows title bar.  Hiding the frame and drawing our own strip
-    // keeps the whole window in the reader's theme; the menu itself is kept
-    // (Chinese, role-based) but auto-hidden so its shortcuts still work.
-    ...(customChrome
-      ? {
-          titleBarStyle: 'hidden' as const,
-          titleBarOverlay: {
-            color: chrome.color,
-            symbolColor: chrome.symbolColor,
-            height: chrome.height
-          }
-        }
-      : {}),
+    // Hiding the frame leaves the whole chrome row in the page.  The
+    // min/max/close buttons are drawn by TitleBarControls rather than by the
+    // OS window-control overlay, which would paint an opaque strip over the
+    // right 138px and cut the brand hairline short.  The Chinese role menu
+    // stays auto-hidden so its shortcuts still work.
+    ...(customChrome ? { titleBarStyle: 'hidden' as const } : {}),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -161,7 +149,16 @@ export function createWindow() {
     }
   })
   attachWindowMemory(w)
-  w.once('ready-to-show', () => w.show())
+  // The page owns the buttons, so it has to hear about a maximise that came
+  // from the OS (double-click on the drag strip, Win+Up, snapping) rather
+  // than from one of its own clicks.
+  const sendMaximized = () => w.webContents.send('window:maximized', w.isMaximized())
+  w.on('maximize', sendMaximized)
+  w.on('unmaximize', sendMaximized)
+  w.once('ready-to-show', () => {
+    w.show()
+    sendMaximized()
+  })
   w.on('closed', () => {
     if (win === w) setWin(null)
   })

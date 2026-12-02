@@ -1,9 +1,8 @@
 /* ---------- window identity inside the single chrome row ---------- */
-/* The native frame is hidden on Windows, so Chromium draws only the three
-   min/max/close controls over the right of the toolbar.  The app's identity
-   and the empty band reserved for those controls are now children of that
-   same row -- there is no second strip.  Both are hidden on other platforms,
-   where a real title bar already says what the app is. */
+/* The native frame is hidden on Windows and the app draws its own three
+   controls, pinned to the window corner so the toolbar's horizontal scroll
+   cannot carry them away.  Both groups are hidden on other platforms, where
+   a real title bar already says what the app is. */
 .title-bar-identity,
 .title-bar-controls {
   display: none;
@@ -22,11 +21,54 @@ html.custom-title-bar .title-bar-identity {
   user-select: none;
 }
 
+/* Fixed rather than a flex child: the toolbar scrolls sideways on narrow
+   windows and the buttons must stay in the corner.  The transparent
+   background lets the brand hairline at y=0..2 run underneath them. */
 html.custom-title-bar .title-bar-controls {
-  display: block;
-  flex: 0 0 138px;
+  display: flex;
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 138px;
+  height: 46px;
+  z-index: 71;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+html.custom-title-bar .window-button {
+  flex: 1 1 0;
+  min-width: 0;
   height: 100%;
-  -webkit-app-region: drag;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg-dim);
+  font-size: var(--fs-md);
+  line-height: 1;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+html.custom-title-bar .window-button:hover {
+  background: var(--btn-hover);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--fg);
+}
+html.custom-title-bar .window-button.close:hover {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+html.custom-title-bar .window-button:active {
+  background: var(--btn-active);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--fg);
+}
+html.custom-title-bar .window-button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-ring);
 }
 
 html.custom-title-bar .title-bar-mark {

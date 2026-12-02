@@ -1,13 +1,11 @@
 /**
- * The one copy of the custom title bar's geometry and colours.
+ * The one copy of the custom chrome's geometry and colours.
  *
- * On Windows the native title bar is hidden and Chromium draws only the three
- * window controls on top of the page (titleBarOverlay).  Those controls are OS
- * chrome, not DOM, so their colours cannot come from CSS variables: the main
- * process has to be told the same values the renderer uses for --bg-2 (the
- * strip) and --fg (the glyphs).  Keeping them here means the theme toggle and
- * the first window creation cannot disagree, and tests/title-bar-theme.test.ts
- * checks the CSS still matches.
+ * The native frame is hidden on Windows and the min/max/close buttons are
+ * drawn in the page, so their glyph colour comes straight from --fg.  The
+ * main process still needs the --bg-2 value for the pre-render window
+ * background, and the 46px height keeps the button row level with the
+ * toolbar.  tests/title-bar-theme.test.ts checks that the CSS still matches.
  */
 import type { Theme } from './types'
 
@@ -16,10 +14,11 @@ import type { Theme } from './types'
 export const TITLE_BAR_HEIGHT = 46
 
 export interface TitleBarColors {
-  /** Overlay and pre-render window background; mirrors --bg-2. */
+  /** Pre-render window background; mirrors --bg-2. */
   color: string
-  /** Native min/max/close glyph colour; mirrors --fg. */
+  /** Glyph colour of the in-page window buttons; mirrors --fg. */
   symbolColor: string
+  /** Height of the one chrome row, shared by the toolbar and the buttons. */
   height: number
 }
 

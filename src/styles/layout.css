@@ -41,6 +41,11 @@
 html.custom-title-bar .toolbar > .grow {
   -webkit-app-region: drag;
 }
+/* The controls are fixed to the window corner rather than a flex child, so
+   the bar has to leave their 138px plus a gap free of clickable content. */
+html.custom-title-bar .toolbar {
+  padding-right: 150px;
+}
 /* The search box is the only thing that may give: its width was an arbitrary
    number, and a box that narrows to 140px is still a search box.  Giving way
    here is what lets the app identity at the left and the 138px reserved for

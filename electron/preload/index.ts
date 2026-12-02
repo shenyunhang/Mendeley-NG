@@ -212,6 +212,16 @@ const api: Api = {
     ipcRenderer.on('theme:system', h)
     return () => ipcRenderer.removeListener('theme:system', h)
   },
+  windowMinimize: () => ipcRenderer.invoke('window:minimize') as Promise<boolean>,
+  windowToggleMaximize: () =>
+    ipcRenderer.invoke('window:toggleMaximize') as Promise<boolean>,
+  windowClose: () => ipcRenderer.invoke('window:close') as Promise<boolean>,
+  windowMaximized: () => ipcRenderer.invoke('window:maximized') as Promise<boolean>,
+  onWindowMaximized: (cb: (maximized: boolean) => void) => {
+    const h = (_e: unknown, maximized: boolean) => cb(maximized)
+    ipcRenderer.on('window:maximized', h)
+    return () => ipcRenderer.removeListener('window:maximized', h)
+  },
 
   /** PDFs are served over the custom mendeley:// scheme registered in main */
   pdfUrl: (absPath: string) =>

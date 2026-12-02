@@ -519,11 +519,12 @@ export default function Toolbar(p: Props) {
       >
         {t('全文')}
       </button>
-      {/* The empty middle is a drag handle; the last span reserves the width
-          Chromium needs for the native min/max/close controls.  Font size,
-          theme and 撤销 moved into 更多 to pay for this row, while the full
-          resync sits with the other sync controls in the settings sheet; the
-          count stays here because it is read at a glance, not behind a menu. */}
+      {/* The empty middle is a drag handle; the window controls are pinned to
+          the corner by CSS and the bar's right padding reserves their space.
+          Font size, theme and 撤销 moved into 更多 to pay for this row, while
+          the full resync sits with the other sync controls in the settings
+          sheet; the count stays here because it is read at a glance, not
+          behind a menu. */}
       <span className="grow" />
       <span className="badge">
         {p.filtered.length} / {p.docs.length}

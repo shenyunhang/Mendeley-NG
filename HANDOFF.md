@@ -715,24 +715,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   渐变会被拉长，可见右端留一截空白。两条都 `pointer-events: none`，不挡标题栏拖拽
   和底行点击；`tests/visual-tokens.test.ts` 盯着这两条。
 - 官方标记是别人的商标，公开分发留意使用范围。
-- 窗口顶栏不再用系统那条白底英文菜单：Windows 上 `titleBarStyle: 'hidden'` +
-  `titleBarOverlay` 只留系统画的最小化/最大化/关闭。原来是「34px 标题条 +
+- 窗口顶栏不再用系统那条白底英文菜单：Windows 上 `titleBarStyle: 'hidden'`，
+  最小化/最大化/关闭由 `TitleBarControls` 画在页面里，不交给 `titleBarOverlay`
+  ——那层不透明色块会盖住右上角 138px 的品牌渐变线。原来是「34px 标题条 +
   一行工具栏」两行，现已**合并成唯一一行** `.toolbar`（固定 46px）：
   `TitleBar.tsx` 的 `TitleBar` 只渲染身份（图标、名字、`本地优先`），
-  作为工具栏第一个子元素；`TitleBarControls` 在最后占 138px 给系统按钮。
-  `shared/titleBarTheme.ts` 的 `TITLE_BAR_HEIGHT = 46` 必须与 `.toolbar`
-  的 `height` 相等，否则系统控件垂直不对齐；色值仍是唯一一份，
-  建窗、`config:set` 收到 `theme`、`nativeTheme` 变化与窗口重新聚焦时各刷一次
-  `setTitleBarOverlay` / `setBackgroundColor`，`resolveTheme` 把 `system` 解析成
-  深 / 浅两套之一；`tests/title-bar-theme.test.ts` 断言它与
+  作为工具栏第一个子元素；`TitleBarControls` 用 `position: fixed` 钉在窗口
+  右上角（138px 宽、46px 高、透明底、`z-index: 71`），不随 `.toolbar` 的横向
+  滚动跑掉，`html.custom-title-bar .toolbar { padding-right: 150px }` 给它让位。
+  三个按钮只经 `window:minimize` / `window:toggleMaximize` / `window:close` /
+  `window:maximized` IPC 驱动窗口，OS 发起的最大化由 `window:maximized` 推回页面。
+  `shared/titleBarTheme.ts` 的 `TITLE_BAR_HEIGHT = 46` 仍与 `.toolbar` 的 `height`
+  对齐；`--bg-2` / `--fg` 的镜像现在只用于预渲染窗口背景与按钮字形，
+  建窗、`config:set` 收到 `theme`、`nativeTheme` 变化与窗口重新聚焦时由
+  `applyWindowChrome()` 刷新 `setBackgroundColor`，`resolveTheme` 把 `system`
+  解析成深 / 浅两套之一；`tests/title-bar-theme.test.ts` 断言它与
   `base.css` 的 `--bg-2` / `--fg` 逐值一致。
   合并需要约 300px：身份 176 + 控件 138。腾法是把字号/主题簇、「全量」和
   「撤销」收进「更多」（`筛选 / 排序 / 列` 实测仍放得下，留在栏上），
   计数徽标保留在栏上——冒烟的筛选测试从 `.badge` 读 `\d+ / \d+` 判断收窄
   前后数量，藏进菜单会让 `shown()` 读到 0。搜索框自动从 218 缩到约 184px，
   冒烟的一行 / 不折行 / `overflow <= 0` 判据一个没放宽。
-  拖拽区只在 `.title-bar-identity`、`.toolbar > .grow`、`.title-bar-controls`
-  三处——`.toolbar` 本身若设 drag，里面的浮层菜单会继承 drag 而点不动。
+  拖拽区只在 `.title-bar-identity` 与 `.toolbar > .grow` 两处；控件区是
+  `no-drag`（按钮要能点），`.toolbar` 本身若设 drag，里面的浮层菜单会继承
+  drag 而点不动。
   非 Windows 由 preload 的 `html.custom-title-bar` class 把身份和控件占位
   一并隐藏，仍用系统标题栏。
 - 默认英文菜单不能直接 `setApplicationMenu(null)`：复制、粘贴、全选、重载、

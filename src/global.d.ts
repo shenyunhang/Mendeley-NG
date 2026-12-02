@@ -153,4 +153,12 @@ export interface Api {
   openPdfExternally: (p: string) => Promise<{ ok: boolean; error?: string }>
   getSystemTheme: () => Promise<SystemTheme>
   onSystemTheme: (cb: (s: SystemTheme) => void) => () => void
+  /** The window controls are drawn in the page.  A maximise that came from
+   *  the OS arrives through onWindowMaximized; windowMaximized answers the
+   *  first read before that listener has been installed. */
+  windowMinimize: () => Promise<boolean>
+  windowToggleMaximize: () => Promise<boolean>
+  windowClose: () => Promise<boolean>
+  windowMaximized: () => Promise<boolean>
+  onWindowMaximized: (cb: (maximized: boolean) => void) => () => void
 }

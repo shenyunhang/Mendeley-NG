@@ -1,17 +1,19 @@
+import { useEffect, useState } from 'react'
 import logoUrl from '../../assets/logo.svg?url'
 import { useI18n } from '../lib/i18nContext'
 
 /**
- * The window's identity, now the first item of the one chrome row rather than
- * a band of its own.  Chromium draws the three native controls over the far
- * right of the same row; `.title-bar-controls` at the far end reserves their
- * width.  This group and the empty gaps are the drag handles -- the buttons
- * are not, which is why the drag region lives on these spans only.
+ * The window's identity, first item of the one chrome row rather than a band
+ * of its own.  This group and the empty middle are the drag handles; buttons
+ * and inputs are not, which is why the drag region lives on these only.
  */
 export default function TitleBar() {
   const t = useI18n()
   return (
-    <div className="title-bar-identity">
+    <div
+      className="title-bar-identity"
+      onDoubleClick={() => void window.api.windowToggleMaximize()}
+    >
       <img className="title-bar-mark" src={logoUrl} alt="" draggable={false} />
       <span className="title-bar-name">Mendeley NG</span>
       <span className="title-bar-sep" />
@@ -20,9 +22,63 @@ export default function TitleBar() {
   )
 }
 
-/** Empty space at the right of the row for the OS-drawn window controls.
- *  Kept beside the identity component because the two are one decision:
- *  where the hidden frame's chrome is allowed to sit. */
+/**
+ * The three controls used to be drawn by the OS window-control overlay, an
+ * opaque strip that covered the right 138px of the brand hairline.  Drawing
+ * them here keeps the whole top edge in the page: CSS pins the group to the
+ * window corner so scrolling the one-row toolbar cannot carry it away, and a
+ * transparent background lets the hairline run underneath.
+ */
 export function TitleBarControls() {
-  return <span className="title-bar-controls" />
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    let off: (() => void) | undefined
+    try {
+      void window.api.windowMaximized().then(setMaximized).catch(() => undefined)
+      off = window.api.onWindowMaximized(setMaximized)
+    } catch {
+      /* a plain browser preview has no preload bridge */
+    }
+    return () => off?.()
+  }, [])
+
+  const toggle = () => void window.api.windowToggleMaximize()
+  return (
+    <div
+      className="title-bar-controls"
+      onDoubleClick={(e) => {
+        if (e.target !== e.currentTarget) return
+        e.stopPropagation()
+        toggle()
+      }}
+    >
+      <button
+        type="button"
+        className="window-button"
+        aria-label="最小化"
+        title="最小化"
+        onClick={() => void window.api.windowMinimize()}
+      >
+        <span aria-hidden="true">─</span>
+      </button>
+      <button
+        type="button"
+        className="window-button"
+        aria-label={maximized ? '还原' : '最大化'}
+        title={maximized ? '还原' : '最大化'}
+        onClick={toggle}
+      >
+        <span aria-hidden="true">{maximized ? '❐' : '□'}</span>
+      </button>
+      <button
+        type="button"
+        className="window-button close"
+        aria-label="关闭"
+        title="关闭"
+        onClick={() => void window.api.windowClose()}
+      >
+        <span aria-hidden="true">✕</span>
+      </button>
+    </div>
+  )
 }

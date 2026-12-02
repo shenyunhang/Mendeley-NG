@@ -77,20 +77,33 @@ describe('source-string guards survive a Windows checkout', () => {
 })
 
 describe('the custom chrome stays wired end to end', () => {
-  it('the Windows frame is hidden and the overlay uses the shared colours', () => {
+  it('the Windows frame is hidden and the controls are drawn in the page', () => {
     const src = read('electron/main/window.ts')
     expect(src).toContain("process.platform === 'win32'")
     expect(src).toContain("titleBarStyle: 'hidden'")
     expect(src).toContain('titleBarColorsFor')
     expect(src).toContain('autoHideMenuBar: true')
-    expect(src).toContain('w.setTitleBarOverlay(')
+    expect(src).not.toContain('setTitleBarOverlay')
     expect(src).toContain('w.setBackgroundColor(')
   })
 
-  it('a theme write repaints the OS controls too', () => {
+  it('the page drives the window through narrow IPC channels', () => {
+    const ipc = read('electron/main/ipc/system.ts')
+    expect(ipc).toContain("ipcMain.handle('window:minimize'")
+    expect(ipc).toContain("ipcMain.handle('window:toggleMaximize'")
+    expect(ipc).toContain("ipcMain.handle('window:close'")
+    expect(ipc).toContain("ipcMain.handle('window:maximized'")
+    const css = read('src/styles/titlebar.css')
+    expect(css).toContain('position: fixed;')
+    expect(css).toContain('width: 138px;')
+    expect(css).toContain('background: transparent;')
+    expect(read('src/styles/layout.css')).toContain('padding-right: 150px;')
+  })
+
+  it('a theme write refreshes the window background', () => {
     const src = read('electron/main/ipc/library.ts')
-    expect(src).toContain('applyTitleBarOverlay')
-    expect(src).toContain('if (patch.theme) applyTitleBarOverlay(patch.theme)')
+    expect(src).toContain('applyWindowChrome')
+    expect(src).toContain('if (patch.theme) applyWindowChrome(patch.theme)')
   })
 
   it('the default English menu is replaced by a hidden Chinese role menu', () => {
@@ -116,15 +129,18 @@ describe('the custom chrome stays wired end to end', () => {
     expect(css).toContain('html.custom-title-bar .title-bar-identity')
     expect(css).toContain('html.custom-title-bar .title-bar-controls')
     expect(css).toContain('-webkit-app-region: drag')
-    expect(css).toContain('flex: 0 0 138px')
+    expect(css).toContain('position: fixed;')
+    expect(css).toContain('width: 138px;')
+    expect(css).toContain('-webkit-app-region: no-drag')
     expect(read('src/styles.css')).toContain("@import './styles/titlebar.css';")
   })
 
-  it('the OS controls line up with the one row', () => {
+  it('the in-page controls line up with the one row', () => {
     expect(TITLE_BAR_HEIGHT).toBe(46)
     const layout = read('src/styles/layout.css')
     expect(layout).toMatch(/\.toolbar\s*\{[\s\S]*?height: 46px;/)
     expect(layout).toContain('html.custom-title-bar .toolbar > .grow')
+    expect(read('src/styles/titlebar.css')).toContain('height: 46px;')
   })
 
   it('the commands displaced by the merge are still reachable', () => {
@@ -179,7 +195,7 @@ describe('following the OS keeps only two palettes', () => {
 
   it('an OS light/dark flip repaints the stored preference, not a cached theme', () => {
     const win = read('electron/main/window.ts')
-    expect(win).toContain('applyTitleBarOverlay()')
+    expect(win).toContain('applyWindowChrome()')
     expect(win).toContain('theme ?? loadConfig().theme')
     expect(win).not.toContain('currentTheme')
     expect(read('electron/main/index.ts')).toContain("nativeTheme.on('updated', pushSystemAppearance)")
