@@ -205,6 +205,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # `gh release create --generate-notes` runs git to resolve the repository
+      # and its history. Without a checkout this job has no .git directory and
+      # fails with "not a git repository" (run 47047846400). The artifacts go
+      # into dist/, which is gitignored, so the checkout cannot shadow them.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download all three platform artifacts
         uses: actions/download-artifact@v4
         with:
