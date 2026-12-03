@@ -237,7 +237,7 @@ src/
   lib/configWrite.ts    渲染层所有配置写入的统一入口
   lib/batch.ts          批量动作的进度节流与失败名单，不碰 React
   styles.css            样式唯一入口，只有一串按原顺序排列的 @import
-  styles/               从原单文件逐字切出的十四个分片，规则顺序不可重排
+  styles/               样式分片，规则顺序不可重排；starfield.css 是井底的静态星点
 shared/                  三端共享：类型、规则常量、原子写、安全策略、索引规则
                          indexedFileRules.ts：两套索引共用的文件判定、片段与进度
                          fulltextRules.ts：全文表的形状、偏移、页码与 worker 故障
@@ -1103,6 +1103,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   会让 `__dirname` 定位的 preload / renderer / 仓库根全部失效。
 - `src/styles.css` 只按顺序列出 `src/styles/` 全部分片的 `@import`，规则逐字留在分片里。
   顺序就是层叠顺序：改动时先按顺序拼接与 `HEAD` 逐字节比对，别为了归类去重排。
+  `starfield.css` 必须排在 `base.css` 之后：`base.css` 给 `#root` 的 `background`
+  简写会把 `background-image` 重置掉。面板是不透明 `--surface`，只留两条 7px
+  splitter 露出井底，所以同一份星图同时画在 `#root` 背景与 `#root::after`
+  （`pointer-events: none`、极低 opacity）两层；叠加层不改任何文字颜色。
+  刻意不加 animation / canvas / 定时器 / `mix-blend-mode`——全屏混合层会在每次
+  滚动时重新合成，正是上一轮性能测量要避免的开销。静态星点不随窗口开着持续
+  重绘，也天然不需要 reduced-motion 例外。深浅主题共用同一份位置，只重定义
+  亮度 token；颜色一律 rgba，六个字符的 hex 会触发 cool-slate 暖色护栏。
 - 主进程侧 `system`、PDF 写入、同步 pull、标注与阅读位置四类都有行为单测；
   渲染层浮层优先级有纯规则单测（Esc 逐层关闭的 UI 行为仍由 smoke 实测）。
   `export.ts` / `importText.ts` / `updateText.ts` / `doctypes.ts` 的纯规则在

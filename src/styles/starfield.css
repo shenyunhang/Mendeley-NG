@@ -1,0 +1,94 @@
+/* A star field in the well underneath the panes.
+ *
+ * This is a background image on #root, not a layer of DOM: no extra element,
+ * no canvas, no timer and -- the reason it is static -- no animation that
+ * would repaint for as long as the window is open. The last round of work
+ * measured and removed main-thread work; a twinkle here would put a little
+ * of it back on every frame. Static stars also need no reduced-motion
+ * exception, because there is no motion to reduce.
+ *
+ * The panes keep their opaque --surface, which means the well by itself is
+ * nearly invisible: the catalogue, both side panes and the toolbar all paint
+ * over it, leaving only the two 7px splitter gaps. A second copy of the same
+ * field sits above the panes at a very low opacity so the sky is actually
+ * visible. It is pointer-transparent and uses plain alpha compositing rather
+ * than mix-blend-mode: a full-screen blended layer would be re-composited on
+ * every scroll, which is the cost the last performance round removed.
+ * Both palettes use the same positions; only the brightness tokens differ,
+ * so switching theme never moves a star.
+ *
+ * Colours are rgba(), never a six-digit hex: the cool-slate guard reads every
+ * stylesheet and rejects any colour whose red channel exceeds its blue.
+ */
+:root {
+  --star-bright: rgba(224, 240, 255, 0.72);
+  --star-mid: rgba(178, 214, 255, 0.42);
+  --star-dim: rgba(140, 184, 240, 0.24);
+  --star-haze: rgba(74, 132, 208, 0.14);
+  /* How much of the field is allowed over the panes. Low enough that a 1px
+     dot never competes with a glyph; there is no blend mode to pay for. */
+  --star-overlay: 0.14;
+  --starfield:
+    radial-gradient(1.8px 1.8px at 6% 9%, var(--star-bright), transparent 100%),
+    radial-gradient(1.2px 1.2px at 14% 27%, var(--star-mid), transparent 100%),
+    radial-gradient(1px 1px at 21% 14%, var(--star-dim), transparent 100%),
+    radial-gradient(1.6px 1.6px at 28% 41%, var(--star-bright), transparent 100%),
+    radial-gradient(1px 1px at 33% 7%, var(--star-dim), transparent 100%),
+    radial-gradient(1.3px 1.3px at 39% 63%, var(--star-mid), transparent 100%),
+    radial-gradient(1px 1px at 44% 22%, var(--star-dim), transparent 100%),
+    radial-gradient(1.9px 1.9px at 51% 34%, var(--star-bright), transparent 100%),
+    radial-gradient(1.1px 1.1px at 57% 11%, var(--star-mid), transparent 100%),
+    radial-gradient(1px 1px at 62% 55%, var(--star-dim), transparent 100%),
+    radial-gradient(1.5px 1.5px at 68% 19%, var(--star-bright), transparent 100%),
+    radial-gradient(1px 1px at 73% 71%, var(--star-dim), transparent 100%),
+    radial-gradient(1.7px 1.7px at 79% 38%, var(--star-bright), transparent 100%),
+    radial-gradient(1.2px 1.2px at 84% 8%, var(--star-mid), transparent 100%),
+    radial-gradient(1px 1px at 89% 47%, var(--star-dim), transparent 100%),
+    radial-gradient(1.6px 1.6px at 94% 26%, var(--star-bright), transparent 100%),
+    radial-gradient(1px 1px at 9% 78%, var(--star-dim), transparent 100%),
+    radial-gradient(1.4px 1.4px at 18% 91%, var(--star-mid), transparent 100%),
+    radial-gradient(1px 1px at 26% 68%, var(--star-dim), transparent 100%),
+    radial-gradient(1.8px 1.8px at 36% 84%, var(--star-bright), transparent 100%),
+    radial-gradient(1.1px 1.1px at 47% 94%, var(--star-mid), transparent 100%),
+    radial-gradient(1px 1px at 55% 76%, var(--star-dim), transparent 100%),
+    radial-gradient(1.5px 1.5px at 64% 88%, var(--star-mid), transparent 100%),
+    radial-gradient(1px 1px at 71% 97%, var(--star-dim), transparent 100%),
+    radial-gradient(1.9px 1.9px at 82% 82%, var(--star-bright), transparent 100%),
+    radial-gradient(1px 1px at 91% 69%, var(--star-dim), transparent 100%),
+    radial-gradient(1.2px 1.2px at 97% 92%, var(--star-mid), transparent 100%),
+    radial-gradient(ellipse 65% 48% at 74% 6%, var(--star-haze), transparent 72%),
+    radial-gradient(ellipse 55% 42% at 8% 92%, var(--star-haze), transparent 74%);
+}
+
+/* Daylight is not a night sky. The same stars stay, but become a barely
+   visible cool speckle rather than bright dots on a pale surface. */
+:root[data-theme='light'] {
+  --star-bright: rgba(60, 105, 160, 0.13);
+  --star-mid: rgba(60, 105, 160, 0.09);
+  --star-dim: rgba(60, 105, 160, 0.06);
+  --star-haze: rgba(90, 150, 210, 0.06);
+  --star-overlay: 0.05;
+}
+
+/* base.css sets `background: var(--bg)` on html/body/#root. That shorthand
+   resets background-image, so this declaration has to come after it; the
+   colour stays exactly where it was. Fixed attachment keeps the field still
+   while a pane scrolls, and #root never scrolls itself. */
+#root {
+  background-image: var(--starfield);
+  background-attachment: fixed;
+}
+
+/* Above the opaque panes, below the two brand hairlines (z-index 70). This
+   is the layer that makes the sky visible while reading; it cannot take a
+   click, a drag or a focus ring, and it never animates. */
+#root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background-image: var(--starfield);
+  background-attachment: fixed;
+  opacity: var(--star-overlay);
+}
