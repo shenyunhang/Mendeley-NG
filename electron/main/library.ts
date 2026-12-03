@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { Mendeley, findToken, type Token } from './mendeley'
 import { attachPdfs } from './pdfindex'
-import { loadConfig, loadLibrary, saveConfig, saveLibraryFromSync } from './store'
+import { loadConfig, loadLibrarySnapshot, saveConfig, saveLibraryFromSync } from './store'
 import { status } from './window'
 import { reconcileSyncWrite } from '../../shared/libraryReconcile'
 import {
@@ -46,7 +46,7 @@ export const sync = createSyncQueue(pull)
 async function pull(full: boolean) {
   const c = ensureClient()
   const cfg = loadConfig()
-  const prev = loadLibrary()
+  const prev = loadLibrarySnapshot()
 
   // Incremental needs both a cache to merge into and a watermark.  The cache
   // timestamp is already a "before the request" stamp, which is exactly what
@@ -100,7 +100,7 @@ async function pull(full: boolean) {
   // decide what may be written: a paper trashed while this was in flight
   // must not be resurrected, a paper imported locally must not be dropped,
   // and anything in the cloud trash must not come back at all.
-  const current = loadLibrary()
+  const current = loadLibrarySnapshot()
   const finalDocs = reconcileSyncWrite({
     started: prev?.docs ?? [],
     proposed: docs,

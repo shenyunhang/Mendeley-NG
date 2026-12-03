@@ -153,7 +153,18 @@ function libraryCopy(lib: Library): Library {
   }
 }
 
-export function loadLibrary(): Library | null {
+/**
+ * The cached library itself, for callers that only read it.
+ *
+ * `loadLibrary()` still hands out deep copies, because a write handler that
+ * edits a row in place must never be able to reach into the cache. But a
+ * `library:load` reply is serialised by Electron anyway, and every main-side
+ * reader here only maps or filters. Copying 5,700 rows first cost 13–24 ms on
+ * each of six consecutive reads (`npm run perf`), all of it pure work that is
+ * thrown away. Never mutate what this returns; `ensureLibrary()` is the door
+ * for edits.
+ */
+export function loadLibrarySnapshot(): Library | null {
   // The stamp is taken before the read. If the file changes in between, the
   // stamp stored with the answer describes the older file, so the next read
   // misses and reparses instead of serving stale rows as current ones.
@@ -162,7 +173,7 @@ export function loadLibrary(): Library | null {
     libCache = null
     return null
   }
-  if (libCache?.stamp === stamp) return libraryCopy(libCache.lib)
+  if (libCache?.stamp === stamp) return libCache.lib
   try {
     const raw = fs.readFileSync(libFile(), 'utf-8')
     const lib = JSON.parse(raw) as Library
@@ -172,11 +183,18 @@ export function loadLibrary(): Library | null {
     if (!Array.isArray(lib.docs) || !Array.isArray(lib.folders)) return null
     if (lib.syncedAt !== undefined && typeof lib.syncedAt !== 'string') return null
     libCache = { stamp, lib }
-    return libraryCopy(lib)
+    return lib
   } catch {
     libCache = null
     return null
   }
+}
+
+/** The deep copy a write handler is allowed to edit. Read-only callers should
+ *  use `loadLibrarySnapshot()` and leave the 12 MB copy to the IPC boundary. */
+export function loadLibrary(): Library | null {
+  const snapshot = loadLibrarySnapshot()
+  return snapshot ? libraryCopy(snapshot) : null
 }
 
 /**
@@ -218,7 +236,9 @@ function writeLibrary(docs: Doc[], folders: Folder[], syncedAt: string) {
  * gets the epoch, which `sync()` reads as "do a full pull".
  */
 export function saveLibrary(docs: Doc[], folders: Folder[]) {
-  const prev = loadLibrary()
+  // Only the watermark is needed here. loadLibrary() would deep-copy the
+  // whole cached library to read one string, on every star, tag and edit.
+  const prev = loadLibrarySnapshot()
   writeLibrary(docs, folders, prev?.syncedAt ?? new Date(0).toISOString())
 }
 

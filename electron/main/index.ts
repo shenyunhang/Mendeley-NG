@@ -18,7 +18,7 @@ import { initFt } from './ftops'
 import { registerIpc, setDemoMode } from './ipc'
 import { runDemo } from './demo'
 import { runPerf } from './perf'
-import { loadConfig, loadLibrary } from './store'
+import { loadConfig, loadLibrarySnapshot } from './store'
 import { canServePdf } from '../../shared/pathPolicy'
 import type { SystemTheme } from '../../shared/types'
 
@@ -33,7 +33,7 @@ let knownPdfs = { at: 0, files: [] as string[] }
 function knownLocalPdfs(): string[] {
   const now = Date.now()
   if (now - knownPdfs.at < KNOWN_PDF_TTL_MS) return knownPdfs.files
-  const files = (loadLibrary()?.docs ?? [])
+  const files = (loadLibrarySnapshot()?.docs ?? [])
     .map((d) => d.localPdf)
     .filter((p): p is string => typeof p === 'string' && p.length > 0)
   knownPdfs = { at: now, files }

@@ -42,6 +42,15 @@ describe('the updater cannot quit without an installer', () => {
   })
 })
 
+describe('a metadata edit does not pay for a second full copy', () => {
+  it('saveLibrary reads the watermark through the snapshot, not loadLibrary', () => {
+    const src = read('electron/main/store.ts')
+    const block = src.slice(src.indexOf('export function saveLibrary('))
+    expect(block).toContain('const prev = loadLibrarySnapshot()')
+    expect(block).not.toContain('const prev = loadLibrary()')
+  })
+})
+
 describe('the index and the settings sheet read one budget rule', () => {
   it('initFt uses restoredPageBudget rather than Number()', () => {
     const src = read('electron/main/ftops.ts')

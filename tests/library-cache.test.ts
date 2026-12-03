@@ -109,6 +109,40 @@ describe('stamp-checked library cache', () => {
   })
 })
 
+describe('read-only library snapshots', () => {
+  it('hands out the cached object itself, so repeated reads copy nothing', () => {
+    const a = mod.loadLibrarySnapshot()
+    const b = mod.loadLibrarySnapshot()
+    expect(a).toBe(b)
+    expect(a?.docs).toHaveLength(40)
+    // The first snapshot above already parsed the file; these must not parse
+    // it again, and must not walk the rows to build a copy either.
+    const spy = vi.spyOn(JSON, 'parse')
+    mod.loadLibrarySnapshot()
+    mod.loadLibrarySnapshot()
+    expect(
+      spy.mock.calls.filter(([raw]) => typeof raw === 'string' && raw.length > 1000)
+    ).toHaveLength(0)
+  })
+
+  it('loadLibrary still returns an editable copy that cannot reach the cache', () => {
+    const snapshot = mod.loadLibrarySnapshot()!
+    const editable = mod.loadLibrary()!
+    expect(editable).not.toBe(snapshot)
+    expect(editable.docs[0]).not.toBe(snapshot.docs[0])
+    editable.docs[0]!.title = 'unsaved edit'
+    editable.docs[0]!.folder_uuids!.push('f1')
+    expect(snapshot.docs[0]?.title).toBe('Paper 0')
+    expect(mod.loadLibrarySnapshot()?.docs[0]?.folder_uuids).toEqual([])
+  })
+
+  it('follows an external writer through the same stamp check', () => {
+    expect(mod.loadLibrarySnapshot()?.docs).toHaveLength(40)
+    writeLib(7)
+    expect(mod.loadLibrarySnapshot()?.docs).toHaveLength(7)
+  })
+})
+
 describe('ensureLibrary for first writes', () => {
   it('gives an empty library when the file is missing, and the first write creates it', () => {
     fs.rmSync(file)

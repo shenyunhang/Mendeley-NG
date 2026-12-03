@@ -89,6 +89,12 @@ vi.mock('../electron/main/store', () => ({
     docs: stub.store.knownPdfs.map((p, i) => ({ id: 'd' + i, localPdf: p })),
     folders: []
   }),
+  // Read-only callers use the snapshot door; the harness has no cache to
+  // protect, so both doors answer the same rows.
+  loadLibrarySnapshot: () => ({
+    docs: stub.store.knownPdfs.map((p, i) => ({ id: 'd' + i, localPdf: p })),
+    folders: []
+  }),
   saveConfig: () => {},
   saveLibrary: () => {},
   saveLibraryFromSync: () => {},

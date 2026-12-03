@@ -4,7 +4,7 @@ import path from 'node:path'
 import { importTokenFrom } from '../mendeley'
 import { authorize } from '../auth'
 import { resetClient } from '../library'
-import { DEFAULT_PDF_DIR, loadConfig, loadLibrary, saveConfig } from '../store'
+import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, saveConfig } from '../store'
 import { getWin } from '../window'
 import { canServePdf, isSafeExternalUrl, resolveInside } from '../../../shared/pathPolicy'
 import { isPdfImportFileName, type PickedImportFile } from '../../../shared/importFileRules'
@@ -24,7 +24,7 @@ import type { LeaveProgress } from '../../../shared/types'
  */
 function libraryPdfGuard(): (p: string) => boolean {
   const cfg = loadConfig()
-  const lib = loadLibrary()
+  const lib = loadLibrarySnapshot()
   const roots = [cfg.pdfDir]
   const knownFiles = (lib?.docs ?? []).map((d) => d.localPdf)
   return (p: string) =>
@@ -368,7 +368,7 @@ export function registerSystemIpc() {
     // The same trust boundary as pdf:openExternal: a renderer-supplied path
     // must not turn "show in folder" into a way to locate an arbitrary file
     // on the machine. Only library PDFs may be revealed.
-    const lib = loadLibrary()
+    const lib = loadLibrarySnapshot()
     const allowed = canServePdf({
       candidate: p,
       roots: [loadConfig().pdfDir],
@@ -384,7 +384,7 @@ export function registerSystemIpc() {
     // shell.openPath launches the file with the reader's default program, so
     // this channel must not become a way to run an arbitrary path the page
     // supplied.  The same rule as the mendeley:// protocol applies.
-    const lib = loadLibrary()
+    const lib = loadLibrarySnapshot()
     const allowed = canServePdf({
       candidate: p,
       roots: [loadConfig().pdfDir],

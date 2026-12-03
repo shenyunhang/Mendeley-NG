@@ -78,6 +78,7 @@ vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadConfig: () => ({ pdfDir: stub.state.pdfDir, pdfNameTemplate: '{title}' }),
   loadLibrary: () => ({ docs: stub.state.docs, folders: [] }),
+  loadLibrarySnapshot: () => ({ docs: stub.state.docs, folders: [] }),
   // The write handlers start from a guaranteed library; the harness always
   // has a cache, so it returns the very same row objects (and array) as
   // loadLibrary, which is what lets an in-place `doc.localPdf = ...` show up

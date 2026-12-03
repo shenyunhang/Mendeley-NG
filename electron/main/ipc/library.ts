@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { findToken } from '../mendeley'
 import { sync } from '../library'
-import { loadConfig, loadLibrary, saveConfig } from '../store'
+import { loadConfig, loadLibrarySnapshot, saveConfig } from '../store'
 import { setFullTextPages } from '../fulltext'
 import { applyWindowChrome, status } from '../window'
 import { safeConfigPatch } from '../../../shared/pathPolicy'
@@ -27,7 +27,7 @@ export function setDemoMode(v: boolean) {
 export function registerLibraryIpc() {
   ipcMain.handle('library:load', () => {
     try {
-      return loadLibrary()
+      return loadLibrarySnapshot()
     } catch (e) {
       return { error: String(e) }
     }
@@ -38,7 +38,7 @@ export function registerLibraryIpc() {
       // The demo must answer the same { docs, folders } shape as a real sync
       // (not Library | null) and close the progress phase, or the toolbar
       // sits at "syncing" for the whole screenshot run.
-      const lib = loadLibrary()
+      const lib = loadLibrarySnapshot()
       const docs = lib?.docs ?? []
       const folders = lib?.folders ?? []
       status({ phase: 'done', done: docs.length, total: docs.length, message: '演示模式' })

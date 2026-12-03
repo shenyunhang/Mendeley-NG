@@ -61,6 +61,7 @@ vi.mock('../electron/main/mendeley', () => ({
 vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadLibrary: () => stub.state.library,
+  loadLibrarySnapshot: () => stub.state.library,
   saveLibraryFromSync: (_docs: Doc[], folders: Folder[]) => {
     stub.state.savedFolders.push(folders)
     stub.state.library = { docs: [], folders, syncedAt: new Date().toISOString() }

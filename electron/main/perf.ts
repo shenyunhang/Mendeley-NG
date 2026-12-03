@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  loadLibrary
+  loadLibrarySnapshot
 } from './store'
 
 import { getIpcTimings, resetIpcTimings, summariseIpcTimings } from './ipc/timing'
@@ -22,7 +22,7 @@ import { setWin } from './window'
 export async function runPerf() {
   const log = (...a: unknown[]) => console.log('[perf]', ...a)
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-  const cached = loadLibrary()
+  const cached = loadLibrarySnapshot()
   log('library', cached ? cached.docs.length + ' docs' : 'empty')
 
   // Shown, because a hidden window is not composited: Chromium throttles
