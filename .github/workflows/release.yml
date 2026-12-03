@@ -155,7 +155,16 @@ jobs:
       # notarization once build.mac.notarize is enabled, see the README.
       - name: Package
         shell: bash
-        run: npm run ${{ matrix.script }} -- --publish never
+        run: |
+          # An unset secret is still a defined environment variable with an
+          # empty value. On macOS electron-builder reads an empty CSC_LINK as
+          # a certificate path, resolves it to the checkout directory and
+          # fails with "not a file". Drop the empty ones so builder takes its
+          # documented "no certificate, skip signing" path on every runner.
+          for variable in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!variable}" ]; then unset "$variable"; fi
+          done
+          npm run ${{ matrix.script }} -- --publish never
         env:
           CSC_LINK: ${{ (matrix.platform == 'windows' && secrets.CSC_LINK) || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK) || '' }}
           CSC_KEY_PASSWORD: ${{ (matrix.platform == 'windows' && secrets.CSC_KEY_PASSWORD) || (matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD) || '' }}
