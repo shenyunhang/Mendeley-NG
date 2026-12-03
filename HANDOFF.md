@@ -17,7 +17,8 @@
   里那一版，它不替你构建；产物校验要读刚构建的 `out/`。
 - 三条分层约定：三端共享的规则只放 `shared/`；与 React 无关的纯规则只放
   `src/lib/`；IPC 契约只在 `src/global.d.ts` 定义一份。
-- 运行时数据都在 `<userData>`（Windows 是 `%APPDATA%\mendeley-ng`）：
+- 运行时数据都在 `<userData>`（Windows `%APPDATA%\mendeley-ng`、macOS
+  `~/Library/Application Support/mendeley-ng`、Linux `$XDG_CONFIG_HOME/mendeley-ng`）：
   `token.json`、`library/` 下的五个 JSON 与全文索引文件。它们都不在仓库里。
 
 ## 目录
@@ -115,7 +116,10 @@ npm run dev                # 热重载
 npm run typecheck          # main/preload 与 renderer 双侧检查
 npm test                   # Vitest，纯 Node 单测
 npm run test:watch
-npm run dist               # 打包 Windows NSIS 安装包
+npm run dist               # 按当前平台打包
+npm run dist:windows       # Windows NSIS
+npm run dist:macos         # macOS dmg + 更新用 zip（x64）
+npm run dist:linux         # Linux AppImage
 npm run smoke              # 真实库 + 真实 PDF 的端到端自检
 npm run smoke -- --no-sync # 用本地缓存，跳过同步
 npm run perf               # 真实库上的按键 / 滚动测量
@@ -158,17 +162,20 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
   release 被 skip（`v0.1.112` 首次 run 42789647855 就是这样）。门禁里还显式
   `git fetch origin refs/tags/<tag>:refs/tags/<tag>` 作第二道保险，失败时打印
   `show-ref --tags`，别让日志只剩一个 exit 1。
-- `.github/workflows/ci.yml` 在每次 push / PR 依次跑 `typecheck`、`npm test`、`build`，
-  再调 `node scripts/verify-build.mjs` 验一遍 `out/`：逐个 `node --check` 主进程与全部
-  smoke chunk、确认 `out/preload/index.js` 与 `out/renderer/index.html` 在、确认
-  `pdf.worker.mjs` 大于 100 KB、确认 `index.js` 里 require 的 chunk 文件真实存在、
-  `out/renderer/cmaps/` 与 `standard_fonts/` 都齐，并核对 `build` 仍含 `copy-worker`、
-  `prebuild` / `predev` 仍调 `copy-pdf-assets`、`dist` 仍委托 `npm run build`、
-  `asarUnpack` 仍覆盖两个资源目录。
-- `.github/workflows/release.yml` 在 `v*` tag（或手动触发）打包前先跑
-  `npm run typecheck && npm test`，再做同一道产物检查，并拒绝版本与
-  `package.json` / `package-lock.json` 不一致或不是 annotated 的 tag；手动触发
-  没有 tag，这一步整个跳过。tag 可以指向任意提交，不能假定它走过 CI。
+- `.github/workflows/ci.yml` 在 Windows / macOS / Linux 三个 runner 上各跑一遍
+  `typecheck`、`npm test`、`build`，再调 `node scripts/verify-build.mjs` 验一遍 `out/`：
+  逐个 `node --check` 主进程与全部 smoke chunk、确认 `out/preload/index.js` 与
+  `out/renderer/index.html` 在、确认 `pdf.worker.mjs` 大于 100 KB、确认 `index.js`
+  里 require 的 chunk 文件真实存在、`out/renderer/cmaps/` 与 `standard_fonts/` 都齐，
+  并核对 `build` 仍含 `copy-worker`、`prebuild` / `predev` 仍调 `copy-pdf-assets`、
+  四条 `dist*` 仍委托 `npm run build`、`asarUnpack` 仍覆盖两个资源目录，以及三个平台的
+  target、icon 与图标文件齐全。
+- `.github/workflows/release.yml` 的 `gate` job 在 `v*` tag（或手动触发）打包前先跑
+  `npm run typecheck && npm test`，并拒绝版本与 `package.json` / `package-lock.json`
+  不一致或不是 annotated 的 tag；手动触发没有 tag，这一步整个跳过。三个 `package`
+  job 各自做同一道产物检查后调 `dist:windows` / `dist:macos` / `dist:linux`，
+  `publish` job 校验三份更新清单齐全才创建 Release。
+  tag 可以指向任意提交，不能假定它走过 CI。
 - **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个本地桌面会话，还要量按键那一帧
   的主线程耗时，托管 runner 给不出诚实的答案。
 
@@ -251,7 +258,8 @@ scripts/
   ...                   启动器、token、假库与截图、图标、worker 拷贝、签名自查、钩子
 docs/screenshots/        README 的四张图，由 npm run demo 生成
 analysis/                三份分析报告（架构实现 / 演化 / 第一性原理与巧思，各含 md + 自包含 html）
-.github/workflows/       ci.yml（类型 / 单测 / 构建 / 产物）、release.yml（打包与发布）
+.github/workflows/       ci.yml（三 runner 的类型 / 单测 / 构建 / 产物）、
+                         release.yml（gate + 三平台打包 + 合并发布）
 vitest.config.ts         test 只收 tests/**/*.test.ts，环境为 node
 electron.vite.config.ts  main / preload / renderer 三段构建配置
 ```
@@ -373,7 +381,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   --user-data-dir=<临时目录>`。这样守卫仍会提示「另一份在跑」，但两边写的不是同一个
   config，降级是安全的；`findToken()` 也会返回 true，启动同步那两条断言不会误红。
   跑完删临时目录。
-- **源码串护栏不能假设 LF**。`windows-latest` 的 checkout 是 CRLF，
+- **源码串护栏不能假设 LF**。三平台 CI 里 `windows-latest` 的 checkout 是 CRLF，
   `toContain('.title-bar {\n  display: none;')` 本地通过、CI 从 `997c514`
   起连红五个提交，release 也跟着卡在单测；读文件先把 `\r\n` 归一成 `\n`，
   `tests/title-bar-theme.test.ts` 另有一条护栏禁止 `toContain` 的参数里再出现
@@ -481,21 +489,26 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ## 7. 环境与打包
 
-- 某些 shell 会导出 `ELECTRON_RUN_AS_NODE`，带着它启动 electron.exe 会退化成纯 Node，
+- 某些 shell 会导出 `ELECTRON_RUN_AS_NODE`，带着它启动 Electron 二进制会退化成纯 Node，
   主进程死在 `app.whenReady()`。`scripts/start.mjs` 剔除该变量后再 spawn，
-  不要改回直接 `electron .`。
+  不要改回直接 `electron .`；二进制路径由 `scripts/_shared.mjs` 读
+  `node_modules/electron/path.txt` 得到，macOS 是 `Electron.app/Contents/MacOS/Electron`，
+  不能写死 `dist/electron`。
 - `app.quit()` 不接受参数，带退出码用 `app.exit(code)`。
 - electron-builder 的 rcedit 在本机写 exe 版本资源会报错，用
   `build.win.signAndEditExecutable: false` 绕过；代价是 exe 在资源管理器里仍是
   Electron 默认图标，窗口 / 任务栏 / 安装包 / 快捷方式用我们的图标。
 - 打包 `files` 是 `out/**/*`、`package.json`、`assets/icon.png`；`build/` 是
   buildResources 目录，不会打进 app，窗口图标用 `assets/icon.png` 那份副本。
-- `dist` 委托给 `build`，不再抄一遍构建链：`build` 是
+- 四条 `dist*` 都委托给 `build`，不再抄一遍构建链：`build` 是
   `electron-vite build && node scripts/copy-worker.mjs`，`dist` 是
-  `npm run build && electron-builder --win --x64`。从前两条命令各写一份
-  copy-worker，改一处忘另一处就会装出没有 worker 的包，每篇 PDF 都抛
-  `No "GlobalWorkerOptions.workerSrc" specified`。**往 `build` 里加东西时
-  不必再问 `dist`，但要确认 `dist` 仍然只走 `npm run build`。**
+  `npm run build && electron-builder`，另有 `dist:windows` / `dist:macos` /
+  `dist:linux` 分别带 `--win --x64` / `--mac --x64` / `--linux --x64`。
+  从前两条命令各写一份 copy-worker，改一处忘另一处就会装出没有 worker 的包，
+  每篇 PDF 都抛 `No "GlobalWorkerOptions.workerSrc" specified`。
+  **往 `build` 里加东西时不必再问 `dist`，但要确认四条 `dist*` 仍然只走
+  `npm run build`。** `scripts/verify-build.mjs` 还会核对三个平台的 target、
+  icon 与图标文件，改打包配置时不要绕过它。
 - 主进程用 pdf.js 必须自带 worker。冒烟读 PDF 测不出打包缺件：要查
   `out/main/pdf.worker.mjs` 存在且大于 100 KB、`build` 脚本仍含
   `copy-worker`、`dist` 脚本仍委托 `npm run build` 并调 electron-builder；
@@ -517,11 +530,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   拦下，让 `npm run build` 直接失败。
 - 诊断不能替文件背锅：库级故障（一轮一篇都没读出来）与篇级失败分开报，
   面板把 pdf.js 的原话原样显示。
-- `electron-builder` 没有证书时静默跳过签名，安装包照常能跑；用 `npm run signcheck`
-  （`Get-AuthenticodeSignature`）问 Windows 拿真实状态，别只看构建成功。
-  `release.yml` 里「有证书却没签上」判失败，「没有证书」只警告。
-- Release 附件必须同时包含安装包和 `latest.yml`，后者是 `electron-updater` 发现新版本
-  的清单，漏了客户端点了更新也找不到东西。
+- `electron-builder` 没有证书时静默跳过签名，安装包照常能跑；`npm run signcheck`
+  按平台问 OS 拿真实状态（Windows `Get-AuthenticodeSignature`、macOS `spctl`、
+  Linux 只验 AppImage 存在），别只看构建成功。`release.yml` 里「有证书却没签上」
+  判失败，「没有证书」只警告；Windows 与 macOS 的证书 secret 按平台隔离，不能共用。
+- `build.mac.target` 必须含 `zip`：Squirrel.Mac 靠它写 `latest-mac.yml`，只打 dmg
+  不会报错但自动更新会静默失效。`mac.notarize` 默认 `false`，没有 Apple 账号时
+  打开会让 CI 在公证步骤失败。
+- Release 附件必须同时包含三份安装包和 `latest.yml` / `latest-mac.yml` /
+  `latest-linux.yml`：`electron-updater` 按运行平台挑清单，漏一份那个平台点了更新
+  也找不到东西。`publish` job 先校验三份齐全再发。
 - 从 PDF 抽文本只能用 pdf.js；纯 zlib + 正则取 `Tj`/`TJ` 在真实论文上召回率近零
   （subset 字体存的是字形索引）。
 
@@ -1078,4 +1096,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   统一沙箱前要确认没有依赖 Node 的 preload 路径。
 - `store.ts` 里五个 JSON 没有 schema 版本与迁移：结构校验失败一律当成「无缓存」，
   随后一次写入会覆盖它。改动存储结构时要自己补迁移或损坏保留。
-- 只构建 Windows `--win --x64`；跨平台按是否真有人要来定。
+- 三平台都打包，但 macOS 只有 x64（Apple Silicon 走 Rosetta 2），Linux 只有
+  AppImage；`mac.notarize` 默认关闭，需要 Apple 开发者账号才能闭环公证。
+- macOS / Linux 上 Mendeley Desktop 的默认 PDF 目录未在真实安装上核对：
+  `store.ts` 的候选路径只在存在时采用，都找不到就退到自己的文档目录。
+- `net.fetch('file://')` 在 POSIX 路径、macOS 大小写不敏感文件系统与
+  `pathPolicy.fold` 的组合都尚未实测；三平台 CI 只覆盖纯 Node 的类型、单测、构建
+  与产物校验，不启动窗口，也不跑 smoke。

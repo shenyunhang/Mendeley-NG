@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
 import { atomicWriteJson } from '../../shared/atomicJson'
@@ -22,14 +23,63 @@ const readFile = () => path.join(dir(), 'reading.json')
 export type Config = AppConfig
 
 
-/** Mendeley Desktop's own download folder, derived rather than hard-coded so
- *  the tree carries no machine-specific paths. */
-export const DEFAULT_PDF_DIR = path.join(
-  process.env.LOCALAPPDATA ?? app.getPath('appData'),
-  'Mendeley Ltd',
-  'Mendeley Desktop',
-  'Downloaded'
-)
+/**
+ * Mendeley Desktop's own download folder, derived rather than hard-coded so
+ * the tree carries no machine-specific paths.
+ *
+ * Only the Windows layout is verified. On macOS and Linux the same vendor /
+ * desktop pair sits under a different application-data root, so those
+ * candidates are used only when they already exist on disk; the reader picks
+ * the real folder in Settings once. When none exists the default becomes a
+ * real, empty directory of our own rather than a path that does not exist:
+ * `canServePdf`, the download handlers and `attachPdfs` all treat `pdfDir` as
+ * a root, and a missing root makes every library PDF fail the 403 check.
+ *
+ * The macOS / Linux candidates below are unverified against real installs.
+ * They are guesses from the Windows layout, never created and never written
+ * to; see the cross-platform caveats in README.
+ */
+function defaultPdfDir(): string {
+  if (process.platform === 'win32') {
+    return path.join(
+      process.env.LOCALAPPDATA ?? app.getPath('appData'),
+      'Mendeley Ltd',
+      'Mendeley Desktop',
+      'Downloaded'
+    )
+  }
+  // os.homedir(), not app.getPath('home'): this runs at module load, before
+  // app.whenReady(), and the less Electron state the default path needs the
+  // fewer ways there are for a first start to fail.
+  const home = os.homedir()
+  const appData = app.getPath('appData')
+  const candidates =
+    process.platform === 'darwin'
+      ? [
+          path.join(home, 'Library', 'Application Support', 'Mendeley Ltd', 'Mendeley Desktop', 'Downloaded'),
+          path.join(home, 'Library', 'Application Support', 'Mendeley Desktop', 'Downloaded')
+        ]
+      : [
+          path.join(home, '.local', 'share', 'data', 'Mendeley Ltd', 'Mendeley Desktop', 'Downloaded'),
+          path.join(appData, 'Mendeley Ltd', 'Mendeley Desktop', 'Downloaded')
+        ]
+  const existing = candidates.find((c) => fs.existsSync(c))
+  if (existing) return existing
+  let own: string
+  try {
+    own = path.join(app.getPath('documents'), 'Mendeley NG', 'Downloaded')
+  } catch {
+    own = path.join(home, 'Mendeley NG', 'Downloaded')
+  }
+  try {
+    fs.mkdirSync(own, { recursive: true })
+  } catch {
+    /* Documents can be read-only; Settings can still point somewhere writable */
+  }
+  return own
+}
+
+export const DEFAULT_PDF_DIR = defaultPdfDir()
 
 const DEFAULT_FONT_SIZE = 15
 

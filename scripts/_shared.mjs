@@ -9,6 +9,7 @@
  * shared/userAgent.ts and tests/refactor-2026-11-16.test.ts proves the two
  * copies agree, so a change to one cannot silently leave the other behind.
  */
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,11 +22,21 @@ export const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
-/** The Electron binary for this platform. */
-export const electronBin = () =>
-  process.platform === 'win32'
-    ? path.join(root, 'node_modules/electron/dist/electron.exe')
-    : path.join(root, 'node_modules/electron/dist/electron')
+/** The Electron binary for this platform.
+ *
+ *  The npm package records the executable's path relative to dist/ in
+ *  path.txt: `electron.exe` on Windows, `electron` on Linux, and
+ *  `Electron.app/Contents/MacOS/Electron` on macOS. Reading it is the same
+ *  lookup node_modules/electron/index.js does and works on all three hosts;
+ *  a hard-coded dist/electron happens to be right on Linux only.
+ */
+export const electronBin = () => {
+  const dir = path.join(root, 'node_modules', 'electron')
+  const relative = fs.readFileSync(path.join(dir, 'path.txt'), 'utf-8').trim()
+  if (!relative) throw new Error('node_modules/electron/path.txt is empty; reinstall dependencies')
+  const override = process.env.ELECTRON_OVERRIDE_DIST_PATH
+  return override ? path.join(override, relative) : path.join(dir, 'dist', relative)
+}
 
 /** A copy of the environment without the two variables that break Electron.
  *  Callers add their own run-mode variables after this, so `--smoke` can keep

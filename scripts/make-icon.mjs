@@ -1,6 +1,6 @@
 /**
- * Builds assets/logo.svg, build/icon.ico, build/icon.png and assets/icon.png
- * from one description of the mark.
+ * Builds assets/logo.svg, build/icon.ico, build/icon.icns, build/icon.png,
+ * build/icons/*.png and assets/icon.png from one description of the mark.
  *
  * The mark is Mendeley's own: the graphic half of the logo shipped with
  * Mendeley Desktop 1.19.8 (MendeleyLogo.png), vectorised once with sub-pixel
@@ -142,7 +142,7 @@ function raster(n) {
   return out
 }
 
-/* ------------------------------------------------------------- png and ico */
+/* -------------------------------------------------- png, ico, icns, linux */
 
 const CRC_TABLE = (() => {
   const t = new Int32Array(256)
@@ -213,6 +213,34 @@ const buildIco = (entries) => {
   return Buffer.concat([dir, ...entries.map((e) => e.buf)])
 }
 
+/**
+ * An ICNS is a typed chunk container, and PNG chunks have been valid in one
+ * since 10.7, so the very same PNGs that went into the ICO are reused here.
+ * ic07/ic08/ic09 are 128/256/512 px; electron-builder only insists on the
+ * 512. Writing the container ourselves is deliberate: iconutil is macOS-only,
+ * and the committed icons must be reproducible on every developer's machine.
+ */
+const ICNS_ENTRIES = [
+  ['ic07', 128],
+  ['ic08', 256],
+  ['ic09', 512]
+]
+
+const buildIcns = (pngs) => {
+  const entries = ICNS_ENTRIES.map(([type, n]) => {
+    const data = pngs.get(n)
+    const head = Buffer.alloc(8)
+    head.write(type, 0, 4, 'ascii')
+    head.writeUInt32BE(8 + data.length, 4)
+    return Buffer.concat([head, data])
+  })
+  const body = Buffer.concat(entries)
+  const head = Buffer.alloc(8)
+  head.write('icns', 0, 4, 'ascii')
+  head.writeUInt32BE(8 + body.length, 4)
+  return Buffer.concat([head, body])
+}
+
 /* ------------------------------------------------------------------- output */
 
 const ringPath = (ring) =>
@@ -244,4 +272,17 @@ fs.writeFileSync(
   path.join(root, 'build', 'icon.ico'),
   buildIco(ICO_SIZES.map((n) => ({ n, buf: pngs.get(n) })))
 )
-console.log('wrote assets/logo.svg, build/icon.ico, build/icon.png, assets/icon.png')
+fs.writeFileSync(path.join(root, 'build', 'icon.icns'), buildIcns(pngs))
+
+/** electron-builder reads Linux icons from a directory of NxN.png files. */
+const LINUX_ICON_SIZES = [16, 32, 48, 64, 128, 256, 512]
+const iconsDir = path.join(root, 'build', 'icons')
+fs.mkdirSync(iconsDir, { recursive: true })
+for (const n of LINUX_ICON_SIZES) {
+  fs.writeFileSync(path.join(iconsDir, `${n}x${n}.png`), pngs.get(n))
+}
+
+console.log(
+  'wrote assets/logo.svg, assets/icon.png, build/icon.ico, build/icon.icns, ' +
+    'build/icon.png and build/icons/*.png'
+)

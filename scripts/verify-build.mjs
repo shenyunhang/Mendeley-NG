@@ -91,6 +91,30 @@ if (!/copy-worker/.test(scripts.build ?? '')) fail('build script no longer copie
 if (!/npm run build/.test(scripts.dist ?? '')) fail('dist script no longer delegates to npm run build')
 console.log('build/dist wiring OK')
 
+// A target or an icon that drifts back to Windows-only is only caught on the
+// runner for that platform, and the release workflow would then upload a
+// partial set of installers and update manifests. Check the wiring on every
+// runner instead. `zip` is not optional: Squirrel.Mac needs it to produce
+// latest-mac.yml, so a dmg-only build loses auto-update without failing.
+const platformBuild = pkg.build ?? {}
+if (!/\.ico$/.test(platformBuild.win?.icon ?? '')) fail('build.win.icon is no longer an .ico')
+if (!/\.icns$/.test(platformBuild.mac?.icon ?? '')) fail('build.mac.icon is no longer an .icns')
+const macTargets = platformBuild.mac?.target ?? []
+if (!(Array.isArray(macTargets) ? macTargets : [macTargets]).includes('zip')) {
+  fail('build.mac.target no longer includes zip; latest-mac.yml cannot be produced')
+}
+if (!/icons/.test(platformBuild.linux?.icon ?? '')) fail('build.linux.icon no longer points at build/icons')
+if (/--win/.test(scripts.dist ?? '')) fail('dist is pinned to Windows again')
+for (const name of ['dist:windows', 'dist:macos', 'dist:linux']) {
+  if (!scripts[name]) fail('missing packaging script ' + name)
+}
+for (const icon of ['build/icon.ico', 'build/icon.icns', 'build/icons/512x512.png']) {
+  if (!fs.existsSync(path.join(root, icon))) {
+    fail('missing generated icon ' + icon + '; run `npm run icon`')
+  }
+}
+console.log('cross-platform packaging wiring OK')
+
 // The font resources have two more links in that chain: a prebuild/predev
 // step that fills Vite's publicDir, and an asarUnpack rule so Chromium can
 // fetch them in an installed app (it cannot read files inside app.asar).

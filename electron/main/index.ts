@@ -9,6 +9,7 @@
  * details of syncing, indexing or the forty-odd channels the renderer calls.
  */
 import { app, BrowserWindow, ipcMain, nativeTheme, net, protocol, systemPreferences } from 'electron'
+import { pathToFileURL } from 'node:url'
 import { initUpdater, type UpdateState } from './updater'
 import { bringUp, wantsSingleInstance } from './instance'
 import { createWindow, getWin, setSystemAppearance } from './window'
@@ -100,7 +101,10 @@ app.whenReady().then(async () => {
       knownFiles: knownLocalPdfs()
     })
     if (!allowed) return new Response('forbidden', { status: 403 })
-    return net.fetch('file:///' + p.replace(/\\/g, '/').replace(/^\/+/, ''))
+    // pathToFileURL, not a hand-built `file:///`: it quotes spaces, `#` and
+    // `%` and handles drive letters, UNC paths and POSIX roots alike. The
+    // same helper is what pdf.js already uses for its worker in fulltext.ts.
+    return net.fetch(pathToFileURL(p).href)
   })
 
   if (process.argv.includes('--demo')) {

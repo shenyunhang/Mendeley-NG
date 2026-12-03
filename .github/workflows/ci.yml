@@ -1,15 +1,18 @@
-# Checks every push before an installer is ever built for it.
+# Checks every push on all three desktop platforms before an installer is
+# built for it.
 #
-# release.yml only runs on v* tags and does `npm run dist`, which bundles
-# whatever is in the checkout at that moment. A type error that only shows up
-# in one of the two tsconfig projects used to be invisible until then, and
-# `npm run typecheck` -- not `npx tsc --noEmit`, whose root config is empty --
-# is the only command that checks both halves.
+# release.yml runs only on v* tags and packages whatever is in the checkout at
+# that moment. A type error that only shows up in one of the two tsconfig
+# projects used to be invisible until then, and `npm run typecheck` -- not
+# `npx tsc --noEmit`, whose root config is empty -- is the only command that
+# checks both halves.
 #
-# The smoke suite is deliberately absent: it drives a real Electron window
-# against the user's real library and real PDFs, and it measures one keystroke's
-# main-thread cost. Neither a hosted runner nor a headless session can give
-# that an honest answer, so it stays a local gate.
+# The source-string guards normalise CRLF, so they hold on the LF checkouts of
+# the Linux and macOS runners too; running them there is what proves that.
+# The smoke suite is deliberately absent on all three: it drives a real
+# Electron window against the user's real library and real PDFs, and it
+# measures one keystroke's main-thread cost. Neither a hosted runner nor a
+# headless session can give that an honest answer, so it stays a local gate.
 
 name: Type check and build
 
@@ -24,7 +27,11 @@ permissions:
 
 jobs:
   check:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v4
@@ -49,9 +56,9 @@ jobs:
         run: npm run build
 
       # A green build is not enough: electron-vite can emit a broken entry
-      # point, drop the --smoke chunk, or fail to copy the pdf.js worker, and
-      # all of those only show up at runtime on an installed machine.  Check
-      # the artifacts themselves, with a Node script so the logic is identical
-      # on every runner and needs no shell-specific tools or globbing.
+      # point, drop the --smoke chunk, or fail to copy the pdf.js worker. The
+      # same script now checks the three packaging targets and their icons, so
+      # a Windows-only regression is caught on every runner rather than only
+      # on the runner that would eventually fail to package.
       - name: Verify build artifacts
         run: node scripts/verify-build.mjs

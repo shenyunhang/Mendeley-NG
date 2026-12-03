@@ -12,12 +12,17 @@ export type { UpdateState }
 /**
  * Auto-update over GitHub Releases.
  *
- * electron-updater reads the `latest.yml` that electron-builder writes next to
- * the installer and that the release workflow attaches to the release, so the
- * app never has to scrape the release page itself.  It also drives the NSIS
- * installer with the relaunch flag, which is the whole reason we use it rather
- * than downloading the .exe by hand: a silent NSIS run on its own gives no
- * guarantee the app comes back up afterwards.
+ * electron-updater reads the manifest electron-builder writes next to the
+ * installer -- `latest.yml` on Windows, `latest-mac.yml` on macOS and
+ * `latest-linux.yml` on Linux -- and that the release workflow attaches to
+ * the same release, so the app never has to scrape the release page itself.
+ * Which file is expected is decided by the running platform, which is why
+ * each packaging job has to upload its own one.
+ *
+ * `quitAndInstall` stays the single entry point: on Windows it drives the
+ * NSIS installer with a relaunch flag (a silent NSIS run on its own gives no
+ * guarantee the app comes back up), on macOS Squirrel.Mac relaunches from
+ * the downloaded zip, and on Linux the AppImage updater swaps the image.
  *
  * Updates only make sense for an installed, packaged app.  In dev (or in the
  * unpacked dir) there is nothing to replace, so we say so instead of failing.

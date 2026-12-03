@@ -73,7 +73,9 @@ EndNote XML）、笔记、标注和 PDF 写进一个文件夹，附一份说明�
 ## 安装与运行
 
 不想自己构建的话，直接下 [Releases](https://github.com/shenyunhang/Mendeley-NG/releases)
-里的 `Mendeley-NG-*-Setup.exe`；装好后应用内点**检查更新**就能拉新版、自动安装重启。
+里对应平台的安装包：Windows 的 `Mendeley-NG-*-Setup.exe`、macOS 的
+`Mendeley-NG-*-macOS.dmg`、Linux 的 `Mendeley-NG-*-linux.AppImage`；装好后应用内点
+**检查更新**就能拉新版、自动安装重启。macOS 包只出 x64，Apple Silicon 经 Rosetta 2 运行。
 
 ```bash
 npm install
@@ -84,13 +86,18 @@ npm run dev           # 热重载开发
 npm test              # 纯 Node 单元测试
 npm run typecheck     # main/preload 与 renderer 双侧类型检查
 npm run perf          # 真实库上的按键、滚动与主进程 IPC 耗时，只测不判
-npm run dist          # 打包 Windows NSIS 安装包
+npm run dist          # 按当前平台打包
+npm run dist:windows  # Windows NSIS 安装包
+npm run dist:macos    # macOS dmg + 更新用 zip（x64）
+npm run dist:linux    # Linux AppImage
 ```
 
 `npm start` 走的是 `scripts/start.mjs` 而不是直接 `electron .`：某些 shell
 （Electron 系的 IDE 终端就是）会导出 `ELECTRON_RUN_AS_NODE=1`，带着它启动
-electron.exe 会退化成纯 Node，`require('electron')` 返回的是二进制路径字符串，
-主进程直接死在 `app.whenReady()`。启动脚本把这个变量剔掉，从哪儿跑都能起来。
+Electron 二进制会退化成纯 Node，`require('electron')` 返回的是二进制路径字符串，
+主进程直接死在 `app.whenReady()`。启动脚本把这个变量剔掉，从哪儿跑都能起来；
+二进制位置由 `scripts/_shared.mjs` 读 `node_modules/electron/path.txt` 得到，
+三个平台各是各的路径。
 
 ## 获取 token（首次使用必读）
 
@@ -179,12 +186,17 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 - `<userData>/mendeley-token.json`
 - 环境变量 `MENDELEY_TOKEN_PATH` 指向的路径
 
-`<userData>` 在 Windows 上是 `%APPDATA%\mendeley-ng`。
+`<userData>` 按平台分别是 Windows 的 `%APPDATA%\mendeley-ng`、macOS 的
+`~/Library/Application Support/mendeley-ng`、Linux 的
+`$XDG_CONFIG_HOME/mendeley-ng`（未设 `XDG_CONFIG_HOME` 时是 `~/.config/mendeley-ng`）。
 
 ### 4. 本地 PDF
 
-默认 PDF 目录是 Mendeley Desktop 自己的 `%LOCALAPPDATA%\Mendeley Ltd\Mendeley Desktop\Downloaded`，
-可在中间栏**改目录**更换。文件名按 `作者 - 年份 - 标题.pdf` 解析后与云端条目匹配，
+默认 PDF 目录是 Mendeley Desktop 自己的下载目录：Windows 上是
+`%LOCALAPPDATA%\Mendeley Ltd\Mendeley Desktop\Downloaded`。macOS 与 Linux 上会先探测
+同构的候选目录，只有确实存在才用；都不存在时退到 `文档/Mendeley NG/Downloaded`，
+在中间栏**改目录**即可换成真实位置。macOS / Linux 的候选路径尚未在真实安装上核对，
+探测不到不等于库不在，只是需要手动指定一次。文件名按 `作者 - 年份 - 标题.pdf` 解析后与云端条目匹配，
 中文标题同样参与匹配；改完目录会立刻按新目录重新挂载全部论文，
 不需要等云端恰好有改动才生效。导入时若目标文件名已存在，会自动取 ` (2).pdf`，
 不会把先到那篇的 PDF 覆盖掉。
@@ -251,8 +263,8 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | **带走整个库** | 「导出 → 带走整个库…」：书目三种格式 + 笔记 + 标注 + PDF，**一次写进一个文件夹**，附一份说明哪个文件是什么。**笔记和高亮没有通用导入格式，那上面写明了**——别等旧库没了才发现 |
 | 复制引文 | 六种样式（作者（年份）/ 全作者 / 编号 / 完整条目 / BibTeX key / BibTeX 条目），Ctrl+Shift+C |
 | 检查更新 | 一键从 GitHub Releases 拉新版、下载、安装并重启 |
-| 安装包签名 | CI 已接好，配上证书即签名；`npm run signcheck` 可自查是否签上 |
-| 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 依次跑 `npm run typecheck`、`npm test`、`npm run build`、`node scripts/verify-build.mjs`（本地等价 `npm run verify:build`）；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
+| 安装包签名 | Windows 与 macOS 的证书在 CI 里按平台分别注入，配上证书即签名；`npm run signcheck` 按平台自查，Linux AppImage 没有系统级签名可查 |
+| 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 在 Windows / macOS / Linux 三个 runner 上依次跑 `npm run typecheck`、`npm test`、`npm run build`、`node scripts/verify-build.mjs`（本地等价 `npm run verify:build`）；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
 
 ### 附带（保留，但不占工具栏主位）
 
@@ -336,8 +348,8 @@ scripts/
 docs/screenshots/           README 用的四张图，由 `npm run demo` 生成
 analysis/                  三份分析报告（架构实现 / 演化 / 第一性原理与巧思，各含 md + 自包含 html）
 .github/workflows/
-  ci.yml                   每次 push / PR 跑 typecheck + test + build + verify:build
-  release.yml              推 v* tag 时先验 typecheck + test，再构建安装包并挂到 Release
+  ci.yml                   每次 push / PR 在三个 runner 跑 typecheck + test + build + verify:build
+  release.yml              推 v* tag 时先验 typecheck + test，三个平台分别打包，产物合并挂到同一 Release
 vitest.config.ts           单测只收 tests/**/*.test.ts，环境为 node
 electron.vite.config.ts    main / preload / renderer 三段构建配置
 ```
@@ -365,8 +377,18 @@ electron.vite.config.ts    main / preload / renderer 三段构建配置
 
 ### 自动（推荐）
 
-`.github/workflows/release.yml` 会在推送 `v*` tag 时用 GitHub 的 Windows runner
-先跑类型检查与单测，再编译并把 exe 挂到 Release：
+`.github/workflows/release.yml` 会在推送 `v*` tag 时先在 `gate` job 跑类型检查与单测，
+再由三个 `package` job 各自在对应系统的 runner 上编译打包，最后由一个 `publish` job
+把三份产物挂到同一个 Release：
+
+| 平台 | runner | 安装包 | 更新清单 |
+| --- | --- | --- | --- |
+| Windows | `windows-latest` | `Mendeley-NG-<版本>-Setup.exe` | `latest.yml` |
+| macOS | `macos-latest` | `Mendeley-NG-<版本>-macOS.dmg` 与同名 `.zip` | `latest-mac.yml` |
+| Linux | `ubuntu-latest` | `Mendeley-NG-<版本>-linux.AppImage` | `latest-linux.yml` |
+
+macOS 的 `zip` 不是可选格式：Squirrel.Mac 靠它生成 `latest-mac.yml`，只打 dmg
+会静默丢掉自动更新。macOS 包固定 x64，Apple Silicon 经 Rosetta 2 运行。
 
 ```bash
 npm version X.Y.Z --no-git-tag-version   # package.json 与 package-lock.json 一起改
@@ -383,28 +405,31 @@ git push origin vX.Y.Z
 公开仓库的标准 runner 免费、不限分钟，产物存储也免费。
 
 **版本号要先改 `package.json` 与 `package-lock.json` 的 `version`，提交一个 Release
-commit，最后再打 tag**，三者需一致——安装包文件名和 `latest.yml` 都取自它，
+commit，最后再打 tag**，三者需一致——安装包文件名和三份更新清单都取自它，
 不一致会让客户端的自更新判断错乱。功能改动单独一个 commit，版本 bump 单独一个 commit。
 
-Release 附件必须同时包含**安装包和 `latest.yml`**：后者是 `electron-updater` 用来
-发现新版本的清单，漏了它客户端点了更新也找不到东西。CI 已经处理，手动发布时别忘。
+Release 附件必须同时包含**三份安装包和三份更新清单**：`electron-updater` 按运行平台
+分别读 `latest.yml` / `latest-mac.yml` / `latest-linux.yml`，少一份那个平台点了更新
+也找不到东西。`publish` job 会先校验三份清单齐全，缺一份就拒绝发布。
 
 ### 手动
 
-不想配 CI 的话，本地 `npm run dist`，然后到仓库页 Releases → Create a new release，
-把 `dist/Mendeley-NG-<版本>-Setup.exe` 拖进去发布。
+不想配 CI 的话，在各自系统上分别跑 `npm run dist:windows` / `dist:macos` / `dist:linux`，
+然后到仓库页 Releases → Create a new release，把三份安装包与三份 `latest*.yml`
+一起拖进去发布。
 
 也可以在 Actions 页面手动触发上面那个 workflow（不推 tag 也行），
 产物会作为 30 天有效期的 artifact 上传，不会创建 Release。
 
-### 代码签名（消除 SmartScreen 警告）
+### 代码签名与公证
 
-未签名的安装包在 Windows 上每次安装都会弹 SmartScreen 的"未知发布者"，
+未签名的 Windows 安装包每次安装都会弹 SmartScreen 的"未知发布者"，
 需要点两次"更多信息 → 仍要运行"才能装。消除它只有一个办法：**用代码签名证书签名**，
-没有别的取巧途径。
+没有别的取巧途径。未签名或未公证的 macOS 包会被 Gatekeeper 拦下。
 
-`release.yml`（打 `v*` tag 时打包签名）已经接好了，只是默认没有证书所以不签；
-另有一份 `ci.yml` 在每次 push / PR 跑类型检查、单测与构建，两者互不影响。要启用签名：
+`release.yml` 按平台隔离证书，Windows 的 OV 证书不会发给 macOS job（反之亦然），
+否则会把错误的签名者用到错误的平台。另有一份 `ci.yml` 在每次 push / PR 于三个 runner
+跑类型检查、单测与构建，与发布链互不影响。要启用 Windows 签名：
 
 1. 买一张 Windows 代码签名证书（OV 即可，IV 会更快建立声誉；
    各 CA 价格差异很大，属个人开支）。拿到 `.pfx`/`.p12` 和它的密码。
@@ -417,9 +442,18 @@ Release 附件必须同时包含**安装包和 `latest.yml`**：后者是 `elect
    - `CSC_LINK` = 上面那串 base64
    - `CSC_KEY_PASSWORD` = pfx 的密码
 
-`electron-builder` 读到这两个环境变量就会自动签名，读不到就**静默跳过**——
-安装包照样能编出来、照样能跑，看不出区别。所以 CI 多了一步
-`npm run signcheck`，直接问 Windows 拿签名状态：没有证书时只警告，
+macOS 用的是另一张证书（Apple Developer ID Application），另建五个 secret：
+`MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、
+`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。前两个用于签名，后三个用于公证。
+
+`package.json` 的 `build.mac.notarize` 默认是 `false`：没有 Apple 开发者账号时打开公证
+会让 CI 在公证步骤直接失败。有账号后把它改成
+`"notarize": { "teamId": "<APPLE_TEAM_ID>" }`，上面三个 Apple secret 才会被用到。
+
+`electron-builder` 读到证书环境变量就会自动签名，读不到就**静默跳过**——
+安装包照样能编出来、照样能跑，看不出区别。所以每个打包 job 之后都跑
+`npm run signcheck`：Windows 问 `Get-AuthenticodeSignature`，macOS 问 `spctl` 的
+Gatekeeper 判定，Linux AppImage 没有系统级签名可查、只确认产物存在。没有证书时只警告，
 有证书却没签上则直接判失败。本地也能跑 `npm run signcheck` 自查。
 
 新证书的声誉要下载量积累一段时间才会完全消失提示，这是 SmartScreen 的机制，不是配置问题。
@@ -450,8 +484,10 @@ npm run perf               # 真实库上的按键、滚动与主进程 IPC 耗�
 所以它能进 CI，也是那些被主进程和渲染层共用的纯规则唯一的自动化回归。
 `npm run typecheck` 是唯一真正做类型检查的入口：根 `tsconfig.json` 是 `files: []` +
 `references`，`npx tsc --noEmit` 等于跑空。`.github/workflows/ci.yml` 会在每次
-push / PR 依次跑 `typecheck`、`test`、`build` 和 `verify:build`；`release.yml` 在打包前
-自己再跑一遍 `typecheck`、`test`、`build` 与同一道产物校验，然后 `npm run dist`。
+push / PR 于 Windows / macOS / Linux 三个 runner 各跑一遍 `typecheck`、`test`、
+`build` 和 `verify:build`；`release.yml` 的 `gate` job 在打包前自己再跑一遍
+`typecheck`、`test`，三个 `package` job 各自跑 `build` 与同一道产物校验，然后调
+`dist:windows` / `dist:macos` / `dist:linux`。
 tag 可以指向任意提交，不能假定它走过 CI。产物校验是
 `scripts/verify-build.mjs` 一份脚本，两个 workflow 都只调它；本地 `npm run verify:build`
 跑的是同一段逻辑。**冒烟仍不放进 CI**——它要开真实窗口读真实库和 PDF，还量按键那一帧
@@ -521,5 +557,16 @@ npm run demo   # 造一份虚构的库，截取 README 里的四张图
   renderer 那侧由另一个 tsconfig 整目录覆盖，两边别搞混。
 - **源码串断言只证明接线，不证明规则**：冒烟里靠 `includes(...)` 的断言要配固定输入
   的行为断言；改动接线时同步校正断言，不要放宽判据。
+- **macOS / Linux 上 Mendeley Desktop 的默认 PDF 目录未在真实安装上核对**：
+  `store.ts` 的候选路径只在磁盘上确实存在时采用，都找不到就退到自己的文档目录。
+  探测不到不等于库不在，需要在设置里手动指定一次。
+- **macOS 只出 x64 包**，Apple Silicon 经 Rosetta 2 运行；未打包 arm64 或 universal。
+- **`net.fetch('file://')` 在 POSIX 路径上尚未实测**：`mendeley://pdf` 已改用
+  `pathToFileURL`，但含空格、`#`、`%` 的路径仍要在真实库上验一次。
+- **macOS 默认大小写不敏感文件系统**与 `shared/pathPolicy.ts` 只对 `win32`
+  折叠大小写的组合可能误拒合法 PDF，需实测。
+- `electron-updater` 锁在 `^6.8.11`，官方文档当前描述的较新版本行为
+  （`crossOriginHeaders`、签名 manifest）尚未评估；升级要单独验三份更新清单。
+- 仓库没有 `.gitattributes`：源码串护栏靠测试内 CRLF 归一化，三平台 CI 尚未实跑过。
 - **渲染层发过来的路径都是不可信输入**：自定义协议、导出目标、外链与配置写入的
   校验集中在 `shared/pathPolicy.ts`，规则见 HANDOFF 第 5 节。

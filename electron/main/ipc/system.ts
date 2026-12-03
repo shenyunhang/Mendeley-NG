@@ -282,7 +282,9 @@ export function registerSystemIpc() {
       // Both come from the renderer.  Neither is a path the dialog has to
       // honour: keep only a filename for the starting point and an ordinary
       // alphanumeric suffix for the filter.
-      const safeName = path.basename(String(name ?? '')) || 'export.txt'
+      // path.basename on POSIX does not treat `\` as a separator, so a
+      // Windows-style name would survive whole as the suggested filename.
+      const safeName = path.basename(String(name ?? '').replace(/\\/g, '/')) || 'export.txt'
       const safeExt = /^[a-z0-9]{1,8}$/i.test(String(ext ?? '')) ? String(ext) : 'txt'
       const r = await dialog.showSaveDialog(getWin()!, {
         title: `导出为 ${kind}`,

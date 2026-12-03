@@ -1,12 +1,18 @@
-# Builds the Windows installer and attaches it to a Release.
+# Builds the Windows, macOS and Linux installers and attaches them, with all
+# three update manifests, to one Release.
 #
 # Triggered by pushing a v* tag, or by hand from the Actions tab (a manual run
-# uploads the installer as a 30-day artifact instead of publishing it).
+# uploads the installers as 30-day artifacts instead of publishing).
+#
+# Each platform is packaged on its own runner: electron-builder needs the host
+# toolchain for its target, and its GitHub publisher would otherwise try to
+# create three separate releases. --publish never keeps that out of the way;
+# the publish job below is the only place that talks to the Releases API.
 #
 # This repo is public, so GitHub-hosted standard runners cost nothing and the
 # artifact storage is free too.
 
-name: Build Windows installer
+name: Build installers
 
 on:
   push:
@@ -17,8 +23,8 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    runs-on: windows-latest
+  gate:
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -38,15 +44,15 @@ jobs:
       - run: npm ci
 
       # A tag can point at any commit, so this workflow cannot assume CI ran
-      # for it.  An installer must never be built from code that fails either
+      # for it. An installer must never be built from code that fails either
       # TypeScript project or the unit suite.
       - name: Check both TypeScript projects and the unit suite
         run: npm run typecheck && npm test
 
       # A tag can name any version, so refuse to ship an installer whose
-      # version disagrees with either manifest.  Also insist on an annotated
+      # version disagrees with either manifest. Also insist on an annotated
       # tag: git cat-file -t returns "tag" for those and "commit" for a
-      # lightweight one.  workflow_dispatch has no tag at all, so the whole
+      # lightweight one. workflow_dispatch has no tag at all, so the whole
       # gate is skipped there (see the if: below) instead of failing.
       - name: Verify release tag matches the package version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -96,53 +102,125 @@ jobs:
           console.log("release tag OK")
           '
 
-      # dist rebuilds from source, so build once here to have artifacts the
-      # next step can inspect before electron-builder bundles them.
+  package:
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            script: dist:windows
+            manifest: latest.yml
+          - platform: macos
+            os: macos-latest
+            script: dist:macos
+            manifest: latest-mac.yml
+          - platform: linux
+            os: ubuntu-latest
+            script: dist:linux
+            manifest: latest-linux.yml
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      # AppImage packing invokes the appimage tools, which need fuse on the
+      # hosted Ubuntu image.
+      - name: AppImage build dependencies
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libfuse2
+
+      # The dist:* scripts rebuild from source, so build once here to have
+      # artifacts the next step can inspect before electron-builder bundles
+      # them.
       - name: Build main, preload and renderer
         run: npm run build
 
       - name: Verify build artifacts
         run: node scripts/verify-build.mjs
 
-      # --publish never: we create the release ourselves below, so electron-builder
-      # must not try to publish (and must not look for a GitHub token of its own)
-      #
-      # CSC_LINK / CSC_KEY_PASSWORD are how electron-builder finds the code
-      # signing certificate.  When they are absent it skips signing without
-      # complaining, and the installer still builds — so the next step is what
-      # actually tells us whether it happened.
-      - run: npm run dist -- --publish never
+      # CSC_LINK is the Windows OV certificate on the Windows runner and the
+      # Apple Developer ID certificate on the macOS one; never both, or the
+      # wrong signer is applied to the wrong platform. electron-builder skips
+      # signing silently when neither is present, so signcheck below is what
+      # actually tells us whether it happened. The APPLE_* values are for
+      # notarization once build.mac.notarize is enabled, see the README.
+      - name: Package
+        shell: bash
+        run: npm run ${{ matrix.script }} -- --publish never
         env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ (matrix.platform == 'windows' && secrets.CSC_LINK) || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK) || '' }}
+          CSC_KEY_PASSWORD: ${{ (matrix.platform == 'windows' && secrets.CSC_KEY_PASSWORD) || (matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD) || '' }}
+          APPLE_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
 
       - name: Show what was built
         shell: bash
-        run: ls -la dist/*.exe
+        run: ls -la dist/
 
       # A missing certificate must not break a fork's build, but a build that
-      # was handed one and still came out unsigned is a real failure.
+      # was handed one and still came out unsigned is a real failure. Linux
+      # has no OS-level signature to check, so its step only proves the
+      # AppImage exists.
       - name: Check the installer is signed
         shell: bash
         env:
-          REQUIRE_SIGNATURE: ${{ secrets.CSC_LINK != '' && '1' || '0' }}
+          REQUIRE_SIGNATURE: ${{ ((matrix.platform == 'windows' && secrets.CSC_LINK != '') || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK != '')) && '1' || '0' }}
         run: npm run signcheck
 
-      # latest.yml is what electron-updater reads to find this release, so it
-      # has to sit next to the installer on the release page
-      - name: Attach installer and update manifest to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Upload this platform's installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mendeley-NG-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+            dist/*.AppImage
+            dist/${{ matrix.manifest }}
+          retention-days: 30
+
+  publish:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all three platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Mendeley-NG-*
+          path: dist
+          merge-multiple: true
+
+      - name: List the release files
+        shell: bash
+        run: ls -la dist/
+
+      # electron-updater picks the manifest by the platform it is running on:
+      # a release missing any one of the three leaves that platform stuck at
+      # the version it was installed at. Refuse to publish a partial set.
+      - name: Attach every installer and update manifest to the release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.exe dist/latest.yml --generate-notes
-
-      - name: Upload as a build artifact
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mendeley-NG-Windows
-          path: |
-            dist/*.exe
-            dist/latest.yml
-          retention-days: 30
+        run: |
+          for manifest in latest.yml latest-mac.yml latest-linux.yml; do
+            if [ ! -f "dist/$manifest" ]; then
+              echo "missing update manifest: $manifest"
+              exit 1
+            fi
+          done
+          mapfile -t files < <(find dist -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.AppImage' -o -name 'latest*.yml' \) -print | sort)
+          echo "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --generate-notes

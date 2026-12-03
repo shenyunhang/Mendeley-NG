@@ -10,6 +10,10 @@ export function pdfNameFor(
   fallback?: string,
   template: string = DEFAULT_PDF_TEMPLATE
 ): string {
+  /** Deliberately the strictest common subset, on every platform: the
+   *  downloaded name is what `作者 - 年份 - 标题.pdf` matching reads back, so
+   *  letting `:` or a reserved name through on POSIX would give the same
+   *  cloud document different filenames on different machines. */
   const safe = (s: string) =>
     (s || '')
       .replace(/[\x00-\x1f\x7f]+/g, ' ')

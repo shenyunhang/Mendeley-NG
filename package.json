@@ -19,7 +19,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dist": "npm run build && electron-builder --win --x64",
+    "dist": "npm run build && electron-builder",
+    "dist:windows": "npm run build && electron-builder --win --x64",
+    "dist:macos": "npm run build && electron-builder --mac --x64",
+    "dist:linux": "npm run build && electron-builder --linux --x64",
     "signcheck": "node scripts/signcheck.mjs",
     "icon": "node scripts/make-icon.mjs"
   },
@@ -45,8 +48,8 @@
   "build": {
     "appId": "com.shenyunhang.mendeleyng",
     "productName": "Mendeley NG",
-    "icon": "build/icon.ico",
     "win": {
+      "icon": "build/icon.ico",
       "target": "nsis",
       "artifactName": "Mendeley-NG-${version}-Setup.${ext}",
       "signAndEditExecutable": false,
@@ -57,6 +60,22 @@
         "rfc3161TimeStampServer": "http://timestamp.digicert.com",
         "timeStampServer": "http://timestamp.digicert.com"
       }
+    },
+    "mac": {
+      "icon": "build/icon.icns",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "Mendeley-NG-${version}-macOS.${ext}",
+      "category": "public.app-category.productivity",
+      "notarize": false
+    },
+    "linux": {
+      "icon": "build/icons",
+      "target": "AppImage",
+      "artifactName": "Mendeley-NG-${version}-linux.${ext}",
+      "category": "Office"
     },
     "nsis": {
       "oneClick": false,
