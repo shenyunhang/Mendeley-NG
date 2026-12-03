@@ -36,6 +36,10 @@ export const FULL_TEXT_QUERY_DEBOUNCE_MS = 250
 /** Drag has stopped before column widths are written to disk. */
 export const COLUMN_WIDTH_PERSIST_DEBOUNCE_MS = 400
 
+/** Tab changes have settled before the open papers are written to disk, so
+ *  clicking through a result list does not rewrite config.json on every row. */
+export const OPEN_PAPERS_PERSIST_DEBOUNCE_MS = 400
+
 /** Drag has stopped before pane widths are written to disk. */
 export const PANE_WIDTH_PERSIST_DEBOUNCE_MS = 400
 

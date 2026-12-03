@@ -89,3 +89,52 @@ export function nextActivePaper(list: OpenPaper[], closedId: string): OpenPaper 
   if (!remaining.length) return null
   return remaining[Math.min(at, remaining.length - 1)] ?? null
 }
+
+/**
+ * Rebuild the tab bar from what survived a restart.
+ *
+ * Only ids are persisted, not the Doc snapshots: a paper that was synced,
+ * edited or trashed between two runs has to be read back from the current
+ * library, not resurrected from an old copy. A paper that is no longer in
+ * the library is dropped rather than shown as a tab that resolves to nothing.
+ *
+ * The page is not persisted either. `page: null` is the existing signal that
+ * the reader restores where this paper was last left, which reading.json
+ * already holds across sessions.
+ *
+ * Every restored tab is permanent. A preview tab means "the next single
+ * click replaces me", which is not how a paper the reader deliberately left
+ * open last session should behave on the first click of this one.
+ */
+export function restoreOpenPapers(
+  ids: readonly string[],
+  activeId: string | null,
+  docs: readonly Doc[]
+): { list: OpenPaper[]; active: OpenPaper | null } {
+  const byId = new Map(docs.map((d) => [d.id, d]))
+  const seen = new Set<string>()
+  const list: OpenPaper[] = []
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue
+    const doc = byId.get(id)
+    if (!doc) continue
+    seen.add(id)
+    list.push(paperEntry(doc, null, false))
+  }
+  return { list, active: list.find((p) => p.id === activeId) ?? list[0] ?? null }
+}
+
+/**
+ * The two config keys the tab bar writes. An active id outside the list is
+ * stored as an empty string rather than null: config:set drops null values,
+ * which would leave the previous session's active id in the file.
+ */
+export function openPaperConfigFor(
+  list: readonly OpenPaper[],
+  activeId: string | null
+): { openPaperIds: string[]; activePaperId: string } {
+  return {
+    openPaperIds: list.map((p) => p.id),
+    activePaperId: list.some((p) => p.id === activeId) ? activeId ?? '' : ''
+  }
+}

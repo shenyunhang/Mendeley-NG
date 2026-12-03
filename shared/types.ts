@@ -264,6 +264,13 @@ export interface AppConfig {
     height: number
     maximized?: boolean
   }
+  /** Papers left open as tabs, in tab order. Only ids are stored: the
+   *  records are looked up in the local library on the next start, so a
+   *  paper edited, synced or trashed in between cannot come back stale. */
+  openPaperIds?: string[]
+  /** Which of those tabs was on screen. An id that is no longer in
+   *  openPaperIds is ignored by the restore, which falls back to the first. */
+  activePaperId?: string
 }
 
 /**

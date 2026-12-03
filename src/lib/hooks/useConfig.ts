@@ -96,6 +96,13 @@ export function useConfig() {
   /** False until the disk has answered.  Persistence hooks stay disabled
    *  until then, or the hydrate itself would be written straight back. */
   const [configHydrated, setConfigHydrated] = useState(false)
+  /** The tab bar as it was read from disk, kept apart from the live one: the
+   *  app restores it once, after both this config and the library have
+   *  answered. Later changes to the live tabs never rewrite this value. */
+  const [restoredOpenPapers, setRestoredOpenPapers] = useState<{
+    ids: string[]
+    activeId: string | null
+  } | null>(null)
 
   useEffect(() => {
     window.api.getConfig().then((c) => {
@@ -141,6 +148,10 @@ export function useConfig() {
         fontRef.current = c.fontSize
         setFontSize(c.fontSize)
       }
+      setRestoredOpenPapers({
+        ids: c.openPaperIds ?? [],
+        activeId: c.activePaperId ?? null
+      })
     }).catch(() => {
       // The defaults in state are already a usable config.  A failed read is
       // not a reason to leave persistence disabled forever, and it is not a
@@ -240,6 +251,7 @@ export function useConfig() {
     fontSize,
     setFontSize,
     bumpFont,
-    configHydrated
+    configHydrated,
+    restoredOpenPapers
   }
 }

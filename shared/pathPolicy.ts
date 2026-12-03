@@ -119,7 +119,9 @@ const CONFIG_KEYS = {
   syncOnStart: true,
   syncPdfsOnSync: true,
   dupeIgnores: true,
-  window: true
+  window: true,
+  openPaperIds: true,
+  activePaperId: true
 } satisfies Record<keyof AppConfig, true>
 
 const NUMERIC = new Set<string>(['fontSize', 'paneLeft', 'paneRight', 'ftPages'])
@@ -154,6 +156,22 @@ function isStringArray(v: unknown): v is string[] {
 }
 function isStringArrayArray(v: unknown): v is string[][] {
   return Array.isArray(v) && v.every(isStringArray)
+}
+
+/** A tab id is a document id from the local library, not a path or a blob.
+ *  Both caps keep a hand-edited config from growing without bound; a config
+ *  from an older version has neither key at all. */
+const MAX_OPEN_PAPERS = 50
+const MAX_PAPER_ID_LENGTH = 200
+function isOpenPaperIds(v: unknown): v is string[] {
+  return (
+    Array.isArray(v) &&
+    v.length <= MAX_OPEN_PAPERS &&
+    v.every((id) => isString(id) && id.length > 0 && id.length <= MAX_PAPER_ID_LENGTH)
+  )
+}
+function isPaperId(v: unknown): v is string {
+  return isString(v) && v.length <= MAX_PAPER_ID_LENGTH
 }
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
@@ -238,6 +256,10 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
       if (!validSort(value)) continue
     } else if (key === 'window') {
       if (!validWindow(value)) continue
+    } else if (key === 'openPaperIds') {
+      if (!isOpenPaperIds(value)) continue
+    } else if (key === 'activePaperId') {
+      if (!isPaperId(value)) continue
     } else {
       continue
     }

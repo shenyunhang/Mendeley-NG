@@ -301,6 +301,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `reading.json`（阅读位置）、以及全文索引文件。换机器要重新导入 token。
 - `config.json` 的 `theme` 取 `dark` / `light` / `system`，缺省与非法值都按 `system`
   处理；显式写过 `dark` / `light` 的旧配置保持原样，不随默认值迁移。
+- `config.json` 的 `openPaperIds` 是标签栏的文献 id（按标签顺序），`activePaperId`
+  是正在看的那篇。只存 id：启动时从当前 `library.json` 查回记录，云端同步过或被移入
+  回收站的旧 id 直接丢弃，不会带回过期的 `Doc` 快照；页码不存，仍由 `reading.json`
+  恢复。恢复要等配置与本地库都就绪，只做一次；恢复出的标签一律是固定标签。
 - 提交前确认没有 `token.json` / `.env` / 硬编码个人路径入库，`.gitignore` 已拦截。
 - 原子写盘统一走 `shared/atomicJson.ts` 的 tmp + rename。`token.json` 等凭据与
   `saveConfig` 的内联写法是**刻意例外**：前者涉及 inode / 明文 tmp / 文件权限，后者
@@ -893,7 +897,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   查 `EN` 表，还没翻的回退中文而不是画出空按钮。`useI18n()` 从 `i18nContext.tsx`
   拿同一个 translator，语言切换靠 context 传到被 `memo` 的子组件，别给每个组件
   再加一个语言 prop。默认中文：老配置没有 `language` 时界面必须和以前一模一样。
-  新增配置键要同时进 `CONFIG_KEYS` / `TEXT` 白名单与值校验。
+  新增配置键要同时进 `CONFIG_KEYS` 白名单与 `safeConfigPatch` 对应的值校验。
   `tests/i18n.test.ts` 扫全部 `t('…')` 字面量，漏进字典会红。冒烟固定中文运行
   （几十处按中文按钮文字定位 DOM），只在自己的语言断言里切到英文再切回。
   文献标题、笔记、文件夹名是读者的数据，不过 `t()`。

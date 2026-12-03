@@ -58,9 +58,11 @@ import { filterSortedLibrary, sortedLibrary } from './lib/libraryOrder'
 import { DEFAULT_LEFT_W, DEFAULT_RIGHT_PCT } from './lib/panes'
 import {
   nextActivePaper,
+  openPaperConfigFor,
   paperEntry,
   pinPaper,
   removePaper,
+  restoreOpenPapers,
   upsertPaper,
   type OpenPaper
 } from './lib/openPapers'
@@ -75,6 +77,7 @@ import {
   DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS,
   FOLDER_NOOP_MESSAGE_VISIBLE_MS,
   IMPORT_FINISHED_MESSAGE_VISIBLE_MS,
+  OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
   RENAME_RESULT_MESSAGE_VISIBLE_MS,
   REFERENCE_SEARCH_DEBOUNCE_MS,
   STARTUP_UPDATE_CHECK_DELAY_MS,
@@ -204,7 +207,8 @@ export default function App() {
     fontSize,
     setFontSize,
     bumpFont,
-    configHydrated
+    configHydrated,
+    restoredOpenPapers
   } = useConfig()
   const {
     lib,
@@ -1032,6 +1036,48 @@ export default function App() {
       setJump(null)
     }
   }
+
+  /**
+   * Bring the tab bar back once, after both the config and the library have
+   * answered. Waiting for `lib` is the point: an empty `docs` at mount means
+   * "not loaded yet", not "the reader closed everything", and restoring
+   * against it would silently drop every tab. A library that never arrives
+   * leaves the ref false, so the stored ids survive for the next start.
+   */
+  const restoredPapers = useRef(false)
+  useEffect(() => {
+    if (!configHydrated || restoredPapers.current || lib === null) return
+    restoredPapers.current = true
+    const { list, active } = restoreOpenPapers(
+      restoredOpenPapers?.ids ?? [],
+      restoredOpenPapers?.activeId ?? null,
+      docs
+    )
+    if (!list.length) return
+    setOpenPapers(list)
+    if (active) activatePaper(active)
+    // activatePaper is rebuilt on every render; this effect is deliberately
+    // one-shot rather than driven by its identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configHydrated, lib, docs, restoredOpenPapers])
+
+  /** Arrow keys move `selId` through the list without opening a tab. That
+   *  selection must not erase which paper the tab bar brings back, so the
+   *  last id that actually belonged to a tab is kept separately. */
+  const activePaperId = useRef('')
+  if (openPapers.some((p) => p.id === selId)) activePaperId.current = selId ?? ''
+
+  /** Only ids and the on-screen tab are written. The debounce keeps clicking
+   *  through a result list from rewriting config.json once per row, and the
+   *  mount guard keeps the hydrate from being written straight back. */
+  usePersistAfterMount(
+    [openPapers, activePaperId.current],
+    () => {
+      void writeConfig(openPaperConfigFor(openPapers, activePaperId.current))
+    },
+    OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
+    configHydrated
+  )
 
   /** Saving a search captures the three things that shape the list: the text,
    *  the folder and the starred filter.  Sort order is deliberately not part

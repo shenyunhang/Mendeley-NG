@@ -234,6 +234,24 @@ describe('safeConfigPatch', () => {
     expect(safeConfigPatch({ paneLeft: undefined, fontSize: 15 })).toEqual({ fontSize: 15 })
   })
 
+  it('keeps open paper ids and the active id as declared', () => {
+    expect(
+      safeConfigPatch({ openPaperIds: ['a', 'b'], activePaperId: 'b' })
+    ).toEqual({ openPaperIds: ['a', 'b'], activePaperId: 'b' })
+    // an empty active id is how a selection outside the tab bar is stored
+    expect(safeConfigPatch({ activePaperId: '' })).toEqual({ activePaperId: '' })
+  })
+
+  it('bounds the tab ids a hand-edited config can persist', () => {
+    expect(safeConfigPatch({ openPaperIds: ['a', 42] })).toEqual({})
+    expect(safeConfigPatch({ openPaperIds: [''] })).toEqual({})
+    expect(safeConfigPatch({ openPaperIds: 'a' })).toEqual({})
+    expect(safeConfigPatch({ openPaperIds: Array(51).fill('a') })).toEqual({})
+    expect(safeConfigPatch({ openPaperIds: ['x'.repeat(201)] })).toEqual({})
+    expect(safeConfigPatch({ activePaperId: 7 })).toEqual({})
+    expect(safeConfigPatch({ activePaperId: 'x'.repeat(201) })).toEqual({})
+  })
+
   it('refuses non-object inputs without throwing', () => {
     expect(safeConfigPatch(null)).toEqual({})
     expect(safeConfigPatch([])).toEqual({})

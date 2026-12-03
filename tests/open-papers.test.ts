@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest'
 import type { Doc } from '../shared/types'
 import {
   nextActivePaper,
+  openPaperConfigFor,
   paperEntry,
   pinPaper,
   removePaper,
+  restoreOpenPapers,
   upsertPaper,
   type OpenPaper
 } from '../src/lib/openPapers'
@@ -145,5 +147,50 @@ describe('nextActivePaper', () => {
 
   it('answers null for a tab that is not there', () => {
     expect(nextActivePaper([tab('a')], 'missing')).toBeNull()
+  })
+})
+
+describe('restoreOpenPapers: the tab bar comes back from ids alone', () => {
+  const library = [doc('a', 'a.pdf'), doc('b'), doc('c', 'c.pdf')]
+
+  it('rebuilds the tabs in order from the current library, not from snapshots', () => {
+    const { list, active } = restoreOpenPapers(['a', 'b'], 'b', library)
+    expect(list.map((p) => p.id)).toEqual(['a', 'b'])
+    expect(list.map((p) => p.tab)).toEqual(['pdf', 'details'])
+    expect(list.every((p) => p.page === null)).toBe(true)
+    expect(list.every((p) => p.preview === false)).toBe(true)
+    expect(active?.id).toBe('b')
+    // the record is the one from this run, carrying this run's localPdf
+    expect(list[1]!.doc).toBe(library[1])
+  })
+
+  it('drops ids that are gone and duplicate ids without losing the order', () => {
+    const { list } = restoreOpenPapers(['a', 'missing', 'a', 'c'], 'missing', library)
+    expect(list.map((p) => p.id)).toEqual(['a', 'c'])
+  })
+
+  it('falls back to the first tab when the remembered active id is unusable', () => {
+    expect(restoreOpenPapers(['a', 'c'], 'missing', library).active?.id).toBe('a')
+    expect(restoreOpenPapers(['a', 'c'], null, library).active?.id).toBe('a')
+    expect(restoreOpenPapers(['a', 'c'], '', library).active?.id).toBe('a')
+  })
+
+  it('answers an empty tab bar for an empty list or an empty library', () => {
+    expect(restoreOpenPapers([], 'a', library)).toEqual({ list: [], active: null })
+    expect(restoreOpenPapers(['a'], 'a', [])).toEqual({ list: [], active: null })
+  })
+})
+
+describe('openPaperConfigFor: only ids and the on-screen tab are written', () => {
+  it('keeps the tab order and the active id', () => {
+    expect(openPaperConfigFor([tab('a'), tab('b')], 'b')).toEqual({
+      openPaperIds: ['a', 'b'],
+      activePaperId: 'b'
+    })
+  })
+
+  it('writes an empty active id when the selection is not one of the tabs', () => {
+    expect(openPaperConfigFor([tab('a')], 'missing').activePaperId).toBe('')
+    expect(openPaperConfigFor([], null)).toEqual({ openPaperIds: [], activePaperId: '' })
   })
 })
