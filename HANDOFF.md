@@ -315,6 +315,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   曾经缓存一份在 handler 闭包里，外部（第二个窗口、恢复、手改）一写就过期，
   下一次 set 会把旧页码写回去，而 `reading:load` 读的是文件、两边答案不一致。
   文件只有每篇一个页码，多读一次的成本可以忽略。
+- 渲染层的页码写入在 `PdfViewer.tsx` 的 `savePosition` 一处：翻页 600ms 后落盘；
+  `doc.id` 变化时 effect cleanup 立即把**该次渲染闭包里**的 id 与 page 写下去，
+  否则 debounce 窗口内刚翻到的那页既没进 `resumeRef` 也没进文件；翻页本身只重新
+  计时，靠 `currentDocId` 与闭包 id 是否相等区分这两种 cleanup。关窗的
+  `beforeunload` 与切到详情时的组件卸载共用一次尽力保存，renderer 可能在
+  invoke 完成前就没了，真正的保证仍是那次 debounce。恢复只认 `reading.json`，
+  不在 config 里另存一份页码。
 - `library.json` 是例外：十二兆字节、主进程有几十处调用点，所以
   `loadLibrary()` 留了一份按 `mtimeNs` / `ctimeNs` / 字节数校验的解析缓存，
   每次写入都会显式丢掉它，返回的每一行及其数组字段都是副本。这与上面

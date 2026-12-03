@@ -309,6 +309,22 @@ export default function PdfViewer({
       .finally(() => setResumeReady(true))
   }, [])
 
+  /** The document the newest render belongs to. A page turn and a document
+   *  switch both run the cleanup below, and React cannot tell them apart;
+   *  this is the only way to know which one just happened. */
+  const currentDocId = useRef(doc.id)
+  currentDocId.current = doc.id
+
+  /** One door for every reading-position write, so a debounced turn, leaving
+   *  a document inside the debounce window and a closing window all save the
+   *  same shape. Page one is left out: it is the default on the next visit,
+   *  and writing it for every paper looked at fills the file with noise. */
+  const savePosition = useCallback((id: string, at: number) => {
+    if (at <= 1) return
+    resumeRef.current[id] = at
+    void window.api.setReading(id, at).catch((e) => reportFailure(FAILURE.readingPosition, e))
+  }, [])
+
   // Which page a document opens at, decided in one place: a jump wins over
   // the remembered position, and neither can be applied before the document
   // has a length.  The key is what keeps this from re-deciding — and
@@ -336,27 +352,39 @@ export default function PdfViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeReady, numPages, doc.id, doc.localPdf, jumpTo, openedAt])
 
-  // Written back on a delay, and the delay reads where the reader *now* is
-  // rather than where it was when the timer was armed.  That distinction is
-  // the whole difficulty here: the render that switches documents still
-  // carries the previous document's page, so anything eager writes the old
-  // page onto the new document — and onto the value the restore above is
-  // about to read, which then opens the paper on page one.
-  //
-  // Page one is not stored: it is where a document opens when there is
-  // nothing to remember, and writing it for every paper looked at would fill
-  // the file with noise.
+  // Written back on a delay, so a run of page turns is one write rather than
+  // one per page. Both the id and the page are captured in the effect closure,
+  // not read from idRef/pageRef: by cleanup time those refs already point at
+  // the *next* document, and an eager write would put the old page on the
+  // new paper — and onto the value the restore above is about to read.
   useEffect(() => {
     if (!resumeReady || !numPages || !doc.localPdf) return
-    const t = setTimeout(() => {
-      const id = idRef.current
-      const p = pageRef.current
-      if (p <= 1) return
-      resumeRef.current[id] = p
-      void window.api.setReading(id, p).catch((e) => reportFailure(FAILURE.readingPosition, e))
-    }, READING_POSITION_PERSIST_DEBOUNCE_MS)
-    return () => clearTimeout(t)
-  }, [page, doc.id, doc.localPdf, numPages, resumeReady])
+    const id = doc.id
+    const at = page
+    const t = setTimeout(() => savePosition(id, at), READING_POSITION_PERSIST_DEBOUNCE_MS)
+    return () => {
+      clearTimeout(t)
+      // A page turn only re-arms the timer. Leaving the document inside the
+      // debounce window used to cancel the timer outright, so the page the
+      // reader just turned to was neither written to disk nor put in
+      // resumeRef, and the next visit reopened at an older page.
+      if (currentDocId.current !== id) savePosition(id, at)
+    }
+  }, [page, doc.id, doc.localPdf, numPages, resumeReady, savePosition])
+
+  /** Neither closing the window nor switching to the details pane waits for
+   *  a timer. The renderer can go away before this invoke settles, so this is
+   *  a last attempt rather than a guarantee; the debounce remains the real
+   *  save. The same call covers both exits, so there is one path to reason
+   *  about. */
+  useEffect(() => {
+    const onExit = () => savePosition(idRef.current, pageRef.current)
+    window.addEventListener('beforeunload', onExit)
+    return () => {
+      window.removeEventListener('beforeunload', onExit)
+      onExit()
+    }
+  }, [savePosition])
 
   /** Where the cursor was on the page when a zoom started, kept so the point
    *  under it can be put back afterwards. */
