@@ -49,6 +49,10 @@ EndNote XML）、笔记、标注和 PDF 写进一个文件夹，附一份说明�
 
 想重新生成就跑 `npm run demo`（会覆盖 `docs/screenshots/` 下的四张图）。
 
+背景那层星图**每次启动随机选一种**：横向银河带、斜向银河带、旋涡星系、深空星野，
+深浅主题各一套，共 8 张。所以下面四张图里看到的是其中一种，下次启动未必相同。
+想看另一种构图，用 `MENDELEY_DEMO_SKY=spiral npm run demo -- --out <目录>`。
+
 **文献列表与详情**——左边文件夹树、中间虚拟滚动的列表、右边元数据面板：
 作者、发表处、citation key、DOI、标签、只存本地的笔记，以及文件夹勾选。
 
@@ -263,7 +267,7 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | 导出 | 「导出」下 BibTeX / RIS / EndNote XML 三档，可只导出当前筛选结果或单条；弹保存对话框自己选位置，记住上次目录。期刊 / 会议论文 / 学位论文等会按各自的类型导出，标题里的花括号、反斜杠和换行都经过转义，再导回本应用不会丢字段。**BibTeX 本身没有独立类型名的几种（网页 / 专利 / 程序）只能写成 `@misc`**，导回会变成 `generic` |
 | **带走整个库** | 「导出 → 带走整个库…」：书目三种格式 + 笔记 + 标注 + PDF，**一次写进一个文件夹**，附一份说明哪个文件是什么。**笔记和高亮没有通用导入格式，那上面写明了**——别等旧库没了才发现 |
 | 复制引文 | 六种样式（作者（年份）/ 全作者 / 编号 / 完整条目 / BibTeX key / BibTeX 条目），Ctrl+Shift+C |
-| 检查更新 | 启动时自动从 GitHub Releases 查新版并在后台下载；装好后前台询问是否重启，选「稍后」则退出时静默安装；设置与菜单里也能手动检查或重启 |
+| 检查更新 | 启动后静默从 GitHub Releases 查新版并在后台下载，全程不上前台；装好后弹一张顶层面板问是否重启，选「稍后」则退出应用时静默安装；设置与菜单里也能手动检查或重启 |
 | 安装包签名 | Windows 与 macOS 的证书在 CI 里按平台分别注入，配上证书即签名；`npm run signcheck` 按平台自查，Linux AppImage 没有系统级签名可查 |
 | 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 在 Windows / macOS / Linux 三个 runner 上依次跑 `npm run typecheck`、`npm test`、`npm run build`、`node scripts/verify-build.mjs`（本地等价 `npm run verify:build`）；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
 
@@ -328,7 +332,7 @@ src/
   App.tsx                  组装层：把 hooks 解构出来排进 JSX
   global.d.ts              唯一的 IPC 契约 Api
   window.d.ts              Window.api 的 ambient 声明（与 DOM 隔离）
-  components/              视图组件（PdfViewer.tsx 是阅读器、TitleBar.tsx 是标题条、StatusBar.tsx 是状态行）
+  components/              视图组件（PdfViewer.tsx 是阅读器、TitleBar.tsx 是标题条、StatusBar.tsx 是状态行、UpdatePrompt.tsx 是装好后询问重启的面板）
   lib/hooks/               React 状态簇，按「谁跟谁一起变」切
   lib/                     与 React 无关的纯规则：PDF 几何与文本、导入导出、
                            列与三栏、检索代次、引文、匹配、树、具名延时与批量预算
@@ -345,7 +349,8 @@ tests/                     Vitest 单测：shared 规则 / 渲染层纯函数 / 
 scripts/
   _shared.mjs              脚本共用：仓库根、Electron 路径、环境清理、UA
   verify-build.mjs         产物校验（ci.yml 与 release.yml 共用这一份）
-  ...                      启动器、token、假库与截图、图标与四型星图、worker 与字体资源拷贝、签名自查、钩子
+  make-icon.mjs            形状表生成 SVG / ICO / PNG；make-starfield.mjs 生成八份星图
+  ...                      启动器、token、假库与截图、worker 与字体资源拷贝、签名自查、钩子
 docs/screenshots/           README 用的四张图，由 `npm run demo` 生成
 analysis/                  三份分析报告（架构实现 / 演化 / 第一性原理与巧思，各含 md + 自包含 html）
 .github/workflows/
