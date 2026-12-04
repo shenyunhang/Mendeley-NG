@@ -130,6 +130,23 @@ describe('the four variants come from one generator', () => {
     }
   })
 
+  it('bright stars glow through a gradient, not a flat disc', () => {
+    const script = read('scripts/make-starfield.mjs')
+    expect(script).toContain('radialGradient id="glow"')
+    for (const kind of KINDS) {
+      for (const palette of ['dark', 'light']) {
+        const svg = sky(kind, palette)
+        // one glow per bright star, five stops so the light falls off smoothly
+        expect((svg.match(/fill="url\(#glow\)"/g) ?? []).length).toBeGreaterThan(20)
+        const gradient = svg.match(/<radialGradient id="glow">[\s\S]*?<\/radialGradient>/)
+        expect((gradient?.[0].match(/<stop/g) ?? []).length).toBeGreaterThanOrEqual(4)
+        // a solid circle or ellipse leaves a hard rim; both are gone
+        expect(svg).not.toContain('opacity="0.10"/>')
+        expect(svg).not.toMatch(/<ellipse[^>]*fill="rgb\([^)]*\)"[^>]*\/>/)
+      }
+    }
+  })
+
   it('uses the same star coordinates in both palettes for every kind', () => {
     const positions = (svg: string) =>
       [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)"/g)]

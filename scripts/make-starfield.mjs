@@ -185,33 +185,40 @@ const PALETTES = {
     halo: 'rgb(190,220,255)',
     core: 'rgb(226,240,255)', coreAlpha: 0.42,
     nebula: 'rgb(120,170,255)', nebulaAlpha: 0.20,
-    arm: 'rgb(109,150,245)', armAlpha: 0.16,
-    planeGlow: 'rgb(150,190,255)', planeAlpha: 0.16
+    arm: 'rgb(109,150,245)', armAlpha: 0.16
   },
   light: {
     tiers: ['rgb(40,85,145)', 'rgb(58,105,165)', 'rgb(72,96,158)'],
     halo: 'rgb(60,105,160)',
     core: 'rgb(90,150,210)', coreAlpha: 0.10,
     nebula: 'rgb(90,150,210)', nebulaAlpha: 0.06,
-    arm: 'rgb(90,150,210)', armAlpha: 0.05,
-    planeGlow: 'rgb(120,165,215)', planeAlpha: 0.05
+    arm: 'rgb(90,150,210)', armAlpha: 0.05
   }
 }
 
 /* --------------------------------------------------------------- structures */
 
-/** Three shared gradients. A radial gradient is far cheaper than a blur
- *  filter and needs no extra compositing pass. */
+/** Shared gradients. A radial gradient is far cheaper than a blur filter and
+ *  needs no extra compositing pass. `glow` is the star's point-spread
+ *  function: several stops instead of one flat disc, so the light falls off
+ *  to zero at the rim and there is no circle to see around a bright star. */
 function commonDefs(p) {
   const grad = (id, color, alpha, middle) =>
     `<radialGradient id="${id}">` +
     `<stop offset="0" stop-color="${color}" stop-opacity="${alpha}"/>` +
     (middle ? `<stop offset="0.45" stop-color="${color}" stop-opacity="${fixed(alpha * 0.35, 3)}"/>` : '') +
     `<stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`
+  const glow =
+    `<radialGradient id="glow">` +
+    `<stop offset="0" stop-color="${p.halo}" stop-opacity="0.55"/>` +
+    `<stop offset="0.10" stop-color="${p.halo}" stop-opacity="0.34"/>` +
+    `<stop offset="0.28" stop-color="${p.halo}" stop-opacity="0.14"/>` +
+    `<stop offset="0.55" stop-color="${p.halo}" stop-opacity="0.04"/>` +
+    `<stop offset="1" stop-color="${p.halo}" stop-opacity="0"/></radialGradient>`
   return (
     `<defs>${grad('core', p.core, p.coreAlpha, true)}` +
     `${grad('neb', p.nebula, p.nebulaAlpha, false)}` +
-    `${grad('arm', p.arm, p.armAlpha, false)}</defs>`
+    `${grad('arm', p.arm, p.armAlpha, false)}${glow}</defs>`
   )
 }
 const ellipse = (cx, cy, rx, ry, fill, opacity = 1, transform = '') =>
@@ -229,8 +236,10 @@ function horizontalShapes(p) {
 function diagonalShapes(p) {
   const spin = `rotate(39 ${W / 2} ${H / 2})`
   return (
-    ellipse(W / 2, H / 2, W * 0.78, H * 0.34, p.planeGlow, fixed(p.planeAlpha * 0.38, 3), spin) +
-    ellipse(W / 2, H / 2, W * 0.78, H * 0.115, p.planeGlow, p.planeAlpha, spin) +
+    // Gradient-filled, not flat: a solid ellipse leaves a visible rim where
+    // the band ends, which reads as a drawn shape rather than starlight.
+    ellipse(W / 2, H / 2, W * 0.78, H * 0.34, 'url(#neb)', 0.30, spin) +
+    ellipse(W / 2, H / 2, W * 0.78, H * 0.115, 'url(#neb)', 0.80, spin) +
     ellipse(W * 0.52, H * 0.50, W * 0.20, H * 0.15, 'url(#core)', 1, spin)
   )
 }
@@ -268,7 +277,7 @@ function starShapes(stars, p) {
       const circles = group
         .map((s) => {
           const halo = s.bright
-            ? `<circle cx="${s.x}" cy="${s.y}" r="${fixed(s.r * 3.4, 1)}" fill="${p.halo}" opacity="0.10"/>`
+            ? `<circle cx="${s.x}" cy="${s.y}" r="${fixed(s.r * 7, 1)}" fill="url(#glow)"/>`
             : ''
           return halo + `<circle cx="${s.x}" cy="${s.y}" r="${s.r}" opacity="${s.a}"/>`
         })

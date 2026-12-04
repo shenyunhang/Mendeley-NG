@@ -1113,8 +1113,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （`pointer-events: none`、`--star-overlay`）两层；叠加层不改任何文字颜色。
   星图由 `scripts/make-starfield.mjs` 生成八份 SVG：四种构图（横向银河带、
   斜向银河带、旋涡星系、深空星野）× 深 / 浅两套配色，各 1074–1350 颗星，
-  带亮星光晕、星云与亮核；**刻意没有尘埃暗纹**，浅色上像脏点、深色上盖住带内
-  恒星。每种构图有自己的固定种子，两套配色共用同一份坐标，`npm run starfield`
+  带星云与亮核；亮星用五段径向渐变 `#glow` 平滑衰减发光，**不是实心圆盘**，
+  斜向星带的两层辉光也一律填渐变，纯色椭圆会留下可见的硬边。
+  **刻意没有尘埃暗纹**，浅色上像脏点、深色上盖住带内恒星。
+  每种构图有自己的固定种子，两套配色共用同一份坐标，`npm run starfield`
   重建，产物故意提交（打包时不需要生成器）。
   `src/main.tsx` 在 `createRoot` 之前用一次 `Math.random()` 写 `html[data-sky]`，
   每次启动换一种；CSS 用 `--sky-image: var(--sky-<kind>)` 的延迟求值，
