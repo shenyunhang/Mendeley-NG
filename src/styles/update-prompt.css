@@ -1,0 +1,74 @@
+/* ---------- the restart question ---------- */
+/* A background download ends in one visible question.  It is a card pinned
+   to the window, not a veil: the library stays usable, and a dialog opened
+   afterwards still sits on top of it (modal-veil is z-index 50). */
+.update-prompt {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(34em, calc(100vw - 36px));
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-active);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+  color: var(--fg);
+}
+
+.update-prompt-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+
+.update-prompt-copy {
+  min-width: 0;
+}
+
+.update-prompt-title {
+  font-size: var(--fs-lg);
+}
+
+.update-prompt-note {
+  margin-top: 3px;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  color: var(--fg-dim);
+}
+
+.update-prompt-acts {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+}
+
+/* The primary answer keeps the brand gradient in both themes.  The generic
+   button hover would otherwise replace it with --btn-hover on the way to a
+   click, which is the one moment the answer should stay recognisable. */
+.update-prompt-acts .primary,
+.update-prompt-acts .primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  border-color: transparent;
+  color: #fff;
+}
+
+.update-prompt-acts .primary:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+/* A narrow window cannot keep the three columns side by side without
+   squeezing the sentence into one word per line. */
+@media (max-width: 620px) {
+  .update-prompt {
+    flex-wrap: wrap;
+  }
+  .update-prompt-acts {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -26,7 +26,12 @@ const read = (p: string): string =>
 describe('status prose has a row of its own', () => {
   it('the app renders the row and retires only the idle answer', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain('<StatusBar upd={upd} status={status} />')
+    // The row also carries the deferred restart action, so it is no longer a
+    // one-line self-closing element.
+    expect(app).toContain('<StatusBar')
+    expect(app).toContain('upd={upd}')
+    expect(app).toContain('status={status}')
+    expect(app).toContain('onRestartUpdate=')
     expect(app).toContain('updateIdleDelayMs(s.phase)')
     expect(app).toContain('window.clearTimeout(updateIdleTimer.current)')
   })

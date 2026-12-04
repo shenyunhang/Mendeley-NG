@@ -2,6 +2,7 @@
 @import './styles/starfield.css';
 @import './styles/titlebar.css';
 @import './styles/statusbar.css';
+@import './styles/update-prompt.css';
 @import './styles/layout.css';
 @import './styles/settings.css';
 @import './styles/panes.css';

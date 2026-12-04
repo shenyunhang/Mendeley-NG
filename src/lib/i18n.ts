@@ -96,11 +96,12 @@ const EN: Record<string, string> = {
     'A replacement for Mendeley Desktop 1.19.8. Local first, and correct on high-DPI screens.',
   '完成': 'Done',
   '当前 {version}': 'Current {version}',
-  '当前 {version}。从 GitHub Releases 拉取最新版本':
-    'Current {version}. Check GitHub Releases for the newest build',
-  '下载 {version}': 'Download {version}',
+  '当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启':
+    'Current {version}. New versions are checked and downloaded in the background at startup; you will be asked when to restart',
   '下载中 {percent}%': 'Downloading {percent}%',
+  '重试下载': 'Retry download',
   '重启并安装': 'Restart and install',
+  '重启并安装 {version}': 'Restart and install {version}',
   '检查更新': 'Check for updates',
   '检查中…': 'Checking…',
   // Toolbar and menus
@@ -118,7 +119,8 @@ const EN: Record<string, string> = {
   '按标识符添加…': 'Add by identifier…',
   '设置…': 'Settings…',
   '导入 token…': 'Import token…',
-  '更新到 {version}': 'Update to {version}',
+  '启动时自动检查并在后台下载新版本，装好后询问是否重启':
+    'New versions are checked and downloaded in the background at startup; you will be asked when to restart',
   '项目主页 ↗': 'Project page ↗',
   '阅读': 'Read',
   '同步中…': 'Syncing…',
@@ -258,19 +260,31 @@ const EN: Record<string, string> = {
   // ---- updater status lines: updateLine now returns a key + vars ----
   '检查更新…（当前 {current}）': 'Checking for updates… (current {current})',
   '检查更新…': 'Checking for updates…',
-  '新版本 {version}（当前 {current}），在「更多」或设置里下载':
-    'Version {version} available (current {current}); download it from More or Settings',
-  '发现新版本 {version}，在「更多」或设置里下载':
-    'Version {version} found; download it from More or Settings',
+  '新版本 {version}（当前 {current}），正在后台下载':
+    'Version {version} available (current {current}); downloading in the background',
+  '发现新版本 {version}，正在后台下载':
+    'Version {version} found; downloading in the background',
   '已是最新版本（当前 {current}）': 'Already up to date (current {current})',
   '已是最新版本': 'Already up to date',
-  '下载 {version} {percent}%': 'Downloading {version} {percent}%',
+  '正在后台下载 {version} {percent}%': 'Downloading {version} in the background {percent}%',
+  '正在后台下载 {percent}%': 'Downloading in the background {percent}%',
   '{version} 已就绪（当前 {current}），重启安装':
     '{version} is ready (current {current}); restart to install',
   '{version} 已就绪，重启安装': '{version} is ready; restart to install',
   '安装并重启…': 'Installing and restarting…',
   '更新失败：{message}': 'Update failed: {message}',
   '当前环境不支持更新': 'Updates are not supported in this environment',
+  // ---- the foreground restart question ----
+  '新版本 {version} 已就绪': 'Version {version} is ready',
+  '新版本已就绪': 'A new version is ready',
+  '已在后台下载完成。重启后完成安装；选「稍后」则退出时静默安装。':
+    'Downloaded in the background. Restart to finish installing; choosing Later installs silently when you quit.',
+  '稍后': 'Later',
+  '立刻重启': 'Restart now',
+  '退出应用时静默安装，不用现在打断阅读':
+    'Install silently when you quit, without interrupting what you are reading',
+  '关闭应用，静默安装新版本并重新启动':
+    'Close the app, install silently and relaunch',
   // ---- shared tooltips, placeholders and short labels ----
   '深浅色与强调色都跟着系统设置变化': 'Light/dark theme and accent colour follow the system',
   '库内': 'In library',
@@ -294,10 +308,6 @@ const EN: Record<string, string> = {
   '选择 get-token 生成的 token.json': 'Choose the token.json produced by get-token',
   '导入 token 失败：': 'Failed to import token: ',
   '未选择文件': 'No file chosen',
-  '当前 {version}。从 GitHub Releases 拉取最新版本并自动安装重启':
-    'Current {version}. Fetch the latest build from GitHub Releases, install and restart',
-  '从 GitHub Releases 拉取最新版本并自动安装重启':
-    'Fetch the latest build from GitHub Releases, install and restart',
   '在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志':
     'Open the GitHub repo in the default browser: docs, source, changelog',
   '回到列表（Esc 也可以）': 'Back to the list (Esc works too)',

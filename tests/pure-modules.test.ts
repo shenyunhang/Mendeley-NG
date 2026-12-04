@@ -227,14 +227,14 @@ describe('updateText.ts: one wording for every updater phase', () => {
     })
     expect(updateLine(state('checking'), '')).toEqual({ key: '检查更新…' })
     expect(updateLine(state('available', { version: '2.0.0' }), '1.0.0')).toEqual({
-      key: '新版本 {version}（当前 {current}），在「更多」或设置里下载',
+      key: '新版本 {version}（当前 {current}），正在后台下载',
       vars: { version: '2.0.0', current: '1.0.0' }
     })
     expect(updateLine(state('not-available'), '1.0.0')).toEqual({
       key: '已是最新版本（当前 {current}）', vars: { current: '1.0.0' }
     })
     expect(updateLine(state('downloading', { version: '2.0.0', percent: 42 }), '1.0.0')).toEqual({
-      key: '下载 {version} {percent}%', vars: { version: '2.0.0', percent: 42 }
+      key: '正在后台下载 {version} {percent}%', vars: { version: '2.0.0', percent: 42 }
     })
     expect(updateLine(state('downloaded', { version: '2.0.0' }), '1.0.0')).toEqual({
       key: '{version} 已就绪（当前 {current}），重启安装',
@@ -248,11 +248,20 @@ describe('updateText.ts: one wording for every updater phase', () => {
     })
   })
 
-  it('does not claim a download started before the reader asked for one', () => {
+  it('says the download is already under way in the background', () => {
     const line = updateLine(state('available', { version: '2.0.0' }), '1.0.0')
     const shown = line ? translate('zh', line.key, line.vars) : ''
-    expect(shown).not.toContain('开始下载')
-    expect(shown).not.toContain('下载中')
+    expect(shown).toContain('正在后台下载')
+    // Main starts the transfer from update-available, so pointing the reader
+    // at a download button would be an instruction to do nothing.
+    expect(shown).not.toContain('在「更多」或设置里下载')
+    const progress = updateLine(
+      state('downloading', { version: '2.0.0', percent: 42 }),
+      '1.0.0'
+    )
+    expect(progress ? translate('zh', progress.key, progress.vars) : '').toContain(
+      '正在后台下载'
+    )
   })
 
   it('has a defined answer for all eight phases, including the degraded ones', () => {

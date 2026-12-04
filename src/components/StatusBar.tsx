@@ -14,10 +14,14 @@ import { useI18n } from '../lib/i18nContext'
  */
 export default function StatusBar({
   upd,
-  status
+  status,
+  onRestartUpdate
 }: {
   upd: UpdateState | null
   status: SyncStatus | null
+  /** Offered once the foreground restart card has been put aside with 稍后,
+   *  so "later" still has a visible way back without opening settings. */
+  onRestartUpdate?: () => void
 }) {
   const t = useI18n()
   const update = updateLine(upd, upd?.current ?? '')
@@ -61,6 +65,11 @@ export default function StatusBar({
           title={detail ?? undefined}
         >
           {updateText}
+          {upd?.phase === 'downloaded' && onRestartUpdate && (
+            <button className="status-restart" onClick={onRestartUpdate}>
+              {t('重启并安装')}
+            </button>
+          )}
         </div>
       )}
       {sync && <div className="status-line">{sync}</div>}

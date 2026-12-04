@@ -92,7 +92,6 @@ import {
   COLUMN_WIDTH_PERSIST_DEBOUNCE_MS,
   PANE_WIDTH_PERSIST_DEBOUNCE_MS,
   EXPORT_LIBRARY_MESSAGE_VISIBLE_MS,
-  UPDATE_INSTALL_DELAY_MS,
   HIGHLIGHT_UNDO_WINDOW_MS
 } from '../src/lib/timing'
 import { PrefetchCache, StaleFlight } from '../src/lib/pdfcache'
@@ -1926,7 +1925,6 @@ describe('timing: named UI delays stay consistent', () => {
       COLUMN_WIDTH_PERSIST_DEBOUNCE_MS,
       PANE_WIDTH_PERSIST_DEBOUNCE_MS,
       EXPORT_LIBRARY_MESSAGE_VISIBLE_MS,
-      UPDATE_INSTALL_DELAY_MS,
       HIGHLIGHT_UNDO_WINDOW_MS
     ]
     for (const v of values) {

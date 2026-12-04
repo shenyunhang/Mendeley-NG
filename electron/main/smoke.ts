@@ -208,8 +208,7 @@ import {
   PANE_WIDTH_PERSIST_DEBOUNCE_MS,
   READING_POSITION_PERSIST_DEBOUNCE_MS,
   RENAME_RESULT_MESSAGE_VISIBLE_MS,
-  STARTUP_UPDATE_CHECK_DELAY_MS,
-  UPDATE_INSTALL_DELAY_MS
+  STARTUP_UPDATE_CHECK_DELAY_MS
 } from '../../src/lib/timing'
 // Continuous mode walks every page in the background, once for links and
 // once for citation markers. Both loops used to be written out in full down to
@@ -5242,13 +5241,14 @@ export async function runSmoke() {
   restoredBudget(ctx)
 
 
-  // Eight delays that used to be bare literals (164). Naming them is only a
-  // readability change if not one number moved. The literals are kept here as
-  // the control, and a deliberately swapped wiring proves the control can
+  // Seven delays that used to be bare literals (164). The eighth,
+  // UPDATE_INSTALL_DELAY_MS, was retired when a finished download stopped
+  // restarting the app on its own and began asking first. Naming them is only
+  // a readability change if not one number moved. The literals are kept here
+  // as the control, and a deliberately swapped wiring proves the control can
   // fail -- an assertion that can never go red looks exactly like a pass.
   {
     const legacy: Record<string, number> = {
-      UPDATE_INSTALL_DELAY_MS: 700,
       COPIED_FEEDBACK_VISIBLE_MS: 1400,
       HIGHLIGHT_UNDO_WINDOW_MS: 8000,
       FIND_QUERY_DEBOUNCE_MS: 250,
@@ -5258,7 +5258,6 @@ export async function runSmoke() {
       READING_POSITION_PERSIST_DEBOUNCE_MS: 600
     }
     const named: Record<string, number> = {
-      UPDATE_INSTALL_DELAY_MS,
       COPIED_FEEDBACK_VISIBLE_MS,
       HIGHLIGHT_UNDO_WINDOW_MS,
       FIND_QUERY_DEBOUNCE_MS,
@@ -5272,8 +5271,8 @@ export async function runSmoke() {
 
     expect(
       'every named delay still answers its old literal',
-      Object.keys(legacy).length === 8 &&
-        Object.keys(named).length === 8 &&
+      Object.keys(legacy).length === 7 &&
+        Object.keys(named).length === 7 &&
         drift(named).length === 0,
       { checked: Object.keys(legacy).length, drift: drift(named) }
     )
@@ -5303,7 +5302,7 @@ export async function runSmoke() {
       'the two 400ms persistence debounces stay separate decisions',
       COLUMN_WIDTH_PERSIST_DEBOUNCE_MS === 400 &&
         PANE_WIDTH_PERSIST_DEBOUNCE_MS === 400 &&
-        Object.keys(named).length === 8,
+        Object.keys(named).length === 7,
       {
         columns: COLUMN_WIDTH_PERSIST_DEBOUNCE_MS,
         panes: PANE_WIDTH_PERSIST_DEBOUNCE_MS
@@ -5324,8 +5323,8 @@ export async function runSmoke() {
     const sites: { file: string; names: string[]; old: string[] }[] = [
       {
         file: 'src/App.tsx',
-        names: ['UPDATE_INSTALL_DELAY_MS', 'COLUMN_WIDTH_PERSIST_DEBOUNCE_MS'],
-        old: ['installUpdate(), 700)', '}, 400)']
+        names: ['COLUMN_WIDTH_PERSIST_DEBOUNCE_MS'],
+        old: ['}, 400)', 'installUpdate(), 700)']
       },
       {
         file: 'src/components/SetupGuide.tsx',
@@ -5364,7 +5363,7 @@ export async function runSmoke() {
       return { file: s.file, text: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null }
     })
     expect(
-      'the eight call sites can be read from this checkout',
+      'the seven call sites can be read from this checkout',
       reads.every((r) => r.text !== null),
       { missing: reads.filter((r) => r.text === null).map((r) => r.file) }
     )
@@ -5381,7 +5380,7 @@ export async function runSmoke() {
       return bad
     })
     expect(
-      'all eight call sites use their named delay',
+      'all seven call sites use their named delay',
       notWired.length === 0,
       { notWired }
     )
@@ -5399,8 +5398,9 @@ export async function runSmoke() {
   }
 
 
-  // 164 named eight delays but only looked at direct setTimeout call sites.
-  // Fourteen more were hiding as arguments to flashBatch / flashImport (168):
+  // 164 named eight setTimeout delays; the automatic restart delay has since
+  // been retired, leaving seven in the gate above. Fourteen more were hiding
+  // as arguments to flashBatch / flashImport (168):
   // ten in App.tsx and four in useExport.ts. Naming them is a readability
   // change only if not one number moved, and only if the call sites really
   // stopped using the literals.

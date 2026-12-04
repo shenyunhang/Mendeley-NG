@@ -19,10 +19,26 @@ export type { UpdateState }
  * Which file is expected is decided by the running platform, which is why
  * each packaging job has to upload its own one.
  *
- * `quitAndInstall` stays the single entry point: on Windows it drives the
- * NSIS installer with a relaunch flag (a silent NSIS run on its own gives no
- * guarantee the app comes back up), on macOS Squirrel.Mac relaunches from
- * the downloaded zip, and on Linux the AppImage updater swaps the image.
+ * The reader is asked exactly one question: whether to restart now.  A new
+ * version is found and its installer is brought down without a press, here in
+ * the main process, so neither the menu nor the settings sheet has to be
+ * visited.  `autoDownload` stays off because starting the download from
+ * `update-available` is what lets a check the app made on its own stay quiet:
+ * electron-updater's own automatic download runs inside `checkForUpdates()`,
+ * where this module cannot tell who asked for the check.
+ *
+ * An installer cannot swap a running executable in place, so there is no
+ * honest "install while reading".  What is silent is the download and the
+ * staging of the installer; the files are replaced only once the app closes.
+ * `autoInstallOnAppQuit` is on, so "稍后" installs at the next quit, while
+ * "立刻重启" goes through `quitAndInstall(false, true)`, which relaunches the
+ * app.  Whether a quit-time install relaunches is up to the platform: the
+ * Windows and Linux installers do not, Squirrel.Mac follows
+ * `autoRunAppAfterInstall`.  `quitAndInstall` stays the single entry point: on
+ * Windows it drives the NSIS installer with a relaunch flag (a silent NSIS
+ * run on its own gives no guarantee the app comes back up), on macOS
+ * Squirrel.Mac relaunches from the downloaded zip, and on Linux the AppImage
+ * updater swaps the image.
  *
  * Updates only make sense for an installed, packaged app.  In dev (or in the
  * unpacked dir) there is nothing to replace, so we say so instead of failing.
@@ -63,6 +79,22 @@ let activeCheck: {
   quiet: boolean
   result: Promise<CheckResult>
 } | null = null
+
+/**
+ * A whole check-and-download cycle is quiet when the app started it on its
+ * own.  A quiet cycle says nothing about looking, finding or downloading --
+ * not even in the status row -- until there is a decision to make, which is
+ * the foreground "restart now?" prompt on `update-downloaded`.  One flag for
+ * the cycle rather than one per event: `activeCheck` is cleared as soon as
+ * `checkForUpdates()` resolves, while the download it found carries on, and
+ * an error from that later stage still belongs to the quiet check.
+ */
+let quietCycle = true
+
+/** One transfer per update.  A second `update-available`, or a press of the
+ *  retry channel while a transfer is running, adopts the same run. */
+let downloadInFlight = false
+
 /**
  * The version on offer, kept because the progress events do not repeat it.
  * A download that says "42%" without saying what is at 42% leaves the reader
@@ -70,6 +102,41 @@ let activeCheck: {
  * and one restart ago.
  */
 let offered = ''
+
+/** The single answer to a failure, whether electron-updater reports it
+ *  through its `error` event or through a rejected download promise. */
+function reportUpdateError(e: unknown): void {
+  if (quietCycle) {
+    // A check or a download nobody asked for must not leave "更新失败" on
+    // screen for the rest of the session: starting up offline is not a bug
+    // report.  The next check, or a press of the button, will say so.
+    send({ phase: 'idle' })
+    return
+  }
+  send({ phase: 'error', message: e instanceof Error ? e.message : String(e) })
+}
+
+/**
+ * Bring the installer down without asking.  Called from `update-available`,
+ * after electron-updater has recorded `updateInfoAndProvider`, so
+ * `downloadUpdate()` cannot fail with "Please check update first".
+ *
+ * The promise is deliberately not awaited by the check: a check answers
+ * "is there a new version?" and a download is a separate, longer job.  The
+ * catch keeps the fire-and-forget promise from rejecting and covers a
+ * rejection that arrived without an `error` event; the usual reporter is
+ * that event, via `reportUpdateError`.
+ */
+function startDownload(): void {
+  if (downloadInFlight || downloaded) return
+  downloadInFlight = true
+  void autoUpdater
+    .downloadUpdate()
+    .catch((e: unknown) => reportUpdateError(e))
+    .finally(() => {
+      downloadInFlight = false
+    })
+}
 
 /**
  * The network part of a check. It never rejects: a failure is returned in the
@@ -92,44 +159,44 @@ async function runCheck(quiet: boolean, idle: () => void): Promise<CheckResult> 
 
 function installHandlers() {
   autoUpdater.autoDownload = false
-  autoUpdater.autoInstallOnAppQuit = false
+  autoUpdater.autoInstallOnAppQuit = true
 
   autoUpdater.on('checking-for-update', () => {
     downloaded = false
-    send({ phase: 'checking' })
+    if (!quietCycle) send({ phase: 'checking' })
   })
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
     updateAvailable = true
     offered = info.version
-    send({ phase: 'available', version: info.version, message: info.releaseNotes as string })
+    downloaded = false
+    if (!quietCycle) {
+      send({ phase: 'available', version: info.version, message: info.releaseNotes as string })
+    }
+    startDownload()
   })
 
   autoUpdater.on('update-not-available', () => {
     updateAvailable = false
     // "已是最新版本" is a fine answer to a press of the button and noise when
     // nobody asked
-    if (activeCheck?.quiet) send({ phase: 'idle' })
+    if (quietCycle || activeCheck?.quiet) send({ phase: 'idle' })
     else send({ phase: 'not-available' })
   })
 
   autoUpdater.on('download-progress', (p: ProgressInfo) => {
+    if (quietCycle) return
     send({ phase: 'downloading', percent: Math.round(p.percent), version: offered || undefined })
   })
 
+  // Always announced: this is the one state that asks the reader something.
   autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
     offered = info.version
     downloaded = true
     send({ phase: 'downloaded', version: info.version })
   })
 
-  autoUpdater.on('error', (e: Error) => {
-    if (activeCheck?.quiet) {
-      send({ phase: 'idle' })
-      return
-    }
-    send({ phase: 'error', message: e?.message ?? String(e) })
-  })
+  autoUpdater.on('error', (e: Error) => reportUpdateError(e))
 }
 
 export function initUpdater(emit: (s: UpdateState) => void) {
@@ -146,16 +213,19 @@ export function initUpdater(emit: (s: UpdateState) => void) {
    * Nothing looked for an update unless the button was pressed, so a build sat
    * at whatever version it was installed at while the releases page filled up
    * behind it: four releases went out unread, and a reader met the old
-   * behaviour and reported it as a bug.  A check nobody asked for also has no
-   * business failing out loud — starting up offline should not leave
-   * "更新失败" sitting in the toolbar all session.
+   * behaviour and reported it as a bug.  The same reasoning now covers the
+   * download: a version found on its own is downloaded on its own, and only
+   * the finished installer is announced.
    */
   ipcMain.handle('updater:check', async (_e, quiet?: boolean): Promise<CheckResult> => {
     const idle = () => send({ phase: 'idle' as const })
     // A check already in flight owns the global events. Adopt its answer
-    // rather than starting a second, un-attributable checkForUpdates.
+    // rather than starting a second, un-attributable checkForUpdates.  A
+    // loud caller adopting a quiet check does not make that cycle loud: the
+    // events still belong to the check that started it.
     const inFlight = activeCheck
     if (inFlight) return await inFlight.result
+    quietCycle = !!quiet
     if (!app.isPackaged) {
       if (quiet) {
         idle()
@@ -181,20 +251,20 @@ export function initUpdater(emit: (s: UpdateState) => void) {
     }
   })
 
+  /** Manual retry, for the one case the automatic run cannot recover from:
+   *  a download that failed.  A press is a loud operation, so its outcome
+   *  is reported in the status row instead of disappearing. */
   ipcMain.handle('updater:download', async () => {
+    if (downloaded) return { ok: true }
     if (!updateAvailable) {
       // no update means there is nothing to download; saying so beats letting
       // electron-updater throw "Please check update first"
       send({ phase: 'not-available' })
       return { noUpdate: true }
     }
-    try {
-      await autoUpdater.downloadUpdate()
-      return { ok: true }
-    } catch (e) {
-      send({ phase: 'error', message: String(e) })
-      return { error: String(e) }
-    }
+    quietCycle = false
+    startDownload()
+    return { ok: true }
   })
 
   /** quits and runs the installer, which relaunches the app when it is done */

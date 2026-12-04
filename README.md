@@ -74,8 +74,9 @@ EndNote XML）、笔记、标注和 PDF 写进一个文件夹，附一份说明�
 
 不想自己构建的话，直接下 [Releases](https://github.com/shenyunhang/Mendeley-NG/releases)
 里对应平台的安装包：Windows 的 `Mendeley-NG-*-Setup.exe`、macOS 的
-`Mendeley-NG-*-macOS.dmg`、Linux 的 `Mendeley-NG-*-linux.AppImage`；装好后应用内点
-**检查更新**就能拉新版、自动安装重启。macOS 包只出 x64，Apple Silicon 经 Rosetta 2 运行。
+`Mendeley-NG-*-macOS.dmg`、Linux 的 `Mendeley-NG-*-linux.AppImage`；装好后启动时自动查新版、后台下载安装包，
+再在前台询问是否重启安装；选「稍后」则退出应用时静默安装。
+macOS 包只出 x64，Apple Silicon 经 Rosetta 2 运行。
 
 ```bash
 npm install
@@ -262,7 +263,7 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | 导出 | 「导出」下 BibTeX / RIS / EndNote XML 三档，可只导出当前筛选结果或单条；弹保存对话框自己选位置，记住上次目录。期刊 / 会议论文 / 学位论文等会按各自的类型导出，标题里的花括号、反斜杠和换行都经过转义，再导回本应用不会丢字段。**BibTeX 本身没有独立类型名的几种（网页 / 专利 / 程序）只能写成 `@misc`**，导回会变成 `generic` |
 | **带走整个库** | 「导出 → 带走整个库…」：书目三种格式 + 笔记 + 标注 + PDF，**一次写进一个文件夹**，附一份说明哪个文件是什么。**笔记和高亮没有通用导入格式，那上面写明了**——别等旧库没了才发现 |
 | 复制引文 | 六种样式（作者（年份）/ 全作者 / 编号 / 完整条目 / BibTeX key / BibTeX 条目），Ctrl+Shift+C |
-| 检查更新 | 一键从 GitHub Releases 拉新版、下载、安装并重启 |
+| 检查更新 | 启动时自动从 GitHub Releases 查新版并在后台下载；装好后前台询问是否重启，选「稍后」则退出时静默安装；设置与菜单里也能手动检查或重启 |
 | 安装包签名 | Windows 与 macOS 的证书在 CI 里按平台分别注入，配上证书即签名；`npm run signcheck` 按平台自查，Linux AppImage 没有系统级签名可查 |
 | 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 在 Windows / macOS / Linux 三个 runner 上依次跑 `npm run typecheck`、`npm test`、`npm run build`、`node scripts/verify-build.mjs`（本地等价 `npm run verify:build`）；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
 

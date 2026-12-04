@@ -80,8 +80,7 @@ import {
   OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
   RENAME_RESULT_MESSAGE_VISIBLE_MS,
   REFERENCE_SEARCH_DEBOUNCE_MS,
-  STARTUP_UPDATE_CHECK_DELAY_MS,
-  UPDATE_INSTALL_DELAY_MS
+  STARTUP_UPDATE_CHECK_DELAY_MS
 } from './lib/timing'
 import {
   FILTER_LABEL,
@@ -100,6 +99,7 @@ import SetupGuide from './components/SetupGuide'
 import Splitter from './components/Splitter'
 import StatusBar from './components/StatusBar'
 import Toolbar from './components/Toolbar'
+import UpdatePrompt from './components/UpdatePrompt'
 import { updateIdleDelayMs } from './lib/updateText'
 import { extractIds } from './lib/pdfmeta'
 import { buildTree, byName } from './lib/tree'
@@ -159,6 +159,12 @@ export default function App() {
   const [upd, setUpd] = useState<UpdateState | null>(null)
   /** Only "已是最新版本" retires on its own; see lib/updateText.ts. */
   const updateIdleTimer = useRef<number | null>(null)
+  /** The version whose restart question was put aside with 稍后.  Keyed by
+   *  version rather than a bool: a second, newer update has to ask again,
+   *  while the first installer stays staged either way. */
+  const [updateDeferredFor, setUpdateDeferredFor] = useState<string | null>(null)
+  const readyVersion = upd?.phase === 'downloaded' ? (upd.version ?? '') : null
+  const showUpdatePrompt = readyVersion !== null && updateDeferredFor !== readyVersion
   // What the middle of the window is.  Six separate pieces of state used to
   // decide that between them, and the one that was non-null won, which meant
   // every new screen had to be slotted into a chain of ternaries and given a
@@ -451,14 +457,6 @@ export default function App() {
     }
   }, [])
 
-  // the point of the feature: no second click. once the installer is on disk we
-  // quit and let it run, and it relaunches the app when it finishes
-  useEffect(() => {
-    if (upd?.phase !== 'downloaded') return
-    const t = setTimeout(() => window.api.installUpdate(), UPDATE_INSTALL_DELAY_MS)
-    return () => clearTimeout(t)
-  }, [upd?.phase])
-
   /** Opening the trash and switching the theme, named because the toolbar
    *  asks for them rather than doing them. */
   const openTrash = () => {
@@ -551,9 +549,9 @@ export default function App() {
   // app stayed at whatever version it was installed at while releases piled
   // up behind it: four of them went out unread, and a reader running a two
   // week old build met behaviour that had already been changed and reported
-  // it as a bug.  Only the check is automatic — downloading and restarting
-  // still wait for the press, because a relaunch nobody asked for is worse
-  // than a version behind.
+  // it as a bug.  The main process now downloads the installer on its own as
+  // well; only the restart waits for a press, because a relaunch nobody asked
+  // for is worse than a version behind.
   useEffect(() => {
     const t = setTimeout(() => {
       window.api
@@ -578,6 +576,15 @@ export default function App() {
         // The sheet and the cards claim the key here; anything still open
         // after that belongs to the app, not to a floating layer.
         if (closeTopOnEscape(e)) return
+        // The restart card is a floating layer too, but it is not in the
+        // overlay stack: it has no children to protect, and a press means
+        // "later" rather than merely "close".  It goes after the sheet and
+        // the cards, so a press over an open sheet closes that first.
+        if (showUpdatePrompt) {
+          e.preventDefault()
+          setUpdateDeferredFor(readyVersion)
+          return
+        }
         // out of the reading view and back to the table, which is where the
         // key is pressed from and the only place it can mean "leave". It
         // comes after the cards so a press over an open card closes the card
@@ -711,7 +718,7 @@ export default function App() {
     // once per change, and a closure over the view from the render it was
     // built in would go on answering for a view that has since been left —
     // which is how Esc stopped leaving the reader.
-  }, [bumpFont, closeTopOnEscape, folderId, view.kind])
+  }, [bumpFont, closeTopOnEscape, folderId, readyVersion, showUpdatePrompt, view.kind])
 
   const docs = lib?.docs ?? EMPTY_LIBRARY_DOCS
 
@@ -2345,7 +2352,22 @@ export default function App() {
         onTheme={toggleTheme}
         onThemeSystem={followSystemTheme}
       />
-      <StatusBar upd={upd} status={status} />
+      <StatusBar
+        upd={upd}
+        status={status}
+        onRestartUpdate={
+          !showUpdatePrompt && upd?.phase === 'downloaded'
+            ? () => void window.api.installUpdate()
+            : undefined
+        }
+      />
+      {showUpdatePrompt && (
+        <UpdatePrompt
+          version={upd?.version}
+          onLater={() => setUpdateDeferredFor(readyVersion)}
+          onRestart={() => void window.api.installUpdate()}
+        />
+      )}
 
       {err && (
         <div className="err">

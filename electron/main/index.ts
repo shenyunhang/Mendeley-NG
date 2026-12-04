@@ -170,7 +170,8 @@ app.on('window-all-closed', () => {
 initFt()
 registerIpc()
 
-// updater events are pushed to the renderer, which renders them in the toolbar
+// updater events are pushed to the renderer, which draws the status line and,
+// once an installer is staged, the foreground restart question
 initUpdater((s: UpdateState) => getWin()?.webContents.send('updater:state', s))
 
 // The OS appearance is a main-process fact.  Hand it over on request and

@@ -42,6 +42,21 @@ describe('the updater cannot quit without an installer', () => {
   })
 })
 
+describe('a finished download asks before it restarts', () => {
+  it('main starts the transfer itself and the renderer never restarts on a timer', () => {
+    const updater = read('electron/main/updater.ts')
+    expect(updater).toContain("autoUpdater.on('update-available'")
+    expect(updater).toContain('startDownload()')
+    expect(updater).toContain('autoDownload = false')
+    expect(updater).toContain('autoInstallOnAppQuit = true')
+    const app = read('src/App.tsx')
+    expect(app).toContain('<UpdatePrompt')
+    expect(app).toContain('showUpdatePrompt')
+    expect(app).not.toContain('setTimeout(() => window.api.installUpdate()')
+    expect(app).not.toContain('UPDATE_INSTALL_DELAY_MS')
+  })
+})
+
 describe('a metadata edit does not pay for a second full copy', () => {
   it('saveLibrary reads the watermark through the snapshot, not loadLibrary', () => {
     const src = read('electron/main/store.ts')

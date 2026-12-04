@@ -270,21 +270,26 @@ export default function Toolbar(p: Props) {
     },
     { sep: true },
     {
+      // The download no longer needs a press: main starts it as soon as a
+      // version is found.  What this item offers at the end is the restart,
+      // which is the one thing that must not happen unasked.
       label:
-        p.upd?.phase === 'available'
-          ? t('更新到 {version}', { version: p.upd.version ?? '' })
+        p.upd?.phase === 'downloaded'
+          ? t('重启并安装 {version}', { version: p.upd.version ?? '' })
           : t('检查更新'),
-      disabled: !!p.upd && ['checking', 'downloading', 'downloaded'].includes(p.upd.phase),
+      disabled:
+        !!p.upd && ['checking', 'available', 'downloading'].includes(p.upd.phase),
       title: p.upd?.current
-        ? t('当前 {version}。从 GitHub Releases 拉取最新版本并自动安装重启', {
+        ? t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', {
             version: p.upd.current
           })
-        : t('从 GitHub Releases 拉取最新版本并自动安装重启'),
+        : t('启动时自动检查并在后台下载新版本，装好后询问是否重启'),
       run: () => {
-        void window.api.checkUpdate().then((r) => {
-          if (r?.unsupported || r?.error || !r?.available) return
-          void window.api.downloadUpdate()
-        })
+        if (p.upd?.phase === 'downloaded') {
+          void window.api.installUpdate()
+          return
+        }
+        void window.api.checkUpdate()
       }
     },
     {

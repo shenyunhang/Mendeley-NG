@@ -315,21 +315,21 @@ export default function Settings({
               )}
               <button
                 disabled={upd?.phase === 'checking' || upd?.phase === 'downloading'}
-                title={t('当前 {version}。从 GitHub Releases 拉取最新版本', { version })}
+                title={t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', { version })}
                 onClick={() => {
-                  if (upd?.phase === 'available') onDownloadUpdate?.()
-                  else if (upd?.phase === 'downloaded') onInstallUpdate?.()
+                  if (upd?.phase === 'downloaded') onInstallUpdate?.()
+                  else if (upd?.phase === 'available') onDownloadUpdate?.()
                   else onCheckUpdate?.()
                 }}
               >
-                {upd?.phase === 'available'
-                  ? t('下载 {version}', { version: upd.version ?? '' })
-                  : upd?.phase === 'downloaded'
-                    ? t('重启并安装')
-                    : upd?.phase === 'checking'
-                      ? t('检查中…')
-                      : upd?.phase === 'downloading'
-                        ? t('下载中 {percent}%', { percent: upd.percent ?? 0 })
+                {upd?.phase === 'downloaded'
+                  ? t('重启并安装')
+                  : upd?.phase === 'checking'
+                    ? t('检查中…')
+                    : upd?.phase === 'downloading'
+                      ? t('下载中 {percent}%', { percent: upd.percent ?? 0 })
+                      : upd?.phase === 'available'
+                        ? t('重试下载')
                         : t('检查更新')}
               </button>
             </div>

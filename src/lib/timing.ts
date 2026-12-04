@@ -18,9 +18,6 @@
  * change on their own tomorrow.
  */
 
-/** Let the downloaded installer settle before quitting to run it. */
-export const UPDATE_INSTALL_DELAY_MS = 700
-
 /** How long the "copied" hint stays on the setup guide. */
 export const COPIED_FEEDBACK_VISIBLE_MS = 1400
 

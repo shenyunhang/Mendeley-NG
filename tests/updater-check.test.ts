@@ -1,19 +1,23 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * electron-updater emits its three outcome events globally, with no id tying
- * them to a particular checkForUpdates call. The old single-slot activeCheck
- * let a quiet start-up check be reported as a loud button press and let one
- * run's events overwrite another's updateAvailable. These cases drive two
- * overlapping checks and assert that only one is ever started, that its events
- * are handled with the right quiet flag, and that the in-flight slot clears so
- * a later check can still run. Every stub is on the input side.
+ * electron-updater emits its outcomes globally, with no id tying them to a
+ * particular checkForUpdates call. The single-slot activeCheck lets a quiet
+ * start-up check be reported as a loud button press and let one run's events
+ * overwrite another's updateAvailable. These cases drive overlapping checks,
+ * and add the automatic download: update-available must start exactly one
+ * transfer, a quiet cycle must stay quiet until an installer is staged, and
+ * quitting still needs a press (or the next app quit) rather than a timer.
+ * Every stub is on the input side.
  */
 const stub = vi.hoisted(() => {
   const handlers = new Map<string, (...a: unknown[]) => unknown>()
   const state = {
     states: [] as Record<string, unknown>[],
     checks: 0,
+    downloads: 0,
+    installs: 0,
+    downloadError: null as unknown,
     resolveCheck: null as null | ((r: unknown) => void),
     emitter: null as null | import('node:events').EventEmitter
   }
@@ -42,26 +46,57 @@ vi.mock('electron-updater', async () => {
         stub.state.resolveCheck = res
       })
     },
-    downloadUpdate: async () => {},
-    quitAndInstall: () => {}
+    downloadUpdate: () => {
+      stub.state.downloads++
+      return stub.state.downloadError
+        ? Promise.reject(stub.state.downloadError)
+        : Promise.resolve([])
+    },
+    quitAndInstall: () => {
+      stub.state.installs++
+    }
   })
   return { autoUpdater: emitter }
 })
+
+const emitter = () =>
+  stub.state.emitter as unknown as import('node:events').EventEmitter & {
+    autoDownload: boolean
+    autoInstallOnAppQuit: boolean
+  }
 
 beforeAll(async () => {
   const { initUpdater } = await import('../electron/main/updater')
   initUpdater((s) => stub.state.states.push(s as unknown as Record<string, unknown>))
 })
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The updater keeps module-level flags. A tick lets a fire-and-forget
+  // download from the previous case settle, and checking-for-update clears
+  // the staged-installer flag so install cannot borrow it from another case.
+  await new Promise((r) => setTimeout(r, 0))
   stub.state.states.length = 0
   stub.state.checks = 0
+  stub.state.downloads = 0
+  stub.state.installs = 0
+  stub.state.downloadError = null
   stub.state.resolveCheck = null
+  emitter().emit('checking-for-update')
+  stub.state.states.length = 0
 })
 
 function check(quiet?: boolean): Promise<unknown> {
   const h = stub.handlers.get('updater:check')!
   return Promise.resolve(h(null, quiet))
+}
+
+function download(): Promise<unknown> {
+  const h = stub.handlers.get('updater:download')!
+  return Promise.resolve(h(null))
+}
+
+function install(): unknown {
+  return stub.handlers.get('updater:install')!(null)
 }
 
 describe('updater:check in-flight ownership', () => {
@@ -72,7 +107,7 @@ describe('updater:check in-flight ownership', () => {
 
     // An error event belongs to the quiet check, so it must go to 'idle',
     // never to the loud 'error' phase the reader would see on a button press.
-    stub.state.emitter!.emit('error', new Error('offline'))
+    emitter().emit('error', new Error('offline'))
     expect(stub.state.states.some((s) => s.phase === 'error')).toBe(false)
     expect(stub.state.states.some((s) => s.phase === 'idle')).toBe(true)
 
@@ -85,7 +120,7 @@ describe('updater:check in-flight ownership', () => {
 
   it('a not-available event from a quiet check stays quiet', async () => {
     const a = check(true)
-    stub.state.emitter!.emit('update-not-available')
+    emitter().emit('update-not-available')
     expect(stub.state.states.some((s) => s.phase === 'not-available')).toBe(false)
     expect(stub.state.states.some((s) => s.phase === 'idle')).toBe(true)
     stub.state.resolveCheck!({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } })
@@ -101,5 +136,74 @@ describe('updater:check in-flight ownership', () => {
     expect(stub.state.checks).toBe(2)
     stub.state.resolveCheck!({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } })
     await second
+  })
+})
+
+describe('the download nobody asked for', () => {
+  it('starts from update-available and stays off screen until it is ready', async () => {
+    const a = check(true)
+    emitter().emit('update-available', { version: '2.0.0' })
+    expect(stub.state.downloads).toBe(1)
+    expect(stub.state.states.some((s) => s.phase === 'available')).toBe(false)
+
+    emitter().emit('download-progress', { percent: 40 })
+    expect(stub.state.states).toEqual([])
+
+    // The one state a quiet cycle is allowed to push: there is a decision.
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    expect(stub.state.states).toEqual([
+      { phase: 'downloaded', version: '2.0.0', current: '1.0.0' }
+    ])
+
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await a
+  })
+
+  it('does not start a second transfer, but does report a loud check', async () => {
+    const a = check(false)
+    emitter().emit('update-available', { version: '2.0.0' })
+    emitter().emit('update-available', { version: '2.0.0' })
+    expect(stub.state.downloads).toBe(1)
+    expect(stub.state.states.some((s) => s.phase === 'available')).toBe(true)
+
+    emitter().emit('download-progress', { percent: 40, bytesPerSecond: 1, total: 1, transferred: 1, delta: 1 })
+    expect(stub.state.states.some((s) => s.phase === 'downloading')).toBe(true)
+
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await a
+  })
+
+  it('a failed background download stays quiet, and a manual retry is loud', async () => {
+    stub.state.downloadError = new Error('offline')
+    const a = check(true)
+    emitter().emit('update-available', { version: '2.0.0' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(stub.state.states.some((s) => s.phase === 'error')).toBe(false)
+    expect(stub.state.states.some((s) => s.phase === 'idle')).toBe(true)
+
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await a
+
+    stub.state.downloadError = null
+    expect(await download()).toEqual({ ok: true })
+    expect(stub.state.downloads).toBe(2)
+    // A press of the retry button owns the outcome: the next error is shown.
+    emitter().emit('error', new Error('offline again'))
+    expect(stub.state.states.some((s) => s.phase === 'error')).toBe(true)
+  })
+})
+
+describe('the restart is never automatic', () => {
+  it('install refuses to quit without a staged installer', () => {
+    expect(install()).toEqual({ ok: false })
+    expect(stub.state.installs).toBe(0)
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    expect(install()).toEqual({ ok: true })
+    expect(stub.state.installs).toBe(1)
+  })
+
+  it('leaves the install on quit to electron-updater, not to autoDownload', () => {
+    expect(emitter().autoDownload).toBe(false)
+    expect(emitter().autoInstallOnAppQuit).toBe(true)
   })
 })

@@ -804,7 +804,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 第二次点击只处理「最小化」这一种不可见，用 `isMinimized()` 判断，
   别用 `!isVisible()` 把还没到 ready-to-show 的窗口强行拽出来。
 - 静默检查更新失败或没有新版时回到 `idle` 什么都不显示，用户自己点按钮才如实报错；
-  只做到 `available`，`downloaded` 后的重启永远由一次点击发起。
+  整个静默周期（checking / available / downloading）都不推渲染层，只有 `downloaded`
+  才推一次。主进程在 `update-available` 里自己调 `downloadUpdate()`，因为
+  electron-updater 的 `autoDownload` 发生在 `checkForUpdates()` 内部，那里分不出是谁发起的检查。
+- `autoInstallOnAppQuit = true`：重启是唯一要问的事。「立刻重启」走 `quitAndInstall(false, true)`，
+  靠默认的 `autoRunAppAfterInstall = true` 在装完后重新启动；「稍后」只收起提示卡，退出应用时
+  由 electron-updater 静默安装（Windows / Linux 不重启，macOS 由 Squirrel.Mac 决定，所以文案只说
+  「静默安装」不承诺不重启）。状态行和设置里始终留一个「重启并安装」入口。
+  `updater:install` 仍由 `downloaded` 闸门守着，没下好不许退。
 - 每个 phase 的文案把当前版本与新版本两个数字并排写出来
   （`UpdateState.current` 由主进程在 `send` 时统一带上）；`UpdateState` 只在
   `shared/types.ts` 定义一份、updater re-export。

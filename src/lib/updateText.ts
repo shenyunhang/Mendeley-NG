@@ -41,18 +41,18 @@ const UPDATE_LINE: Record<UpdatePhase, LineFn> = {
     current
       ? { key: '检查更新…（当前 {current}）', vars: { current } }
       : { key: '检查更新…' },
-  // 'available' only means a version was found.  autoDownload is off, so
-  // nothing is transferred until the reader picks the download command in
-  // 更多 or the settings sheet; wording that says otherwise reads as a
-  // download that never happened.
+  // 'available' only means a version was found.  Main starts the download
+  // from that same event, so the line has to say a transfer is under way:
+  // "go and download it" would send the reader looking for a button that no
+  // longer does anything.
   available: (upd, current): UpdateLine =>
     current && upd.version
       ? {
-          key: '新版本 {version}（当前 {current}），在「更多」或设置里下载',
+          key: '新版本 {version}（当前 {current}），正在后台下载',
           vars: { version: upd.version, current }
         }
       : {
-          key: '发现新版本 {version}，在「更多」或设置里下载',
+          key: '发现新版本 {version}，正在后台下载',
           vars: { version: upd.version ?? '' }
         },
   'not-available': (_upd, current) =>
@@ -62,10 +62,10 @@ const UPDATE_LINE: Record<UpdatePhase, LineFn> = {
   downloading: (upd): UpdateLine =>
     upd.version
       ? {
-          key: '下载 {version} {percent}%',
+          key: '正在后台下载 {version} {percent}%',
           vars: { version: upd.version, percent: upd.percent ?? 0 }
         }
-      : { key: '下载中 {percent}%', vars: { percent: upd.percent ?? 0 } },
+      : { key: '正在后台下载 {percent}%', vars: { percent: upd.percent ?? 0 } },
   downloaded: (upd, current): UpdateLine =>
     upd.version && current
       ? {

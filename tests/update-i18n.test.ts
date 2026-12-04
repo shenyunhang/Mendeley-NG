@@ -3,7 +3,7 @@
  *  - updateLine must hand back a dictionary key + vars, never a finished
  *    Chinese sentence (otherwise English mode silently shows Chinese again);
  *  - rendering that key through the Chinese translator must reproduce the
- *    exact sentences the old implementation returned.
+ *    exact sentence declared for that phase.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -26,24 +26,24 @@ const cases: { s: UpdateState; current: string; chinese: string }[] = [
   {
     s: state('available', { version: '2.0.0' }),
     current: '1.0.0',
-    chinese: '新版本 2.0.0（当前 1.0.0），在「更多」或设置里下载'
+    chinese: '新版本 2.0.0（当前 1.0.0），正在后台下载'
   },
   {
     s: state('available', { version: '2.0.0' }),
     current: '',
-    chinese: '发现新版本 2.0.0，在「更多」或设置里下载'
+    chinese: '发现新版本 2.0.0，正在后台下载'
   },
   { s: state('not-available'), current: '1.0.0', chinese: '已是最新版本（当前 1.0.0）' },
   { s: state('not-available'), current: '', chinese: '已是最新版本' },
   {
     s: state('downloading', { version: '2.0.0', percent: 42 }),
     current: '1.0.0',
-    chinese: '下载 2.0.0 42%'
+    chinese: '正在后台下载 2.0.0 42%'
   },
   {
     s: state('downloading', { percent: 42 }),
     current: '1.0.0',
-    chinese: '下载中 42%'
+    chinese: '正在后台下载 42%'
   },
   {
     s: state('downloaded', { version: '2.0.0' }),
@@ -80,7 +80,7 @@ describe('updateLine keys survive translation', () => {
     }
   })
 
-  it('Chinese mode reproduces every old line byte for byte', () => {
+  it('Chinese mode reproduces every declared line byte for byte', () => {
     for (const { s, current, chinese } of cases) {
       const line = updateLine(s, current)!
       expect(zh(line.key, line.vars), line.key).toBe(chinese)
@@ -116,7 +116,7 @@ describe('the eight placeholder keys are real dictionary keys', () => {
   const templates = [
     '撤销：{label}',
     '{filtered} / {total} 篇',
-    '更新到 {version}',
+    '重启并安装 {version}',
     '带走这 {n} 篇…',
     '按{label}排',
     '索引中 {pct}%',
