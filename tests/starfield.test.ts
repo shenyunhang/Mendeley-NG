@@ -1,9 +1,10 @@
 /**
- * The star field is a background image, not a layer of DOM or a canvas.
- * These guards pin that shape: a stylesheet loaded after base.css, one shared
- * set of positions with per-palette brightness, and no motion at all. A
- * twinkle would repaint for as long as the window is open, which is exactly
- * the cost the last performance round measured and removed.
+ * The galaxy is a generated, committed SVG used as a background image, not a
+ * layer of DOM or a canvas. These guards pin that shape: a stylesheet loaded
+ * after base.css, one shared set of star coordinates rendered in two palettes,
+ * a generator that can rebuild both files, and no motion at all. A twinkle
+ * would repaint for as long as the window is open, which is exactly the cost
+ * the last performance round measured and removed.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -22,67 +23,94 @@ function repoRoot(): string {
 const ROOT = repoRoot()
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
+const css = () => read('src/styles/starfield.css')
+const darkSvg = () => read('assets/starfield-dark.svg')
+const lightSvg = () => read('assets/starfield-light.svg')
 
-describe('the star field is loaded into the well', () => {
+describe('the galaxy is loaded into the well', () => {
   it('is imported after base.css so the background shorthand cannot reset it', () => {
-    const css = read('src/styles.css')
-    expect(css).toContain("@import './styles/starfield.css';")
-    expect(css.indexOf("base.css")).toBeLessThan(css.indexOf("starfield.css"))
+    const imports = read('src/styles.css')
+    expect(imports).toContain("@import './styles/starfield.css';")
+    expect(imports.indexOf("base.css")).toBeLessThan(imports.indexOf("starfield.css"))
   })
 
-  it('paints #root without changing its colour', () => {
-    const css = read('src/styles/starfield.css')
-    const rule = css.slice(css.indexOf('#root {'))
-    expect(rule).toContain('background-image: var(--starfield);')
+  it('paints #root from the night sky without changing its colour', () => {
+    const rule = css().slice(css().indexOf('#root {'))
+    expect(rule).toContain("url('../../assets/starfield-dark.svg')")
+    expect(rule).toContain('background-size: cover;')
     expect(rule).toContain('background-attachment: fixed;')
     expect(rule).not.toContain('background-color')
   })
 
-  it('keeps one set of positions and redefines only brightness for daylight', () => {
-    const css = read('src/styles/starfield.css')
-    const lightAt = css.indexOf(":root[data-theme='light']")
+  it('swaps only the image and the overlay strength for daylight', () => {
+    const source = css()
+    const lightAt = source.indexOf(":root[data-theme='light']")
     expect(lightAt).toBeGreaterThan(0)
-    const dark = css.slice(0, lightAt)
-    const light = css.slice(lightAt)
-    for (const token of ['--star-bright', '--star-mid', '--star-dim', '--star-haze', '--star-overlay']) {
-      expect(dark).toContain(`${token}:`)
-      expect(light).toContain(`${token}:`)
-    }
-    expect((dark.match(/radial-gradient\(/g) ?? []).length).toBeGreaterThan(30)
-    expect((light.match(/radial-gradient\(/g) ?? []).length).toBe(0)
+    expect(source.slice(lightAt)).toContain("url('../../assets/starfield-light.svg')")
+    expect(source.slice(0, lightAt)).toContain('--star-overlay:')
+    expect(source.slice(lightAt)).toContain('--star-overlay:')
   })
 
   it('the overlay is not turned back down to an invisible level', () => {
-    const css = read('src/styles/starfield.css')
-    const dark = css.slice(0, css.indexOf(":root[data-theme='light']"))
+    const dark = css().slice(0, css().indexOf(":root[data-theme='light']"))
     const value = Number(dark.match(/--star-overlay:\s*([0-9.]+)/)?.[1] ?? 0)
-    // 0.14 over 1px dots lifted the brightest channel by only ~16 of 255,
-    // which no thumbnail and no reader could see.
     expect(value).toBeGreaterThanOrEqual(0.4)
   })
 
   it('the visible overlay cannot take input and pays for no blend mode', () => {
-    const css = read('src/styles/starfield.css')
-    const rule = css.slice(css.indexOf('#root::after {'))
+    const rule = css().slice(css().indexOf('#root::after {'))
     expect(rule).toContain('pointer-events: none;')
     expect(rule).toContain('opacity: var(--star-overlay);')
-    expect(rule).toContain('background-image: var(--starfield);')
-    // A full-screen blended layer would be re-composited on every scroll.
+    expect(rule).toContain("url('../../assets/starfield-dark.svg')")
     expect(rule).not.toContain('mix-blend-mode')
   })
 
   it('stays static: no animation declaration, keyframes, canvas or timer', () => {
-    const css = read('src/styles/starfield.css')
+    const source = css()
     // Words in the comment do not count; only a declaration would repaint.
-    expect(css).not.toMatch(/\banimation\s*:/)
-    expect(css).not.toContain('@keyframes')
-    expect(css).not.toContain('<canvas')
-    expect(css).not.toContain('setInterval')
-    expect(css).not.toContain('requestAnimationFrame')
+    expect(source).not.toMatch(/\banimation\s*:/)
+    expect(source).not.toContain('@keyframes')
+    expect(source).not.toContain('<canvas')
+    expect(source).not.toContain('setInterval')
+    expect(source).not.toContain('requestAnimationFrame')
   })
 
-  it('uses no warm six-digit colour', () => {
-    const css = read('src/styles/starfield.css')
-    expect(css).not.toMatch(/#[0-9a-fA-F]{6}\b/)
+  it('uses no warm six-digit colour in the stylesheet', () => {
+    expect(css()).not.toMatch(/#[0-9a-fA-F]{6}\b/)
+  })
+})
+
+describe('both palettes come from one generated sky', () => {
+  it('has a generator and an npm script to rebuild it', () => {
+    expect(read('scripts/make-starfield.mjs')).toContain("from './_shared.mjs'")
+    const pkg = JSON.parse(read('package.json'))
+    expect(pkg.scripts.starfield).toContain('make-starfield.mjs')
+  })
+
+  it('is dense enough to read as a galaxy rather than a few dots', () => {
+    for (const svg of [darkSvg(), lightSvg()]) {
+      expect((svg.match(/<circle/g) ?? []).length).toBeGreaterThan(1000)
+      expect((svg.match(/<ellipse/g) ?? []).length).toBeGreaterThanOrEqual(4)
+    }
+  })
+
+  it('uses the same star coordinates in both palettes', () => {
+    const positions = (svg: string) =>
+      [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)"/g)]
+        .map((m) => `${m[1]},${m[2]}`)
+        .join('|')
+    expect(positions(darkSvg())).toBe(positions(lightSvg()))
+  })
+
+  it('keeps the diagonal dust lanes at night only', () => {
+    expect((darkSvg().match(/<polyline/g) ?? []).length).toBeGreaterThan(0)
+    expect(lightSvg()).not.toContain('<polyline')
+  })
+
+  it('stays in the cool family and never uses a warm hex', () => {
+    for (const svg of [darkSvg(), lightSvg()]) {
+      expect(svg).not.toMatch(/#[0-9a-fA-F]{6}\b/)
+      expect(svg).toContain('generated by scripts/make-starfield.mjs')
+    }
   })
 })
