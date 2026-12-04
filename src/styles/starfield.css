@@ -7,67 +7,78 @@
  * of it back on every frame. Static stars also need no reduced-motion
  * exception, because there is no motion to reduce.
  *
- * The panes keep their opaque --surface, which means the well by itself is
- * nearly invisible: the catalogue, both side panes and the toolbar all paint
- * over it, leaving only the two 7px splitter gaps. A second copy of the same
- * field sits above the panes at a very low opacity so the sky is actually
- * visible. It is pointer-transparent and uses plain alpha compositing rather
- * than mix-blend-mode: a full-screen blended layer would be re-composited on
- * every scroll, which is the cost the last performance round removed.
- * Both palettes use the same positions; only the brightness tokens differ,
- * so switching theme never moves a star.
+ * The first version was invisible. A pixel diff against the pre-starfield
+ * screenshot showed the dots *were* being drawn -- 1,444 pixels got brighter
+ * in an empty 320x160 patch -- but the overlay sat at 0.14 opacity over
+ * 1px dots whose own alpha was 0.24..0.72, so the brightest core only
+ * lifted a channel by about 16 out of 255. Nothing survives a thumbnail at
+ * that contrast. The radii, the dot alpha and the overlay are all raised
+ * here; the well itself is still almost entirely covered by opaque panes,
+ * so the visible layer is the #root::after copy.
  *
- * Colours are rgba(), never a six-digit hex: the cool-slate guard reads every
- * stylesheet and rejects any colour whose red channel exceeds its blue.
+ * Pointer-transparent, plain alpha compositing, no mix-blend-mode: a
+ * full-screen blended layer would be re-composited on every scroll, which is
+ * the cost the last performance round removed. Both palettes use the same
+ * positions; only the brightness tokens differ, so switching theme never
+ * moves a star. Colours are rgba(), never a six-digit hex: the cool-slate
+ * guard reads every stylesheet and rejects any colour whose red exceeds blue.
  */
 :root {
-  --star-bright: rgba(224, 240, 255, 0.72);
-  --star-mid: rgba(178, 214, 255, 0.42);
-  --star-dim: rgba(140, 184, 240, 0.24);
-  --star-haze: rgba(74, 132, 208, 0.14);
-  /* How much of the field is allowed over the panes. Low enough that a 1px
-     dot never competes with a glyph; there is no blend mode to pay for. */
-  --star-overlay: 0.14;
+  --star-bright: rgba(232, 244, 255, 0.95);
+  --star-mid: rgba(190, 222, 255, 0.68);
+  --star-dim: rgba(150, 190, 240, 0.40);
+  --star-haze: rgba(74, 132, 208, 0.18);
+  /* How much of the field is allowed over the panes. 0.14 was measured to
+     be invisible; keep it above 0.4 so a dot is actually a dot. */
+  --star-overlay: 0.55;
   --starfield:
-    radial-gradient(1.8px 1.8px at 6% 9%, var(--star-bright), transparent 100%),
-    radial-gradient(1.2px 1.2px at 14% 27%, var(--star-mid), transparent 100%),
-    radial-gradient(1px 1px at 21% 14%, var(--star-dim), transparent 100%),
-    radial-gradient(1.6px 1.6px at 28% 41%, var(--star-bright), transparent 100%),
-    radial-gradient(1px 1px at 33% 7%, var(--star-dim), transparent 100%),
-    radial-gradient(1.3px 1.3px at 39% 63%, var(--star-mid), transparent 100%),
-    radial-gradient(1px 1px at 44% 22%, var(--star-dim), transparent 100%),
-    radial-gradient(1.9px 1.9px at 51% 34%, var(--star-bright), transparent 100%),
-    radial-gradient(1.1px 1.1px at 57% 11%, var(--star-mid), transparent 100%),
-    radial-gradient(1px 1px at 62% 55%, var(--star-dim), transparent 100%),
-    radial-gradient(1.5px 1.5px at 68% 19%, var(--star-bright), transparent 100%),
-    radial-gradient(1px 1px at 73% 71%, var(--star-dim), transparent 100%),
-    radial-gradient(1.7px 1.7px at 79% 38%, var(--star-bright), transparent 100%),
-    radial-gradient(1.2px 1.2px at 84% 8%, var(--star-mid), transparent 100%),
-    radial-gradient(1px 1px at 89% 47%, var(--star-dim), transparent 100%),
-    radial-gradient(1.6px 1.6px at 94% 26%, var(--star-bright), transparent 100%),
-    radial-gradient(1px 1px at 9% 78%, var(--star-dim), transparent 100%),
-    radial-gradient(1.4px 1.4px at 18% 91%, var(--star-mid), transparent 100%),
-    radial-gradient(1px 1px at 26% 68%, var(--star-dim), transparent 100%),
-    radial-gradient(1.8px 1.8px at 36% 84%, var(--star-bright), transparent 100%),
-    radial-gradient(1.1px 1.1px at 47% 94%, var(--star-mid), transparent 100%),
-    radial-gradient(1px 1px at 55% 76%, var(--star-dim), transparent 100%),
-    radial-gradient(1.5px 1.5px at 64% 88%, var(--star-mid), transparent 100%),
-    radial-gradient(1px 1px at 71% 97%, var(--star-dim), transparent 100%),
-    radial-gradient(1.9px 1.9px at 82% 82%, var(--star-bright), transparent 100%),
-    radial-gradient(1px 1px at 91% 69%, var(--star-dim), transparent 100%),
-    radial-gradient(1.2px 1.2px at 97% 92%, var(--star-mid), transparent 100%),
+    radial-gradient(2.8px 2.8px at 6% 9%, var(--star-bright), transparent 100%),
+    radial-gradient(2px 2px at 14% 27%, var(--star-mid), transparent 100%),
+    radial-gradient(1.8px 1.8px at 21% 14%, var(--star-dim), transparent 100%),
+    radial-gradient(2.5px 2.5px at 28% 41%, var(--star-bright), transparent 100%),
+    radial-gradient(1.8px 1.8px at 33% 7%, var(--star-dim), transparent 100%),
+    radial-gradient(2.1px 2.1px at 39% 63%, var(--star-mid), transparent 100%),
+    radial-gradient(1.8px 1.8px at 44% 22%, var(--star-dim), transparent 100%),
+    radial-gradient(2.9px 2.9px at 51% 34%, var(--star-bright), transparent 100%),
+    radial-gradient(1.9px 1.9px at 57% 11%, var(--star-mid), transparent 100%),
+    radial-gradient(1.8px 1.8px at 62% 55%, var(--star-dim), transparent 100%),
+    radial-gradient(2.4px 2.4px at 68% 19%, var(--star-bright), transparent 100%),
+    radial-gradient(1.8px 1.8px at 73% 71%, var(--star-dim), transparent 100%),
+    radial-gradient(2.6px 2.6px at 79% 38%, var(--star-bright), transparent 100%),
+    radial-gradient(2px 2px at 84% 8%, var(--star-mid), transparent 100%),
+    radial-gradient(1.8px 1.8px at 89% 47%, var(--star-dim), transparent 100%),
+    radial-gradient(2.5px 2.5px at 94% 26%, var(--star-bright), transparent 100%),
+    radial-gradient(1.8px 1.8px at 9% 78%, var(--star-dim), transparent 100%),
+    radial-gradient(2.2px 2.2px at 18% 91%, var(--star-mid), transparent 100%),
+    radial-gradient(1.8px 1.8px at 26% 68%, var(--star-dim), transparent 100%),
+    radial-gradient(2.8px 2.8px at 36% 84%, var(--star-bright), transparent 100%),
+    radial-gradient(1.9px 1.9px at 47% 94%, var(--star-mid), transparent 100%),
+    radial-gradient(1.8px 1.8px at 55% 76%, var(--star-dim), transparent 100%),
+    radial-gradient(2.4px 2.4px at 64% 88%, var(--star-mid), transparent 100%),
+    radial-gradient(1.8px 1.8px at 71% 97%, var(--star-dim), transparent 100%),
+    radial-gradient(2.9px 2.9px at 82% 82%, var(--star-bright), transparent 100%),
+    radial-gradient(1.8px 1.8px at 91% 69%, var(--star-dim), transparent 100%),
+    radial-gradient(2px 2px at 97% 92%, var(--star-mid), transparent 100%),
+    radial-gradient(1.4px 1.4px at 11% 52%, var(--star-dim), transparent 100%),
+    radial-gradient(1.6px 1.6px at 24% 88%, var(--star-dim), transparent 100%),
+    radial-gradient(1.5px 1.5px at 42% 48%, var(--star-dim), transparent 100%),
+    radial-gradient(1.4px 1.4px at 59% 29%, var(--star-dim), transparent 100%),
+    radial-gradient(1.6px 1.6px at 76% 58%, var(--star-dim), transparent 100%),
+    radial-gradient(1.5px 1.5px at 87% 91%, var(--star-dim), transparent 100%),
+    radial-gradient(1.4px 1.4px at 31% 27%, var(--star-dim), transparent 100%),
+    radial-gradient(1.5px 1.5px at 67% 46%, var(--star-mid), transparent 100%),
     radial-gradient(ellipse 65% 48% at 74% 6%, var(--star-haze), transparent 72%),
     radial-gradient(ellipse 55% 42% at 8% 92%, var(--star-haze), transparent 74%);
 }
 
-/* Daylight is not a night sky. The same stars stay, but become a barely
-   visible cool speckle rather than bright dots on a pale surface. */
+/* Daylight is not a night sky: the same stars become a cool speckle instead
+   of bright dots on a pale surface. Still visible, never loud. */
 :root[data-theme='light'] {
-  --star-bright: rgba(60, 105, 160, 0.13);
-  --star-mid: rgba(60, 105, 160, 0.09);
-  --star-dim: rgba(60, 105, 160, 0.06);
-  --star-haze: rgba(90, 150, 210, 0.06);
-  --star-overlay: 0.05;
+  --star-bright: rgba(40, 85, 145, 0.35);
+  --star-mid: rgba(40, 85, 145, 0.24);
+  --star-dim: rgba(40, 85, 145, 0.14);
+  --star-haze: rgba(90, 150, 210, 0.08);
+  --star-overlay: 0.18;
 }
 
 /* base.css sets `background: var(--bg)` on html/body/#root. That shorthand

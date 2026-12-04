@@ -1106,7 +1106,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `starfield.css` 必须排在 `base.css` 之后：`base.css` 给 `#root` 的 `background`
   简写会把 `background-image` 重置掉。面板是不透明 `--surface`，只留两条 7px
   splitter 露出井底，所以同一份星图同时画在 `#root` 背景与 `#root::after`
-  （`pointer-events: none`、极低 opacity）两层；叠加层不改任何文字颜色。
+  （`pointer-events: none`、`--star-overlay`）两层；叠加层不改任何文字颜色。
+  第一版 overlay=0.14 配 1px 星点，逐像素对比只让最亮点每通道提亮约 16/255，
+  缩略图里完全没有星星，已放大半径、提高 dot alpha 与 overlay；
+  `tests/starfield.test.ts` 有一条下限护栏防止再调回去。
   刻意不加 animation / canvas / 定时器 / `mix-blend-mode`——全屏混合层会在每次
   滚动时重新合成，正是上一轮性能测量要避免的开销。静态星点不随窗口开着持续
   重绘，也天然不需要 reduced-motion 例外。深浅主题共用同一份位置，只重定义

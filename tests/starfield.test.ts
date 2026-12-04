@@ -48,13 +48,22 @@ describe('the star field is loaded into the well', () => {
       expect(dark).toContain(`${token}:`)
       expect(light).toContain(`${token}:`)
     }
-    expect((dark.match(/radial-gradient\(/g) ?? []).length).toBeGreaterThan(20)
+    expect((dark.match(/radial-gradient\(/g) ?? []).length).toBeGreaterThan(30)
     expect((light.match(/radial-gradient\(/g) ?? []).length).toBe(0)
+  })
+
+  it('the overlay is not turned back down to an invisible level', () => {
+    const css = read('src/styles/starfield.css')
+    const dark = css.slice(0, css.indexOf(":root[data-theme='light']"))
+    const value = Number(dark.match(/--star-overlay:\s*([0-9.]+)/)?.[1] ?? 0)
+    // 0.14 over 1px dots lifted the brightest channel by only ~16 of 255,
+    // which no thumbnail and no reader could see.
+    expect(value).toBeGreaterThanOrEqual(0.4)
   })
 
   it('the visible overlay cannot take input and pays for no blend mode', () => {
     const css = read('src/styles/starfield.css')
-    const rule = css.slice(css.indexOf('#root::after'))
+    const rule = css.slice(css.indexOf('#root::after {'))
     expect(rule).toContain('pointer-events: none;')
     expect(rule).toContain('opacity: var(--star-overlay);')
     expect(rule).toContain('background-image: var(--starfield);')
