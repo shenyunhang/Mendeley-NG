@@ -37,6 +37,9 @@
   --sky-spiral: url('../../assets/starfield-spiral-dark.svg');
   --sky-field: url('../../assets/starfield-field-dark.svg');
   --sky-image: var(--sky-horizontal);
+  /* Used only if the renderer entry has not picked a direction yet. */
+  --sky-drift-x: 10px;
+  --sky-drift-y: 6px;
 }
 
 /* Custom properties are resolved when used, not when declared: redefining
@@ -46,6 +49,19 @@ html[data-sky='horizontal'] { --sky-image: var(--sky-horizontal); }
 html[data-sky='diagonal'] { --sky-image: var(--sky-diagonal); }
 html[data-sky='spiral'] { --sky-image: var(--sky-spiral); }
 html[data-sky='field'] { --sky-image: var(--sky-field); }
+
+/* One direction per launch, picked in main.tsx with the same one-shot random
+   draw as the sky kind. Eight compass directions, each with its own pair of
+   offsets; a per-cycle random direction would need a timer, which this sheet
+   deliberately does not have. */
+html[data-sky-drift='up']         { --sky-drift-x: 0px;   --sky-drift-y: -10px; }
+html[data-sky-drift='down']       { --sky-drift-x: 0px;   --sky-drift-y: 10px; }
+html[data-sky-drift='left']       { --sky-drift-x: -10px; --sky-drift-y: 0px; }
+html[data-sky-drift='right']      { --sky-drift-x: 10px;  --sky-drift-y: 0px; }
+html[data-sky-drift='up-left']    { --sky-drift-x: -10px; --sky-drift-y: -10px; }
+html[data-sky-drift='up-right']   { --sky-drift-x: 10px;  --sky-drift-y: -10px; }
+html[data-sky-drift='down-left']  { --sky-drift-x: -10px; --sky-drift-y: 10px; }
+html[data-sky-drift='down-right'] { --sky-drift-x: 10px;  --sky-drift-y: 10px; }
 
 /* Daylight is not a night sky: the same stars become a cool speckle. */
 :root[data-theme='light'] {
@@ -90,7 +106,7 @@ html[data-sky='field'] { --sky-image: var(--sky-field); }
   will-change: opacity, transform;
   animation:
     sky-breath 6s ease-in-out infinite,
-    sky-drift 16s ease-in-out infinite;
+    sky-drift 40s ease-out 1 forwards;
 }
 
 /* Breathing stays relative to the theme's overlay -- 0.70 at night, 0.30 in
@@ -100,11 +116,14 @@ html[data-sky='field'] { --sky-image: var(--sky-field); }
   50%      { opacity: calc(var(--star-overlay) * 1.12); }
 }
 
-/* The scale is larger than the translation, so the layer never pulls away
-   from a window edge and exposes the static copy underneath. */
+/* One trip only: from the origin to the picked direction, with the animation
+   holding the far end. There is no 50% or 100% frame returning to the start,
+   which is what made earlier versions sway back and forth. The scale is
+   larger than the translation, so the layer never pulls away from a window
+   edge and exposes the static copy underneath. */
 @keyframes sky-drift {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50%      { transform: translate3d(-10px, 6px, 0) scale(1.025); }
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to   { transform: translate3d(var(--sky-drift-x), var(--sky-drift-y), 0) scale(1.03); }
 }
 
 /* base.css shortens every duration to 0.01ms, but a looping animation at

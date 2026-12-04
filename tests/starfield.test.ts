@@ -90,6 +90,15 @@ describe('one of four skies is painted into the well', () => {
     expect(bodies[0]).not.toContain('transform:')
     expect(bodies[1]).toContain('transform: translate3d(')
     expect(bodies[1]).not.toContain('opacity:')
+    // One trip only: no mid-frame and no frame back at the origin, which is
+    // what produced the there-and-back sway.
+    expect(bodies[1]).toMatch(/from\s*\{/)
+    expect(bodies[1]).toMatch(/to\s*\{/)
+    expect(bodies[1]).not.toMatch(/50%|0%, 100%|alternate|infinite/)
+    expect(bodies[1]).toContain('var(--sky-drift-x)')
+    expect(bodies[1]).toContain('var(--sky-drift-y)')
+    expect(rule).toContain('sky-drift 40s ease-out 1 forwards;')
+    expect(rule).not.toContain('sky-drift 16s ease-in-out infinite')
     // base.css only shortens every duration to 0.01ms; a looping animation
     // at that speed still composites forever, so the name must be off too.
     const reduced = source.slice(source.indexOf('@media (prefers-reduced-motion: reduce)'))
@@ -113,6 +122,26 @@ describe('one of four skies is painted into the well', () => {
     // The CSP allows the external module script; an inline one is not.
     expect(read('src/index.html')).not.toContain('<script>')
     expect(read('src/index.html')).toContain('src="./main.tsx"')
+  })
+
+  it('picks one compass direction per launch and never drifts back', () => {
+    const source = css()
+    const directions = [
+      'up', 'down', 'left', 'right',
+      'up-left', 'up-right', 'down-left', 'down-right'
+    ]
+    for (const direction of directions) {
+      expect(source).toContain(`html[data-sky-drift='${direction}']`)
+    }
+    for (const offset of ['10px', '-10px']) {
+      expect(source).toContain(`--sky-drift-x: ${offset}`)
+      expect(source).toContain(`--sky-drift-y: ${offset}`)
+    }
+    const entry = read('src/main.tsx')
+    expect(entry).toContain('SKY_DRIFT_DIRECTIONS')
+    expect(entry).toContain('document.documentElement.dataset.skyDrift = direction')
+    expect(entry.indexOf('pickSkyDriftDirection()')).toBeLessThan(entry.indexOf('createRoot('))
+    expect(entry).toContain('Math.random()')
   })
 
   it('pins one kind and a still sky for the reproducible README screenshots', () => {

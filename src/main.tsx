@@ -51,6 +51,24 @@ function pickSkyKind() {
 }
 pickSkyKind()
 
+/**
+ * One drift direction per launch, drawn once and written before React mounts.
+ * The CSS animation plays a single trip and holds its far end, so there is no
+ * return journey; picking a fresh direction on every cycle would need a timer,
+ * which the sky deliberately does not have.
+ */
+const SKY_DRIFT_DIRECTIONS = [
+  'up', 'down', 'left', 'right',
+  'up-left', 'up-right', 'down-left', 'down-right'
+] as const
+function pickSkyDriftDirection() {
+  const direction = SKY_DRIFT_DIRECTIONS[
+    Math.floor(Math.random() * SKY_DRIFT_DIRECTIONS.length)
+  ]
+  document.documentElement.dataset.skyDrift = direction
+}
+pickSkyDriftDirection()
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
