@@ -518,9 +518,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `node_modules/electron/path.txt` 得到，macOS 是 `Electron.app/Contents/MacOS/Electron`，
   不能写死 `dist/electron`。
 - `app.quit()` 不接受参数，带退出码用 `app.exit(code)`。
-- electron-builder 的 rcedit 在本机写 exe 版本资源会报错，用
-  `build.win.signAndEditExecutable: false` 绕过；代价是 exe 在资源管理器里仍是
-  Electron 默认图标，窗口 / 任务栏 / 安装包 / 快捷方式用我们的图标。
+- exe 内嵌图标由 electron-builder 的 rcedit 那一步写入，**不能**关
+  `build.win.signAndEditExecutable`。它曾经被设成 `false` 绕过 rcedit 在本机的报错，
+  结果是 0.1.130 及更早的安装包在任务栏、开始菜单和资源管理器里都是 Electron
+  的默认原子图标，只有窗口和标题栏是对的。rcedit 现已可用：`npm run dist:windows`
+  打出的 exe 有 9 帧 `RT_ICON`，256px 帧与 `assets/icon.png` 逐字节相同。
+  `tests/app-icon.test.ts` 守住「开关不得设回 false」与「ico 必须含 16/32/48/256 帧」。
+  窗口自己那份图标仍走 `new BrowserWindow({ icon })`，与 exe 内嵌的来自同一份
+  `scripts/make-icon.mjs` 描述。
 - 打包 `files` 是 `out/**/*`、`package.json`、`assets/icon.png`；`build/` 是
   buildResources 目录，不会打进 app，窗口图标用 `assets/icon.png` 那份副本。
 - 四条 `dist*` 都委托给 `build`，不再抄一遍构建链：`build` 是
