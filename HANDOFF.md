@@ -1163,8 +1163,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `scale(1.03)`，放大量大于位移以免露出边缘）。方向由 `main.tsx` 的
   `pickSkyDriftDirection()` 在 `createRoot` 前一次 `Math.random()` 从 8 个方位
   里选一个，写 `html[data-sky-drift]`；CSS 用 8 个选择器各给一对
-  `--sky-drift-x/y`。漂移的 keyframes 只有 `from` / `to`，动画 `1 forwards`
-  只播一次并停在终点，没有回程；每个周期换方向需要定时器，这里刻意不加。
+  `--sky-drift-x/y`。漂移的 keyframes 只有 `from` / `to`，动画
+  `40s linear infinite` 每周期都朝同一方向走一遍，周期末瞬间回到起点重新播放，
+  没有反向插值；单张全屏图层无法把位移无缝接上（要第二层或重绘型
+  `background-position`，两者代价都更高），所以保留这个瞬间归位。每个周期换
+  方向同样需要定时器，这里刻意不加。
   两者只改合成器属性，`will-change: opacity, transform` 让星图只栅格化一次；
   实测 1500×950 @2x 窗口静态 60fps、两段同开 57–60fps，而 `background-position`
   / `filter` 动画掉到 13–38fps、JS 每帧改 CSS 变量掉到 8–10fps。

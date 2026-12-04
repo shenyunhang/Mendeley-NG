@@ -97,8 +97,10 @@ describe('one of four skies is painted into the well', () => {
     expect(bodies[1]).not.toMatch(/50%|0%, 100%|alternate|infinite/)
     expect(bodies[1]).toContain('var(--sky-drift-x)')
     expect(bodies[1]).toContain('var(--sky-drift-y)')
-    expect(rule).toContain('sky-drift 40s ease-out 1 forwards;')
+    expect(rule).toContain('sky-drift 40s linear infinite;')
     expect(rule).not.toContain('sky-drift 16s ease-in-out infinite')
+    expect(rule).not.toContain('forwards')
+    expect(rule).not.toContain('alternate')
     // base.css only shortens every duration to 0.01ms; a looping animation
     // at that speed still composites forever, so the name must be off too.
     const reduced = source.slice(source.indexOf('@media (prefers-reduced-motion: reduce)'))

@@ -106,7 +106,7 @@ html[data-sky-drift='down-right'] { --sky-drift-x: 10px;  --sky-drift-y: 10px; }
   will-change: opacity, transform;
   animation:
     sky-breath 6s ease-in-out infinite,
-    sky-drift 40s ease-out 1 forwards;
+    sky-drift 40s linear infinite;
 }
 
 /* Breathing stays relative to the theme's overlay -- 0.70 at night, 0.30 in
@@ -116,11 +116,12 @@ html[data-sky-drift='down-right'] { --sky-drift-x: 10px;  --sky-drift-y: 10px; }
   50%      { opacity: calc(var(--star-overlay) * 1.12); }
 }
 
-/* One trip only: from the origin to the picked direction, with the animation
-   holding the far end. There is no 50% or 100% frame returning to the start,
-   which is what made earlier versions sway back and forth. The scale is
-   larger than the translation, so the layer never pulls away from a window
-   edge and exposes the static copy underneath. */
+/* One way, forever: from the origin to the picked direction, repeated. There
+   is no 50% or 100% frame returning to the start, which is what made earlier
+   versions sway back and forth. Each iteration snaps back to the origin in a
+   single frame instead of interpolating a return trip. The scale is larger
+   than the translation, so the layer never pulls away from a window edge and
+   exposes the static copy underneath. */
 @keyframes sky-drift {
   from { transform: translate3d(0, 0, 0) scale(1); }
   to   { transform: translate3d(var(--sky-drift-x), var(--sky-drift-y), 0) scale(1.03); }
