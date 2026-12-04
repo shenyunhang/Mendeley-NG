@@ -480,13 +480,20 @@ export default function PdfViewer({
   // honest without polling.  Observe the pane rather than one of the two
   // scrollers: single-page and continuous mode swap which of them is mounted,
   // and an observer left on the unmounted one goes deaf.
+  //
+  // The scroller is observed as well, and that is a separate width: the fit
+  // is measured from the scroll box, which is narrower than the pane by the
+  // scrollbar. A vertical scrollbar appearing changes the fit by a few percent
+  // while the pane itself does not change size, and the pane-only observer
+  // never saw it.
   useEffect(() => {
-    const el = paneRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
+    const pane = paneRef.current
+    if (!pane || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => setTick((t) => t + 1))
-    ro.observe(el)
+    ro.observe(pane)
+    for (const box of [scrollRef.current, contRef.current]) if (box) ro.observe(box)
     return () => ro.disconnect()
-  }, [doc.localPdf])
+  }, [doc.localPdf, continuous])
 
   useEffect(() => {
     if (zoomMode === 'manual') return
@@ -504,7 +511,16 @@ export default function PdfViewer({
         if (c && (!s || c.w > s.w)) s = c
       }
     }
-    if (!el || !s || !s.w || !s.h) return
+    // A page whose size has not been measured yet used to abort the fit
+    // silently: the mode was already `fit-width`, so the button showed as
+    // active while the zoom stayed at whatever the reader had scrolled to.
+    // Ask for the measurement instead; the answer lands in `sizes`, which is
+    // a dependency of this effect, so it re-runs and finishes the fit.
+    if (!s || !s.w || !s.h) {
+      void sizeOf(page)
+      return
+    }
+    if (!el) return
     const box = el.getBoundingClientRect()
     const availW = box.width - FIT_PAD - SCROLLBAR
     const availH = box.height - FIT_PAD

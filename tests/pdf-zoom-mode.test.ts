@@ -50,7 +50,28 @@ describe('the fit buttons re-fit on every press', () => {
   it('the fit rule reads the mounted scroller and observes the stable pane', () => {
     const viewer = src()
     expect(viewer).toContain('const el = continuous ? contRef.current : scrollRef.current')
-    expect(viewer).toContain('const el = paneRef.current')
-    expect(viewer).toContain('ro.observe(el)')
+    expect(viewer).toContain('const pane = paneRef.current')
+    expect(viewer).toContain('ro.observe(pane)')
+  })
+
+  it('observes the scroller too, not just the pane', () => {
+    // The fit is measured from the scroll box, which is narrower than the pane
+    // by the scrollbar: a scrollbar appearing changes the fit while the pane
+    // keeps its size, and a pane-only observer never fires.
+    const viewer = src()
+    expect(viewer).toContain('for (const box of [scrollRef.current, contRef.current]) if (box) ro.observe(box)')
+    expect(viewer).toMatch(/\}, \[doc\.localPdf, continuous\]\)/)
+  })
+
+  it('asks for a missing page size instead of giving up on the fit', () => {
+    // An unmeasured page used to abort the effect silently, so a press with the
+    // mode already `fit-width` left the zoom where it was and looked dead.
+    const viewer = src()
+    const block = viewer.slice(viewer.indexOf('if (zoomMode === \'manual\') return'))
+    const fit = block.slice(0, block.indexOf('}, [zoomMode, page, sizes, tick, continuous])'))
+    expect(fit).toContain('void sizeOf(page)')
+    // the measurement must land in a dependency of the effect, or nothing
+    // re-runs once it arrives
+    expect(fit).toContain('if (!s || !s.w || !s.h)')
   })
 })
