@@ -33,7 +33,7 @@
      horizontal scroll bar */
   flex: 0 1 240px;
   min-width: 140px;
-  background: var(--surface);
+  background: var(--library-pane-surface, var(--surface));
 }
 .pane-mid {
   /* basis 0, not auto: an `auto` basis sizes the pane to its content, and the
@@ -44,10 +44,12 @@
      left over and the table scrolls sideways instead. */
   flex: 1 1 0;
   min-width: 260px;
+  /* Search excerpts need the same contrast as catalogue rows. */
+  background: var(--library-list-surface, transparent);
 }
 .pane-right {
   flex: 0 0 46%;
-  background: var(--surface);
+  background: var(--library-pane-surface, var(--surface));
 }
 
 /* The draggable edge between two panes.  The visible part is a hairline; the

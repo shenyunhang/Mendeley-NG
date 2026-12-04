@@ -6,9 +6,12 @@ import {
   DEFAULT_FT_PAGES,
   DEFAULT_LANGUAGE,
   DEFAULT_PDF_TEMPLATE,
+  DEFAULT_SKY_MODE,
   DEFAULT_THEME,
   FULL_TEXT_ALL_PAGES,
+  restoredSkyMode,
   type Language,
+  type SkyMode,
   type SystemTheme,
   type Theme
 } from '../../../shared/types'
@@ -75,6 +78,7 @@ export function useConfig() {
   const [leftW, setLeftW] = useState(DEFAULT_LEFT_W)
   const [rightPct, setRightPct] = useState(DEFAULT_RIGHT_PCT)
   const [theme, setTheme] = useState<Theme>(DEFAULT_THEME)
+  const [skyMode, setSkyMode] = useState<SkyMode>(DEFAULT_SKY_MODE)
   /** What the OS is using right now.  matchMedia answers immediately, before
    *  the main-process IPC round trip, and keeps a plain browser preview in
    *  step as well. */
@@ -141,6 +145,7 @@ export function useConfig() {
           ? c.theme
           : DEFAULT_THEME
       )
+      setSkyMode(restoredSkyMode(c.skyMode))
       // An old config has no language at all; it must keep showing Chinese
       // rather than silently switching the whole interface.
       setLanguage(c.language === 'en' ? 'en' : 'zh')
@@ -163,6 +168,11 @@ export function useConfig() {
   useEffect(() => {
     document.documentElement.style.setProperty('--ui-fs', fontSize + 'px')
   }, [fontSize])
+
+  useEffect(() => {
+    // Do not flash or load a sky for someone who previously turned it off.
+    if (configHydrated) document.documentElement.dataset.skyMode = skyMode
+  }, [configHydrated, skyMode])
 
   // index.html ships with lang="zh-CN"; screen readers, spell check and CJK
   // font fallback all read the attribute, so an English session has to move it.
@@ -246,6 +256,8 @@ export function useConfig() {
     setRightPct,
     theme,
     setTheme,
+    skyMode,
+    setSkyMode,
     language,
     setLanguage,
     fontSize,

@@ -1,145 +1,103 @@
-/* A generated sky in the well underneath the panes, with a different kind
- * picked on every launch.
- *
- * scripts/make-starfield.mjs renders four compositions (horizontal Milky Way
- * band, diagonal Milky Way band, tilted spiral galaxy, even deep field) in a
- * night and a day palette -- eight committed SVGs. main.tsx sets one
- * html[data-sky] value once, before React mounts; the variable indirection
- * below turns that value plus the theme into a single background image. No
- * dust lanes: on a pale panel they read as dirt, on a dark one they hide the
- * band's own stars.
- *
- * Still a background image on #root, not a layer of DOM: no extra element,
- * no canvas, no timer. The only motion is on #root::after and changes just
- * opacity and transform, which the compositor can animate without ever
- * re-rasterising the SVG. A 1500x950 window at 2x measured 60fps static and
- * 57-60fps with these two animations; animating a paint property
- * (background-position, filter) cost 13-38fps, and changing a CSS variable
- * from JavaScript every frame cost 8-10fps.
- *
- * The panes are opaque --surface, so the well alone is nearly invisible
- * (only two 7px splitter gaps). A second copy of the same image sits above
- * the panes via #root::after; that is the layer the reader actually sees.
- * It is pointer-transparent and uses plain alpha compositing rather than
- * mix-blend-mode, which would be re-composited on every scroll.
- *
- * base.css sets `background: var(--bg)` on html/body/#root. That shorthand
- * resets background-image, so this sheet has to load AFTER base.css; the
- * colour stays exactly where it was.
- */
+/* The library owns the sky. It sits behind translucent pane surfaces, not
+   over their contents. The dedicated reader has no sky element at all. */
 :root {
-  /* How much of the field is allowed over the panes. 0.14 over a handful of
-     1px dots was measured to be invisible; this lower bound is guarded by
-     tests/starfield.test.ts. */
-  --star-overlay: 0.70;
   --sky-horizontal: url('../../assets/starfield-horizontal-dark.svg');
   --sky-diagonal: url('../../assets/starfield-diagonal-dark.svg');
   --sky-spiral: url('../../assets/starfield-spiral-dark.svg');
   --sky-field: url('../../assets/starfield-field-dark.svg');
   --sky-image: var(--sky-horizontal);
-  /* Used only if the renderer entry has not picked a direction yet. */
-  --sky-drift-x: 10px;
-  --sky-drift-y: 6px;
+  --sky-exposure: 0.84;
+  --sky-spark: rgb(204, 226, 255);
+  --sky-spark-opacity: 0.62;
+  --sky-tile: 224px;
+  --sky-x: 0;
+  --sky-y: 0;
 }
-
-/* Custom properties are resolved when used, not when declared: redefining
-   --sky-* for daylight below also changes --sky-image, without repeating the
-   four selectors for a second theme. */
-html[data-sky='horizontal'] { --sky-image: var(--sky-horizontal); }
-html[data-sky='diagonal'] { --sky-image: var(--sky-diagonal); }
-html[data-sky='spiral'] { --sky-image: var(--sky-spiral); }
-html[data-sky='field'] { --sky-image: var(--sky-field); }
-
-/* One direction per launch, picked in main.tsx with the same one-shot random
-   draw as the sky kind. Eight compass directions, each with its own pair of
-   offsets; a per-cycle random direction would need a timer, which this sheet
-   deliberately does not have. */
-html[data-sky-drift='up']         { --sky-drift-x: 0px;   --sky-drift-y: -10px; }
-html[data-sky-drift='down']       { --sky-drift-x: 0px;   --sky-drift-y: 10px; }
-html[data-sky-drift='left']       { --sky-drift-x: -10px; --sky-drift-y: 0px; }
-html[data-sky-drift='right']      { --sky-drift-x: 10px;  --sky-drift-y: 0px; }
-html[data-sky-drift='up-left']    { --sky-drift-x: -10px; --sky-drift-y: -10px; }
-html[data-sky-drift='up-right']   { --sky-drift-x: 10px;  --sky-drift-y: -10px; }
-html[data-sky-drift='down-left']  { --sky-drift-x: -10px; --sky-drift-y: 10px; }
-html[data-sky-drift='down-right'] { --sky-drift-x: 10px;  --sky-drift-y: 10px; }
-
-/* Daylight is not a night sky: the same stars become a cool speckle. */
 :root[data-theme='light'] {
-  --star-overlay: 0.30;
   --sky-horizontal: url('../../assets/starfield-horizontal-light.svg');
   --sky-diagonal: url('../../assets/starfield-diagonal-light.svg');
   --sky-spiral: url('../../assets/starfield-spiral-light.svg');
   --sky-field: url('../../assets/starfield-field-light.svg');
+  --sky-exposure: 0.50;
+  --sky-spark: rgb(58, 94, 144);
+  --sky-spark-opacity: 0.38;
 }
+html[data-sky='horizontal'] { --sky-image: var(--sky-horizontal); }
+html[data-sky='diagonal']   { --sky-image: var(--sky-diagonal); }
+html[data-sky='spiral']     { --sky-image: var(--sky-spiral); }
+html[data-sky='field']      { --sky-image: var(--sky-field); }
 
-#root {
-  background-image: var(--sky-image);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-attachment: fixed;
+html[data-sky-drift='up']         { --sky-y: -1; }
+html[data-sky-drift='down']       { --sky-y: 1; }
+html[data-sky-drift='left']       { --sky-x: -1; }
+html[data-sky-drift='right']      { --sky-x: 1; }
+html[data-sky-drift='up-left']    { --sky-x: -1; --sky-y: -1; }
+html[data-sky-drift='up-right']   { --sky-x: 1; --sky-y: -1; }
+html[data-sky-drift='down-left']  { --sky-x: -1; --sky-y: 1; }
+html[data-sky-drift='down-right'] { --sky-x: 1; --sky-y: 1; }
+
+.body:not(.reading) {
+  position: relative;
+  isolation: isolate;
 }
-
-/* Above the opaque panes, below the two brand hairlines (z-index 70). This
-   is the layer that makes the sky visible while reading; it cannot take a
-   click, a drag or a focus ring.
-   No `background-attachment: fixed` here: the element is already position:
-   fixed, and fixed attachment additionally ties raster to the viewport, which
-   made the compositor repaint the layer on every scroll. `background-size:
-   cover` on a 1600x1000 image at 1.5x device scale is the only raster cost,
-   and it happens once.
-   Both animations below change only compositor properties. `will-change`
-   keeps the layer lifted, so the 1210-1640 stars are rasterised once and
-   then merely re-composited. Delete one name from the `animation` list to
-   keep just that effect. */
-#root::after {
-  content: '';
-  position: fixed;
+.library-sky {
+  display: none;
+  position: absolute;
   inset: 0;
-  z-index: 60;
+  z-index: -1;
   pointer-events: none;
-  background-image: var(--sky-image);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  opacity: var(--star-overlay);
-  will-change: opacity, transform;
-  animation:
-    sky-breath 6s ease-in-out infinite,
-    sky-drift 40s linear infinite;
+  overflow: clip;
+  background: var(--sky-image) center / cover no-repeat;
+  opacity: var(--sky-exposure);
+}
+.library-sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 16% 23%, var(--sky-spark) 0.65px, transparent 1.55px),
+    radial-gradient(circle at 79% 11%, var(--sky-spark) 0.3px, transparent 1px),
+    radial-gradient(circle at 43% 67%, var(--sky-spark) 0.45px, transparent 1.35px),
+    radial-gradient(circle at 88% 91%, var(--sky-spark) 0.25px, transparent 1.1px);
+  background-size: var(--sky-tile) var(--sky-tile);
+  background-repeat: repeat;
+  opacity: var(--sky-spark-opacity);
 }
 
-/* Breathing stays relative to the theme's overlay -- 0.70 at night, 0.30 in
-   daylight -- so the day palette never jumps to a night-sky opacity. */
-@keyframes sky-breath {
-  0%, 100% { opacity: calc(var(--star-overlay) * 0.88); }
-  50%      { opacity: calc(var(--star-overlay) * 1.12); }
-}
-
-/* One way, forever: from the origin to the picked direction, repeated. There
-   is no 50% or 100% frame returning to the start, which is what made earlier
-   versions sway back and forth. Each iteration snaps back to the origin in a
-   single frame instead of interpolating a return trip. The scale is larger
-   than the translation, so the layer never pulls away from a window edge and
-   exposes the static copy underneath. */
-@keyframes sky-drift {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to   { transform: translate3d(var(--sky-drift-x), var(--sky-drift-y), 0) scale(1.03); }
-}
-
-/* base.css shortens every duration to 0.01ms, but a looping animation at
-   that speed still composites every frame. Stop it outright. */
-@media (prefers-reduced-motion: reduce) {
-  #root::after {
-    animation: none;
-    will-change: auto;
+/* Off, print, forced colours and the frame before configuration is read all
+   use the original opaque surfaces and do not paint either sky layer. */
+@media screen and (forced-colors: none) {
+  html:is([data-sky-mode='animated'], [data-sky-mode='still']) .body:not(.reading) {
+    --library-pane-surface: color-mix(in srgb, var(--surface) 45%, transparent);
+    --library-list-surface: color-mix(in srgb, var(--surface-2) 50%, transparent);
+    --library-table-fill: transparent;
+    background-color: var(--surface-2);
+  }
+  html:is([data-sky-mode='animated'], [data-sky-mode='still']) .library-sky {
+    display: block;
   }
 }
 
-/* `npm run demo` photographs the README. A moving sky would make the four
-   pictures depend on when each one was taken, so demo.ts sets this attribute
-   before the first shot. */
-html[data-sky-motion='off'] #root::after {
-  animation: none;
-  will-change: auto;
+/* Only the sparse, repeating near stars move. End and start differ by one
+   whole tile on each active axis, so they paint identical pixels. Extend
+   only the incoming edges to cover the translation without zoom or seams. */
+@media screen and (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+  html[data-sky-mode='animated']:not([data-sky-motion='off']) .library-sky::after {
+    --travel-x: calc(var(--sky-x) * var(--sky-tile));
+    --travel-y: calc(var(--sky-y) * var(--sky-tile));
+    inset: min(0px, calc(0px - var(--travel-y))) min(0px, var(--travel-x))
+           min(0px, var(--travel-y)) min(0px, calc(0px - var(--travel-x)));
+    will-change: transform, opacity;
+    animation: sky-drift 168s linear infinite, sky-breath 12s ease-in-out infinite;
+    animation-play-state: var(--sky-play-state, running);
+  }
+  html[data-sky-hidden] { --sky-play-state: paused; }
+}
+@keyframes sky-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(var(--travel-x), var(--travel-y), 0); }
+}
+@keyframes sky-breath {
+  0%, 100% { opacity: calc(var(--sky-spark-opacity) * 0.80); }
+  50%      { opacity: var(--sky-spark-opacity); }
 }

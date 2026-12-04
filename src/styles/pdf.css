@@ -1,5 +1,7 @@
 /* ---------- pdf ---------- */
 .pdf-pane {
+  /* Split-pane reading is opaque too, including its toolbar and margins. */
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   flex: 1;

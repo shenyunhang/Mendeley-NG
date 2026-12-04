@@ -11,6 +11,7 @@ import {
   DEFAULT_LANGUAGE,
   LANGUAGES,
   LANGUAGE_LABEL,
+  SKY_MODE_LABEL,
   makeTranslator,
   translate,
   translatedKeys
@@ -67,6 +68,13 @@ describe('the translator', () => {
     expect(translate('en', '语言')).toBe('Language')
     expect(translate('en', '没有匹配的文献')).toBe('No matching papers')
     expect(translate('en', '一段还没翻的话')).toBe('一段还没翻的话')
+  })
+
+  it('翻译星空背景的三档，区分关闭效果和关闭窗口', () => {
+    expect(translate('en', '星空背景')).toBe('Starfield background')
+    expect(SKY_MODE_LABEL.zh).toEqual({ animated: '动态', still: '静态', off: '关闭' })
+    expect(SKY_MODE_LABEL.en).toEqual({ animated: 'Animated', still: 'Static', off: 'Off' })
+    expect(translate('en', '关闭')).toBe('Close')
   })
 
   it('fills placeholders without touching the rest of the sentence', () => {

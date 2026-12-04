@@ -208,6 +208,8 @@ export default function App() {
     setRightPct,
     theme,
     setTheme,
+    skyMode,
+    setSkyMode,
     language,
     setLanguage,
     fontSize,
@@ -2426,6 +2428,7 @@ export default function App() {
         </div>
       ) : (
       <div className="body" ref={bodyRef}>
+        <div className="library-sky" aria-hidden="true" />
         <div className="pane pane-left" style={{ flexBasis: leftW }}>
           <div className="pane-head">
             <span>{translator('文件夹')}</span>
@@ -2987,6 +2990,7 @@ export default function App() {
       {settings && (
         <Settings
           theme={theme}
+          skyMode={skyMode}
           language={language}
           fontSize={fontSize}
           pdfDir={pdfDir}
@@ -3010,6 +3014,10 @@ export default function App() {
           onTheme={(t) => {
             setTheme(t)
             void writeConfig({ theme: t })
+          }}
+          onSkyMode={(next) => {
+            setSkyMode(next)
+            void writeConfig({ skyMode: next })
           }}
           onLanguage={changeLanguage}
           onFont={(n) => bumpFont(n - fontSize)}

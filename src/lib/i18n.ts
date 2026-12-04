@@ -1,4 +1,4 @@
-import { DEFAULT_LANGUAGE, type Language } from '../../shared/types'
+import { DEFAULT_LANGUAGE, type Language, type SkyMode } from '../../shared/types'
 
 /**
  * Interface translation, with the Chinese text already in the UI as the key.
@@ -22,6 +22,12 @@ export const LANGUAGE_LABEL: Record<Language, string> = {
   en: 'English'
 }
 
+// 此处的「关闭」表示 Off，不是关闭窗口的 Close。
+export const SKY_MODE_LABEL: Record<Language, Record<SkyMode, string>> = {
+  zh: { animated: '动态', still: '静态', off: '关闭' },
+  en: { animated: 'Animated', still: 'Static', off: 'Off' }
+}
+
 export type Translator = (
   text: string,
   vars?: Record<string, string | number>
@@ -41,6 +47,7 @@ const EN: Record<string, string> = {
   '设置': 'Settings',
   '外观': 'Appearance',
   '主题': 'Theme',
+  '星空背景': 'Starfield background',
   '深色': 'Dark',
   '浅色': 'Light',
   '跟随系统': 'Follow system',

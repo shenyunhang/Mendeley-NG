@@ -365,9 +365,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `.about-logo` 会从内联 data URL 变成外链。
 - README 截图只许用 `npm run demo` 生成的四张虚构库图，不许对真实库拍照。
 - 隐藏窗口不主动重绘，`capturePage()` 可能交回上一帧：`demo.ts` 的 `shot()`
-  先等两帧再截图，否则详情面板明明有值、图片里却是一排空输入框。浅色那张还要
-  临时关掉 CSS 过渡——隐藏窗口不会把过渡推进到终点，按钮会留在深色配色，
-  拍出半深半浅的图。这两处只影响截图脚本，产品里的过渡照常保留。
+  先等界面内容就绪再等两帧截图。演示窗口从第一张起就禁用 CSS 过渡，避免系统主题
+  切到虚构库的深色、或最后切回浅色时拍到过渡中的按钮。产品里的过渡照常保留。
 - 加了过渡的组件改主题色时留意 `--bg-2` / `--fg`：它们是
   `shared/titleBarTheme.ts` 里系统标题栏按钮颜色的镜像，不能只改 CSS。
 
@@ -1125,57 +1124,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   会让 `__dirname` 定位的 preload / renderer / 仓库根全部失效。
 - `src/styles.css` 只按顺序列出 `src/styles/` 全部分片的 `@import`，规则逐字留在分片里。
   顺序就是层叠顺序：改动时先按顺序拼接与 `HEAD` 逐字节比对，别为了归类去重排。
-  `starfield.css` 必须排在 `base.css` 之后：`base.css` 给 `#root` 的 `background`
-  简写会把 `background-image` 重置掉。面板是不透明 `--surface`，只留两条 7px
-  splitter 露出井底，所以同一幅星图同时画在 `#root` 背景与 `#root::after`
-  （`pointer-events: none`、`--star-overlay`）两层；叠加层不改任何文字颜色。
-  星图由 `scripts/make-starfield.mjs` 生成八份 SVG：四种构图（横向银河带、
-  斜向银河带、旋涡星系、深空星野）× 深 / 浅两套配色，1210–1640 颗星。
-  审美上有几条不能随手改的规则：**一个亮度值同时决定半径与不透明度**，
-  大星必是亮星（早期版本两者独立，生成了相机拍不出的大而暗的团）；
-  亮度是陡幂律 `rand^4.2`；银河带是**星云团块串**而非均匀喷撒，团块自己带辉光；
-  所有云气渐变都有三个以上 stop，两段式会露出椭圆轮廓；带的角度由
-  `Math.atan2(o.centre(W)-o.centre(0), W)` 从盘面算出来，不要另写一个角度
-  （早期写过 26.6° 的星配 39° 的辉光，带子跟星星错开）；亮星光晕按星色分
-  `#glow0..3`，另有四芒衍射星与气辉，两者**只在深色**；浅色把暗星整体压淡
-  （`0.05+0.62·b^0.8`），否则浅面板看起来发灰。
-  **刻意没有尘埃暗纹**，浅色上像脏点、深色上盖住带内恒星。
-  每种构图有自己的固定种子，两套配色共用同一份坐标，`npm run starfield`
-  重建，产物故意提交（打包时不需要生成器）。
-  `#root::after` **不要加 `background-attachment: fixed`**：元素已是
-  `position: fixed`，固定附着还会把栅格绑定到视口，`npm run perf` 的空闲最差帧
-  从 66–108ms 恶化到 204–508ms，去掉后恢复。
-  可读性实测：只取无字空白行，背景中位亮度 0.017–0.019、p99 0.04–0.05，
-  次级文字 `--fg-dim` 对 p99 仍有 4.6–5.3:1，高于 WCAG AA 的 4.5。
-  `src/main.tsx` 在 `createRoot` 之前用一次 `Math.random()` 写 `html[data-sky]`，
-  每次启动换一种；CSS 用 `--sky-image: var(--sky-<kind>)` 的延迟求值，
-  浅色主题只重定义 `--sky-*`，四个 `data-sky` 选择器不必再写一遍。
-  模块脚本受 CSP 允许，`index.html` 里不能塞内联脚本；`demo.ts` 默认固定为
-  horizontal 并写 `html[data-sky-motion=off]`，保证 README 四张图可复现，
-  `MENDELEY_DEMO_SKY` 可指定其它构图。
-  第一版 overlay=0.14 配 1px 手写点，逐像素对比只让最亮点每通道提亮约 16/255，
-  缩略图里完全没有星星；`tests/starfield.test.ts` 有 overlay 下限、密度、
-  亮度-尺寸单调性、星芒与气辉仅深色、暗星压淡、带角度由盘面算出、
-  「八份坐标逐值相同」与「无 polyline」的护栏防止退回去。
-  `#root::after` 只有两段 CSS 动画：`sky-breath`（6s，opacity 在
-  `--star-overlay` 的 0.88–1.12 倍之间呼吸，深浅主题各自换算）与 `sky-drift`
-  （40s，`translate3d(var(--sky-drift-x), var(--sky-drift-y), 0)` 配
-  `scale(1.03)`，放大量大于位移以免露出边缘）。方向由 `main.tsx` 的
-  `pickSkyDriftDirection()` 在 `createRoot` 前一次 `Math.random()` 从 8 个方位
-  里选一个，写 `html[data-sky-drift]`；CSS 用 8 个选择器各给一对
-  `--sky-drift-x/y`。漂移的 keyframes 只有 `from` / `to`，动画
-  `40s linear infinite` 每周期都朝同一方向走一遍，周期末瞬间回到起点重新播放，
-  没有反向插值；单张全屏图层无法把位移无缝接上（要第二层或重绘型
-  `background-position`，两者代价都更高），所以保留这个瞬间归位。每个周期换
-  方向同样需要定时器，这里刻意不加。
-  两者只改合成器属性，`will-change: opacity, transform` 让星图只栅格化一次；
-  实测 1500×950 @2x 窗口静态 60fps、两段同开 57–60fps，而 `background-position`
-  / `filter` 动画掉到 13–38fps、JS 每帧改 CSS 变量掉到 8–10fps。
-  `@media (prefers-reduced-motion: reduce)` 里必须显式 `animation: none`——
-  base.css 只把时长压到 0.01ms，循环动画仍会永远合成；`npm run demo` 用
-  `html[data-sky-motion='off']` 同样停掉，四张 README 图不随拍摄时刻变化。
-  仍然不加 canvas / 定时器 / `mix-blend-mode`。颜色用 rgb()/rgba()，六个字符的
-  hex 会触发 cool-slate 暖色护栏。
+  `starfield.css` 用库视图 `.body:not(.reading)` 的局部堆叠上下文，将唯一的
+  `.library-sky` 放到面板后面。不要在 `#root` 上恢复全屏覆盖层：它会给 PDF、
+  菜单和输入框染色。面板与列表仅在显示星空时使用半透明底色，PDF 区域始终不透明。
+  全窗阅读不挂载星空；关闭星空、强制颜色或打印时不绘制，恢复面板原色。
+  `scripts/make-starfield.mjs` 以固定种子生成四种构图 × 两套配色。两套配色同坐标，
+  暗星按亮度与星色合并为圆端点路径，亮星保留独立的星核、渐变光晕和夜间星芒。
+  同一亮度决定大小与不透明度；越界星点舍弃，避免在边缘挤成一条线。银河团块的
+  星点与光晕共享旋转轴，旋涡核主要靠渐变发光。不使用尘埃暗纹、滤镜或逐星动画。
+  `npm run starfield` 重建八张 SVG；`npm run starfield -- --check` 只校验不写文件。
+  `src/main.tsx` 在 React 挂载前随机选构图与八个方位之一。大星图保持静止，
+  `.library-sky::after` 的近景星点平铺；每轮 transform 恰好移动一个纹理周期，
+  两端画面相同。只在来向扩一格留足边缘，呼吸也只调近景 opacity。
+  外观设置 `skyMode` 存 animated / still / off，缺失或无效时使用 animated。
+  只有完成配置读取、选择动态、系统允许动效时才启用动画；隐藏窗口暂停。
+  `npm run demo` 把构图固定为 horizontal（可用 `MENDELEY_DEMO_SKY` 指定），
+  用独立的 `data-sky-motion=off` 停止动效，不改用户偏好。
 - 主进程侧 `system`、PDF 写入、同步 pull、标注与阅读位置四类都有行为单测；
   渲染层浮层优先级有纯规则单测（Esc 逐层关闭的 UI 行为仍由 smoke 实测）。
   `export.ts` / `importText.ts` / `updateText.ts` / `doctypes.ts` 的纯规则在

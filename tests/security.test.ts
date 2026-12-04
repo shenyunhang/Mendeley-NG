@@ -6,6 +6,7 @@ import {
   resolveInside,
   safeConfigPatch
 } from '../shared/pathPolicy'
+import { restoredSkyMode } from '../shared/types'
 
 describe('isPathWithin', () => {
   it('accepts the root itself', () => {
@@ -211,6 +212,21 @@ describe('safeConfigPatch', () => {
     expect(safeConfigPatch({ theme: 'dark' })).toEqual({ theme: 'dark' })
     expect(safeConfigPatch({ theme: 'light' })).toEqual({ theme: 'light' })
     expect(safeConfigPatch({ theme: 'system' })).toEqual({ theme: 'system' })
+  })
+
+  it('三档星空偏好通过写入校验后能原样恢复', () => {
+    for (const skyMode of ['animated', 'still', 'off']) {
+      const patch = safeConfigPatch({ skyMode })
+      expect(patch).toEqual({ skyMode })
+      expect(restoredSkyMode(patch.skyMode)).toBe(skyMode)
+    }
+  })
+
+  it('缺失或无效的星空偏好读取时回退动态，写入时不覆盖原值', () => {
+    for (const skyMode of [undefined, null, 'static', false]) {
+      expect(restoredSkyMode(skyMode)).toBe('animated')
+      expect(safeConfigPatch({ skyMode, fontSize: 16 })).toEqual({ fontSize: 16 })
+    }
   })
 
   it('accepts only the two interface languages', () => {

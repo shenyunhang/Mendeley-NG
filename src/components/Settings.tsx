@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FtStatus, Language, Theme, UpdateState } from '../../shared/types'
-import { DEFAULT_PDF_TEMPLATE } from '../../shared/types'
+import type { FtStatus, Language, SkyMode, Theme, UpdateState } from '../../shared/types'
+import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
+import { SKY_MODE_LABEL } from '../lib/i18n'
 import { commitPageBudget } from '../lib/pageBudgetCommit'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateLine } from '../lib/updateText'
@@ -9,6 +10,7 @@ import logoUrl from '../../assets/logo.svg'
 
 interface Props {
   theme: Theme
+  skyMode: SkyMode
   language: Language
   fontSize: number
   pdfDir: string
@@ -43,6 +45,7 @@ interface Props {
   onInstallUpdate?: () => void
   onClose: () => void
   onTheme: (t: Theme) => void
+  onSkyMode: (mode: SkyMode) => void
   onLanguage: (language: Language) => void
   onFont: (n: number) => void
   onPickPdfDir: () => void
@@ -63,6 +66,7 @@ interface Props {
  */
 export default function Settings({
   theme,
+  skyMode,
   language,
   fontSize,
   pdfDir,
@@ -81,6 +85,7 @@ export default function Settings({
   onInstallUpdate,
   onClose,
   onTheme,
+  onSkyMode,
   onLanguage,
   onFont,
   onPickPdfDir,
@@ -162,6 +167,19 @@ export default function Settings({
           >
             {t('跟随系统')}
           </button>
+        </div>
+        <div className="set-row" role="group" aria-labelledby="settings-sky-mode">
+          <span className="set-key" id="settings-sky-mode">{t('星空背景')}</span>
+          {SKY_MODES.map((mode) => (
+            <button
+              key={mode}
+              aria-pressed={skyMode === mode}
+              className={skyMode === mode ? 'primary' : ''}
+              onClick={() => onSkyMode(mode)}
+            >
+              {SKY_MODE_LABEL[language][mode]}
+            </button>
+          ))}
         </div>
         <div className="set-row" data-lang-row>
           <span className="set-key">{t('语言')}</span>

@@ -186,6 +186,18 @@ export type Theme = 'dark' | 'light' | 'system'
 
 export const DEFAULT_THEME: Theme = 'system'
 
+export const SKY_MODES = ['animated', 'still', 'off'] as const
+export type SkyMode = (typeof SKY_MODES)[number]
+export const DEFAULT_SKY_MODE: SkyMode = 'animated'
+
+export function isSkyMode(value: unknown): value is SkyMode {
+  return SKY_MODES.some((mode) => mode === value)
+}
+
+export function restoredSkyMode(value: unknown): SkyMode {
+  return isSkyMode(value) ? value : DEFAULT_SKY_MODE
+}
+
 /** What the OS looks like, as observed by the main process.  The renderer
  *  mirrors `dark` into the palette and `accent` into --accent. */
 export interface SystemTheme {
@@ -205,6 +217,7 @@ export interface AppConfig {
   /** Absent or 'system' follows the OS; the two fixed values pin a palette.
    *  Drives a data attribute on <html> and the title-bar overlay with it. */
   theme?: Theme
+  skyMode?: SkyMode
   /** Scroll all pages in one column instead of one page at a time. */
   pdfContinuous?: boolean
   /** Which columns the document table shows, in order. */

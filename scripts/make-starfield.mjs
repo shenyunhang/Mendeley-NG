@@ -56,7 +56,6 @@ function makeRandom(seed) {
 const gaussian = (rand) =>
   Math.sqrt(-2 * Math.log(Math.max(1e-9, rand()))) *
   Math.cos(2 * Math.PI * rand())
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const fixed = (v, digits) => Number(v.toFixed(digits))
 const degrees = (radians) => fixed((radians * 180) / Math.PI, 2)
 const pick = (rand, list) => list[Math.floor(rand() * list.length)]
@@ -69,17 +68,15 @@ const BRIGHT = 0.62
 const faint = (rand) => Math.pow(rand(), 4.2) * BRIGHT * 0.98
 const bright = (rand) => BRIGHT + rand() * (1 - BRIGHT)
 
-/** A star is a position and one brightness; everything else follows from b. */
-function star(rand, x, y, b) {
+function star(rand, x, y, exposure) {
+  // 暗端分得更细；同一档亮度决定半径、两套透明度和是否显色。
+  const b = exposure < BRIGHT
+    ? fixed((Math.round(7 * Math.sqrt(exposure / BRIGHT)) / 7) ** 2 * BRIGHT * 0.98, 3)
+    : fixed(exposure, 3)
   return {
-    x: fixed(clamp(x, 0, W), 1),
-    y: fixed(clamp(y, 0, H), 1),
-    b: fixed(b, 3),
-    r: fixed(0.32 + 1.75 * Math.pow(b, 0.65), 2),
-    a: fixed(0.22 + 0.78 * Math.pow(b, 0.45), 2),
-    // Faint stars are too dim for the eye to see colour; only the brighter
-    // ones carry one of the three tints.
-    tint: b < 0.18 ? 0 : 1 + Math.floor(rand() * 3)
+    x: fixed(x, 1), y: fixed(y, 1), b,
+    r: fixed(0.32 + 1.75 * b ** 0.65, 2),
+    tint: b < 0.18 ? 0 : Math.floor(rand() * 4)
   }
 }
 
@@ -110,7 +107,18 @@ const CLOUD_TINTS = ['neb', 'nebV', 'nebC']
 function bandSky(rand, o) {
   const stars = []
   const clouds = []
-  const angle = degrees(Math.atan2(o.centre(W) - o.centre(0), W))
+  const tilt = Math.atan2(o.centre(W) - o.centre(0), W)
+  const angle = degrees(tilt)
+
+  // 椭圆内的星点与辉光使用同一组主轴，而不是分别沿屏幕的 x、y 轴采样。
+  function knot(cx, cy, sx, sy, rotation, count, g, op) {
+    const cos = Math.cos(rotation), sin = Math.sin(rotation)
+    for (let i = 0; i < count; i++) {
+      const u = gaussian(rand) * sx, v = gaussian(rand) * sy
+      stars.push(star(rand, cx + u * cos - v * sin, cy + u * sin + v * cos, faint(rand)))
+    }
+    clouds.push({ cx, cy, rx: sx * 2.8, ry: sy * 2.8, rot: degrees(rotation), g, op })
+  }
 
   // the unresolved band, a wide halo and a narrower body
   clouds.push(
@@ -126,28 +134,18 @@ function bandSky(rand, o) {
 
   // star clouds: dense knots with their own glow, which make the band mottled
   for (let c = 0; c < o.clumps; c++) {
-    const cx = W * (0.04 + 0.92 * rand())
-    const cy = o.centre(cx) + gaussian(rand) * o.sigma * 0.45
-    const sx = W * (0.02 + rand() * 0.03)
-    const sy = o.sigma * (0.22 + rand() * 0.3)
-    for (let i = 0; i < o.clumpStars; i++) {
-      stars.push(star(rand, cx + gaussian(rand) * sx, cy + gaussian(rand) * sy, faint(rand)))
-    }
-    clouds.push({
-      cx, cy, rx: sx * 2.6, ry: sy * 2.4,
-      rot: fixed(angle + (rand() - 0.5) * 24, 2),
-      g: pick(rand, CLOUD_TINTS),
-      op: fixed(0.45 + rand() * 0.4, 2)
-    })
+    const cx = W * (c + 0.15 + 0.7 * rand()) / o.clumps
+    const cy = o.centre(cx) + gaussian(rand) * o.sigma * 0.34
+    const sx = W * (0.024 + rand() * 0.032)
+    const sy = o.sigma * (0.16 + rand() * 0.16)
+    knot(cx, cy, sx, sy, tilt + (rand() - 0.5) * 0.24, o.clumpStars,
+      pick(rand, CLOUD_TINTS), fixed(0.45 + rand() * 0.4, 2))
   }
 
   // the bulge: where the band is brightest
   const bx = o.bulge.x
   const by = o.centre(bx)
-  for (let i = 0; i < o.bulge.count; i++) {
-    stars.push(star(rand, bx + gaussian(rand) * o.bulge.sx, by + gaussian(rand) * o.bulge.sy, faint(rand)))
-  }
-  clouds.push({ cx: bx, cy: by, rx: o.bulge.sx * 2.8, ry: o.bulge.sy * 2.6, rot: angle, g: 'core', op: 0.85 })
+  knot(bx, by, o.bulge.sx, o.bulge.sy, tilt, o.bulge.count, 'core', 0.85)
 
   vignetteScatter(rand, stars, o.background, 0.45)
   for (let i = 0; i < o.bright; i++) {
@@ -203,14 +201,13 @@ function spiralSky(rand) {
     { cx, cy, rx: W * 0.36, ry: W * 0.36 * q, rot, g: 'neb', op: 0.6 },
     { cx, cy, rx: W * 0.22, ry: W * 0.22 * q, rot, g: 'nebV', op: 0.65 },
     { cx, cy, rx: W * 0.10, ry: W * 0.10 * q * 1.2, rot, g: 'core', op: 0.95 },
-    { cx, cy, rx: W * 0.035, ry: W * 0.035 * 0.8, rot, g: 'core', op: 1 }
+    { cx, cy, rx: W * 0.047, ry: W * 0.031, rot, g: 'core', op: 1 }
   )
 
-  // exponential disk: dense in the middle, thinning outwards. The scale is
-  // wide on purpose: the disk sits over the catalogue, and a tight one piled
-  // resolved stars onto a few rows of text instead of reading as light.
-  for (let i = 0; i < 520; i++) {
-    const r = Math.min(-Math.log(1 - rand() * 0.98) * W * 0.11, W * 0.34)
+  // 面亮度按指数衰减：环带面积与 r 成正比，所以半径取两个指数变量之和。
+  // 不截断长尾到同一半径，也不把中央一圈的光挤到几个像素里。
+  for (let i = 0; i < 580; i++) {
+    const r = -Math.log((1 - rand()) * (1 - rand())) * W * 0.079
     const a = rand() * Math.PI * 2
     const [x, y] = place(Math.cos(a) * r, Math.sin(a) * r * q)
     stars.push(star(rand, x, y, faint(rand)))
@@ -220,7 +217,7 @@ function spiralSky(rand) {
   for (let arm = 0; arm < 2; arm++) {
     for (let i = 0; i < 170; i++) {
       const t = 0.3 + (i / 170) * Math.PI * 2.3
-      const r = W * 0.02 * Math.exp(0.21 * t)
+      const r = W * 0.034 * Math.exp(0.24 * t)
       const a = t + arm * Math.PI
       const [x, y] = place(
         Math.cos(a) * r + gaussian(rand) * W * 0.01,
@@ -230,7 +227,7 @@ function spiralSky(rand) {
     }
     for (let k = 0; k < 5; k++) {
       const t = 1.4 + rand() * Math.PI * 1.9
-      const r = W * 0.02 * Math.exp(0.21 * t)
+      const r = W * 0.034 * Math.exp(0.24 * t)
       const a = t + arm * Math.PI
       const [kx, ky] = place(Math.cos(a) * r, Math.sin(a) * r * q)
       for (let i = 0; i < 9; i++) {
@@ -238,16 +235,6 @@ function spiralSky(rand) {
       }
       clouds.push({ cx: kx, cy: ky, rx: W * 0.012, ry: W * 0.009, rot, g: 'nebC', op: 0.8 })
     }
-  }
-
-  // nucleus: a real one is unresolved light, which the 'core' gradients above
-  // already draw. A few resolved stars give it texture; 160 inside 80px made
-  // a white spray that competed with the rows underneath it.
-  for (let i = 0; i < 60; i++) {
-    const a = rand() * Math.PI * 2
-    const r = Math.pow(rand(), 1.5) * W * 0.06
-    const [x, y] = place(Math.cos(a) * r, Math.sin(a) * r * q * 1.3)
-    stars.push(star(rand, x, y, faint(rand)))
   }
 
   // the two companions the reference carries: one round and close, one long
@@ -320,7 +307,7 @@ const PALETTES = {
       nebC: ['rgb(72,186,226)', 0.13],
       core: ['rgb(228,236,255)', 0.40]
     },
-    alpha: (s) => s.a,
+    alpha: (s) => fixed(0.22 + 0.78 * s.b ** 0.45, 2),
     spikes: 0.55,
     airglow: ['rgb(56,96,170)', 0.14]
   },
@@ -347,12 +334,10 @@ function defsFor(p) {
   const stops = (color, list) =>
     list.map(([o, a]) => `<stop offset="${o}" stop-color="${color}" stop-opacity="${fixed(a, 3)}"/>`).join('')
   const parts = []
-  // Clouds fall off in three stops; a two-stop radial gradient is a cone and
-  // leaves the outline of its ellipse visible.
+  // 平缓的中心与长尾衔接星云的盘、核和底光，不在椭圆外沿留下亮边。
   for (const [id, [color, alpha]] of Object.entries(p.clouds)) {
-    parts.push(
-      `<radialGradient id="${id}">${stops(color, [[0, alpha], [0.5, alpha * 0.42], [1, 0]])}</radialGradient>`
-    )
+    const falloff = [[0, alpha], [0.18, alpha * 0.89], [0.48, alpha * 0.38], [0.78, alpha * 0.065], [1, 0]]
+    parts.push(`<radialGradient id="${id}">${stops(color, falloff)}</radialGradient>`)
   }
   // One point-spread function per star tint, so a halo has its star's colour.
   p.tints.forEach((color, i) => {
@@ -382,30 +367,30 @@ function cloudShapes(clouds) {
     .map(
       (c) =>
         `<ellipse cx="${fixed(c.cx, 1)}" cy="${fixed(c.cy, 1)}" rx="${fixed(c.rx, 1)}" ry="${fixed(c.ry, 1)}" ` +
-        `fill="url(#${c.g})" opacity="${c.op}"` +
+        `fill="url(#${c.g})" fill-opacity="${c.op}"` +
         (c.rot ? ` transform="rotate(${c.rot} ${fixed(c.cx, 1)} ${fixed(c.cy, 1)})"` : '') +
         `/>`
     )
     .join('')
 }
 
-function haloShapes(stars) {
-  return stars
-    .filter((s) => s.b >= BRIGHT)
-    .map((s) => `<circle cx="${s.x}" cy="${s.y}" r="${fixed(s.r * 7, 1)}" fill="url(#glow${s.tint})"/>`)
-    .join('')
-}
-
 function starShapes(stars, p) {
-  return p.tints
-    .map((color, tint) => {
-      const circles = stars
-        .filter((s) => s.tint === tint)
-        .map((s) => `<circle cx="${s.x}" cy="${s.y}" r="${s.r}" opacity="${p.alpha(s)}"/>`)
-        .join('')
-      return `<g fill="${color}">${circles}</g>`
-    })
-    .join('')
+  const batches = new Map()
+  const halos = [], cores = []
+  for (const s of stars) {
+    if (s.b < BRIGHT) {
+      const key = `${s.b}:${s.tint}`
+      if (!batches.has(key)) batches.set(key, { sample: s, dots: [] })
+      // 单独的 M 不会着色；h0 加圆端帽才会画出直径为 stroke-width 的点。
+      batches.get(key).dots.push(`M${s.x} ${s.y}h0`)
+    } else {
+      halos.push(`<circle cx="${s.x}" cy="${s.y}" r="${fixed(s.r * 7, 1)}" fill="url(#glow${s.tint})"/>`)
+      cores.push(`<circle cx="${s.x}" cy="${s.y}" r="${s.r}" fill="${p.tints[s.tint]}" fill-opacity="${p.alpha(s)}"/>`)
+    }
+  }
+  const paths = Array.from(batches.values(), ({ sample: s, dots }) =>
+    `<path stroke="${p.tints[s.tint]}" stroke-width="${fixed(2 * s.r, 2)}" stroke-opacity="${p.alpha(s)}" d="${dots.join('')}"/>`)
+  return `<g fill="none" stroke-linecap="round">${paths.join('')}</g>${halos.join('')}${cores.join('')}`
 }
 
 /** Four-point diffraction spikes on the very brightest stars, all at the same
@@ -420,8 +405,8 @@ function spikeShapes(stars, p) {
       const len = fixed(14 + 26 * ((s.b - BRIGHT) / (1 - BRIGHT)), 1)
       const w = 0.9
       return (
-        `<rect x="${fixed(s.x - len, 1)}" y="${fixed(s.y - w / 2, 2)}" width="${fixed(len * 2, 1)}" height="${w}" fill="url(#spikeH)" opacity="${p.spikes}"/>` +
-        `<rect x="${fixed(s.x - w / 2, 2)}" y="${fixed(s.y - len, 1)}" width="${w}" height="${fixed(len * 2, 1)}" fill="url(#spikeV)" opacity="${p.spikes}"/>`
+        `<rect x="${fixed(s.x - len, 1)}" y="${fixed(s.y - w / 2, 2)}" width="${fixed(len * 2, 1)}" height="${w}" fill="url(#spikeH)" fill-opacity="${p.spikes}"/>` +
+        `<rect x="${fixed(s.x - w / 2, 2)}" y="${fixed(s.y - len, 1)}" width="${w}" height="${fixed(len * 2, 1)}" fill="url(#spikeV)" fill-opacity="${p.spikes}"/>`
       )
     })
     .join('')
@@ -435,7 +420,7 @@ function svgFor(name, sky, paletteName) {
   if (p.airglow) {
     parts.push(`<rect x="0" y="${H * 0.7}" width="${W}" height="${H * 0.3}" fill="url(#airglow)"/>`)
   }
-  parts.push(cloudShapes(sky.clouds), haloShapes(sky.stars), starShapes(sky.stars, p), spikeShapes(sky.stars, p))
+  parts.push(cloudShapes(sky.clouds), starShapes(sky.stars, p), spikeShapes(sky.stars, p))
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" ` +
     `width="${W}" height="${H}" role="img" aria-label="Mendeley NG ${name} star field">\n` +
@@ -448,16 +433,26 @@ function svgFor(name, sky, paletteName) {
 /* ------------------------------------------------------------------ output */
 
 const assets = path.join(root, 'assets')
-fs.mkdirSync(assets, { recursive: true })
+const check = process.argv.includes('--check')
+if (!check) fs.mkdirSync(assets, { recursive: true })
 for (const variant of SKIES) {
   const sky = variant.build(makeRandom(variant.seed))
+  // 只裁掉画外星，不把高斯分布的尾部压到同一行或列；按最终输出精度判断。
+  sky.stars = sky.stars.filter(({ x, y }) => x > 0 && x < W && y > 0 && y < H)
   const glowing = sky.stars.filter((s) => s.b >= BRIGHT).length
   for (const paletteName of ['dark', 'light']) {
     const file = path.join(assets, `starfield-${variant.name}-${paletteName}.svg`)
     const text = svgFor(variant.name, sky, paletteName)
-    fs.writeFileSync(file, text)
+    if (check) {
+      // Git 在 Windows 检出时可能把 LF 换成 CRLF；生成器本身总是写 LF。
+      if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text) {
+        throw new Error(`生成内容与 ${file} 不一致`)
+      }
+    } else {
+      fs.writeFileSync(file, text)
+    }
     console.log(
-      `wrote assets/starfield-${variant.name}-${paletteName}.svg ${text.length} bytes ` +
+      `${check ? 'checked' : 'wrote'} assets/starfield-${variant.name}-${paletteName}.svg ${Buffer.byteLength(text)} bytes ` +
         `(${sky.stars.length} stars, ${glowing} glowing, ${sky.clouds.length} clouds)`
     )
   }

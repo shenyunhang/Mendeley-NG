@@ -175,6 +175,14 @@ describe('the custom chrome stays wired end to end', () => {
     expect(read('src/lib/i18n.ts')).toContain("'重新全量同步'")
   })
 })
+it('星空偏好单独保存并写到 html，不接管演示的动画开关', () => {
+  const hook = read('src/lib/hooks/useConfig.ts')
+  expect(hook).toContain('setSkyMode(restoredSkyMode(c.skyMode))')
+  expect(hook).toContain('document.documentElement.dataset.skyMode = skyMode')
+  expect(hook).not.toContain('skyMotion')
+  expect(read('src/App.tsx')).toContain('writeConfig({ skyMode: next })')
+})
+
 describe('following the OS keeps only two palettes', () => {
   it('resolves system against the OS light/dark preference', () => {
     expect(resolveTheme('system', true)).toBe('dark')

@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { AppConfig } from './types'
+import { isSkyMode, type AppConfig } from './types'
 
 /**
  * The trust boundary between the renderer and the file system.
@@ -105,6 +105,7 @@ const CONFIG_KEYS = {
   language: true,
   savedSearches: true,
   theme: true,
+  skyMode: true,
   pdfContinuous: true,
   cols: true,
   colWidths: true,
@@ -129,6 +130,7 @@ const TEXT = new Set<string>([
   'pdfDir',
   'lastSync',
   'theme',
+  'skyMode',
   'language',
   'pdfNameTemplate',
   'citeStyle',
@@ -239,6 +241,7 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
     } else if (TEXT.has(key)) {
       if (typeof value !== 'string') continue
       if (key === 'theme' && value !== 'dark' && value !== 'light' && value !== 'system') continue
+      if (key === 'skyMode' && !isSkyMode(value)) continue
       if (key === 'language' && value !== 'zh' && value !== 'en') continue
     } else if (FLAGS.has(key)) {
       if (typeof value !== 'boolean') continue

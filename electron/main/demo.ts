@@ -26,123 +26,119 @@ export async function runDemo() {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      backgroundThrottling: false
     }
   })
   setWin(w)
   await w.loadFile(path.join(__dirname, '../renderer/index.html'))
-  await new Promise((r) => setTimeout(r, 2500))
+
+  const run = (body: string) => w.webContents.executeJavaScript(`(() => {
+    const $ = selector => document.querySelector(selector);
+    ${body}
+  })()`)
+  const waitFor = async (step: string, body: string, timeout = 15_000) => {
+    const end = Date.now() + timeout
+    do {
+      if (await run(body)) return
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    } while (Date.now() < end)
+    const state = await run(`return ['.pane-right .err', '.ft-err', '.ft-skipped', '.pane-mid .pane-head', '.pane-mid .empty']
+      .map(s => $(s)?.innerText?.trim()).filter(Boolean).join(' · ').slice(0, 400)`)
+    throw new Error(`${step}：等待超时${state ? `；当前界面：${state}` : ''}`)
+  }
+  const click = (step: string, selector: string, text?: string) => waitFor(step, `
+    const label = ${JSON.stringify(text ?? null)};
+    const el = [...document.querySelectorAll(${JSON.stringify(selector)})]
+      .find(el => !el.disabled && (label === null || el.textContent.trim() === label));
+    if (!el) return false;
+    el.click(); return true;
+  `)
+
+  const skyKind = process.env.MENDELEY_DEMO_SKY || 'horizontal'
+  // Freeze theme transitions before the first capture as well as the last.
+  // The OS palette can arrive before the demo config restores dark mode.
+  await run(`document.documentElement.dataset.sky=${JSON.stringify(skyKind)};
+    document.documentElement.dataset.skyMotion="off";
+    const style = document.createElement('style');
+    style.textContent = '*,*::before,*::after{transition:none!important}';
+    document.head.appendChild(style);`)
 
   const shot = async (name: string) => {
-    await new Promise((r) => setTimeout(r, 400))
-    // A hidden window is not repainting on a schedule.  capturePage can hand
-    // back the previous frame, which is how a details pane full of populated
-    // inputs came out as a picture of empty boxes.  Two animation frames force
-    // the paint before the bitmap is taken.
-    await run('(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()')
-    // The capture comes back at the display's scale factor — 1.5 on the
-    // machine these were first taken on — which is twice the pixels a README
-    // will ever show.  Back to CSS pixels, so the repo carries what is needed.
-    const img = (await w.webContents.capturePage()).resize({ width: 1440 })
+    // DOM 已就绪不等于隐藏窗口已重绘，等两帧再读取位图。
+    await run(`return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(${JSON.stringify(name + '：等待窗口重绘超时')})), 5000);
+      requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+    })`)
+    const theme = name.endsWith('-light') ? 'light' : 'dark'
+    const palette = await run('return getComputedStyle(document.documentElement).colorScheme')
+    if (palette !== theme) throw new Error(`${name}：预期 ${theme} 主题，实际为 ${palette}`)
+    const motion = await run(`const sky = $('.library-sky');
+      return sky && getComputedStyle(sky, '::after').animationName`)
+    if (motion !== 'none') throw new Error(`${name}：.library-sky::after 的 animationName 为 ${motion}，预期 none`)
+
+    const frame = await w.webContents.capturePage()
+    if (frame.isEmpty()) throw new Error(`${name}：窗口截图为空`)
+    const img = frame.resize({ width: 1440 })
     const p = path.join(outDir, name + '.png')
     fs.writeFileSync(p, img.toPNG())
     log('wrote', p, img.getSize().width + 'x' + img.getSize().height,
       (fs.statSync(p).size / 1024).toFixed(0) + ' KB')
   }
 
-  const run = (js: string) => w.webContents.executeJavaScript(js)
-  // The app picks a sky at random on every launch. README pictures have to
-  // be reproducible, so pin one kind for the whole demo run. A caller can
-  // ask for another kind with MENDELEY_DEMO_SKY to inspect it; neither path
-  // changes the app itself.
-  const skyKind = process.env.MENDELEY_DEMO_SKY || 'horizontal'
-  await run(
-    `(()=>{document.documentElement.dataset.sky=${JSON.stringify(skyKind)};`
-    + 'document.documentElement.dataset.skyMotion="off";return 1})()'
-  )
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-  const clickButton = (where: string, re: string) =>
-    run(
-      `(()=>{const b=[...document.querySelectorAll("${where}")]`
-      + `.find(x=>${re}.test(x.textContent||""));if(!b)return 0;b.click();return 1})()`
-    )
-
-  // The first paper, by name rather than by position: the order of the list
-  // is not part of what this is photographing, and the seeded highlights and
-  // the note are on that one paper.
-  const pick = async (title: string) => {
-    const r = await run(
-      '(()=>{const rows=[...document.querySelectorAll("div.row")];'
-      + 'const r=rows.find(x=>(' + JSON.stringify(title) + ').length'
-      + '&&(x.textContent||"").includes(' + JSON.stringify(title) + '));'
-      + 'if(!r)return JSON.stringify({rows:rows.length,found:0});'
-      + 'r.click();return JSON.stringify({rows:rows.length,found:1})})()'
-    )
-    log('picked', title, r)
-    return r
+  const showDetails = async (step: string) => {
+    await click(`${step}：找不到 demo-002 文献行`, '.table-wrap .row[data-id="demo-002"]')
+    await waitFor(`${step}：demo-002 未显示已填的详情与笔记`, `
+      const [title, authors, year, venue] = document.querySelectorAll('.pane-right .details .field input');
+      return title?.value === 'A Small Study of Very Large Tables' && authors?.value.includes('Vermeer')
+        && year?.value === '2022' && venue?.value === 'Transactions on Placeholder Methods'
+        && !!$('.pane-right .details .note-box')?.value.trim();
+    `)
   }
-
-  // A paper with no file on disk, so the right pane opens on the metadata
-  // rather than on the reader: that is the half of the app the list hides.
-  await pick('A Small Study of Very Large Tables')
-  await wait(600)
-  // An input's value is not in its textContent, so nothing that reads this pane
-  // — the smoke run included — would notice a pane full of empty fields.  These
-  // pictures are the only check there is, so the run says what the fields hold.
-  log(
-    'detail fields',
-    await run(
-      'JSON.stringify([...document.querySelectorAll(".pane-right input")]'
-      + '.map(i=>i.value).slice(0,4))'
-    )
-  )
+  await waitFor('01-library-dark：深色主题与星空配置未就绪', `
+    return document.documentElement.dataset.skyMode && getComputedStyle(document.documentElement).colorScheme === 'dark';
+  `)
+  await showDetails('01-library-dark')
   await shot('01-library-dark')
 
-  // The first paper, by name rather than by position: the order of the list
-  // is not part of what is being photographed, and the two seeded highlights
-  // are on that one paper.
-  await pick('Retrieval That Admits')
-  await wait(2500)
+  await click('02-reader-dark：找不到 demo-001 文献行', '.table-wrap .row[data-id="demo-001"]')
+  await click('02-reader-dark：找不到右栏 PDF 标签', '.pane-right .pane-head button', 'PDF')
+  // pdf.js 先挂载空 canvas，绘制完成后才填充同页的文本层。
+  await waitFor('02-reader-dark：右栏未绘出 demo-001 的 PDF 首页', `
+    const canvas = $('.pane-right .pdf-scroll canvas');
+    return canvas?.clientWidth > 0 && canvas.clientHeight > 0
+      && canvas.parentElement.querySelector('.tx-layer')?.textContent.includes('Retrieval That Admits When It Is Guessing');
+  `)
   await shot('02-reader-dark')
 
-  // Full-text search over the generated PDFs.  Building the index is the
-  // app's job, not the script's, so it is driven through the same button the
-  // reader would press.
-  await clickButton('.toolbar button', '/^全文$/')
-  await wait(600)
-  await clickButton('button', '/^建索引/')
-  for (let i = 0; i < 60; i++) {
-    await wait(1000)
-    const m = await run(
-      '(()=>{const t=document.body.textContent||"";'
-      + 'const m=t.match(/已索引\\s*(\\d+)\\s*\\/\\s*(\\d+)/);'
-      + 'return m?(m[1]===m[2]&&m[2]!=="0"?"yes":"no"):"none"})()'
-    )
-    if (m === 'yes') break
-  }
-  await run(
-    '(()=>{const i=document.querySelector(\'input[placeholder^="搜索"]\');if(!i)return 0;'
-    + 'const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;'
-    + 'set.call(i,"retrieval");i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()'
-  )
-  await wait(1200)
+  await waitFor('03-fulltext-dark：找不到 PDF 正文搜索范围', `
+    const scope = $('.search-wrap select.scope-select');
+    if (!scope?.querySelector('option[value="body"]')) return false;
+    scope.value = 'body'; scope.dispatchEvent(new Event('change', { bubbles: true })); return true;
+  `)
+  await click('03-fulltext-dark：找不到建索引按钮', '.pane-mid .pane-head button', '建索引')
+  await waitFor('03-fulltext-dark：本地 PDF 未全部完成索引', String.raw`
+    const counts = $('.pane-mid .pane-head')?.textContent.match(/已索引\s*(\d+)\s*\/\s*(\d+)/);
+    return counts && Number(counts[2]) > 0 && counts[1] === counts[2] && !$('.pane-mid .batch-bar');
+  `, 60_000)
+  await run(`const input = $('.search-wrap input.search');
+    if (!input) throw new Error('03-fulltext-dark：找不到查询框');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'retrieval');
+    input.dispatchEvent(new Event('input', { bubbles: true }));`)
+  await waitFor('03-fulltext-dark：正文查询 retrieval 未显示命中片段', `
+    return $('.search-wrap .scope-select')?.value === 'body' && $('.search-wrap input.search')?.value === 'retrieval'
+      && [...document.querySelectorAll('.pane-mid .ft-row .ft-hit .ft-snip')].some(hit => /retrieval/i.test(hit.textContent));
+  `)
   await shot('03-fulltext-dark')
 
-  // The light palette, back on the library: the theme is switched through the
-  // DOM rather than the button, because a screenshot run has no business
-  // rewriting the config it was given.
-  await clickButton('button', '/^返回列表$/')
-  await wait(600)
-  // A hidden window does not drive CSS transitions to completion, so every
-  // control that animates its background would still be wearing the dark
-  // palette in the light screenshot.  The run disables transitions only for
-  // this last picture; the app itself keeps them.
-  await run(
-    '(()=>{const s=document.createElement("style");'
-    + 's.textContent="*,*::before,*::after{transition:none!important;animation:none!important}";'
-    + 'document.head.appendChild(s);'
-    + 'document.documentElement.dataset.theme="light";return 1})()'
-  )
+  await click('04-library-light：找不到清空搜索按钮', '.search-wrap button.search-clear')
+  await waitFor('04-library-light：未回到无搜索的书目列表', `
+    return $('.search-wrap .scope-select')?.value === 'all' && $('.search-wrap input.search')?.value === ''
+      && !!$('.pane-mid .table-wrap .row') && !$('.pane-mid .ft-list');
+  `)
+  await showDetails('04-library-light')
+  // 只切换截图窗口的外观，不写回配置，也不用全局 animation:none 掩盖星空回归。
+  await run(`document.documentElement.dataset.theme = 'light';`)
   await shot('04-library-light')
 
   log('done')

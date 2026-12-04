@@ -53,9 +53,8 @@ pickSkyKind()
 
 /**
  * One drift direction per launch, drawn once and written before React mounts.
- * The CSS animation repeats that one direction forever; every iteration starts
- * at the origin again instead of drifting backwards. Picking a fresh direction
- * on every cycle would need a timer, which the sky deliberately does not have.
+ * The foreground texture travels one whole tile each cycle; the far sky stays
+ * still. The loop continues in the same direction without a visible reset.
  */
 const SKY_DRIFT_DIRECTIONS = [
   'up', 'down', 'left', 'right',
@@ -68,6 +67,16 @@ function pickSkyDriftDirection() {
   document.documentElement.dataset.skyDrift = direction
 }
 pickSkyDriftDirection()
+
+// A minimized Electron window or a hidden browser tab has nothing to animate.
+function syncSkyVisibility() {
+  document.documentElement.toggleAttribute('data-sky-hidden', document.hidden)
+}
+syncSkyVisibility()
+document.addEventListener('visibilitychange', syncSkyVisibility)
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => document.removeEventListener('visibilitychange', syncSkyVisibility))
+}
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -31,7 +31,7 @@ const sky = (kind: string, palette: string) =>
   read(`assets/starfield-${kind}-${palette}.svg`)
 
 describe('one of four skies is painted into the well', () => {
-  it('is imported after base.css so the background shorthand cannot reset it', () => {
+  it('loads the library sky after the base theme', () => {
     const imports = read('src/styles.css')
     expect(imports).toContain("@import './styles/starfield.css';")
     expect(imports.indexOf("base.css")).toBeLessThan(imports.indexOf("starfield.css"))
@@ -47,72 +47,50 @@ describe('one of four skies is painted into the well', () => {
     expect((source.match(/url\('/g) ?? []).length).toBe(8)
   })
 
-  it('resolves one --sky-image for both layers and keeps the overlay visible', () => {
+  it('paints a single noninteractive composition behind the library, never above the reader', () => {
     const source = css()
-    for (const selector of ['#root {', '#root::after {']) {
-      const rule = source.slice(source.indexOf(selector))
-      expect(rule).toContain('background-image: var(--sky-image);')
-      expect(rule).toContain('background-size: cover;')
-      expect(rule).not.toContain('background-color')
-    }
-    const dark = source.slice(0, source.indexOf(":root[data-theme='light']"))
-    expect(Number(dark.match(/--star-overlay:\s*([0-9.]+)/)?.[1] ?? 0))
-      .toBeGreaterThanOrEqual(0.4)
-    expect(source.slice(source.indexOf(":root[data-theme='light']")))
-      .toContain('--star-overlay:')
+    expect(source.match(/background:\s*var\(--sky-image\)/g)).toHaveLength(1)
+    const layer = source.match(/\.library-sky \{([^}]+)\}/)?.[1]
+    expect(layer).toContain('z-index: -1')
+    expect(layer).toContain('pointer-events: none')
+    expect(layer).toContain('overflow: clip')
+    expect(source).not.toMatch(/#root::|background-attachment|mix-blend-mode/)
+    const app = read('src/App.tsx')
+    expect(app).toMatch(/className="body" ref=\{bodyRef\}>\s*<div className="library-sky" aria-hidden="true"/)
+    expect(app.match(/className="library-sky"/g)).toHaveLength(1)
+    expect(read('src/styles/pdf.css')).toMatch(/\.pdf-pane \{[^}]*background: var\(--surface\)/)
   })
 
-  it('the visible overlay cannot take input and pays for no blend mode', () => {
-    const rule = css().slice(css().indexOf('#root::after {'))
-    expect(rule).toContain('pointer-events: none;')
-    expect(rule).toContain('opacity: var(--star-overlay);')
-    expect(rule).not.toContain('mix-blend-mode')
-    // position: fixed already pins the layer; fixed attachment would tie
-    // raster to the viewport and repaint it on every scroll.
-    expect(rule).not.toContain('background-attachment')
+  it('opts into a visible surface and animation only when the mode and media allow it', () => {
+    const source = css()
+    expect(source).toMatch(/\.library-sky \{\s*display: none/)
+    expect(source).toMatch(/@media screen and \(forced-colors: none\)[^{]*\{[^@]*\[data-sky-mode='still'\][^@]*display: block;/)
+    const motion = source.match(/@media screen and \(forced-colors: none\) and \(prefers-reduced-motion: no-preference\) \{([\s\S]+?)\n\}/)?.[1]
+    expect(motion).toContain("html[data-sky-mode='animated']:not([data-sky-motion='off']) .library-sky::after")
+    expect(motion).toContain('sky-drift')
+    expect(motion).toContain('sky-breath')
+    expect(motion).toContain('--sky-play-state: paused')
+    expect(source.match(/\banimation:/g)).toHaveLength(1)
+    expect(read('src/main.tsx')).toContain("toggleAttribute('data-sky-hidden', document.hidden)")
   })
 
-  it('animates only compositor properties, never a paint property', () => {
+  it('moves just the repeating texture exactly one tile, using only compositor properties', () => {
     const source = css()
-    const rule = source.slice(source.indexOf('#root::after {'))
-    expect(rule).toContain('will-change: opacity, transform;')
-    expect(rule).toContain('sky-breath')
-    expect(rule).toContain('sky-drift')
-    // Each keyframe changes exactly one compositor property. Anything else
-    // invalidates the full-window SVG raster on every frame.
-    const bodies = [...source.matchAll(/@keyframes\s+[\w-]+\s*\{([\s\S]*?)\n\}/g)]
-      .map((m) => m[1])
-    expect(bodies.length).toBe(2)
-    for (const body of bodies) {
-      expect(body).not.toMatch(/background|filter|box-shadow|width|height|top|left|margin/)
+    expect(source).toContain('background-size: var(--sky-tile) var(--sky-tile)')
+    expect(source).toContain('background-repeat: repeat')
+    for (const axis of ['x', 'y']) {
+      expect(source).toContain(`--travel-${axis}: calc(var(--sky-${axis}) * var(--sky-tile))`)
     }
-    expect(bodies[0]).toContain('calc(var(--star-overlay) * 0.88)')
-    expect(bodies[0]).not.toContain('transform:')
-    expect(bodies[1]).toContain('transform: translate3d(')
-    expect(bodies[1]).not.toContain('opacity:')
-    // One trip only: no mid-frame and no frame back at the origin, which is
-    // what produced the there-and-back sway.
-    expect(bodies[1]).toMatch(/from\s*\{/)
-    expect(bodies[1]).toMatch(/to\s*\{/)
-    expect(bodies[1]).not.toMatch(/50%|0%, 100%|alternate|infinite/)
-    expect(bodies[1]).toContain('var(--sky-drift-x)')
-    expect(bodies[1]).toContain('var(--sky-drift-y)')
-    expect(rule).toContain('sky-drift 40s linear infinite;')
-    expect(rule).not.toContain('sky-drift 16s ease-in-out infinite')
-    expect(rule).not.toContain('forwards')
-    expect(rule).not.toContain('alternate')
-    // base.css only shortens every duration to 0.01ms; a looping animation
-    // at that speed still composites forever, so the name must be off too.
-    const reduced = source.slice(source.indexOf('@media (prefers-reduced-motion: reduce)'))
-    expect(reduced).toContain('animation: none')
-    expect(reduced).toContain('will-change: auto')
-    // The README screenshots must not depend on when each one was taken.
-    expect(source).toContain("html[data-sky-motion='off'] #root::after")
-    // Still no DOM layer, no timer and no blend mode.
-    expect(source).not.toContain('<canvas')
-    expect(source).not.toContain('setInterval')
-    expect(source).not.toContain('requestAnimationFrame')
-    expect(source).not.toMatch(/#[0-9a-fA-F]{6}\b/)
+    const frames = [...source.matchAll(/@keyframes ([\w-]+) \{([\s\S]+?)\n\}/g)]
+    expect(frames.map(([, name]) => name).sort()).toEqual(['sky-breath', 'sky-drift'])
+    for (const [, name, body] of frames) {
+      const properties = [...body.matchAll(/\{\s*([\w-]+):/g)].map((m) => m[1])
+      expect(properties).toEqual(Array(2).fill(name === 'sky-drift' ? 'transform' : 'opacity'))
+      expect(body).not.toMatch(/;\s*[\w-]+:/)
+    }
+    expect(source).toMatch(/from \{ transform: translate3d\(0, 0, 0\); \}\s*to\s*\{ transform: translate3d\(var\(--travel-x\), var\(--travel-y\), 0\); \}/)
+    expect(source).toMatch(/sky-drift [\d.]+s linear infinite/)
+    expect(source).not.toMatch(/alternate|scale\(/)
   })
 
   it('picks a kind once in the renderer entry, before React mounts', () => {
@@ -133,11 +111,12 @@ describe('one of four skies is painted into the well', () => {
       'up-left', 'up-right', 'down-left', 'down-right'
     ]
     for (const direction of directions) {
-      expect(source).toContain(`html[data-sky-drift='${direction}']`)
-    }
-    for (const offset of ['10px', '-10px']) {
-      expect(source).toContain(`--sky-drift-x: ${offset}`)
-      expect(source).toContain(`--sky-drift-y: ${offset}`)
+      const rule = source.split(`html[data-sky-drift='${direction}']`)[1].split('}')[0]
+      const axis = (key: string) => Number(rule.match(new RegExp(`--sky-${key}: (-?1);`))?.[1] ?? 0)
+      expect([axis('x'), axis('y')]).toEqual([
+        Number(direction.includes('right')) - Number(direction.includes('left')),
+        Number(direction.includes('down')) - Number(direction.includes('up'))
+      ])
     }
     const entry = read('src/main.tsx')
     expect(entry).toContain('SKY_DRIFT_DIRECTIONS')
@@ -155,13 +134,28 @@ describe('one of four skies is painted into the well', () => {
 })
 
 describe('the four variants come from one generator', () => {
-  it('has a generator and an npm script to rebuild it', () => {
-    const script = read('scripts/make-starfield.mjs')
-    expect(script).toContain("from './_shared.mjs'")
-    for (const kind of KINDS) expect(script).toContain(`name: '${kind}'`)
-    expect(script).not.toContain('dustLanes')
-    const pkg = JSON.parse(read('package.json'))
-    expect(pkg.scripts.starfield).toContain('make-starfield.mjs')
+  const tags = (svg: string, name: string) =>
+    [...svg.matchAll(new RegExp(`<${name}\\b([^>]*)>`, 'g'))].map(([, attrs]) =>
+      Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v])))
+
+  function catalogue(svg: string) {
+    const batches = tags(svg, 'path').map((p) => {
+      const dots = [...p.d.matchAll(/M([\d.]+) ([\d.]+)h0/g)]
+      expect(dots.length).toBeGreaterThan(0)
+      expect(dots.map(([command]) => command).join('')).toBe(p.d)
+      return { r: Number(p['stroke-width']) / 2, a: Number(p['stroke-opacity']),
+        points: dots.map(([, x, y]) => [Number(x), Number(y)]) }
+    })
+    const circles = tags(svg, 'circle')
+    const cores = circles.filter((c) => c.fill.startsWith('rgb('))
+    const halos = circles.filter((c) => c.fill.startsWith('url(#glow'))
+    return { batches, cores, halos }
+  }
+
+  it('regenerates the committed SVG content without writing to the working tree', async () => {
+    const { execFileSync } = await import('node:child_process')
+    expect(JSON.parse(read('package.json')).scripts.starfield).toContain('make-starfield.mjs')
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/make-starfield.mjs'), '--check'])
   })
 
   it('writes eight files and retires the two old single-sky ones', () => {
@@ -174,62 +168,83 @@ describe('the four variants come from one generator', () => {
     expect(exists('assets/starfield-light.svg')).toBe(false)
   })
 
-  it('is dense, has no dust lanes and stays in the cool family', () => {
-    for (const kind of KINDS) {
-      for (const palette of ['dark', 'light']) {
-        const svg = sky(kind, palette)
-        expect((svg.match(/<circle/g) ?? []).length).toBeGreaterThan(1000)
-        expect(svg).not.toContain('<polyline')
-        expect(svg).not.toMatch(/#[0-9a-fA-F]{6}\b/)
-        expect(svg).toContain('generated by scripts/make-starfield.mjs')
+  it.each(KINDS)('%s keeps thousands of dots inside a bounded SVG', (kind) => {
+    for (const palette of ['dark', 'light']) {
+      const svg = sky(kind, palette)
+      const { batches, cores } = catalogue(svg)
+      const dots = batches.flatMap((b) => b.points)
+      expect(dots.length).toBeGreaterThan(1000)
+      expect(dots.length).toBeLessThan(2200)
+      expect(batches.length).toBeLessThanOrEqual(32)
+      expect(dots.concat(cores.map((c) => [+c.cx, +c.cy]))
+        .every(([x, y]) => x > 0 && x < 1600 && y > 0 && y < 1000)).toBe(true)
+      expect(svg).toContain('<g fill="none" stroke-linecap="round"><path')
+      expect(svg).not.toMatch(/<polyline|<filter|<mask|\sopacity=|#[0-9a-fA-F]{6}\b/)
+      expect([...svg.matchAll(/rgb\((\d+),\d+,(\d+)\)/g)].every(([, r, b]) => +r <= +b)).toBe(true)
+      expect(Buffer.byteLength(svg)).toBeLessThan(45_000)
+      expect((svg.match(/<[a-zA-Z]/g) ?? []).length).toBeLessThan(200)
+    }
+  })
+
+  it.each(KINDS)('%s centres a fading halo on each bright core', (kind) => {
+    for (const palette of ['dark', 'light']) {
+      const svg = sky(kind, palette)
+      const { halos, cores } = catalogue(svg)
+      expect(cores.length).toBeGreaterThan(20)
+      expect(cores.length).toBeLessThanOrEqual(40)
+      expect(halos.map(({ cx, cy }) => [cx, cy])).toEqual(cores.map(({ cx, cy }) => [cx, cy]))
+      expect(halos.every((h, i) => +h.r > +cores[i].r)).toBe(true)
+      for (const fill of new Set(halos.map((h) => h.fill))) {
+        const id = fill.slice(5, -1)
+        const gradient = svg.split(`<radialGradient id="${id}">`)[1]?.split('</radialGradient>')[0] ?? ''
+        const stops = tags(gradient, 'stop')
+        expect(stops.length).toBeGreaterThanOrEqual(4)
+        expect(+stops[0]['stop-opacity']).toBeGreaterThan(0)
+        expect(stops[stops.length - 1]['stop-opacity']).toBe('0')
       }
     }
   })
 
-  it('bright stars glow through a gradient, not a flat disc', () => {
-    const script = read('scripts/make-starfield.mjs')
-    expect(script).toContain('radialGradient id="glow${i}"')
-    for (const kind of KINDS) {
-      for (const palette of ['dark', 'light']) {
-        const svg = sky(kind, palette)
-        // one glow per bright star, tinted per star colour
-        expect((svg.match(/fill="url\(#glow\d\)"/g) ?? []).length).toBeGreaterThan(20)
-        const gradient = svg.match(/<radialGradient id="glow\d">[\s\S]*?<\/radialGradient>/)
-        expect((gradient?.[0].match(/<stop/g) ?? []).length).toBeGreaterThanOrEqual(4)
-        // a solid circle or ellipse leaves a hard rim; both are gone
-        expect(svg).not.toContain('opacity="0.10"/>')
-        expect(svg).not.toMatch(/<ellipse[^>]*fill="rgb\([^)]*\)"[^>]*\/>/)
-      }
+  it.each(KINDS)('%s ties apparent brightness to size across batches and cores', (kind) => {
+    for (const palette of ['dark', 'light']) {
+      const { batches, cores } = catalogue(sky(kind, palette))
+      const levels = [...batches, ...cores.map((c) => ({ r: +c.r, a: +c['fill-opacity'] }))]
+        .sort((a, b) => a.r - b.r || a.a - b.a)
+      expect(new Set(batches.map((b) => b.r)).size).toBeGreaterThanOrEqual(5)
+      expect(levels.every(({ r, a }, i) => r > 0 && a > 0 && a <= 1 && (!i || a >= levels[i - 1].a))).toBe(true)
+      expect(levels[levels.length - 1].a).toBeGreaterThan(2 * levels[0].a)
     }
   })
 
-  it('lets one brightness value drive radius and opacity together', () => {
-    // A large star must always be a bright one. Drawing the two independently
-    // produced big dim blobs that no camera records.
-    for (const kind of KINDS) {
-      for (const palette of ['dark', 'light']) {
-        const stars = [...sky(kind, palette).matchAll(
-          /<circle cx="[^"]+" cy="[^"]+" r="([\d.]+)" opacity="([\d.]+)"\/>/g
-        )].map((m) => ({ r: Number(m[1]), a: Number(m[2]) }))
-        expect(stars.length).toBeGreaterThan(1000)
-        const big = stars.filter((s) => s.r >= 1.4)
-        const small = stars.filter((s) => s.r <= 0.8)
-        if (big.length) expect(Math.min(...big.map((s) => s.a))).toBeGreaterThan(
-          Math.max(...small.map((s) => s.a))
-        )
-      }
-    }
+  it('strings elongated clumps along the diagonal, with more stars on-axis than across it', () => {
+    const svg = sky('diagonal', 'dark')
+    const dots = catalogue(svg).batches.flatMap((b) => b.points)
+    const knots = tags(svg, 'ellipse').filter((e) => +e.rx < 400 && e.fill !== 'url(#core)')
+    expect(knots.length).toBeGreaterThanOrEqual(8)
+    expect(new Set(knots.map((e) => Math.floor(+e.cx / 400))).size).toBe(4)
+    const hits = (mirror: number) => knots.reduce((sum, e) => {
+      expect(Math.abs(+e.cy - (100 + 0.5 * +e.cx))).toBeLessThan(85)
+      const angle = Number(e.transform.match(/rotate\(([\d.-]+)/)?.[1]) * Math.PI / 180
+      expect(Math.abs(Math.tan(angle) - 0.5)).toBeLessThan(0.2)
+      const c = Math.cos(angle), s = mirror * Math.sin(angle)
+      return sum + dots.filter(([x, y]) => {
+        const dx = x - +e.cx, dy = y - +e.cy
+        return ((dx * c + dy * s) / +e.rx) ** 2 + ((dy * c - dx * s) / +e.ry) ** 2 < 0.57 ** 2
+      }).length
+    }, 0)
+    expect(hits(1)).toBeGreaterThan(1.2 * hits(-1))
   })
 
-  it('builds a band from clumps and keeps its glow on its own axis', () => {
-    const script = read('scripts/make-starfield.mjs')
-    // the glow angle is derived from the plane, not written down separately
-    expect(script).toContain('Math.atan2(o.centre(W) - o.centre(0), W)')
-    for (const kind of ['horizontal', 'diagonal']) {
-      const svg = sky(kind, 'dark')
-      expect((svg.match(/<ellipse/g) ?? []).length).toBeGreaterThanOrEqual(12)
-      expect(svg).toContain('url(#nebV)')
-    }
+  it('lights the spiral nucleus with extended gradients rather than a pile of points', () => {
+    const svg = sky('spiral', 'dark')
+    const [disk] = tags(svg, 'ellipse')
+    const nucleus = tags(svg, 'ellipse').filter((e) => e.cx === disk.cx && e.cy === disk.cy && e.fill === 'url(#core)')
+    expect(nucleus.length).toBeGreaterThanOrEqual(2)
+    expect(nucleus.every((e) => +e.ry > 24 && +e['fill-opacity'] >= 0.8)).toBe(true)
+    const inCore = ([x, y]: number[]) => Math.hypot(x - +disk.cx, y - +disk.cy) < 12
+    const { batches, cores } = catalogue(svg)
+    expect(batches.flatMap((b) => b.points).filter(inCore).length).toBeLessThan(12)
+    expect(cores.some((c) => inCore([+c.cx, +c.cy]))).toBe(false)
   })
 
   it('adds spikes and airglow at night only', () => {
@@ -241,26 +256,14 @@ describe('the four variants come from one generator', () => {
     }
   })
 
-  it('thins faint stars out in daylight instead of keeping them all', () => {
-    // The day palette must draw faint stars more weakly than the night one,
-    // or the pale panes look dusty.
-    const faintOpacities = (svg: string) =>
-      [...svg.matchAll(/r="0\.[0-6]\d*" opacity="([\d.]+)"/g)].map((m) => Number(m[1]))
-    for (const kind of KINDS) {
-      const dark = faintOpacities(sky(kind, 'dark'))
-      const light = faintOpacities(sky(kind, 'light'))
-      expect(dark.length).toBeGreaterThan(0)
-      expect(Math.max(...light)).toBeLessThan(Math.max(...dark))
-    }
-  })
-
-  it('uses the same star coordinates in both palettes for every kind', () => {
-    const positions = (svg: string) =>
-      [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)"/g)]
-        .map((m) => `${m[1]},${m[2]}`)
-        .join('|')
-    for (const kind of KINDS) {
-      expect(positions(sky(kind, 'dark'))).toBe(positions(sky(kind, 'light')))
-    }
+  it.each(KINDS)('%s changes exposure without moving any geometry between themes', (kind) => {
+    const darkSvg = sky(kind, 'dark'), lightSvg = sky(kind, 'light')
+    const dark = catalogue(darkSvg), light = catalogue(lightSvg)
+    expect(light.batches.map(({ points, r }) => [points, r]))
+      .toEqual(dark.batches.map(({ points, r }) => [points, r]))
+    expect(light.batches.every((b, i) => b.a < dark.batches[i].a)).toBe(true)
+    const circles = (svg: string) => tags(svg, 'circle').map(({ cx, cy, r }) => [cx, cy, r])
+    expect(circles(lightSvg)).toEqual(circles(darkSvg))
+    expect(tags(lightSvg, 'ellipse')).toEqual(tags(darkSvg, 'ellipse'))
   })
 })

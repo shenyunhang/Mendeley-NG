@@ -68,5 +68,6 @@
    chrome above them is neutral, and the list the reader actually scans sits
    in the cool well underneath both. */
 .table-wrap {
-  background: var(--surface-2);
+  /* The pane already has the list surface when the sky is visible. */
+  background: var(--library-table-fill, var(--surface-2));
 }
