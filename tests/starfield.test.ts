@@ -67,6 +67,9 @@ describe('one of four skies is painted into the well', () => {
     expect(rule).toContain('pointer-events: none;')
     expect(rule).toContain('opacity: var(--star-overlay);')
     expect(rule).not.toContain('mix-blend-mode')
+    // position: fixed already pins the layer; fixed attachment would tie
+    // raster to the viewport and repaint it on every scroll.
+    expect(rule).not.toContain('background-attachment')
   })
 
   it('stays static: no animation declaration, keyframes, canvas or timer', () => {
@@ -132,18 +135,69 @@ describe('the four variants come from one generator', () => {
 
   it('bright stars glow through a gradient, not a flat disc', () => {
     const script = read('scripts/make-starfield.mjs')
-    expect(script).toContain('radialGradient id="glow"')
+    expect(script).toContain('radialGradient id="glow${i}"')
     for (const kind of KINDS) {
       for (const palette of ['dark', 'light']) {
         const svg = sky(kind, palette)
-        // one glow per bright star, five stops so the light falls off smoothly
-        expect((svg.match(/fill="url\(#glow\)"/g) ?? []).length).toBeGreaterThan(20)
-        const gradient = svg.match(/<radialGradient id="glow">[\s\S]*?<\/radialGradient>/)
+        // one glow per bright star, tinted per star colour
+        expect((svg.match(/fill="url\(#glow\d\)"/g) ?? []).length).toBeGreaterThan(20)
+        const gradient = svg.match(/<radialGradient id="glow\d">[\s\S]*?<\/radialGradient>/)
         expect((gradient?.[0].match(/<stop/g) ?? []).length).toBeGreaterThanOrEqual(4)
         // a solid circle or ellipse leaves a hard rim; both are gone
         expect(svg).not.toContain('opacity="0.10"/>')
         expect(svg).not.toMatch(/<ellipse[^>]*fill="rgb\([^)]*\)"[^>]*\/>/)
       }
+    }
+  })
+
+  it('lets one brightness value drive radius and opacity together', () => {
+    // A large star must always be a bright one. Drawing the two independently
+    // produced big dim blobs that no camera records.
+    for (const kind of KINDS) {
+      for (const palette of ['dark', 'light']) {
+        const stars = [...sky(kind, palette).matchAll(
+          /<circle cx="[^"]+" cy="[^"]+" r="([\d.]+)" opacity="([\d.]+)"\/>/g
+        )].map((m) => ({ r: Number(m[1]), a: Number(m[2]) }))
+        expect(stars.length).toBeGreaterThan(1000)
+        const big = stars.filter((s) => s.r >= 1.4)
+        const small = stars.filter((s) => s.r <= 0.8)
+        if (big.length) expect(Math.min(...big.map((s) => s.a))).toBeGreaterThan(
+          Math.max(...small.map((s) => s.a))
+        )
+      }
+    }
+  })
+
+  it('builds a band from clumps and keeps its glow on its own axis', () => {
+    const script = read('scripts/make-starfield.mjs')
+    // the glow angle is derived from the plane, not written down separately
+    expect(script).toContain('Math.atan2(o.centre(W) - o.centre(0), W)')
+    for (const kind of ['horizontal', 'diagonal']) {
+      const svg = sky(kind, 'dark')
+      expect((svg.match(/<ellipse/g) ?? []).length).toBeGreaterThanOrEqual(12)
+      expect(svg).toContain('url(#nebV)')
+    }
+  })
+
+  it('adds spikes and airglow at night only', () => {
+    for (const kind of KINDS) {
+      expect(sky(kind, 'dark')).toContain('url(#spikeH)')
+      expect(sky(kind, 'dark')).toContain('url(#airglow)')
+      expect(sky(kind, 'light')).not.toContain('url(#spikeH)')
+      expect(sky(kind, 'light')).not.toContain('url(#airglow)')
+    }
+  })
+
+  it('thins faint stars out in daylight instead of keeping them all', () => {
+    // The day palette must draw faint stars more weakly than the night one,
+    // or the pale panes look dusty.
+    const faintOpacities = (svg: string) =>
+      [...svg.matchAll(/r="0\.[0-6]\d*" opacity="([\d.]+)"/g)].map((m) => Number(m[1]))
+    for (const kind of KINDS) {
+      const dark = faintOpacities(sky(kind, 'dark'))
+      const light = faintOpacities(sky(kind, 'light'))
+      expect(dark.length).toBeGreaterThan(0)
+      expect(Math.max(...light)).toBeLessThan(Math.max(...dark))
     }
   })
 

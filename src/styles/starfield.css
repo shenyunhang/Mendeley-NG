@@ -64,7 +64,12 @@ html[data-sky='field'] { --sky-image: var(--sky-field); }
 
 /* Above the opaque panes, below the two brand hairlines (z-index 70). This
    is the layer that makes the sky visible while reading; it cannot take a
-   click, a drag or a focus ring, and it never animates. */
+   click, a drag or a focus ring, and it never animates.
+   No `background-attachment: fixed` here: the element is already position:
+   fixed, and fixed attachment additionally ties raster to the viewport, which
+   made the compositor repaint the layer on every scroll. `background-size:
+   cover` on a 1600x1000 image at 1.5x device scale is the only raster cost,
+   and it happens once. */
 #root::after {
   content: '';
   position: fixed;
@@ -75,6 +80,5 @@ html[data-sky='field'] { --sky-image: var(--sky-field); }
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  background-attachment: fixed;
   opacity: var(--star-overlay);
 }
