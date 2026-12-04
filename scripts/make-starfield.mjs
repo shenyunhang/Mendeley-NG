@@ -1,19 +1,23 @@
 /**
- * Builds assets/starfield-dark.svg and assets/starfield-light.svg from one
- * description of the sky.
+ * Builds eight committed SVGs: four kinds of sky, each in a night and a day
+ * palette. The reader gets a different kind on every launch.
  *
- * A galaxy is not a handful of evenly spaced dots. Most of its stars sit in
- * a diagonal band seen edge-on, thinning out by a Gaussian falloff on either
- * side; a few bright ones have halos, and dark dust lanes cut the band into
- * the pieces a real photograph shows. Writing a thousand radial-gradients by
- * hand in CSS would be both unmaintainable and larger than this file, so the
- * field is generated once, deterministically, and the SVG is committed --
- * exactly the reason build/icon.* are checked in. Packaging and dev builds
- * never need this script or anything it imports.
+ * The references were three Milky Way photographs (a horizontal band across a
+ * dense star field) and one Andromeda photograph (a tilted spiral disk with a
+ * bright core against sparse stars). Four compositions come out of them:
+ *   horizontal  -- near-level band, bright core right of centre, dense field
+ *   diagonal    -- the steeply tilted band from upper left to lower right
+ *   spiral      -- tilted disk, two logarithmic arms, luminous nucleus
+ *   field       -- no band at all: an even, dense star field with two clusters
  *
- * Both palettes are rendered from the SAME star array. A star must not move
- * or appear/disappear when the reader switches theme; only its colour and
- * the dust lanes change. The seed is fixed so a rebuild is a no-op in git.
+ * Dust lanes are deliberately absent. They read as dirt on a pale surface and
+ * hide the band's own stars on a dark one; the references' bright, unbroken
+ * starlight is the part worth keeping.
+ *
+ * Both palettes are rendered from the SAME star array, so switching theme
+ * never moves a star. Each variant has its own fixed seed, so a rebuild is a
+ * no-op in git. The SVGs are committed for the same reason the icons are:
+ * packaging and dev builds never need this script or anything it imports.
  *
  * Colours use rgb()/rgba() rather than hex: the cool-slate guard reads every
  * stylesheet for warm colours, and staying in one cool family also keeps the
@@ -25,7 +29,8 @@ import { root } from './_shared.mjs'
 
 const W = 1600
 const H = 1000
-const SEED = 0x4d4e4747 // "MNGG": arbitrary but fixed, never changed lightly
+
+/* --------------------------------------------------------------- utilities */
 
 /** mulberry32: small, fast, and -- unlike Math.random -- repeatable. */
 function makeRandom(seed) {
@@ -37,25 +42,16 @@ function makeRandom(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
-const rand = makeRandom(SEED)
-
-/** Box-Muller, so the band's edge fades instead of ending on a hard line. */
-function gaussian() {
-  const u = Math.max(1e-9, rand())
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand())
-}
+/** Box-Muller, so a band's edge fades instead of ending on a hard line. */
+const gaussian = (rand) =>
+  Math.sqrt(-2 * Math.log(Math.max(1e-9, rand()))) *
+  Math.cos(2 * Math.PI * rand())
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const fixed = (v, digits) => Number(v.toFixed(digits))
 
-/** The galactic plane, tilted from upper left to lower right. */
-const planeAt = (x) => H * (0.10 + 0.80 * (x / W))
-const PLANE_SIGMA = H * 0.082
-
-/* ------------------------------------------------------------------ stars */
-
-/** tier picks one of three cool colours; a high power on the radius means
- *  most stars are pinpricks and only a few are large. */
-function star(x, y, bright = false) {
+/** One star. A high power on the radius means most are pinpricks and only a
+ *  few are large; bright ones additionally get a halo in starShapes(). */
+function pin(rand, x, y, bright = false) {
   return {
     x: fixed(x, 1),
     y: fixed(y, 1),
@@ -69,124 +65,202 @@ function star(x, y, bright = false) {
     bright
   }
 }
-
-const stars = []
-// the band: dense, Gaussian around the plane
-for (let i = 0; i < 780; i++) {
-  const x = rand() * W
-  stars.push(star(x, clamp(planeAt(x) + gaussian() * PLANE_SIGMA, 0, H)))
-}
-// the rest of the sky: sparse and uniform, so empty corners are not empty
-for (let i = 0; i < 260; i++) stars.push(star(rand() * W, rand() * H))
-// a few named-bright stars with halos, mostly inside the band
-for (let i = 0; i < 34; i++) {
-  const x = rand() * W
-  const y = rand() < 0.75
-    ? clamp(planeAt(x) + gaussian() * PLANE_SIGMA * 0.6, 0, H)
-    : rand() * H
-  stars.push(star(x, y, true))
+const scatter = (rand, stars, count) => {
+  for (let i = 0; i < count; i++) stars.push(pin(rand, rand() * W, rand() * H))
 }
 
-/* --------------------------------------------------------------- palettes */
+/* ------------------------------------------------------------------ layouts */
+
+/** ref1 / ref2: a band almost level with the horizon, slightly brighter to
+ *  the right, and starlight over the whole frame rather than only in the band. */
+function horizontalStars(rand) {
+  const stars = []
+  const centre = (x) => H * 0.50 + (x / W - 0.5) * H * 0.07
+  for (let i = 0; i < 820; i++) {
+    const x = rand() * W
+    stars.push(pin(rand, x, clamp(centre(x) + gaussian(rand) * H * 0.145, 0, H)))
+  }
+  scatter(rand, stars, 420)
+  for (let i = 0; i < 32; i++) {
+    const x = rand() * W
+    stars.push(pin(rand, x, clamp(centre(x) + gaussian(rand) * H * 0.09, 0, H), true))
+  }
+  return stars
+}
+
+/** The steep band from upper left to lower right. */
+function diagonalStars(rand) {
+  const stars = []
+  const plane = (x) => H * (0.10 + 0.80 * (x / W))
+  for (let i = 0; i < 780; i++) {
+    const x = rand() * W
+    stars.push(pin(rand, x, clamp(plane(x) + gaussian(rand) * H * 0.082, 0, H)))
+  }
+  scatter(rand, stars, 260)
+  for (let i = 0; i < 34; i++) {
+    const x = rand() * W
+    stars.push(
+      pin(rand, x, rand() < 0.75
+        ? clamp(plane(x) + gaussian(rand) * H * 0.05, 0, H)
+        : rand() * H, true)
+    )
+  }
+  return stars
+}
+
+/** ref4: an inclined disk, two logarithmic arms and a crowded nucleus, with
+ *  a much thinner field of foreground stars than a Milky Way shot. */
+function spiralStars(rand) {
+  const stars = []
+  const cx = W * 0.48
+  const cy = H * 0.50
+  const tilt = -0.55
+  const spin = (px, py) => [
+    cx + (px - cx) * Math.cos(tilt) - (py - cy) * Math.sin(tilt),
+    cy + (px - cx) * Math.sin(tilt) + (py - cy) * Math.cos(tilt)
+  ]
+  // disk: uniform over an ellipse, flattened to suggest the inclination
+  for (let i = 0; i < 480; i++) {
+    const r = Math.sqrt(rand())
+    const a = rand() * Math.PI * 2
+    const [x, y] = spin(cx + Math.cos(a) * r * W * 0.30, cy + Math.sin(a) * r * W * 0.30 * 0.52)
+    stars.push(pin(rand, clamp(x, 0, W), clamp(y, 0, H)))
+  }
+  // two arms, each a logarithmic spiral with a little scatter
+  for (let arm = 0; arm < 2; arm++) {
+    for (let i = 0; i < 160; i++) {
+      const t = 0.25 + (i / 160) * Math.PI * 2.4
+      const r = W * 0.018 * Math.exp(0.22 * t)
+      const a = t + arm * Math.PI
+      const [x, y] = spin(
+        cx + Math.cos(a) * r + gaussian(rand) * W * 0.012,
+        cy + Math.sin(a) * r * 0.52 + gaussian(rand) * H * 0.012
+      )
+      stars.push(pin(rand, clamp(x, 0, W), clamp(y, 0, H)))
+    }
+  }
+  // nucleus
+  for (let i = 0; i < 120; i++) {
+    const a = rand() * Math.PI * 2
+    const r = Math.pow(rand(), 2) * W * 0.07
+    stars.push(pin(rand, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.55))
+  }
+  scatter(rand, stars, 220)
+  for (let i = 0; i < 24; i++) stars.push(pin(rand, rand() * W, rand() * H, true))
+  return stars
+}
+
+/** No band: an even, dense field with two loose clusters. */
+function fieldStars(rand) {
+  const stars = []
+  scatter(rand, stars, 1000)
+  for (const [cx, cy, n] of [
+    [W * 0.28, H * 0.32, 180],
+    [W * 0.74, H * 0.70, 140]
+  ]) {
+    for (let i = 0; i < n; i++) {
+      stars.push(
+        pin(rand,
+          clamp(cx + gaussian(rand) * W * 0.075, 0, W),
+          clamp(cy + gaussian(rand) * H * 0.09, 0, H))
+      )
+    }
+  }
+  for (let i = 0; i < 30; i++) stars.push(pin(rand, rand() * W, rand() * H, true))
+  return stars
+}
+
+const LAYOUTS = [
+  { name: 'horizontal', seed: 0x484f5231, stars: horizontalStars },
+  { name: 'diagonal', seed: 0x4449414c, stars: diagonalStars },
+  { name: 'spiral', seed: 0x53504952, stars: spiralStars },
+  { name: 'field', seed: 0x4649454c, stars: fieldStars }
+]
+
+/* ---------------------------------------------------------------- palettes */
 
 const PALETTES = {
   dark: {
     tiers: ['rgb(236,246,255)', 'rgb(178,214,255)', 'rgb(198,190,255)'],
     halo: 'rgb(190,220,255)',
-    nebula: [
-      { color: 'rgb(109,59,245)', alpha: 0.20 },
-      { color: 'rgb(31,209,229)', alpha: 0.14 },
-      { color: 'rgb(120,170,255)', alpha: 0.16 }
-    ],
-    planeGlow: 'rgb(150,190,255)',
-    planeAlpha: 0.16,
-    dust: 'rgb(6,10,18)',
-    dustAlpha: 0.34
+    core: 'rgb(226,240,255)', coreAlpha: 0.42,
+    nebula: 'rgb(120,170,255)', nebulaAlpha: 0.20,
+    arm: 'rgb(109,150,245)', armAlpha: 0.16,
+    planeGlow: 'rgb(150,190,255)', planeAlpha: 0.16
   },
   light: {
     tiers: ['rgb(40,85,145)', 'rgb(58,105,165)', 'rgb(72,96,158)'],
     halo: 'rgb(60,105,160)',
-    nebula: [
-      { color: 'rgb(90,150,210)', alpha: 0.05 },
-      { color: 'rgb(90,150,210)', alpha: 0.04 },
-      { color: 'rgb(90,150,210)', alpha: 0.04 }
-    ],
-    planeGlow: 'rgb(120,165,215)',
-    planeAlpha: 0.05,
-    dust: null,
-    dustAlpha: 0
+    core: 'rgb(90,150,210)', coreAlpha: 0.10,
+    nebula: 'rgb(90,150,210)', nebulaAlpha: 0.06,
+    arm: 'rgb(90,150,210)', armAlpha: 0.05,
+    planeGlow: 'rgb(120,165,215)', planeAlpha: 0.05
   }
 }
 
-/* ------------------------------------------------------------------- parts */
+/* --------------------------------------------------------------- structures */
 
-/** Three soft elliptical clouds along the plane. A radial gradient is far
- *  cheaper than a blur filter and needs no extra compositing pass. */
-function nebulaDefs(p) {
-  return p.nebula
-    .map(
-      (n, i) =>
-        `<radialGradient id="neb${i}"><stop offset="0" stop-color="${n.color}" stop-opacity="${n.alpha}"/>` +
-        `<stop offset="1" stop-color="${n.color}" stop-opacity="0"/></radialGradient>`
-    )
-    .join('')
+/** Three shared gradients. A radial gradient is far cheaper than a blur
+ *  filter and needs no extra compositing pass. */
+function commonDefs(p) {
+  const grad = (id, color, alpha, middle) =>
+    `<radialGradient id="${id}">` +
+    `<stop offset="0" stop-color="${color}" stop-opacity="${alpha}"/>` +
+    (middle ? `<stop offset="0.45" stop-color="${color}" stop-opacity="${fixed(alpha * 0.35, 3)}"/>` : '') +
+    `<stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`
+  return (
+    `<defs>${grad('core', p.core, p.coreAlpha, true)}` +
+    `${grad('neb', p.nebula, p.nebulaAlpha, false)}` +
+    `${grad('arm', p.arm, p.armAlpha, false)}</defs>`
+  )
 }
-function nebulaShapes(p) {
-  const spots = [
-    [0.30, 0.36, 0.34, 0.13],
-    [0.62, 0.58, 0.30, 0.11],
-    [0.84, 0.76, 0.24, 0.09]
-  ]
-  return spots
-    .map(
-      ([cx, cy, rx, ry], i) =>
-        `<ellipse cx="${fixed(cx * W, 1)}" cy="${fixed(cy * H, 1)}" rx="${fixed(rx * W, 1)}" ry="${fixed(ry * H, 1)}" ` +
-        `fill="url(#neb${i})" transform="rotate(39 ${fixed(cx * W, 1)} ${fixed(cy * H, 1)})"/>`
-    )
-    .join('')
-}
+const ellipse = (cx, cy, rx, ry, fill, opacity = 1, transform = '') =>
+  `<ellipse cx="${fixed(cx, 1)}" cy="${fixed(cy, 1)}" rx="${fixed(rx, 1)}" ry="${fixed(ry, 1)}" ` +
+  `fill="${fill}" opacity="${opacity}"${transform ? ` transform="${transform}"` : ''}/>`
 
-/** The continuous glow of the unresolved band. Two ellipses: a wide, faint
- *  halo of scattered light and a narrow bright core. The wide one also keeps
- *  the average background as light as the earlier gradient version -- without
- *  it the sky reads as a black rectangle with dots rather than a galaxy. */
-function planeShape(p) {
-  const spin = `transform="rotate(39 ${W / 2} ${H / 2})"`
-  const wide =
-    `<ellipse cx="${W / 2}" cy="${H / 2}" rx="${fixed(W * 0.78, 1)}" ry="${fixed(H * 0.34, 1)}" ` +
-    `fill="${p.planeGlow}" opacity="${fixed(p.planeAlpha * 0.38, 3)}" ${spin}/>`
-  const core =
-    `<ellipse cx="${W / 2}" cy="${H / 2}" rx="${fixed(W * 0.78, 1)}" ry="${fixed(H * 0.115, 1)}" ` +
-    `fill="${p.planeGlow}" opacity="${p.planeAlpha}" ${spin}/>`
-  return wide + core
+function horizontalShapes(p) {
+  const tilt = `rotate(4 ${W / 2} ${H * 0.5})`
+  return (
+    ellipse(W / 2, H * 0.50, W * 0.86, H * 0.21, 'url(#neb)', 1, tilt) +
+    ellipse(W * 0.30, H * 0.46, W * 0.22, H * 0.13, 'url(#arm)') +
+    ellipse(W * 0.72, H * 0.50, W * 0.24, H * 0.17, 'url(#core)')
+  )
 }
-
-/** Dark dust lanes, drawn only at night. On a pale theme they would read as
- *  dirt rather than as the absence of stars. */
-function dustLanes(p) {
-  if (!p.dust) return ''
-  const lanes = [
-    [0.06, 0.18, 0.34, 0.38, 0.58, 0.60, 0.88, 0.86],
-    [0.12, 0.30, 0.40, 0.47, 0.66, 0.68, 0.94, 0.93]
-  ]
-  return lanes
-    .map((d, i) => {
-      const pts = []
-      for (let n = 0; n < d.length; n += 2) {
-        pts.push(`${fixed(d[n] * W, 1)},${fixed(d[n + 1] * H, 1)}`)
-      }
-      // A polyline with a wide translucent stroke looks like an irregular
-      // rift; a smooth bezier would look like a decorative ribbon.
-      return (
-        `<polyline points="${pts.join(' ')}" fill="none" stroke="${p.dust}" ` +
-        `stroke-opacity="${p.dustAlpha - i * 0.08}" stroke-width="${i === 0 ? 26 : 15}" ` +
-        `stroke-linecap="round" stroke-linejoin="round"/>`
-      )
-    })
-    .join('')
+function diagonalShapes(p) {
+  const spin = `rotate(39 ${W / 2} ${H / 2})`
+  return (
+    ellipse(W / 2, H / 2, W * 0.78, H * 0.34, p.planeGlow, fixed(p.planeAlpha * 0.38, 3), spin) +
+    ellipse(W / 2, H / 2, W * 0.78, H * 0.115, p.planeGlow, p.planeAlpha, spin) +
+    ellipse(W * 0.52, H * 0.50, W * 0.20, H * 0.15, 'url(#core)', 1, spin)
+  )
+}
+function spiralShapes(p) {
+  const spin = `rotate(-32 ${W * 0.48} ${H * 0.50})`
+  return (
+    ellipse(W * 0.48, H * 0.50, W * 0.32, H * 0.17, 'url(#neb)', 1, spin) +
+    ellipse(W * 0.48, H * 0.50, W * 0.26, H * 0.12, 'url(#arm)', 1, spin) +
+    ellipse(W * 0.48, H * 0.50, W * 0.11, H * 0.08, 'url(#core)') +
+    // the small companion Andromeda carries in the reference photograph
+    ellipse(W * 0.79, H * 0.73, W * 0.045, H * 0.030, 'url(#core)', 0.55, spin)
+  )
+}
+function fieldShapes(p) {
+  return (
+    ellipse(W / 2, H / 2, W * 0.80, H * 0.62, 'url(#neb)', 0.35) +
+    ellipse(W * 0.28, H * 0.32, W * 0.20, H * 0.20, 'url(#core)', 0.45) +
+    ellipse(W * 0.74, H * 0.70, W * 0.18, H * 0.18, 'url(#core)', 0.40)
+  )
+}
+const SHAPES = {
+  horizontal: horizontalShapes,
+  diagonal: diagonalShapes,
+  spiral: spiralShapes,
+  field: fieldShapes
 }
 
-function starShapes(p) {
+/* ------------------------------------------------------------------ render */
+
+function starShapes(stars, p) {
   const groups = [[], [], []]
   for (const s of stars) groups[s.tier].push(s)
   return groups
@@ -196,10 +270,7 @@ function starShapes(p) {
           const halo = s.bright
             ? `<circle cx="${s.x}" cy="${s.y}" r="${fixed(s.r * 3.4, 1)}" fill="${p.halo}" opacity="0.10"/>`
             : ''
-          return (
-            halo +
-            `<circle cx="${s.x}" cy="${s.y}" r="${s.r}" opacity="${s.a}"/>`
-          )
+          return halo + `<circle cx="${s.x}" cy="${s.y}" r="${s.r}" opacity="${s.a}"/>`
         })
         .join('')
       return `<g fill="${p.tiers[tier]}">${circles}</g>`
@@ -207,17 +278,15 @@ function starShapes(p) {
     .join('')
 }
 
-function svgFor(name) {
-  const p = PALETTES[name]
+function svgFor(variant, stars, paletteName) {
+  const p = PALETTES[paletteName]
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" ` +
-    `width="${W}" height="${H}" role="img" aria-label="Mendeley NG star field">\n` +
+    `width="${W}" height="${H}" role="img" aria-label="Mendeley NG ${variant} star field">\n` +
     `  <!-- generated by scripts/make-starfield.mjs; edit the generator, not this file -->\n` +
-    `  <defs>${nebulaDefs(p)}</defs>\n` +
-    `  ${planeShape(p)}\n` +
-    `  ${nebulaShapes(p)}\n` +
-    `  ${starShapes(p)}\n` +
-    `  ${dustLanes(p)}\n` +
+    `  ${commonDefs(p)}\n` +
+    `  ${SHAPES[variant](p)}\n` +
+    `  ${starShapes(stars, p)}\n` +
     `</svg>\n`
   )
 }
@@ -226,13 +295,16 @@ function svgFor(name) {
 
 const assets = path.join(root, 'assets')
 fs.mkdirSync(assets, { recursive: true })
-for (const name of ['dark', 'light']) {
-  const file = path.join(assets, `starfield-${name}.svg`)
-  const text = svgFor(name)
-  fs.writeFileSync(file, text)
-  console.log(
-    `wrote assets/starfield-${name}.svg ${text.length} bytes ` +
-      `(${stars.length} stars, ${stars.filter((s) => s.bright).length} with halos)`
-  )
+for (const variant of LAYOUTS) {
+  const stars = variant.stars(makeRandom(variant.seed))
+  for (const paletteName of ['dark', 'light']) {
+    const file = path.join(assets, `starfield-${variant.name}-${paletteName}.svg`)
+    const text = svgFor(variant.name, stars, paletteName)
+    fs.writeFileSync(file, text)
+    console.log(
+      `wrote assets/starfield-${variant.name}-${paletteName}.svg ` +
+        `${text.length} bytes (${stars.length} stars)`
+    )
+  }
 }
 console.log('generated by scripts/make-starfield.mjs; run `npm run starfield` to rebuild')

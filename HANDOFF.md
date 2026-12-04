@@ -237,7 +237,7 @@ src/
   lib/configWrite.ts    渲染层所有配置写入的统一入口
   lib/batch.ts          批量动作的进度节流与失败名单，不碰 React
   styles.css            样式唯一入口，只有一串按原顺序排列的 @import
-  styles/               样式分片，规则顺序不可重排；starfield.css 引用生成的银河星图
+  styles/               样式分片，规则顺序不可重排；starfield.css 引用四型随机星图
 shared/                  三端共享：类型、规则常量、原子写、安全策略、索引规则
                          indexedFileRules.ts：两套索引共用的文件判定、片段与进度
                          fulltextRules.ts：全文表的形状、偏移、页码与 worker 故障
@@ -356,9 +356,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 图标只改 `scripts/make-icon.mjs` 的形状表；`assets/logo.svg`、`build/icon.ico`、
   `build/icon.png`、`assets/icon.png` 全是脚本产物并故意提交（CI 没有 SVG 光栅化器）。
   手改产物会在下次 `npm run icon` 被覆盖，位图与矢量必须同一份描述。
-- 星图只改 `scripts/make-starfield.mjs`；`assets/starfield-dark.svg` 与
-  `assets/starfield-light.svg` 是脚本产物并故意提交，理由同图标：打包不需要生成器。
-  `npm run starfield` 重建，两份 SVG 的星点坐标必须逐值相同（测试护栏守着）。
+- 星图只改 `scripts/make-starfield.mjs`；`assets/starfield-<构图>-<主题>.svg`
+  共八份是脚本产物并故意提交，理由同图标：打包不需要生成器。
+  `npm run starfield` 重建，同一构图的深 / 浅两份星点坐标必须逐值相同
+  （测试护栏守着），并且都不含尘埃暗纹。
 - 光栅化用脚本自带的 4 倍超采样 + 面积平均，不用 Electron 渲染 SVG。
   在 16 px 检验形状，不设彩色底板；`assets/logo.svg` 保持在 4 KiB 以内，否则
   `.about-logo` 会从内联 data URL 变成外链。
@@ -1110,13 +1111,19 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   简写会把 `background-image` 重置掉。面板是不透明 `--surface`，只留两条 7px
   splitter 露出井底，所以同一幅星图同时画在 `#root` 背景与 `#root::after`
   （`pointer-events: none`、`--star-overlay`）两层；叠加层不改任何文字颜色。
-  星图由 `scripts/make-starfield.mjs` 生成 `assets/starfield-{dark,light}.svg`：
-  1074 颗星（780 颗沿斜向高斯星带、260 颗散布、34 颗带光晕），加三团星云、
-  一条平面辉光与两条尘埃暗纹；固定种子，两套配色共用同一份坐标，
-  `npm run starfield` 重建，产物故意提交（打包时不需要生成器）。
+  星图由 `scripts/make-starfield.mjs` 生成八份 SVG：四种构图（横向银河带、
+  斜向银河带、旋涡星系、深空星野）× 深 / 浅两套配色，各 1074–1350 颗星，
+  带亮星光晕、星云与亮核；**刻意没有尘埃暗纹**，浅色上像脏点、深色上盖住带内
+  恒星。每种构图有自己的固定种子，两套配色共用同一份坐标，`npm run starfield`
+  重建，产物故意提交（打包时不需要生成器）。
+  `src/main.tsx` 在 `createRoot` 之前用一次 `Math.random()` 写 `html[data-sky]`，
+  每次启动换一种；CSS 用 `--sky-image: var(--sky-<kind>)` 的延迟求值，
+  浅色主题只重定义 `--sky-*`，四个 `data-sky` 选择器不必再写一遍。
+  模块脚本受 CSP 允许，`index.html` 里不能塞内联脚本；`demo.ts` 固定为
+  horizontal 以保证 README 四张图可复现。
   第一版 overlay=0.14 配 1px 手写点，逐像素对比只让最亮点每通道提亮约 16/255，
-  缩略图里完全没有星星；`tests/starfield.test.ts` 有 overlay 下限、密度与
-  「两份坐标逐值相同」的护栏防止退回去。
+  缩略图里完全没有星星；`tests/starfield.test.ts` 有 overlay 下限、密度、
+  「八份坐标逐值相同」与「无 polyline」的护栏防止退回去。
   刻意不加 animation / canvas / 定时器 / `mix-blend-mode`——全屏混合层会在每次
   滚动时重新合成，正是上一轮性能测量要避免的开销。静态星图不随窗口开着持续
   重绘，也天然不需要 reduced-motion 例外。颜色用 rgb()/rgba()，六个字符的 hex

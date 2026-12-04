@@ -1,12 +1,13 @@
-/* A Milky-Way-like star field in the well underneath the panes.
+/* A generated sky in the well underneath the panes, with a different kind
+ * picked on every launch.
  *
- * The sky is a generated SVG, not a thousand hand-written gradients:
- * scripts/make-starfield.mjs places 1,074 stars -- 780 of them along a
- * diagonal Gaussian band seen edge-on, 260 scattered through the rest of the
- * sky and 34 bright ones with halos -- plus three nebula clouds, a continuous
- * plane glow and two dark dust lanes. Both palettes are rendered from the
- * same coordinate array, so switching theme never moves a star. The SVGs are
- * committed for the same reason the icons are: packaging needs no generator.
+ * scripts/make-starfield.mjs renders four compositions (horizontal Milky Way
+ * band, diagonal Milky Way band, tilted spiral galaxy, even deep field) in a
+ * night and a day palette -- eight committed SVGs. main.tsx sets one
+ * html[data-sky] value once, before React mounts; the variable indirection
+ * below turns that value plus the theme into a single background image. No
+ * dust lanes: on a pale panel they read as dirt, on a dark one they hide the
+ * band's own stars.
  *
  * Still a background image on #root, not a layer of DOM: no extra element,
  * no canvas, no timer and -- the reason it is static -- no animation that
@@ -26,27 +27,39 @@
  */
 :root {
   /* How much of the field is allowed over the panes. 0.14 over a handful of
-     1px dots was measured to be invisible; the galaxy is both denser and
-     brighter, and this lower bound is guarded by tests/starfield.test.ts. */
+     1px dots was measured to be invisible; this lower bound is guarded by
+     tests/starfield.test.ts. */
   --star-overlay: 0.70;
+  --sky-horizontal: url('../../assets/starfield-horizontal-dark.svg');
+  --sky-diagonal: url('../../assets/starfield-diagonal-dark.svg');
+  --sky-spiral: url('../../assets/starfield-spiral-dark.svg');
+  --sky-field: url('../../assets/starfield-field-dark.svg');
+  --sky-image: var(--sky-horizontal);
+}
+
+/* Custom properties are resolved when used, not when declared: redefining
+   --sky-* for daylight below also changes --sky-image, without repeating the
+   four selectors for a second theme. */
+html[data-sky='horizontal'] { --sky-image: var(--sky-horizontal); }
+html[data-sky='diagonal'] { --sky-image: var(--sky-diagonal); }
+html[data-sky='spiral'] { --sky-image: var(--sky-spiral); }
+html[data-sky='field'] { --sky-image: var(--sky-field); }
+
+/* Daylight is not a night sky: the same stars become a cool speckle. */
+:root[data-theme='light'] {
+  --star-overlay: 0.30;
+  --sky-horizontal: url('../../assets/starfield-horizontal-light.svg');
+  --sky-diagonal: url('../../assets/starfield-diagonal-light.svg');
+  --sky-spiral: url('../../assets/starfield-spiral-light.svg');
+  --sky-field: url('../../assets/starfield-field-light.svg');
 }
 
 #root {
-  background-image: url('../../assets/starfield-dark.svg');
+  background-image: var(--sky-image);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   background-attachment: fixed;
-}
-
-/* Daylight is not a night sky: the same stars become a cool speckle and the
-   dust lanes disappear (on a pale surface they would read as dirt). */
-:root[data-theme='light'] {
-  --star-overlay: 0.30;
-}
-:root[data-theme='light'] #root,
-:root[data-theme='light'] #root::after {
-  background-image: url('../../assets/starfield-light.svg');
 }
 
 /* Above the opaque panes, below the two brand hairlines (z-index 70). This
@@ -58,7 +71,7 @@
   inset: 0;
   z-index: 60;
   pointer-events: none;
-  background-image: url('../../assets/starfield-dark.svg');
+  background-image: var(--sky-image);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;

@@ -37,6 +37,20 @@ function installPreviewFallback() {
 
 installPreviewFallback()
 
+/**
+ * One kind of sky per launch. Set before React mounts so the very first paint
+ * already has the right background; a module script is allowed by the CSP,
+ * an inline script in index.html is not. The four names are the four variants
+ * scripts/make-starfield.mjs generates, and the plain browser preview gets
+ * the same pick as Electron does.
+ */
+const SKY_KINDS = ['horizontal', 'diagonal', 'spiral', 'field'] as const
+function pickSkyKind() {
+  const kind = SKY_KINDS[Math.floor(Math.random() * SKY_KINDS.length)]
+  document.documentElement.dataset.sky = kind
+}
+pickSkyKind()
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />

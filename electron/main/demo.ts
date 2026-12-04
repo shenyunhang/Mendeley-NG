@@ -51,6 +51,14 @@ export async function runDemo() {
   }
 
   const run = (js: string) => w.webContents.executeJavaScript(js)
+  // The app picks a sky at random on every launch. README pictures have to
+  // be reproducible, so pin one kind for the whole demo run. A caller can
+  // ask for another kind with MENDELEY_DEMO_SKY to inspect it; neither path
+  // changes the app itself.
+  const skyKind = process.env.MENDELEY_DEMO_SKY || 'horizontal'
+  await run(
+    `(()=>{document.documentElement.dataset.sky=${JSON.stringify(skyKind)};return 1})()`
+  )
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
   const clickButton = (where: string, re: string) =>
     run(
