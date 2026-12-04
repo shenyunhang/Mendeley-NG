@@ -57,7 +57,8 @@ export async function runDemo() {
   // changes the app itself.
   const skyKind = process.env.MENDELEY_DEMO_SKY || 'horizontal'
   await run(
-    `(()=>{document.documentElement.dataset.sky=${JSON.stringify(skyKind)};return 1})()`
+    `(()=>{document.documentElement.dataset.sky=${JSON.stringify(skyKind)};`
+    + 'document.documentElement.dataset.skyMotion="off";return 1})()'
   )
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
   const clickButton = (where: string, re: string) =>

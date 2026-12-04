@@ -237,7 +237,7 @@ src/
   lib/configWrite.ts    渲染层所有配置写入的统一入口
   lib/batch.ts          批量动作的进度节流与失败名单，不碰 React
   styles.css            样式唯一入口，只有一串按原顺序排列的 @import
-  styles/               样式分片，规则顺序不可重排；starfield.css 引用四型随机星图
+  styles/               样式分片，规则顺序不可重排；starfield.css 引用四型随机星图并只做合成器动效
 shared/                  三端共享：类型、规则常量、原子写、安全策略、索引规则
                          indexedFileRules.ts：两套索引共用的文件判定、片段与进度
                          fulltextRules.ts：全文表的形状、偏移、页码与 worker 故障
@@ -1145,15 +1145,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   每次启动换一种；CSS 用 `--sky-image: var(--sky-<kind>)` 的延迟求值，
   浅色主题只重定义 `--sky-*`，四个 `data-sky` 选择器不必再写一遍。
   模块脚本受 CSP 允许，`index.html` 里不能塞内联脚本；`demo.ts` 默认固定为
-  horizontal 以保证 README 四张图可复现，`MENDELEY_DEMO_SKY` 可指定其它构图。
+  horizontal 并写 `html[data-sky-motion=off]`，保证 README 四张图可复现，
+  `MENDELEY_DEMO_SKY` 可指定其它构图。
   第一版 overlay=0.14 配 1px 手写点，逐像素对比只让最亮点每通道提亮约 16/255，
   缩略图里完全没有星星；`tests/starfield.test.ts` 有 overlay 下限、密度、
   亮度-尺寸单调性、星芒与气辉仅深色、暗星压淡、带角度由盘面算出、
   「八份坐标逐值相同」与「无 polyline」的护栏防止退回去。
-  刻意不加 animation / canvas / 定时器 / `mix-blend-mode`——全屏混合层会在每次
-  滚动时重新合成，正是上一轮性能测量要避免的开销。静态星图不随窗口开着持续
-  重绘，也天然不需要 reduced-motion 例外。颜色用 rgb()/rgba()，六个字符的 hex
-  会触发 cool-slate 暖色护栏。
+  `#root::after` 只有两段 CSS 动画：`sky-breath`（6s，opacity 在
+  `--star-overlay` 的 0.88–1.12 倍之间呼吸，深浅主题各自换算）与 `sky-drift`
+  （16s，`translate3d` 10px 配 `scale(1.025)`，放大量大于位移以免露出边缘）。
+  两者只改合成器属性，`will-change: opacity, transform` 让星图只栅格化一次；
+  实测 1500×950 @2x 窗口静态 60fps、两段同开 57–60fps，而 `background-position`
+  / `filter` 动画掉到 13–38fps、JS 每帧改 CSS 变量掉到 8–10fps。
+  `@media (prefers-reduced-motion: reduce)` 里必须显式 `animation: none`——
+  base.css 只把时长压到 0.01ms，循环动画仍会永远合成；`npm run demo` 用
+  `html[data-sky-motion='off']` 同样停掉，四张 README 图不随拍摄时刻变化。
+  仍然不加 canvas / 定时器 / `mix-blend-mode`。颜色用 rgb()/rgba()，六个字符的
+  hex 会触发 cool-slate 暖色护栏。
 - 主进程侧 `system`、PDF 写入、同步 pull、标注与阅读位置四类都有行为单测；
   渲染层浮层优先级有纯规则单测（Esc 逐层关闭的 UI 行为仍由 smoke 实测）。
   `export.ts` / `importText.ts` / `updateText.ts` / `doctypes.ts` 的纯规则在

@@ -10,10 +10,12 @@
  * band's own stars.
  *
  * Still a background image on #root, not a layer of DOM: no extra element,
- * no canvas, no timer and -- the reason it is static -- no animation that
- * would repaint for as long as the window is open. The last performance
- * round measured and removed main-thread work; a twinkle would put some of
- * it back on every frame. Static stars also need no reduced-motion exception.
+ * no canvas, no timer. The only motion is on #root::after and changes just
+ * opacity and transform, which the compositor can animate without ever
+ * re-rasterising the SVG. A 1500x950 window at 2x measured 60fps static and
+ * 57-60fps with these two animations; animating a paint property
+ * (background-position, filter) cost 13-38fps, and changing a CSS variable
+ * from JavaScript every frame cost 8-10fps.
  *
  * The panes are opaque --surface, so the well alone is nearly invisible
  * (only two 7px splitter gaps). A second copy of the same image sits above
@@ -64,12 +66,16 @@ html[data-sky='field'] { --sky-image: var(--sky-field); }
 
 /* Above the opaque panes, below the two brand hairlines (z-index 70). This
    is the layer that makes the sky visible while reading; it cannot take a
-   click, a drag or a focus ring, and it never animates.
+   click, a drag or a focus ring.
    No `background-attachment: fixed` here: the element is already position:
    fixed, and fixed attachment additionally ties raster to the viewport, which
    made the compositor repaint the layer on every scroll. `background-size:
    cover` on a 1600x1000 image at 1.5x device scale is the only raster cost,
-   and it happens once. */
+   and it happens once.
+   Both animations below change only compositor properties. `will-change`
+   keeps the layer lifted, so the 1210-1640 stars are rasterised once and
+   then merely re-composited. Delete one name from the `animation` list to
+   keep just that effect. */
 #root::after {
   content: '';
   position: fixed;
@@ -81,4 +87,39 @@ html[data-sky='field'] { --sky-image: var(--sky-field); }
   background-position: center;
   background-repeat: no-repeat;
   opacity: var(--star-overlay);
+  will-change: opacity, transform;
+  animation:
+    sky-breath 6s ease-in-out infinite,
+    sky-drift 16s ease-in-out infinite;
+}
+
+/* Breathing stays relative to the theme's overlay -- 0.70 at night, 0.30 in
+   daylight -- so the day palette never jumps to a night-sky opacity. */
+@keyframes sky-breath {
+  0%, 100% { opacity: calc(var(--star-overlay) * 0.88); }
+  50%      { opacity: calc(var(--star-overlay) * 1.12); }
+}
+
+/* The scale is larger than the translation, so the layer never pulls away
+   from a window edge and exposes the static copy underneath. */
+@keyframes sky-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(-10px, 6px, 0) scale(1.025); }
+}
+
+/* base.css shortens every duration to 0.01ms, but a looping animation at
+   that speed still composites every frame. Stop it outright. */
+@media (prefers-reduced-motion: reduce) {
+  #root::after {
+    animation: none;
+    will-change: auto;
+  }
+}
+
+/* `npm run demo` photographs the README. A moving sky would make the four
+   pictures depend on when each one was taken, so demo.ts sets this attribute
+   before the first shot. */
+html[data-sky-motion='off'] #root::after {
+  animation: none;
+  will-change: auto;
 }

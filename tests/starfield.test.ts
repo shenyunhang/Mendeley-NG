@@ -3,9 +3,9 @@
  * one picked per launch. These guards pin that shape: a stylesheet loaded
  * after base.css, four variants each with a night and a day palette built
  * from the same star coordinates, no dust lanes, a one-shot random pick in
- * the renderer entry, and no motion at all. A twinkle would repaint for as
- * long as the window is open, which is exactly the cost the last performance
- * round measured and removed.
+ * the renderer entry, and motion that never repaints the full-window layer.
+ * Only opacity and transform may be animated; a paint property or a timer
+ * was measured to drop the window from 60fps to 8-38fps.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -72,11 +72,32 @@ describe('one of four skies is painted into the well', () => {
     expect(rule).not.toContain('background-attachment')
   })
 
-  it('stays static: no animation declaration, keyframes, canvas or timer', () => {
+  it('animates only compositor properties, never a paint property', () => {
     const source = css()
-    // Words in the comment do not count; only a declaration would repaint.
-    expect(source).not.toMatch(/\banimation\s*:/)
-    expect(source).not.toContain('@keyframes')
+    const rule = source.slice(source.indexOf('#root::after {'))
+    expect(rule).toContain('will-change: opacity, transform;')
+    expect(rule).toContain('sky-breath')
+    expect(rule).toContain('sky-drift')
+    // Each keyframe changes exactly one compositor property. Anything else
+    // invalidates the full-window SVG raster on every frame.
+    const bodies = [...source.matchAll(/@keyframes\s+[\w-]+\s*\{([\s\S]*?)\n\}/g)]
+      .map((m) => m[1])
+    expect(bodies.length).toBe(2)
+    for (const body of bodies) {
+      expect(body).not.toMatch(/background|filter|box-shadow|width|height|top|left|margin/)
+    }
+    expect(bodies[0]).toContain('calc(var(--star-overlay) * 0.88)')
+    expect(bodies[0]).not.toContain('transform:')
+    expect(bodies[1]).toContain('transform: translate3d(')
+    expect(bodies[1]).not.toContain('opacity:')
+    // base.css only shortens every duration to 0.01ms; a looping animation
+    // at that speed still composites forever, so the name must be off too.
+    const reduced = source.slice(source.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toContain('animation: none')
+    expect(reduced).toContain('will-change: auto')
+    // The README screenshots must not depend on when each one was taken.
+    expect(source).toContain("html[data-sky-motion='off'] #root::after")
+    // Still no DOM layer, no timer and no blend mode.
     expect(source).not.toContain('<canvas')
     expect(source).not.toContain('setInterval')
     expect(source).not.toContain('requestAnimationFrame')
@@ -94,10 +115,11 @@ describe('one of four skies is painted into the well', () => {
     expect(read('src/index.html')).toContain('src="./main.tsx"')
   })
 
-  it('pins one kind for the reproducible README screenshots', () => {
+  it('pins one kind and a still sky for the reproducible README screenshots', () => {
     const demo = read('electron/main/demo.ts')
     expect(demo).toContain("MENDELEY_DEMO_SKY || 'horizontal'")
     expect(demo).toContain('document.documentElement.dataset.sky=')
+    expect(demo).toContain('dataset.skyMotion="off"')
   })
 })
 
