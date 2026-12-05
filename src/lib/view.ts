@@ -29,6 +29,8 @@ import type { Entry } from './importText'
 export type View =
   /** The table of papers: folders, filters, sorting, columns. */
   | { kind: 'library' }
+  /** 由用户主动打开；凭据失效不应自动遮住本地库。 */
+  | { kind: 'reauthorize'; full: boolean }
   /**
    * Reading one paper, with the paper given the whole window.
    *

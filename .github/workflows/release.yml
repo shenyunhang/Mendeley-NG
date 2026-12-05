@@ -172,6 +172,11 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
 
+      - name: Exercise the packaged Windows reader offline
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: npm run demo -- --executable "dist/win-unpacked/Mendeley NG.exe" --out "$RUNNER_TEMP/mendeley-ng-acceptance"
+
       - name: Show what was built
         shell: bash
         run: ls -la dist/
@@ -196,6 +201,7 @@ jobs:
             dist/*.dmg
             dist/*.zip
             dist/*.AppImage
+            dist/*.blockmap
             dist/${{ matrix.manifest }}
           retention-days: 30
 
@@ -238,6 +244,6 @@ jobs:
               exit 1
             fi
           done
-          mapfile -t files < <(find dist -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.AppImage' -o -name 'latest*.yml' \) -print | sort)
+          mapfile -t files < <(find dist -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.blockmap' -o -name 'latest*.yml' \) -print | sort)
           echo "${files[@]}"
           gh release create "$GITHUB_REF_NAME" "${files[@]}" --generate-notes

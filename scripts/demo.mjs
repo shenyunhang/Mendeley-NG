@@ -7,20 +7,30 @@
  * screenshots are taken against a library that does not exist: made-up titles,
  * made-up authors, and PDFs generated here out of thin air.
  *
- * Nothing of the user's is read and nothing of theirs is written.  The app
- * runs with `--user-data-dir` pointed at `.demo/`, which this script owns, so
- * its cache, its config and its full-text index all land there.
+ * 截图之外，运行过程中生成的数据都属于本次验收。
+ * 每次用 mkdtemp 独占一个 profile；不复用或清理旧的 .demo。
  */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { root, electronBin, cleanEnv, propagateExit } from './_shared.mjs'
-const demoDir = path.join(root, '.demo')
+import { parseArgs } from 'node:util'
+import { root, electronBin } from './_shared.mjs'
+
+const { values } = parseArgs({ options: { executable: { type: 'string' }, out: { type: 'string' } } })
+if (values.executable === '' || values.out === '') throw new Error('路径不能为空')
+const bin = values.executable ? path.resolve(values.executable) : electronBin()
+const outDir = values.out ? path.resolve(values.out) : path.join(root, 'docs', 'screenshots')
+const demoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mendeley-ng-demo-'))
+// 仅登记刚刚原子创建的目录。播种、启动、断言或截图复制失败也会走同一清理路径。
+process.once('exit', () => fs.rmSync(demoDir, { recursive: true, force: true, maxRetries: 5 }))
+console.log('[demo] profile', demoDir)
 const libDir = path.join(demoDir, 'library')
 const pdfDir = path.join(demoDir, 'pdfs')
-const outDir = process.argv.includes('--out')
-  ? path.resolve(process.argv[process.argv.indexOf('--out') + 1])
-  : path.join(root, 'docs', 'screenshots')
+// 在输出目录同卷暂存，通过 rename 发布，不跟随同名旧截图的链接。
+fs.mkdirSync(outDir, { recursive: true })
+const shotsDir = fs.mkdtempSync(path.join(outDir, '.demo-shots-'))
+process.once('exit', () => fs.rmSync(shotsDir, { recursive: true, force: true, maxRetries: 5 }))
 
 /* ------------------------------------------------------------------ PDF ---- */
 
@@ -251,9 +261,8 @@ const byName = new Map(folders.map((f) => [f.name, f.id]))
 
 // before anything is written: the PDFs are produced while the document list
 // is built, so the directories have to exist by then
-fs.rmSync(demoDir, { recursive: true, force: true })
-fs.mkdirSync(libDir, { recursive: true })
-fs.mkdirSync(pdfDir, { recursive: true })
+fs.mkdirSync(libDir)
+fs.mkdirSync(pdfDir)
 
 const marks = []
 
@@ -325,8 +334,6 @@ console.log('[demo] seeded highlights', annotations.length)
 
 /* ------------------------------------------------------------------ run ---- */
 
-fs.mkdirSync(outDir, { recursive: true })
-
 const written = docs.filter((d) => d.localPdf).length
 fs.writeFileSync(
   path.join(libDir, 'library.json'),
@@ -371,16 +378,41 @@ fs.writeFileSync(
 )
 console.log('[demo] library', docs.length, 'docs', folders.length, 'folders', written, 'pdfs')
 
-const bin = electronBin()
-
-const env = cleanEnv()
-// the demo builds its own index, in its own directory, out of its own PDFs
+// 只传运行桌面所需的环境项；不继承凭证、代理、调试注入或索引上限。
+const env = {}
+for (const key of ['SystemRoot', 'WINDIR', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'DISPLAY',
+  'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XAUTHORITY', 'MENDELEY_DEMO_SKY']) {
+  if (process.env[key] !== undefined) env[key] = process.env[key]
+}
+env.MENDELEY_DEMO_PROFILE = demoDir
 env.MENDELEY_FT_DIR = path.join(demoDir, 'ft')
-env.MENDELEY_DEMO_OUT = outDir
+env.MENDELEY_DEMO_OUT = shotsDir
+// 在主进程模块加载前，系统默认下载路径和临时 worker 也只能落在合成目录。
+for (const key of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'TEMP', 'TMP', 'TMPDIR']) {
+  env[key] = demoDir
+}
 
-const child = spawn(
-  bin,
-  [root, '--demo', `--user-data-dir=${demoDir}`],
-  { stdio: 'inherit', env, cwd: root }
-)
-propagateExit(child)
+const args = ['--demo', `--user-data-dir=${demoDir}`, '--disable-background-networking', '--disable-component-update', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND']
+if (!values.executable) args.unshift(root)
+const child = spawn(bin, args, { stdio: 'inherit', env, cwd: demoDir })
+// 中断时先停止本次子进程，等 close 再清理其仍可能持有的文件。
+let interrupted = false
+const stop = () => { interrupted = true; child.kill() }
+process.once('SIGINT', stop)
+process.once('SIGTERM', stop)
+const code = await new Promise((resolve, reject) => {
+  child.once('error', reject)
+  child.once('close', (code, signal) => resolve(signal || interrupted ? 1 : (code ?? 1)))
+})
+if (code !== 0) {
+  process.exitCode = code
+} else {
+  // 子进程提前以 0 退出也不能把上次的截图当作本次通过。
+  const names = ['01-library-dark', '02-reader-dark', '03-fulltext-dark', '04-library-light'].map(n => n + '.png')
+  for (const name of names) {
+    const shot = fs.lstatSync(path.join(shotsDir, name))
+    if (!shot.isFile() || !shot.size) throw new Error(`缺少本次截图：${name}`)
+  }
+  for (const name of names) fs.renameSync(path.join(shotsDir, name), path.join(outDir, name))
+  console.log('[demo] 四项验收通过，截图目录：', outDir)
+}

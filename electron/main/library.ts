@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { Mendeley, findToken, type Token } from './mendeley'
 import { attachPdfs } from './pdfindex'
-import { loadConfig, loadLibrarySnapshot, saveConfig, saveLibraryFromSync } from './store'
+import { loadConfig, readLibraryForUpdate, saveConfig, saveLibraryFromSync } from './store'
 import { status } from './window'
 import { reconcileSyncWrite } from '../../shared/libraryReconcile'
 import {
@@ -29,9 +29,8 @@ export function ensureClient(): Mendeley {
   return client
 }
 
-/** Overlap applied to the incremental watermark.  A document modified while
- *  the previous sync was in flight would otherwise be missed for ever, since
- *  its last_modified predates the timestamp we recorded when we started. */
+/** Allow for timestamp granularity and small clock differences around the
+ * start of the previous successful pull. */
 const SYNC_OVERLAP_MS = 60_000
 
 /**
@@ -44,9 +43,12 @@ const SYNC_OVERLAP_MS = 60_000
 export const sync = createSyncQueue(pull)
 
 async function pull(full: boolean) {
+  // Pages can take minutes to arrive. A change to an already-read page must
+  // fall inside the next pull's window, however long this pull takes.
+  const pullStartedAt = new Date().toISOString()
   const c = ensureClient()
   const cfg = loadConfig()
-  const prev = loadLibrarySnapshot()
+  const prev = readLibraryForUpdate()
 
   // Incremental needs both a cache to merge into and a watermark.  The cache
   // timestamp is already a "before the request" stamp, which is exactly what
@@ -73,7 +75,13 @@ async function pull(full: boolean) {
     since
   )
 
-  const docs = mergeChangedIntoCache(prev?.docs ?? [], changed, !!since)
+  // Restore omitted memberships on incoming rows before making working copies.
+  // A full pull takes the cloud's folder membership as authoritative.
+  if (since && prev) keepKnownFolderMemberships(prev.docs, changed)
+  const merged = mergeChangedIntoCache(prev?.docs ?? [], changed, !!since)
+  // Incremental merges reuse unchanged cached rows. File matching below writes
+  // top-level fields; never mutate the baseline used by the final reconcile.
+  const docs = since && changed.length ? merged.map((row) => ({ ...row })) : merged
 
   // Nothing changed and we already have a library: skip the two expensive
   // steps, which is most of what an incremental sync is for.
@@ -89,10 +97,7 @@ async function pull(full: boolean) {
     pdf = attachPdfs(docs, cfg.pdfDir)
   }
 
-  // Only incremental pulls need the two local-preservation rules: a full pull
-  // is authoritative. Both are pure and injectable, with their own unit tests
-  // in shared/librarySync.ts; the pull only supplies the file existence check.
-  if (since && prev) keepKnownFolderMemberships(prev.docs, changed)
+  // Even a full pull cannot tell us where a PDF was stored on this machine.
   if (prev) keepLocalPdfPaths(prev.docs, docs, (p) => fs.existsSync(p))
 
   // A pull runs for seconds or minutes, and everything it writes comes from
@@ -100,7 +105,7 @@ async function pull(full: boolean) {
   // decide what may be written: a paper trashed while this was in flight
   // must not be resurrected, a paper imported locally must not be dropped,
   // and anything in the cloud trash must not come back at all.
-  const current = loadLibrarySnapshot()
+  const current = readLibraryForUpdate()
   const finalDocs = reconcileSyncWrite({
     started: prev?.docs ?? [],
     proposed: docs,
@@ -121,7 +126,7 @@ async function pull(full: boolean) {
     current: current?.folders ?? null,
     trashedIds: new Set<string>()
   })
-  saveLibraryFromSync(finalDocs, finalFolders)
+  saveLibraryFromSync(finalDocs, finalFolders, pullStartedAt)
   // Read again rather than carrying the `cfg` from the top of the function:
   // a sync runs for seconds, and everything the reader changed while it ran —
   // a column pressed, a pane dragged, a sort chosen — would be written back

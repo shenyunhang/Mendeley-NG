@@ -8,7 +8,7 @@ import {
   initFullText,
   setFullTextPages
 } from './fulltext'
-import { dataDir, loadConfig, loadLibrary } from './store'
+import { dataDir, loadConfig, loadLibrarySnapshot } from './store'
 import { getWin } from './window'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtStatus } from '../../shared/types'
 import { restoredPageBudget } from '../../shared/fullTextPages'
@@ -49,7 +49,9 @@ export function initFt() {
 /** The papers the index is about: every one that has a file on this disk,
  *  capped by `MENDELEY_FT_LIMIT` when a run only wants to exercise indexing. */
 export function ftDocs(): Doc[] {
-  const all = loadLibrary()?.docs ?? []
+  // Index and status consumers only read descriptors; don't deep-copy every
+  // author, identifier and tag just to count the PDFs on a status request.
+  const all = loadLibrarySnapshot()?.docs ?? []
   const n = Number(process.env.MENDELEY_FT_LIMIT || 0)
   if (n <= 0) return all
   return all.filter((d) => d.localPdf).slice(0, n)

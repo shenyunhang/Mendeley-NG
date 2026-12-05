@@ -44,8 +44,8 @@ EndNote XML）、笔记、标注和 PDF 写进一个文件夹，附一份说明�
 
 下面四张图都截自一份**虚构的库**：标题、作者、DOI、甚至 PDF 本身，都是
 `scripts/demo.mjs` 生成出来的，不是任何人的真实文献——截图不该把谁在读什么
-贴到公共仓库里。它也不会读到你自己的库：整个演示跑在 `.demo/` 这个独立的
-`--user-data-dir` 里，同步被拒掉，索引也建在那里。
+贴到公共仓库里。每次演示都在新建的临时目录里运行，不读取个人账号和文献库，
+不检查更新。测试结束后只清理本次的临时数据，保留指定目录里的截图。
 
 想重新生成就跑 `npm run demo`（会覆盖 `docs/screenshots/` 下的四张图）。
 
@@ -110,8 +110,8 @@ Electron 二进制会退化成纯 Node，`require('electron')` 返回的是二�
 
 ## 获取 token（首次使用必读）
 
-**这一步只做一次，大约两分钟。** 做完 token 会自己续期，你不用再来第二次，
-也不用再碰 dev.mendeley.com。
+**只想阅读已有的本地库，不必授权。** 首次从云端同步时，在文献列表点「接入 Mendeley 账号…」。
+正常授权会自动续期。若授权失效，可从同步错误提示点「重新授权」，或先返回本地库继续阅读。
 
 Mendeley 的 API 用 OAuth 2.0，而这个项目没有内置 client credential——
 **每个人都要注册自己的应用**，所以没有现成的 token 可下载。
@@ -139,7 +139,7 @@ http://localhost:8080/
 
 ### 2. 接入
 
-把 `client_id` 和 `client_secret` 填进应用首屏那两个框，点**授权并接入**。
+在「接入 Mendeley 账号…」表单填写 `client_id` 和 `client_secret`，点**授权并接入**。
 会弹一个窗口让你登录并同意，同意完就好了——token 会自动写进应用自己找的那个
 位置，并开始同步。不用碰命令行，也不用去手抄任何东西。
 
@@ -157,7 +157,7 @@ node scripts/get-token.mjs <client_id> <client_secret>
 把地址栏里 `?code=` 后面那一段复制下来，粘回命令行。
 
 成功后会在项目根目录写出 `token.json`（已在 `.gitignore` 里，不会被提交），
-用首屏**选择已有的 token.json** 选中它即可。
+在接入表单中点**选择已有的 token.json** 选中它即可。
 
 </details>
 
@@ -529,9 +529,13 @@ npm run demo   # 造一份虚构的库，截取 README 里的四张图
 ```
 
 `--demo` 与自检同源，但方向相反：自检要真实数据才测得准，截图要假数据才敢公开。
-它用 `--user-data-dir=.demo` 把缓存、配置和全文索引都关在 `.demo/` 里，
-`library:sync` 直接返回本地缓存、不联网；十八篇论文的 PDF 和正文都由脚本当场生成
-（标题、作者、DOI 全是编的），索引也就地建，几秒钟。
+脚本新建临时用户目录，生成 18 条虚构书目、12 个 PDF，并在其中建立索引。
+验收会打开文献详情与笔记、渲染 PDF 首页、检索 PDF 正文、切换浅色主题；任一环节失败即返回非零退出码。
+打包后也可对实际的 Windows 程序跑同一组检查，不需要账号：
+
+```bash
+npm run demo -- --executable "dist/win-unpacked/Mendeley NG.exe" --out dist/acceptance
+```
 
 ## API 与环境的硬约束
 

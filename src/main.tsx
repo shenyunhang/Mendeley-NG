@@ -17,6 +17,7 @@ function installPreviewFallback() {
     loadLibrary: () => Promise.resolve(null),
     appVersion: () => Promise.resolve('preview'),
     hasToken: () => Promise.resolve(false),
+    sync: () => Promise.resolve({ error: 'NO_TOKEN' }),
     getSystemTheme: () => Promise.resolve({ dark: true, accent: null }),
     windowMaximized: () => Promise.resolve(false),
     loadAnnotations: () => Promise.resolve([]),

@@ -16,6 +16,7 @@ import {
 } from '../../../src/lib/annotationMerge'
 
 export function registerMarksIpc() {
+  registerLocalMarksIpc()
   ipcMain.handle('annotations:pull', async (_e, docId: string) => {
     const c = ensureClient()
     return c.listAnnotations(docId)
@@ -137,7 +138,9 @@ export function registerMarksIpc() {
     }
     return out
   })
+}
 
+export function registerLocalMarksIpc() {
   ipcMain.handle('annotations:load', () => loadAnnotations())
   ipcMain.handle('annotations:save', (_e, list: Annotation[]) => {
     saveAnnotations(list)

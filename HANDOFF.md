@@ -126,7 +126,7 @@ npm run perf               # 真实库上的按键 / 滚动测量
 npm run demo               # 造虚构库，重生成 README 的四张截图
 ```
 
-**首次使用需要 token**：项目没有内置 client credential，每人都要注册自己的应用。
+**首次云端同步需要 token**，阅读已缓存的本地库不需要。项目没有内置 client credential，接入云端时每人都要注册自己的应用。
 完整步骤见 README「获取 token」，或跑
 `node scripts/get-token.mjs <client_id> <client_secret>`。
 
@@ -176,6 +176,7 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
   job 各自做同一道产物检查后调 `dist:windows` / `dist:macos` / `dist:linux`，
   `publish` job 校验三份更新清单齐全才创建 Release。
   tag 可以指向任意提交，不能假定它走过 CI。
+- Linux CI 还使用本机 Chrome 和合成 IPC 运行首次使用、重新授权、离线重读三条交互测试；本地用 `CHROMIUM_BIN` 指定 Chromium 可执行文件可复现。
 - **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个本地桌面会话，还要量按键那一帧
   的主线程耗时，托管 runner 给不出诚实的答案。
 
@@ -192,9 +193,11 @@ canvas 后备尺寸与 CSS 尺寸（前者应是后者的 `dpr` 倍）——这�
 （两份会写同一个 `config.json`，跑出来的红是随机的），有就拒绝；确需降级用
 `SMOKE_ALLOW_OTHER_INSTANCE=1`。
 
-`--demo` 与自检方向相反：自检要真实数据才测得准，截图要假数据才敢公开。它用
-`--user-data-dir=.demo` 把缓存、配置、索引全关在 `.demo/` 里，`library:sync` 直接
-返回本地缓存、不联网；论文与 PDF 当场生成，索引也就地建。
+`--demo` 与真实库自检分开。每次生成独占的临时 profile，不读个人凭证、禁用更新；
+论文与 PDF 当场生成，索引也就地建。Windows 打包后运行
+`npm run demo -- --executable "dist/win-unpacked/Mendeley NG.exe" --out dist/acceptance`，
+逐项验证安装目录内的详情、PDF、全文搜索与主题，而不是回退到仓库里的开发版。
+真实库自检的全文索引也独占临时目录，不使用或清空外部指定的 `MENDELEY_FT_DIR`。
 `--perf` 用真实库、跳过同步、只测不判，同时记 `longtask` 与 rAF 帧间隔。
 
 ---

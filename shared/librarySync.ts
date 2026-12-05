@@ -32,8 +32,8 @@ export function mergeChangedIntoCache<T extends Identified>(
  * keeping one, so a known non-empty value wins over a blank fresh one. Only
  * ever called on an incremental pull: a full pull is authoritative.
  *
- * The changed rows are updated in place, because the caller has already put
- * those very objects into the proposed list.
+ * The incoming rows are updated before the proposed working list is built;
+ * any copies used for PDF matching must include these restored memberships.
  */
 export function keepKnownFolderMemberships<
   T extends Identified & { folder_uuids?: string[] }

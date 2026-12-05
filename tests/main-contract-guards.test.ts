@@ -61,7 +61,8 @@ describe('a metadata edit does not pay for a second full copy', () => {
   it('saveLibrary reads the watermark through the snapshot, not loadLibrary', () => {
     const src = read('electron/main/store.ts')
     const block = src.slice(src.indexOf('export function saveLibrary('))
-    expect(block).toContain('const prev = loadLibrarySnapshot()')
+    expect(block).toContain('const prev = readLibraryForUpdate()')
+    expect(src.slice(src.indexOf('export function readLibraryForUpdate('))).toContain('const snapshot = loadLibrarySnapshot()')
     expect(block).not.toContain('const prev = loadLibrary()')
   })
 })

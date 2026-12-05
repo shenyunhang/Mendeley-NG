@@ -578,6 +578,11 @@ describe('formatFullTextPageBudget', () => {
 // libraryReconcile.ts --------------------------------------------------------
 
 describe('mergeDocFields', () => {
+  it('reuses the proposed row when the current snapshot is identical to the starting one', () => {
+    const base = Object.freeze({ id: '1', title: 'Old' })
+    const proposed = Object.freeze({ id: '1', title: 'New' })
+    expect(mergeDocFields<TestDoc>(base, base, proposed)).toBe(proposed)
+  })
   it('returns theirs unchanged when base or ours is missing', () => {
     const theirs: TestDoc = { id: '1', title: 'cloud' }
     expect(mergeDocFields<TestDoc>(undefined, { id: '1' }, theirs)).toBe(theirs)

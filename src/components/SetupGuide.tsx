@@ -69,17 +69,8 @@ export default function SetupGuide({
         {step === 'token' ? (
           <>
             <h2>先接入你的 Mendeley 账号</h2>
-            {/**
-             * Answered before it is asked.  Somebody told to go and register
-             * an application at a developer portal reads "am I about to become
-             * a developer", and while that question is open every step below
-             * looks like one more unreasonable demand.  So the first thing on
-             * the page is what this costs — once, two minutes, never again —
-             * and the second is that it is form-filling, not programming.
-             */}
             <p className="setup-once">
-              <b>这一步只做一次，大约两分钟。</b>做完 token 会自己续期，
-              你不会再回到这个页面，也不用再碰 dev.mendeley.com。
+              通常授权后会自动续期。若之前注册过应用，可以使用原来的 Client ID 和 Secret，不需要重新注册。
             </p>
             <p className="lede">
               这个程序要一把能读你库的钥匙，而 Mendeley 没有「给某个应用授权」这种按钮：
@@ -117,11 +108,9 @@ export default function SetupGuide({
                 value={id}
                 onChange={(e) => setId(e.target.value)}
               />
-              {/* Not masked on purpose: it was in plain text on the page it was
-                  copied from, and hiding it here only makes a paste look like
-                  it failed. */}
               <input
                 className="setup-id"
+                type="password"
                 placeholder="client_secret"
                 title="注册应用页面上 Secret 那一行"
                 spellCheck={false}
@@ -139,8 +128,8 @@ export default function SetupGuide({
             </div>
             {err && <p className="setup-err">{err}</p>}
             <div className="setup-actions">
-              <button onClick={onImportToken}>选择已有的 token.json</button>
-              <button onClick={onDismiss}>已经有库了，先看看本地</button>
+              <button disabled={busy || running} onClick={onImportToken}>选择已有的 token.json</button>
+              <button onClick={onDismiss}>返回本地库</button>
             </div>
             <p className="foot">
               为什么非要这一步：Mendeley 的 OAuth 没有 PKCE，implicit 流程又不给

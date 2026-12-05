@@ -132,6 +132,27 @@ const EN: Record<string, string> = {
   '阅读': 'Read',
   '同步中…': 'Syncing…',
   '同步云端': 'Sync',
+  '正在读取本地文献库…': 'Reading the local library…',
+  '本地文献库读取失败。': 'Could not read the local library.',
+  '未读到本地文献库。': 'No local library could be loaded.',
+  '请检查 library.json 的读取权限或从备份恢复后重试。重新读取不会覆盖文件。':
+    'Check read access to library.json or restore it from backup, then retry. Reloading does not overwrite the file.',
+  '如果这台设备上已有文献，可以重新读取。这个操作不需要账号，也不会同步云端。':
+    'If you already have papers on this device, try reading the library again. This does not require an account or sync with the cloud.',
+  '重新读取本地库': 'Reload local library',
+  '本地库还没有文献。': 'The local library is empty.',
+  '已缓存的文献可以离线阅读。导入新文献或同步云端需要接入 Mendeley 账号。':
+    'Cached papers can be read offline. Importing new papers or syncing requires a Mendeley account.',
+  '接入 Mendeley 账号…': 'Connect a Mendeley account…',
+  '查看同步选项': 'View sync options',
+  '当前没有已加载的本地文献。': 'No local papers are currently loaded.',
+  '本地这 {n} 篇照常能用，浏览条目和阅读已下载的 PDF 不经过网络。':
+    'Your {n} local papers are still available. Browsing records and reading downloaded PDFs work offline.',
+  '账号未授权或授权已失效。请重新授权后再同步。': 'Connect or reauthorize your account before syncing again.',
+  '连不上 Mendeley，请检查网络后重试。': 'Could not reach Mendeley. Check your connection and try again.',
+  '同步失败：{reason}。': 'Sync failed: {reason}.',
+  '重新授权': 'Reauthorize',
+  '重试同步': 'Retry sync',
   '导出': 'Export',
   '导入': 'Import',
   '更多': 'More',

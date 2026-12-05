@@ -11,6 +11,7 @@ import type { Doc } from '../../../shared/types'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
 
 export function registerFilesIpc() {
+  registerFullTextIpc()
 
   /**
    * Rename every local PDF to the template, or say what it would do.
@@ -116,7 +117,9 @@ export function registerFilesIpc() {
   // There is deliberately no channel that reads an arbitrary renderer-supplied
   // path: that would bypass shared/pathPolicy.ts entirely. PDFs are served
   // only through the mendeley:// scheme, which calls canServePdf first.
+}
 
+export function registerFullTextIpc() {
   // Full-text search.  Building the index reads every local PDF, which takes
   // minutes on a large library, so it is started on request and reports
   // progress rather than blocking an invoke for the whole run.

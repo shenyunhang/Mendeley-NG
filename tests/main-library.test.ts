@@ -91,10 +91,10 @@ vi.mock('../electron/main/mendeley', () => ({
 vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadLibrary: () => stub.state.library,
-  loadLibrarySnapshot: () => stub.state.library,
-  saveLibraryFromSync: (docs: Doc[], folders: { id: string }[]) => {
+  readLibraryForUpdate: () => stub.state.library,
+  saveLibraryFromSync: (docs: Doc[], folders: { id: string }[], syncedAt: string) => {
     stub.state.savedLibraries.push({ docs, folders })
-    stub.state.library = { docs, folders, syncedAt: new Date().toISOString() }
+    stub.state.library = { docs, folders, syncedAt }
   },
   loadConfig: () => stub.state.config,
   saveConfig: (c: Record<string, unknown>) => {
@@ -208,6 +208,19 @@ describe('incremental pull', () => {
     expect(r.docs.map((d) => d.id).sort()).toEqual(['new', 'old'])
   })
 
+  it('does not skip cloud edits made while an earlier page of a long pull was in flight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(WATERMARK))
+      stub.state.onPull = () => vi.setSystemTime(new Date('2026-01-01T00:10:00.000Z'))
+      await sync(true)
+      expect(stub.state.library?.syncedAt).toBe(WATERMARK)
+      expect(stub.state.config.lastSync).toBe('2026-01-01T00:10:00.000Z')
+      await sync(false)
+      expect(stub.state.sinceCalls[1]).toBe('2025-12-31T23:59:00.000Z')
+    } finally { vi.useRealTimers() }
+  })
+
   it('keeps a folder membership the API answered blank', async () => {
     stub.state.library = {
       docs: [{ id: 'd1', folder_uuids: ['f1'] }],
@@ -217,6 +230,16 @@ describe('incremental pull', () => {
     stub.state.changed = [{ id: 'd1', folder_uuids: [] }]
     const r = await sync(false)
     expect(r.docs[0]?.folder_uuids).toEqual(['f1'])
+  })
+
+  it('does not alter cached rows while reconciling new attachment flags', async () => {
+    const before = Object.freeze({ id: 'old', title: 'cached', file_attached: false })
+    stub.state.library = { docs: [before], folders: [], syncedAt: WATERMARK }
+    stub.state.changed = [{ id: 'new' }]
+    stub.state.withFiles = ['old']
+    const result = await sync(false)
+    expect(result.docs.find((row) => row.id === before.id)?.file_attached).toBe(true)
+    expect(before.file_attached).toBe(false)
   })
 
   it('a full pull treats an empty folder list as authoritative', async () => {

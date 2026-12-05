@@ -10,6 +10,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { root, electronBin, cleanEnv, propagateExit } from './_shared.mjs'
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'))
@@ -26,11 +27,12 @@ const env = cleanEnv()
 // touch the real full-text index, so it gets its own throwaway one and a
 // short document list.
 if (process.argv.includes('--smoke')) {
-  env.MENDELEY_FT_DIR ??= path.join(root, '.ft-smoke')
+  // Never empty a pre-existing directory: this variable can point at the
+  // reader's real index. Only remove the fresh directory we created.
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mendeley-ng-smoke-index-'))
+  env.MENDELEY_FT_DIR = scratch
   env.MENDELEY_FT_LIMIT ??= '80'
-  // a throwaway index is only throwaway if each run gets a fresh one, or the
-  // "index starts empty" check starts failing on the second run
-  fs.rmSync(env.MENDELEY_FT_DIR, { recursive: true, force: true })
+  process.once('exit', () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }))
 }
 
 const args = [root, ...process.argv.slice(2)]

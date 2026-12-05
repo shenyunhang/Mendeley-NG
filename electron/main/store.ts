@@ -22,6 +22,11 @@ const readFile = () => path.join(dir(), 'reading.json')
 
 export type Config = AppConfig
 
+function readStoreJson(file: string): unknown {
+  const text = fs.readFileSync(file, 'utf-8')
+  // 只跳过文件开头的 UTF-8 BOM，不改变笔记正文里的 U+FEFF。
+  return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+}
 
 /**
  * Mendeley Desktop's own download folder, derived rather than hard-coded so
@@ -86,7 +91,7 @@ const DEFAULT_FONT_SIZE = 15
 export function loadConfig(): Config {
   const fallback = { pdfDir: DEFAULT_PDF_DIR, fontSize: DEFAULT_FONT_SIZE }
   try {
-    const raw = JSON.parse(fs.readFileSync(cfgFile(), 'utf-8')) as Record<string, unknown>
+    const raw = readStoreJson(cfgFile()) as Record<string, unknown>
     // A hand-edited or half-written config used to overwrite the defaults
     // with `pdfDir: 123` and make path.join throw deep inside a handler.
     if (raw.pdfDir !== undefined && typeof raw.pdfDir !== 'string') delete raw.pdfDir
@@ -175,8 +180,7 @@ export function loadLibrarySnapshot(): Library | null {
   }
   if (libCache?.stamp === stamp) return libCache.lib
   try {
-    const raw = fs.readFileSync(libFile(), 'utf-8')
-    const lib = JSON.parse(raw) as Library
+    const lib = readStoreJson(libFile()) as Library
     // `folders: null` used to pass this check and then throw in every
     // handler that calls lib.folders.map/filter; the bad value was even
     // written straight back, so it kept itself alive.
@@ -188,6 +192,21 @@ export function loadLibrarySnapshot(): Library | null {
     libCache = null
     return null
   }
+}
+
+/** Missing is a valid first run. An existing but unreadable snapshot is not
+ * an empty library we can replace. Keep the tolerant low-level reader for
+ * optional lookups, but distinguish those states at the UI and write boundary. */
+export function readLibraryForUpdate(): Library | null {
+  const snapshot = loadLibrarySnapshot()
+  if (snapshot) return snapshot
+  try {
+    fs.lstatSync(libFile())
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+  throw new Error('本地文献库无法读取。请检查 library.json 是否完整或从备份恢复，再重新读取。原文件未被替换。')
 }
 
 /** The deep copy a write handler is allowed to edit. Read-only callers should
@@ -214,7 +233,8 @@ export function loadLibrary(): Library | null {
  * edit a caller never saves cannot linger in the cache.
  */
 export function ensureLibrary(): Library {
-  return loadLibrary() ?? { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
+  const snapshot = readLibraryForUpdate()
+  return snapshot ? libraryCopy(snapshot) : { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
 }
 
 function writeLibrary(docs: Doc[], folders: Folder[], syncedAt: string) {
@@ -238,18 +258,18 @@ function writeLibrary(docs: Doc[], folders: Folder[], syncedAt: string) {
 export function saveLibrary(docs: Doc[], folders: Folder[]) {
   // Only the watermark is needed here. loadLibrary() would deep-copy the
   // whole cached library to read one string, on every star, tag and edit.
-  const prev = loadLibrarySnapshot()
+  const prev = readLibraryForUpdate()
   writeLibrary(docs, folders, prev?.syncedAt ?? new Date(0).toISOString())
 }
 
 /** Only a completed pull is allowed to advance the incremental watermark. */
-export function saveLibraryFromSync(docs: Doc[], folders: Folder[]) {
-  writeLibrary(docs, folders, new Date().toISOString())
+export function saveLibraryFromSync(docs: Doc[], folders: Folder[], pullStartedAt: string) {
+  writeLibrary(docs, folders, pullStartedAt)
 }
 
 export function loadAnnotations(): Annotation[] {
   try {
-    const raw = JSON.parse(fs.readFileSync(annFile(), 'utf-8')) as unknown
+    const raw = readStoreJson(annFile())
     if (!Array.isArray(raw)) return []
     return raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
   } catch {
@@ -261,7 +281,7 @@ export function loadAnnotations(): Annotation[] {
  *  "No service found" — so these can only ever live here, and the UI says so. */
 export function loadNotes(): Record<string, string> {
   try {
-    const raw = JSON.parse(fs.readFileSync(notesFile(), 'utf-8')) as unknown
+    const raw = readStoreJson(notesFile())
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
     const out: Record<string, string> = {}
     for (const [k, v] of Object.entries(raw)) {
@@ -288,7 +308,7 @@ export function saveNotes(notes: Record<string, string>) {
  */
 export function loadReading(): Record<string, number> {
   try {
-    const raw = JSON.parse(fs.readFileSync(readFile(), 'utf-8')) as Record<string, unknown>
+    const raw = readStoreJson(readFile()) as Record<string, unknown>
     const out: Record<string, number> = {}
     for (const [k, v] of Object.entries(raw)) {
       const n = Number(v)

@@ -1,7 +1,7 @@
 import { registerDocsIpc } from './docs'
-import { registerFilesIpc } from './files'
+import { registerFilesIpc, registerFullTextIpc } from './files'
 import { registerLibraryIpc } from './library'
-import { registerMarksIpc } from './marks'
+import { registerLocalMarksIpc, registerMarksIpc } from './marks'
 import { registerRefsIpc } from './refs'
 import { registerSystemIpc } from './system'
 import { installIpcTiming } from './timing'
@@ -20,18 +20,22 @@ import { installIpcTiming } from './timing'
  * anything can answer `ft:status`, so `registerIpc` is called after that and
  * not before.
  */
-export function registerIpc() {
+export function registerIpc(demoMode: boolean) {
   // The renderer's longtask observer cannot see a block in this process.
   // Wrapping the channels before any domain registers gives the measurement
   // run a per-channel answer from the main side. An ordinary launch installs
   // nothing.
   if (process.argv.includes('--perf')) installIpcTiming()
-  registerLibraryIpc()
-  registerSystemIpc()
+  registerLibraryIpc(demoMode)
+  registerSystemIpc(demoMode)
+  registerRefsIpc()
+  if (demoMode) {
+    // 走真实本地处理器，不注册云端批注、附件下载或元数据查询。
+    registerFullTextIpc()
+    registerLocalMarksIpc()
+    return
+  }
   registerDocsIpc()
   registerMarksIpc()
-  registerRefsIpc()
   registerFilesIpc()
 }
-
-export { setDemoMode } from './library'

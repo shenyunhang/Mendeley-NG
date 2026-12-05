@@ -17,6 +17,51 @@
  * here, and this program was built so that they would be.
  */
 
+import type { Library } from '../../shared/types'
+import { makeTranslator } from './i18n'
+
+export type LocalLibraryRead =
+  | { phase: 'loading' | 'unavailable' | 'failed' }
+  | { phase: 'ready'; library: Library }
+
+/** null 只表示这次没读到快照，不能断定是首次启动，更不能据此写一个空库。 */
+export function createLocalLibraryReader(
+  load: () => Promise<Library | { error: string } | null>,
+  publish: (result: LocalLibraryRead) => void
+) {
+  let generation = 0
+  return {
+    async read() {
+      const mine = ++generation
+      publish({ phase: 'loading' })
+      let reply: Library | { error: string } | null
+      try {
+        reply = await load()
+      } catch {
+        if (mine === generation) publish({ phase: 'failed' })
+        return
+      }
+      if (mine !== generation) return
+      if (reply === null) publish({ phase: 'unavailable' })
+      else if ('error' in reply) publish({ phase: 'failed' })
+      else publish({ phase: 'ready', library: reply })
+    },
+    cancel() { generation++ }
+  }
+}
+
+/** 有文献就直接显示；没有可读快照时优先提供本地重试，不强制接入账号。 */
+export function libraryStartView(
+  phase: LocalLibraryRead['phase'], count: number, hasToken: boolean | null, showSetup: boolean | null
+) {
+  if (count > 0) return 'list'
+  if (phase === 'loading' || phase === 'failed') return phase
+  if (hasToken !== null && (showSetup ?? (hasToken && phase === 'ready'))) {
+    return hasToken ? 'sync' : 'token'
+  }
+  return phase === 'ready' ? 'empty' : 'unavailable'
+}
+
 export type SyncFailureKind = 'auth' | 'network' | 'other'
 
 /** Node reports an unreachable host as a bare `fetch failed`, with the real
@@ -37,7 +82,10 @@ const NETWORK = [
   'offline'
 ]
 
-const AUTH = ['no_token', '401', '403', 'refresh', 're-authorisation', 'unauthorised', 'unauthorized']
+const AUTH = /\b(?:no_token|401|403|invalid_grant|invalid_client|re-authorisation|unauthori[sz]ed)\b/i
+const zh = makeTranslator('zh')
+
+export interface ManualSyncError { reason: string; full: boolean }
 
 /**
  * The message to show when a sync did not happen.
@@ -48,31 +96,16 @@ const AUTH = ['no_token', '401', '403', 'refresh', 're-authorisation', 'unauthor
  */
 export function describeSyncFailure(
   msg: string,
-  docs: number
+  docs: number,
+  t = zh
 ): { kind: SyncFailureKind; text: string } {
   const low = String(msg ?? '').toLowerCase()
-  const here = docs > 0 ? `本地这 ${docs} 篇照常能用` : '本地那份照常能用'
-  const kind: SyncFailureKind = AUTH.some((k) => low.includes(k))
-    ? 'auth'
-    : NETWORK.some((k) => low.includes(k))
-      ? 'network'
-      : 'other'
-  if (kind === 'auth') {
-    return {
-      kind,
-      text:
-        `接入过期了：${msg}。重新授权一次就好（重新填 client_id / client_secret，` +
-        `或导入一个 token.json）。${here}，只是新的改动暂时同步不上去。`
-    }
-  }
-  if (kind === 'network') {
-    return {
-      kind,
-      text:
-        `连不上 Mendeley：${msg}。这是网络的事，不是库的事——${here}，` +
-        `读、搜、标注、导出都不经过网络，只有同步和下载 PDF 需要它。` +
-        `就算 Mendeley 的 API 从此不再可用，本地这份也仍然是完整的，随时可以「带走整个库」。`
-    }
-  }
-  return { kind, text: `同步失败：${msg}　${here}，只是这一次的同步没成。` }
+  const here = docs > 0
+    ? t('本地这 {n} 篇照常能用，浏览条目和阅读已下载的 PDF 不经过网络。', { n: docs })
+    : t('当前没有已加载的本地文献。')
+  const kind = AUTH.test(low) ? 'auth' : NETWORK.some((k) => low.includes(k)) ? 'network' : 'other'
+  const reason = kind === 'auth' ? t('账号未授权或授权已失效。请重新授权后再同步。')
+    : kind === 'network' ? t('连不上 Mendeley，请检查网络后重试。')
+    : t('同步失败：{reason}。', { reason: msg })
+  return { kind, text: `${reason} ${here}` }
 }

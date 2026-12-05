@@ -163,6 +163,22 @@ describe('ensureLibrary for first writes', () => {
     expect(after.syncedAt).toBe(new Date(0).toISOString())
   })
 
+  it.each(['{"docs":', '{"docs":[],"folders":null}'])('never replaces an unreadable existing library: %s', (damaged) => {
+    fs.writeFileSync(file, damaged)
+    expect(() => mod.readLibraryForUpdate()).toThrow('library.json')
+    expect(() => mod.ensureLibrary()).toThrow('library.json')
+    expect(() => mod.saveLibrary([], [])).toThrow('library.json')
+    expect(fs.readFileSync(file, 'utf8')).toBe(damaged)
+    writeLib(7)
+    expect(mod.readLibraryForUpdate()?.docs).toHaveLength(7)
+  })
+
+  it('persists the pull start as the cursor even after the clock has moved on', () => {
+    const cursor = '2026-01-01T02:03:04.000Z'
+    mod.saveLibraryFromSync(docs(2), [], cursor)
+    expect(mod.loadLibrarySnapshot()?.syncedAt).toBe(cursor)
+  })
+
   it('returns the real cache, still behind the stamp check, when a file exists', () => {
     const a = mod.ensureLibrary()
     expect(a.docs).toHaveLength(40)

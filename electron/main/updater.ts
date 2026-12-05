@@ -199,7 +199,14 @@ function installHandlers() {
   autoUpdater.on('error', (e: Error) => reportUpdateError(e))
 }
 
-export function initUpdater(emit: (s: UpdateState) => void) {
+export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
+  if (demoMode) {
+    // 包括渲染器延迟发出的静默检查；不初始化更新器或注册退出安装监听器。
+    ipcMain.handle('updater:check', () => ({ unsupported: true }))
+    ipcMain.handle('updater:download', () => ({ noUpdate: true }))
+    ipcMain.handle('updater:install', () => ({ ok: false }))
+    return
+  }
   // Every state carries the version that is running, so the panel can put the
   // two numbers next to each other without the renderer having to ask again.
   // "已是最新版本" on its own is unanswerable: newest compared to what?

@@ -47,7 +47,9 @@ export function mergeDocFields<T extends { id: string }>(
   ours: T | undefined,
   theirs: T
 ): T {
-  if (!base || !ours) return theirs
+  // A stamp-checked cache returns the same row when no local write occurred.
+  // No local field can win in that case: skip copying and walking the row.
+  if (!base || !ours || base === ours) return theirs
   const out = { ...theirs } as Record<string, unknown>
   for (const key of Object.keys(ours) as string[]) {
     const ov = ours[key as keyof T]

@@ -12,6 +12,7 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
+  "exclude": ["tests/**/*.browser.test.ts"],
   "include": [
     "electron/**/*.ts",
     "shared/**/*.ts",

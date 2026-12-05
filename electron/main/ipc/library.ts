@@ -1,33 +1,16 @@
 import { app, ipcMain } from 'electron'
 import { findToken } from '../mendeley'
 import { sync } from '../library'
-import { loadConfig, loadLibrarySnapshot, saveConfig } from '../store'
+import { loadConfig, readLibraryForUpdate, saveConfig } from '../store'
 import { setFullTextPages } from '../fulltext'
 import { applyWindowChrome, status } from '../window'
 import { safeConfigPatch } from '../../../shared/pathPolicy'
 import type { AppConfig } from '../../../shared/types'
 
-/**
- * True for `--demo`, the screenshot run against the invented library.
- *
- * Syncing is refused and the token check is answered yes.  A screenshot run
- * has no business reaching the network, and it has no business showing the
- * first-run guide either, because the guide is what an empty library looks
- * like and the point is to photograph a full one.
- *
- * It lives here rather than in the entry point because what it changes is how
- * the library answers, and both of the channels that ask are in this file.
- */
-let demoMode = false
-
-export function setDemoMode(v: boolean) {
-  demoMode = v
-}
-
-export function registerLibraryIpc() {
+export function registerLibraryIpc(demoMode: boolean) {
   ipcMain.handle('library:load', () => {
     try {
-      return loadLibrarySnapshot()
+      return readLibraryForUpdate()
     } catch (e) {
       return { error: String(e) }
     }
@@ -38,7 +21,7 @@ export function registerLibraryIpc() {
       // The demo must answer the same { docs, folders } shape as a real sync
       // (not Library | null) and close the progress phase, or the toolbar
       // sits at "syncing" for the whole screenshot run.
-      const lib = loadLibrarySnapshot()
+      const lib = readLibraryForUpdate()
       const docs = lib?.docs ?? []
       const folders = lib?.folders ?? []
       status({ phase: 'done', done: docs.length, total: docs.length, message: '演示模式' })
@@ -53,7 +36,8 @@ export function registerLibraryIpc() {
     }
   })
 
-  ipcMain.handle('library:hasToken', () => demoMode || !!findToken())
+  // 假装已登录会触发启动时的批注同步；有合成书库不等于有凭证。
+  ipcMain.handle('library:hasToken', () => !demoMode && !!findToken())
 
   ipcMain.handle('app:version', () => app.getVersion())
 

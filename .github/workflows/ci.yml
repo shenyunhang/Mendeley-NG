@@ -49,7 +49,14 @@ jobs:
       # Pure-Node unit tests, unlike the smoke suite, need no window and no
       # real library.  They are the only automated check of the pure rules
       # shared by the main process and the renderer.
-      - name: Run unit tests
+      - name: Enable offline browser interaction tests on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          chrome="$(command -v google-chrome)"
+          echo "CHROMIUM_BIN=$chrome" >> "$GITHUB_ENV"
+
+      - name: Run tests
         run: npm test
 
       - name: Build main, preload and renderer

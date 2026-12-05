@@ -28,6 +28,7 @@ describe('viewAfterReadingToggle', () => {
 
   it('any other view still leads into the reader', () => {
     const others: View[] = [
+      { kind: 'reauthorize', full: false },
       { kind: 'fulltext' },
       { kind: 'add' },
       { kind: 'dupes', groups: [] },

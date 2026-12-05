@@ -39,8 +39,8 @@ export const electronBin = () => {
 }
 
 /** A copy of the environment without the two variables that break Electron.
- *  Callers add their own run-mode variables after this, so `--smoke` can keep
- *  its `??=` behaviour while `--demo` can override unconditionally. */
+ *  The regular launcher adds any smoke-only overrides after this; the demo
+ *  launcher builds a separate allowlisted environment for its isolated run. */
 export function cleanEnv() {
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE

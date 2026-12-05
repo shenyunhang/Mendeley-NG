@@ -2,7 +2,7 @@ import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
 import { reconcileSyncWrite } from '../../../shared/libraryReconcile'
-import { describeSyncFailure } from '../offline'
+import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
 
 /**
  * The library, and the two ways it arrives.
@@ -19,7 +19,7 @@ import { describeSyncFailure } from '../offline'
  * added, a PDF matched, all change the cached library directly so the list
  * does not have to wait for the cloud to be asked again.
  */
-export function useLibrary(syncOnStart: boolean, onError: (message: string | null) => void) {
+export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncError | null) => void) {
   const [lib, setLib] = useState<Library | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [status, setStatus] = useState<SyncStatus | null>(null)
@@ -37,6 +37,18 @@ export function useLibrary(syncOnStart: boolean, onError: (message: string | nul
    *  used to go false as soon as the first one finished, leaving the button
    *  showing "idle" while the second was still writing. */
   const busyCount = useRef(0)
+  const [cachePhase, setCachePhase] = useState<LocalLibraryRead['phase']>('loading')
+  const [localReader] = useState(() => createLocalLibraryReader(
+    () => window.api.loadLibrary(),
+    (result) => {
+      if (libRef.current !== null) return
+      setCachePhase(result.phase)
+      if (result.phase === 'ready') {
+        setLib(result.library)
+        setFolders(result.library.folders)
+      }
+    }
+  ))
 
   const applyPull = useCallback(
     (r: { docs: Doc[]; folders: Folder[] }, started: Doc[]) => {
@@ -45,6 +57,8 @@ export function useLibrary(syncOnStart: boolean, onError: (message: string | nul
       // downloaded PDF — is only in React state, so replacing the state with
       // r.docs threw it away. The same three-way rule the main process uses
       // protects those local edits here too; it has no trash ids to check.
+      // 同步结果优先，即使磁盘读取在同一次 React 提交之前才返回。
+      localReader.cancel()
       setLib((l) => ({
         docs: reconcileSyncWrite({
           started,
@@ -57,28 +71,19 @@ export function useLibrary(syncOnStart: boolean, onError: (message: string | nul
       }))
       setFolders(r.folders)
     },
-    []
+    [localReader]
   )
 
   useEffect(() => {
-    window.api.loadLibrary().then((r) => {
-      if (r && !('error' in r) && r.docs) {
-        // The start-up sync runs in parallel with this disk read. If its
-        // answer landed first, the cache is the older of the two and must
-        // not replace it; libRef is set synchronously by applyPull.
-        if (libRef.current === null) {
-          setLib(r)
-          setFolders(r.folders ?? [])
-        }
-      }
-    }).catch((_e: unknown) => {
-      // A cache that cannot be read is an empty library, and the first-run
-      // guide already explains that.  The alternative was an unhandled
-      // rejection on every start with a damaged library.json.
-    })
+    void localReader.read()
+    return localReader.cancel
+  }, [localReader])
+
+  useEffect(() => {
     window.api.appVersion().then(setVersion).catch((e) => ignoreFailure(FAILURE.appVersionCosmetic, e))
-    window.api.hasToken().then(setHasToken).catch(() => setHasToken(false))
-    return window.api.onSyncStatus(setStatus)
+    window.api.hasToken().catch(() => false).then((found) => setHasToken((known) => known ?? found))
+    // 手动失败有可操作的提示，启动失败保持安静，不在状态栏另留一条原始错误。
+    return window.api.onSyncStatus((s) => setStatus(s.phase === 'error' ? null : s))
   }, [])
 
   /** `full` re-pulls the whole library.  Incremental is the default because a
@@ -91,16 +96,10 @@ export function useLibrary(syncOnStart: boolean, onError: (message: string | nul
       setBusy(true)
       onError(null)
       try {
-        const r = await window.api.sync(full)
-        if (r && 'error' in r) {
-          // Read the failure before reporting it.  "同步失败，可能需要导入 token"
-          // was the same sentence for a dead network as for an expired
-          // credential, and it never mentioned the library still on screen —
-          // which is the thing a reader who has just lost the cloud wants to be
-          // told.  This program was built so that losing it does not lose the
-          // papers, and the message now says so.
-          onError(describeSyncFailure(r.error, libRef.current?.docs.length ?? 0).text)
-        } else if (r) {
+        const r = await window.api.sync(full).catch((e: unknown) => ({ error: String(e) }))
+        if ('error' in r) {
+          onError({ reason: r.error, full })
+        } else {
           applyPull(r, started)
         }
         // handed back so a caller that wants to do something *after* a
@@ -160,7 +159,15 @@ export function useLibrary(syncOnStart: boolean, onError: (message: string | nul
   /** A token has just been imported.  The answer is asserted rather than
    *  asked again, because the guide is waiting on it and a round trip through
    *  the main process would leave the button doing nothing for a moment. */
-  const markToken = useCallback(() => setHasToken(true), [])
+  const markToken = useCallback(() => {
+    // 接入成功后调用方会立即手动同步，不再为同一次接入排一次启动同步。
+    startedSync.current = true
+    setHasToken(true)
+  }, [])
 
-  return { lib, setLib, folders, setFolders, status, busy, hasToken, version, sync, markToken }
+  const localPhase: LocalLibraryRead['phase'] = lib === null ? cachePhase : 'ready'
+  return {
+    lib, setLib, folders, setFolders, status, busy, hasToken, version, sync, markToken,
+    cachePhase: localPhase, retryLocalRead: localReader.read
+  }
 }

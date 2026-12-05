@@ -4759,17 +4759,18 @@ export async function runSmoke() {
     )
     expect(
       'the sync reconciles before writing and returns the reconciled list',
-      (libSrc.match(/reconcileSyncWrite\(/g) ?? []).length === 1 &&
+      libSrc.includes('const finalDocs = reconcileSyncWrite(') &&
+        libSrc.includes('const finalFolders = reconcileSyncWrite(') &&
         fromSyncCalls(libSrc) === 1 &&
-        !libSrc.includes('saveLibrary(docs, folders)') &&
-        libSrc.includes('return { docs: finalDocs, folders }'),
+        libSrc.includes('saveLibraryFromSync(finalDocs, finalFolders, pullStartedAt)') &&
+        libSrc.includes('return { docs: finalDocs, folders: finalFolders }'),
       { reconcile: (libSrc.match(/reconcileSyncWrite\(/g) ?? []).length }
     )
     expect(
       'local writes keep the watermark and only a real sync advances it',
       /prev\?\.syncedAt \?\? new Date\(0\)\.toISOString\(\)/.test(storeSrc) &&
         (storeSrc.match(/export function saveLibraryFromSync/g) ?? []).length === 1 &&
-        storeSrc.includes('writeLibrary(docs, folders, new Date().toISOString())'),
+        storeSrc.includes('writeLibrary(docs, folders, pullStartedAt)'),
       { bytes: storeSrc.length }
     )
   }
@@ -8600,8 +8601,8 @@ export async function runSmoke() {
     noPdfPane
   )
 
-  // Full-text search, over the throwaway index the launcher keeps in
-  // .ft-smoke/ so that neither the real index nor four minutes of PDF reading
+  // Full-text search, over a fresh per-run temporary directory allocated by
+  // the launcher so that neither the real index nor four minutes of PDF reading
   // are involved.  It runs last because it takes over the middle pane.
   //
   // The index on disk starts out written by an older version of the app, on

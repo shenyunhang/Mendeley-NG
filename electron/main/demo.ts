@@ -31,6 +31,12 @@ export async function runDemo() {
     }
   })
   setWin(w)
+  // 本地页面、PDF 协议和 worker 照常工作；外部请求在发出前取消。
+  w.webContents.session.webRequest.onBeforeRequest(
+    { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'ftp://*/*'] },
+    (_request, reply) => reply({ cancel: true })
+  )
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   await w.loadFile(path.join(__dirname, '../renderer/index.html'))
 
   const run = (body: string) => w.webContents.executeJavaScript(`(() => {

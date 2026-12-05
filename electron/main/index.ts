@@ -8,6 +8,8 @@
  * nothing here is more than a few lines long and none of it is about the
  * details of syncing, indexing or the forty-odd channels the renderer calls.
  */
+// 须先于 store 和 fulltext：两者在模块初始化时就会解析磁盘路径。
+import { demoMode } from './demoProfile'
 import { app, BrowserWindow, ipcMain, nativeTheme, net, protocol, systemPreferences } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { initUpdater, type UpdateState } from './updater'
@@ -15,7 +17,7 @@ import { bringUp, wantsSingleInstance } from './instance'
 import { createWindow, getWin, setSystemAppearance } from './window'
 import { installAppMenu } from './menu'
 import { initFt } from './ftops'
-import { registerIpc, setDemoMode } from './ipc'
+import { registerIpc } from './ipc'
 import { runDemo } from './demo'
 import { runPerf } from './perf'
 import { loadConfig, loadLibrarySnapshot } from './store'
@@ -107,8 +109,7 @@ app.whenReady().then(async () => {
     return net.fetch(pathToFileURL(p).href)
   })
 
-  if (process.argv.includes('--demo')) {
-    setDemoMode(true)
+  if (demoMode) {
     runDemo().catch((e) => {
       console.log('[demo] crashed', String(e))
       app.exit(1)
@@ -168,11 +169,11 @@ app.on('window-all-closed', () => {
 // The full-text index has to be live before anything can answer a question
 // about it, and every channel is registered after that rather than before.
 initFt()
-registerIpc()
+registerIpc(demoMode)
 
 // updater events are pushed to the renderer, which draws the status line and,
 // once an installer is staged, the foreground restart question
-initUpdater((s: UpdateState) => getWin()?.webContents.send('updater:state', s))
+initUpdater((s: UpdateState) => getWin()?.webContents.send('updater:state', s), demoMode)
 
 // The OS appearance is a main-process fact.  Hand it over on request and
 // whenever the OS flips light/dark; the renderer mirrors it into the palette

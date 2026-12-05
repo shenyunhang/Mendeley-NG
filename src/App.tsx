@@ -108,6 +108,7 @@ import { useConfig } from './lib/hooks/useConfig'
 import { useFullText } from './lib/hooks/useFullText'
 import { useUndo } from './lib/hooks/useUndo'
 import { useLibrary } from './lib/hooks/useLibrary'
+import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
 import { useSelection } from './lib/hooks/useSelection'
 import { usePaneWidths } from './lib/hooks/usePaneWidths'
 import { usePersistAfterMount } from './lib/hooks/usePersistAfterMount'
@@ -155,7 +156,7 @@ export default function App() {
    *  closing the one already on screen. */
   const [openPapers, setOpenPapers] = useState<OpenPaper[]>([])
   const jumpNonce = useRef(0)
-  const [err, setErr] = useState<string | null>(null)
+  const [err, setErr] = useState<string | ManualSyncError | null>(null)
   const [upd, setUpd] = useState<UpdateState | null>(null)
   /** Only "已是最新版本" retires on its own; see lib/updateText.ts. */
   const updateIdleTimer = useRef<number | null>(null)
@@ -228,8 +229,10 @@ export default function App() {
     hasToken,
     version,
     sync: doSync,
-    markToken
-  } = useLibrary(syncOnStart, setErr)
+    markToken,
+    cachePhase,
+    retryLocalRead
+  } = useLibrary(configHydrated && syncOnStart, setErr)
   const [filters, setFilters] = useState<ListFilter[]>([])
   const toggleFilter = (k: ListFilter) =>
     setFilters((f) => (f.includes(k) ? f.filter((x) => x !== k) : [...f, k]))
@@ -277,12 +280,8 @@ export default function App() {
       new Promise<boolean>((resolve) => setConfirm({ ...req, resolve })),
     []
   )
-  /**
-   * Whether a token has been found yet, or `null` while that is still being
-   * asked.  Null is not the same as false: answering "no token" before the
-   * question has come back would flash the guide at everyone on startup.
-   */
-  const [setupDone, setSetupDone] = useState(false)
+  // 未操作时优先展示本地库；已接入账号的空库仍保留原来的同步引导。
+  const [showSetup, setShowSetup] = useState<boolean | null>(null)
   const {
     ftQuery,
     setFtQuery,
@@ -591,8 +590,9 @@ export default function App() {
         // key is pressed from and the only place it can mean "leave". It
         // comes after the cards so a press over an open card closes the card
         // instead of leaving the reader still underneath it.
-        if (view.kind === 'reader') {
+        if (view.kind === 'reader' || view.kind === 'reauthorize') {
           e.preventDefault()
+          if (view.kind === 'reauthorize') setShowSetup(false)
           setView(LIBRARY)
           return
         }
@@ -769,26 +769,11 @@ export default function App() {
     return m
   }, [foldedHay])
 
-  /**
-   * What has to happen before there is anything to look at, or null when
-   * there is.  Only one thing is ever named, because being told about three
-   * missing pieces at once is not an instruction.
-   *
-   * It is null while the token question is still in flight: answering before
-   * that would flash the guide at everyone whose token is in fact sitting
-   * right where the app looks for it.
-   *
-   * A library on disk settles the matter on its own — somebody with 5000
-   * cached papers and an expired token is not a first run, and blocking them
-   * behind a guide to get one would be worse than whatever the token was
-   * for.  The token is only asked for when there is nothing else to show.
-   */
-  const setup = useMemo(() => {
-    if (setupDone || hasToken === null || lib === null) return null
-    if (docs.length) return null
-    if (!hasToken) return 'token' as const
-    return 'sync' as const
-  }, [setupDone, hasToken, lib, docs.length])
+  const startView = libraryStartView(cachePhase, docs.length, hasToken, showSetup)
+  const setup = view.kind === 'reauthorize' ? 'token'
+    : view.kind === 'library' && (startView === 'token' || startView === 'sync') ? startView : null
+  const syncFailure = err && typeof err !== 'string'
+    ? describeSyncFailure(err.reason, docs.length, translator) : null
 
   const tree = useMemo(() => buildTree(folders), [folders])
 
@@ -1481,10 +1466,32 @@ export default function App() {
    */
   const emptyState = useMemo(() => {
     if (!docs.length) {
+      if (startView === 'loading') {
+        return <div className="empty" role="status">{translator('正在读取本地文献库…')}</div>
+      }
+      const canRetry = startView === 'failed' || startView === 'unavailable'
       return (
         <div className="empty">
-          <p>库里还没有文献。</p>
-          <p className="sub">同步云端会把你 Mendeley 上那份拉下来，也可以直接把 PDF 拖进来。</p>
+          {canRetry ? (
+            <>
+              <p role="status">{startView === 'failed'
+                ? translator('本地文献库读取失败。') : translator('未读到本地文献库。')}</p>
+              <p className="sub">{startView === 'failed'
+                ? translator('请检查 library.json 的读取权限或从备份恢复后重试。重新读取不会覆盖文件。')
+                : translator('如果这台设备上已有文献，可以重新读取。这个操作不需要账号，也不会同步云端。')}</p>
+              <button onClick={retryLocalRead}>{translator('重新读取本地库')}</button>
+            </>
+          ) : (
+            <>
+              <p>{translator('本地库还没有文献。')}</p>
+              <p className="sub">{translator('已缓存的文献可以离线阅读。导入新文献或同步云端需要接入 Mendeley 账号。')}</p>
+            </>
+          )}
+          {startView !== 'failed' && hasToken !== null && (
+            <button onClick={() => setShowSetup(true)}>
+              {hasToken ? translator('查看同步选项') : translator('接入 Mendeley 账号…')}
+            </button>
+          )}
         </div>
       )
     }
@@ -1517,7 +1524,8 @@ export default function App() {
         ) : null}
       </div>
     )
-  }, [docs.length, query, folderId, folders, filters, view.kind, ftStat, clearFilters, scope])
+  }, [docs.length, startView, retryLocalRead, hasToken, translator, query, folderId, folders, filters,
+    view.kind, ftStat, clearFilters, scope])
 
   const { message: batchMsg, flash: flashBatch, show: showBatch } = useFlashMessage()
 
@@ -1853,6 +1861,13 @@ export default function App() {
     const docs = fresh && !('error' in fresh) ? fresh.docs : []
     const need = needsPdf(docs)
     if (need.length) await batchDownload(need)
+  }
+
+  const syncAfterAuthorization = () => {
+    markToken()
+    if (view.kind !== 'reauthorize') return doSync()
+    setView((current) => current === view ? LIBRARY : current)
+    return syncAndFetchPdfs(view.full)
   }
 
   /** Starred / read / tags.  These are per-user flags rather than metadata,
@@ -2373,7 +2388,17 @@ export default function App() {
 
       {err && (
         <div className="err">
-          <span className="err-text">{err}</span>
+          <span className="err-text" role="alert">{typeof err === 'string' ? err : syncFailure?.text}</span>
+          {typeof err !== 'string' && (syncFailure?.kind === 'auth' ? (
+            <button onClick={() => {
+              setView({ kind: 'reauthorize', full: err.full })
+              setErr(null)
+            }}>{translator('重新授权')}</button>
+          ) : (
+            <button disabled={busy} onClick={() => void syncAndFetchPdfs(err.full)}>
+              {translator('重试同步')}
+            </button>
+          ))}
           {/*
             The one banner that stays.  The others clear themselves after a
             couple of seconds, which is right for "copied" and wrong for a
@@ -2664,21 +2689,22 @@ export default function App() {
               // closed it knows they closed it; putting it in red under the
               // fields would read as a failure of something they did right
               if (r?.ok) {
-                markToken()
-                await doSync()
+                await syncAfterAuthorization()
                 return null
               }
               return r?.error && r.error !== '取消了授权' ? r.error : null
             }}
             onImportToken={async () => {
-              const r = await window.api.importToken()
+              const r = await window.api.importToken().catch((e: unknown) => ({ ok: false, error: String(e) }))
               if (r?.ok) {
-                markToken()
-                await doSync()
+                await syncAfterAuthorization()
               } else if (r) setErr('导入 token 失败：' + (r.error ?? '未选择文件'))
             }}
             onSync={() => void syncAndFetchPdfs(false)}
-            onDismiss={() => setSetupDone(true)}
+            onDismiss={() => {
+              setShowSetup(false)
+              if (view.kind === 'reauthorize') setView(LIBRARY)
+            }}
           />
         ) : view.kind === 'trash' ? (
           <TrashView

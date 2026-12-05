@@ -85,7 +85,7 @@ import {
   isCiteStyle,
   formatCitation
 } from '../src/lib/cite'
-import { describeSyncFailure } from '../src/lib/offline'
+import { createLocalLibraryReader, describeSyncFailure, libraryStartView, type LocalLibraryRead } from '../src/lib/offline'
 import {
   FIND_QUERY_DEBOUNCE_MS,
   FULL_TEXT_QUERY_DEBOUNCE_MS,
@@ -1877,6 +1877,76 @@ describe('cite: formatted citations for pasting', () => {
   })
 })
 
+describe('首屏本地文献库读取', () => {
+  const library = { docs: [doc()], folders: [folder()], syncedAt: '2026-01-01' }
+
+  it('不等账号检查就显示已有文献，本地读取没有成功时不跳授权', () => {
+    for (const token of [null, false, true]) {
+      expect(libraryStartView('ready', 1, token, true)).toBe('list')
+      expect(libraryStartView('failed', 0, token, true)).toBe('failed')
+      expect(libraryStartView('loading', 0, token, true)).toBe('loading')
+      expect(libraryStartView('unavailable', 0, token, null)).toBe('unavailable')
+    }
+  })
+
+  it('无账号空库可以主动接入或返回；已接入的空库保留同步入口', () => {
+    expect(libraryStartView('ready', 0, false, null)).toBe('empty')
+    expect(libraryStartView('unavailable', 0, false, true)).toBe('token')
+    expect(libraryStartView('unavailable', 0, false, false)).toBe('unavailable')
+    expect(libraryStartView('ready', 0, true, null)).toBe('sync')
+    expect(libraryStartView('ready', 0, true, false)).toBe('empty')
+  })
+
+  it.each(['返回错误', '拒绝请求'])('%s 后可以只重读本地快照，恢复文献和文件夹', async (mode) => {
+    const read = vi.fn<() => Promise<typeof library | { error: string }>>().mockResolvedValue(library)
+    if (mode === '返回错误') read.mockResolvedValueOnce({ error: '私有路径' })
+    else read.mockRejectedValueOnce(new Error('私有路径'))
+    const states: LocalLibraryRead[] = []
+    const reader = createLocalLibraryReader(read, (s) => states.push(s))
+    await reader.read()
+    await reader.read()
+    expect(states).toEqual([
+      { phase: 'loading' }, { phase: 'failed' },
+      { phase: 'loading' }, { phase: 'ready', library }
+    ])
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('没有返回快照，不等于读到一份真正的空库', async () => {
+    const empty = { ...library, docs: [], folders: [] }
+    const read = vi.fn<() => Promise<typeof library | null>>().mockResolvedValue(empty).mockResolvedValueOnce(null)
+    const publish = vi.fn()
+    const reader = createLocalLibraryReader(read, publish)
+    await reader.read()
+    expect(publish).toHaveBeenLastCalledWith({ phase: 'unavailable' })
+    await reader.read()
+    expect(publish).toHaveBeenLastCalledWith({ phase: 'ready', library: empty })
+  })
+
+  it('重试后的结果不会被先前迟到的错误覆盖', async () => {
+    const slow = deferred<typeof library>()
+    const read = vi.fn(async () => library).mockReturnValueOnce(slow.promise)
+    const publish = vi.fn()
+    const reader = createLocalLibraryReader(read, publish)
+    const first = reader.read()
+    await reader.read()
+    slow.reject(new Error('旧请求'))
+    await first
+    expect(publish.mock.calls.map(([s]) => s.phase)).toEqual(['loading', 'loading', 'ready'])
+  })
+
+  it('同步已成功或页面已卸载时，不再应用旧的本地快照', async () => {
+    const slow = deferred<typeof library>()
+    const publish = vi.fn()
+    const reader = createLocalLibraryReader(() => slow.promise, publish)
+    const pending = reader.read()
+    reader.cancel()
+    slow.resolve(library)
+    await pending
+    expect(publish.mock.calls).toEqual([[{ phase: 'loading' }]])
+  })
+})
+
 describe('describeSyncFailure: classify the failure and reassure about the local library', () => {
   it('an auth failure asks the reader to re-authorise and counts the local docs', () => {
     const r = describeSyncFailure('401 no_token', 5)
@@ -1885,11 +1955,23 @@ describe('describeSyncFailure: classify the failure and reassure about the local
     expect(r.text).toContain('本地这 5 篇照常能用')
   })
 
-  it('a network failure is reported as the network, not the library', () => {
-    const r = describeSyncFailure('getaddrinfo ENOTFOUND', 0)
-    expect(r.kind).toBe('network')
-    expect(r.text).toContain('连不上 Mendeley')
-    expect(r.text).toContain('本地那份照常能用')
+  it.each(['getaddrinfo ENOTFOUND', '401 unauthorized', 'unexpected failure'])(
+    '未加载到文献时，同步错误 %s 不声称本地已有可用副本', (error) => {
+      const { text } = describeSyncFailure(error, 0)
+      expect(text).toContain('当前没有已加载的本地文献')
+      expect(text).not.toContain('照常能用')
+    }
+  )
+
+  it('刷新凭据时服务暂不可用，不应要求用户重新授权', () => {
+    const r = describeSyncFailure('token refresh failed: 503 Service Unavailable', 3)
+    expect(r.kind).not.toBe('auth')
+    expect(r.text).not.toContain('重新授权')
+    expect(r.text).toContain('本地这 3 篇照常能用')
+  })
+
+  it('刷新凭据被明确拒绝时才提示重新授权', () => {
+    expect(describeSyncFailure('token refresh failed: 400 invalid_grant', 3).kind).toBe('auth')
   })
 
   it('an unclassified failure is reported plainly', () => {

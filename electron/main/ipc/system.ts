@@ -31,7 +31,7 @@ function libraryPdfGuard(): (p: string) => boolean {
     typeof p === 'string' && canServePdf({ candidate: p, roots, knownFiles })
 }
 
-export function registerSystemIpc() {
+export function registerSystemIpc(demoMode = false) {
   // The page draws the min/max/close buttons, so it needs a narrow way to
   // drive the native window.  These channels return a boolean rather than
   // handing a BrowserWindow (or any of its methods) across the boundary.
@@ -55,6 +55,7 @@ export function registerSystemIpc() {
     return true
   })
   ipcMain.handle('window:maximized', () => getWin()?.isMaximized() ?? false)
+  if (demoMode) return // 不向验收窗口开放剪贴板、文件对话框、授权或外部程序。
 
   // The renderer is a file:// page, where navigator.clipboard is a permission
   // policy away from silently doing nothing.  Going through Electron's own
