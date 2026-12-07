@@ -111,8 +111,21 @@
   font-size: var(--fs-md);
 }
 
-.ol-row {
-  padding: 2px 8px;
+/* Outline headings and annotation rows are buttons now, so they answer
+   Enter and Space and can hold focus. Strip the raised button chrome back
+   to a flat list row, and keep the 26px hit area every other small press
+   in the panes uses. */
+button.ol-row {
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  font-size: var(--fs-sm);
+  text-align: left;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -120,8 +133,11 @@
   color: var(--fg);
 }
 
-.ol-row:hover {
+.ol-row:hover,
+button.ol-row:hover:not(:disabled) {
   background: var(--bg-3);
+  border: 0;
+  box-shadow: none;
 }
 
 /* Both one-row bars scroll sideways.  Pin the other axis so a larger UI font
@@ -137,6 +153,9 @@
 .ol-row:focus-visible {
   background: var(--bg-3);
 }
-.ol-row:active {
+.ol-row:active,
+button.ol-row:active:not(:disabled) {
   background: var(--btn-hover);
+  border: 0;
+  box-shadow: none;
 }

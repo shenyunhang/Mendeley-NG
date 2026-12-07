@@ -1072,6 +1072,32 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   的 3 个 worker 拉取下一个下标、写进预分配的输出槽，顺序与入参一致，在飞请求
   不超过 3 个，一个失败整批 reject；并发数与 `annotations:syncAtStart` 对齐。
   `tests/parallel-in-order.test.ts` 用倒序 resolve 锁住顺序、峰值与失败传播。
+- **第六个窗口是导入预览**：`ImportView` 也走 `resultPaging`，另外把 `skip` /
+  `picked` 的 `includes` 换成 `Set`，确认导入用 `parallelInOrder` 的
+  `IMPORT_LANES = 3` 个小 worker 并在每屏一次地报进度。大 BibTeX 原先是
+  每行三次线性成员判断 + 一次画完 + 一条 `await` 一次的创建链。
+- **查重按长度上界剪枝，按库身份缓存**：`dupes.ts` 的 `canReachTitleRatio` 用
+  `2·min/(min+max)` 这个 LCS 比值的严格上界先挡掉不可能到 0.9 的标题对，
+  答案逐值不变；`lib/duplicateScan.ts` 只在真正点「查重」时算一次并按 `docs`
+  数组身份复用，别改成 `Toolbar` 渲染期的 `useMemo`（没打开菜单也要白算）。
+- **`PdfViewer` 用 `memo` 包住，但前提是 App 侧的回调稳定**：`readerLocalPdf`、
+  `readerOpenDoc`、`openPaper`、`activatePaper` 都是 `useCallback`，依赖是库与
+  文件夹而不是按键状态。少一个稳定回调，`memo` 就退化成一次全量重建。
+  连续滚动另把标注与查找命中按页建成两个 `Map`，避免每页各扫一遍全量数组。
+- **一次 pull 的三个独立分页 GET 并发**：`library.ts` 里 folders / trash /
+  documents 一起发，status 相位仍按原顺序推；`Mendeley.refresh()` 已有
+  `refreshPromise` 去重，并发 401 不会重复刷新。`fileDocumentIds()` 依赖
+  `changed.length` 的短路优化，不要并进这一批。导出的两次本地读同样并发。
+- **会回答 `{ok:false}` 的动作统一过 `runAcknowledgedAction`**：行菜单的复制 /
+  显示 / 外部打开、引文复制、更新安装与稍后安装、阅读器里的外链、更新卡片的
+  重启与更新日志都走这一道门，原文只进 console。`TitleBar` 的窗口控制没有
+  可给读者的补救动作，用 `windowCommand` 把 rejection 收进 console。演示模式
+  不注册 `clipboard:write`，裸 `void copyText` 在那里必然是 unhandled rejection。
+- **模态框的 veil 打开后 300ms 才接受关闭**：`hooks/useVeilArm.ts` 挡住「打开它的
+  那一次手势的下一按落在新挂载的 veil 上」，三个对话框共用； veil 只对自己
+  `e.target === e.currentTarget` 的按压生效，内部控件不受影响。
+- **确认框的整句 key 规则也适用于 hook**：`usePdfAnnotations` 的删除问题改成
+  字典 key + `vars`，笔记正文不再插进句子；`ConfirmRequest.vars` 的接线没变。
 
 ### 8.10 通用
 

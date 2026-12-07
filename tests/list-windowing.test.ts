@@ -29,6 +29,7 @@ const read = (p: string): string =>
 const notes = () => read('src/components/NotesView.tsx')
 const trash = () => read('src/components/TrashView.tsx')
 const dupes = () => read('src/components/DupesView.tsx')
+const imp = () => read('src/components/ImportView.tsx')
 
 describe('pagingKey names the whole answer, not one control', () => {
   it('separates parts with a character that cannot be typed in a filter', () => {
@@ -45,11 +46,12 @@ describe('pagingKey names the whole answer, not one control', () => {
   })
 })
 
-describe('the annotation, trash and duplicate panes draw a window', () => {
+describe('the annotation, trash, duplicate and import panes draw a window', () => {
   for (const [name, src] of [
     ['annotations', notes],
     ['trash', trash],
-    ['duplicates', dupes]
+    ['duplicates', dupes],
+    ['import', imp]
   ] as const) {
     it(`${name} slices the drawn list and offers a real next press`, () => {
       const text = src()

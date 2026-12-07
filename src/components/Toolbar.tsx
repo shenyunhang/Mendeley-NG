@@ -14,7 +14,7 @@ import TitleBar, { TitleBarControls } from './TitleBar'
 import MenuButton, { type MenuItem } from './MenuButton'
 import SortMenu from './SortMenu'
 import { CITE_STYLES, isCiteStyle, type CiteStyle } from '../lib/cite'
-import { findDuplicates } from '../lib/dupes'
+import { duplicateGroupsFor } from '../lib/duplicateScan'
 import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
@@ -170,7 +170,9 @@ export default function Toolbar(p: Props) {
       label: t('查重'),
       disabled: !p.docs.length,
       title: t('按 DOI / arXiv id / 标题找重复条目'),
-      run: () => p.onView({ kind: 'dupes', groups: findDuplicates(p.docs) })
+      // The scan is asked for on the press, not while building this menu,
+      // and answered from the last version of the library on a second press.
+      run: () => p.onView({ kind: 'dupes', groups: duplicateGroupsFor(p.docs) })
     },
     {
       label: t('全部标注'),

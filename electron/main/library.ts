@@ -82,22 +82,34 @@ async function pull(full: boolean) {
       ? new Date(Date.parse(prev.syncedAt) - SYNC_OVERLAP_MS).toISOString()
       : undefined
 
+  // Folders, trash and documents are three independent paged GETs. Awaiting
+  // them one after another paid the latency of the first two on every pull,
+  // including the quiet one at start-up; the pull is already serialized by
+  // the sync queue, so there is no ordering reason to keep them serial here.
+  // The status pushes stay in the old order; the document progress callback
+  // is the only one that runs while the three are in flight.
   status({ phase: 'folders', done: 0, total: 0, message: '拉取文件夹' })
-  const folders = await c.allFolders()
+  const foldersAnswer = c.allFolders()
 
   // `/deleted_documents` is a 404, so GET /trash is the only deletion
   // channel the API has. Ask on every pull, not just a full one: a document
   // an earlier race wrote back must disappear on the very next incremental
   // sync, not wait for somebody to press the full button.
   status({ phase: 'documents', done: 0, total: 0, message: '核对回收站' })
-  const trashedIds = new Set((await c.listTrash()).map((d) => d.id))
+  const trashAnswer = c.listTrash()
 
   const label = since ? '拉取改动' : '拉取文献'
   status({ phase: 'documents', done: 0, total: 0, message: label })
-  const changed = await c.allDocuments(
+  const documentsAnswer = c.allDocuments(
     (n) => status({ phase: 'documents', done: n, total: 0, message: label }),
     since
   )
+  const [folders, trash, changed] = await Promise.all([
+    foldersAnswer,
+    trashAnswer,
+    documentsAnswer
+  ])
+  const trashedIds = new Set(trash.map((d) => d.id))
 
   // Restore omitted memberships on incoming rows before making working copies.
   // A full pull takes the cloud's folder membership as authoritative.

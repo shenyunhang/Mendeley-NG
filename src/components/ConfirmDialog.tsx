@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
+import { useVeilArm } from '../lib/hooks/useVeilArm'
 
 interface Props {
   /** What is about to happen, named: "删除文件夹「综述」" */
@@ -49,6 +50,7 @@ export default function ConfirmDialog({
   const dialog = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   useDialogFocus(dialog, cancelRef)
+  const canDismiss = useVeilArm()
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -62,7 +64,12 @@ export default function ConfirmDialog({
   }, [onCancel])
 
   return (
-    <div className="modal-veil" onMouseDown={onCancel}>
+    <div
+      className="modal-veil"
+      onMouseDown={(e) => {
+        if (canDismiss() && e.target === e.currentTarget) onCancel()
+      }}
+    >
       <div className="modal confirm-modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby={body ? "confirm-dialog-body" : undefined} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="confirm-dialog-title">{t(title, vars)}</div>
         {body ? <div className="confirm-body" id="confirm-dialog-body">{t(body, vars)}</div> : null}

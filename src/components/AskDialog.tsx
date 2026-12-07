@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
+import { useVeilArm } from '../lib/hooks/useVeilArm'
 
 interface Props {
   title: string
@@ -28,6 +29,7 @@ export default function AskDialog({
   const ref = useRef<HTMLInputElement>(null)
   const t = useI18n()
   useDialogFocus(dialog, ref)
+  const canDismiss = useVeilArm()
 
   useEffect(() => {
     ref.current?.select()
@@ -48,7 +50,12 @@ export default function AskDialog({
   }, [onCancel])
 
   return (
-    <div className="modal-veil" onMouseDown={onCancel}>
+    <div
+      className="modal-veil"
+      onMouseDown={(e) => {
+        if (canDismiss() && e.target === e.currentTarget) onCancel()
+      }}
+    >
       <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="ask-dialog-title">{t(title)}</div>
         <input

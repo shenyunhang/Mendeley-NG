@@ -160,7 +160,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
         )}
         {progress && (
           <button
-            style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+            className="mini-btn"
             title={t('停下，已经查到的结果会留着')}
             onClick={() => { stopRef.current = true }}
           >
@@ -173,15 +173,14 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           </span>
         )}
         <button
-          className="primary"
-          style={{ padding: '2px 8px', fontSize: '0.733rem' }}
+          className="primary mini-btn"
           disabled={busy || !picked.length}
           onClick={add}
         >
           {busy ? t('添加中…') : t('添加选中项')}
         </button>
         <button
-          style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+          className="mini-btn"
           onClick={onClose}
         >
           {t('关闭')}

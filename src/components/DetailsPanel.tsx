@@ -322,7 +322,7 @@ export default memo(function DetailsPanel({
           <div className="cand-head">
             <span>{t('候选元数据 · 点一条写回云端')}</span>
             <span style={{ flex: 1 }} />
-            <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={() => setCands(null)}>
+            <button className="mini-btn" onClick={() => setCands(null)}>
               {t('收起')}
             </button>
           </div>
@@ -582,8 +582,7 @@ export default memo(function DetailsPanel({
               .map((f) => (
                 <button
                   key={f.id}
-                  className="primary"
-                  style={{ padding: '2px 8px', fontSize: 12 }}
+                  className="primary mini-btn"
                   onClick={() => onToggleFolder(f.id, true)}
                   title={t('点击移出')}
                 >

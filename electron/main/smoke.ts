@@ -4596,7 +4596,11 @@ export async function runSmoke() {
       locateCalls(appText) === 1,
       { lookups: locateCalls(appText) }
     )
-    const openBlock = (appText.match(/onOpenDoc=\{\(id\) => \{[\s\S]*?\n      \}\}/) ?? [])[0] ?? ''
+    // The handler is a stable callback now (the reader is memoised), so the
+    // block lives beside the other reader props rather than in the JSX prop.
+    const openBlock = (appText.match(
+      /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[docs, openPaper, folderId, folders\]\)/
+    ) ?? [])[0] ?? ''
     expect(
       'the citation-open handler itself moves the folder and clears a saved search',
       openBlock.includes('folderForOpenedDoc(') &&

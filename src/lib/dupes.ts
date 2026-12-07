@@ -7,6 +7,32 @@ export interface DupeGroup {
   docs: Doc[]
 }
 
+/** The similarity two titles must reach before they are called the same
+ *  paper. Kept beside the bound below because the bound is derived from it. */
+export const FUZZY_TITLE_THRESHOLD = 0.9
+
+/**
+ * Whether two normalised title lengths could possibly reach the threshold.
+ *
+ * `ratio` is `2 * LCS(A,B) / (|A|+|B|)` and `LCS` cannot exceed the shorter
+ * string, so `2 * min / (min + max)` is a strict upper bound on the answer.
+ * A pair whose lengths differ by more than about a fifth can never match at
+ * 0.9, however similar their words look. Asking that before building the
+ * rolling LCS table turns the fuzzy pass from O(pairs * |title|^2) into
+ * O(pairs) cheap integer comparisons plus the few pairs that survive, with
+ * exactly the same groups at the end.
+ */
+export function canReachTitleRatio(
+  aLen: number,
+  bLen: number,
+  threshold = FUZZY_TITLE_THRESHOLD
+): boolean {
+  if (aLen <= 0 || bLen <= 0) return false
+  const short = Math.min(aLen, bLen)
+  const long = Math.max(aLen, bLen)
+  return 2 * short >= threshold * (short + long)
+}
+
 const completeness = (d: Doc) =>
   [
     d.title,
@@ -66,6 +92,9 @@ export function findDuplicates(docs: Doc[]): DupeGroup[] {
   }
   const fuzzy: DupeGroup[] = []
   for (const [year, list] of byYear) {
+    // `ratio` normalises both titles before measuring them, so these are the
+    // very lengths the LCS table would be sized to.
+    const lengths = list.map((d) => norm(d.title ?? '').length)
     const used = new Set<string>()
     for (let i = 0; i < list.length; i++) {
       if (used.has(list[i].id)) continue
@@ -73,7 +102,8 @@ export function findDuplicates(docs: Doc[]): DupeGroup[] {
       used.add(list[i].id)
       for (let j = i + 1; j < list.length; j++) {
         if (used.has(list[j].id)) continue
-        if (ratio(list[i].title ?? '', list[j].title ?? '') >= 0.9) {
+        if (!canReachTitleRatio(lengths[i]!, lengths[j]!)) continue
+        if (ratio(list[i].title ?? '', list[j].title ?? '') >= FUZZY_TITLE_THRESHOLD) {
           cluster.push(list[j])
           used.add(list[j].id)
         }

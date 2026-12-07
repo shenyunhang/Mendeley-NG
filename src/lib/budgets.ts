@@ -15,3 +15,8 @@ export const DOWNLOAD_FLUSH_EVERY = 10
 
 /** A batch reports progress in at most this many steps, not once per document. */
 export const BATCH_PROGRESS_STEPS = 20
+
+/** Confirmed import entries are created on this many lanes. One at a time
+ *  made a large BibTeX file a queue of round trips; firing all of them at
+ *  once would race the cloud's rate limit and scramble the created order. */
+export const IMPORT_LANES = 3

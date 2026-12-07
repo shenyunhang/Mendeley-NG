@@ -1,6 +1,17 @@
 import { useEffect, useState } from 'react'
 import logoUrl from '../../assets/logo.svg?url'
 import { useI18n } from '../lib/i18nContext'
+import { failureDetail } from '../lib/actionFailure'
+
+/** Window controls answer with a boolean and sit over the drag region. A
+ *  plain browser preview has no preload bridge, so an uncaught rejection
+ *  there was an error dialog over a page that cannot do anything about it.
+ *  The detail goes to the console; there is no useful action to offer. */
+function windowCommand(run: () => Promise<boolean>): void {
+  void run().catch((e: unknown) =>
+    console.warn('[mendeley-ng] window control:', failureDetail(e))
+  )
+}
 
 /**
  * The window's identity, first item of the one chrome row rather than a band
@@ -12,7 +23,7 @@ export default function TitleBar() {
   return (
     <div
       className="title-bar-identity"
-      onDoubleClick={() => void window.api.windowToggleMaximize()}
+      onDoubleClick={() => windowCommand(() => window.api.windowToggleMaximize())}
     >
       <img className="title-bar-mark" src={logoUrl} alt="" draggable={false} />
       <span className="title-bar-name">Mendeley NG</span>
@@ -43,7 +54,7 @@ export function TitleBarControls() {
     return () => off?.()
   }, [])
 
-  const toggle = () => void window.api.windowToggleMaximize()
+  const toggle = () => windowCommand(() => window.api.windowToggleMaximize())
   return (
     <div
       className="title-bar-controls"
@@ -58,7 +69,7 @@ export function TitleBarControls() {
         className="window-button"
         aria-label={t('最小化')}
         title={t('最小化')}
-        onClick={() => void window.api.windowMinimize()}
+        onClick={() => windowCommand(() => window.api.windowMinimize())}
       >
         <span aria-hidden="true">─</span>
       </button>
@@ -76,7 +87,7 @@ export function TitleBarControls() {
         className="window-button close"
         aria-label={t('关闭')}
         title={t('关闭')}
-        onClick={() => void window.api.windowClose()}
+        onClick={() => windowCommand(() => window.api.windowClose())}
       >
         <span aria-hidden="true">✕</span>
       </button>

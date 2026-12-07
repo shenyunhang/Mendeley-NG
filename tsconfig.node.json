@@ -41,6 +41,7 @@
     "src/lib/doctypes.ts",
     "src/lib/doubleClickRead.ts",
     "src/lib/dupes.ts",
+    "src/lib/duplicateScan.ts",
     "src/lib/export.ts",
     "src/lib/exportTypes.ts",
     "src/lib/filters.ts",

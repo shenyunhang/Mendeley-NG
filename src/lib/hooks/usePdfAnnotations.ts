@@ -36,7 +36,14 @@ export function usePdfAnnotations(o: {
   sizes: Record<number, Size>
   sizeOf: (n: number) => Promise<Size | null>
   /** The app's one confirmation box: deleting an annotation has no way back. */
-  confirm: (req: { title: string; body?: string; ok?: string }) => Promise<boolean>
+  confirm: (req: {
+    title: string
+    body?: string
+    ok?: string
+    /** Placeholder values for whole dictionary sentences. Reader-written
+     *  notes travel as values, never interpolated into a key. */
+    vars?: Record<string, string | number>
+  }) => Promise<boolean>
   /** Whether something else is already in flight; a second sync would fight it. */
   busy: boolean
   onBusy: (b: boolean) => void
@@ -319,11 +326,19 @@ export function usePdfAnnotations(o: {
     // the button next to the highlight itself — the one most easily hit by
     // accident while reaching for the colour swatches beside it.  An
     // annotation has no trash to come back from.
+    // Whole sentences as dictionary keys: the note the reader wrote is a
+    // placeholder value, so an English interface can translate the question
+    // without ever being handed the note as a key to look up.
     const go = await o.confirm({
       title: target.type === 'note' ? '删除这条笔记？' : '删除这条标注？',
       body: target.note
-        ? `「${target.note.slice(0, 60)}${target.note.length > 60 ? '…' : ''}」\n\n不可恢复，云端那条也会一并删掉。`
+        ? '「{text}」\n\n不可恢复，云端那条也会一并删掉。'
         : '不可恢复，云端那条也会一并删掉。',
+      vars: {
+        text: target.note
+          ? target.note.slice(0, 60) + (target.note.length > 60 ? '…' : '')
+          : ''
+      },
       ok: '删除'
     })
     if (!go) return

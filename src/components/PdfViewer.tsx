@@ -2,6 +2,7 @@ import { clampToRange } from '../../shared/clamp'
 import { pdfFontOptionsFromUrl } from '../../shared/pdfFontOptions'
 import { reportFailure, FAILURE } from '../../shared/failures'
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -21,6 +22,7 @@ import {
   bitmapKey,
   clampScale,
   flattenOutline,
+  type FindHit,
   type OutlineNode,
   type OutlineRow,
   type Rect,
@@ -43,6 +45,7 @@ import { usePdfAnnotations } from '../lib/hooks/usePdfAnnotations'
 import { useCiteCard } from '../lib/hooks/useCiteCard'
 import { writeConfig } from '../lib/configWrite'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
+import { runAcknowledgedAction } from '../lib/openAction'
 import { useI18n } from '../lib/i18nContext'
 import type { CiteMark } from '../lib/pdfrefs'
 
@@ -53,13 +56,23 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
  *  The count is a placeholder now: the sentence is a dictionary key, so an
  *  English reader does not get a Chinese hint on the most used bar in the
  *  app, and the two renderings still come from one source. */
+/** One stable empty answer for the pages of a continuous scroll that carry
+ *  no marks, so the memoised reader does not allocate per page. */
+const NO_PAGE_ANNOTATIONS: Annotation[] = []
+
 function readerHint(marking: boolean): string {
   return marking
     ? '拖选即高亮 · 本页 {n} 条'
     : '拖选即选中文字，可以复制 · 本页 {n} 条标注'
 }
 
-export default function PdfViewer({
+/** The reader owns a pdf.js document, a canvas per visible page, a find
+ *  index and three overlay layers. App re-renders for a search keystroke, a
+ *  sync status push, a flash message or a selection change; none of those
+ *  change the paper being read. Without memo every one of them re-runs the
+ *  reader's hooks and rebuilds its overlays, which is the single largest
+ *  source of avoidable work on the main thread. */
+export default memo(function PdfViewer({
   doc,
   onLocalPdf,
   jumpTo,
@@ -90,7 +103,12 @@ export default function PdfViewer({
   onOpenDoc?: (id: string) => void
   /** The app's one confirmation box.  Deleting an annotation is the only
    *  destructive thing in here, and it has no way back. */
-  confirm: (req: { title: string; body?: string; ok?: string }) => Promise<boolean>
+  confirm: (req: {
+    title: string
+    body?: string
+    ok?: string
+    vars?: Record<string, string | number>
+  }) => Promise<boolean>
 }) {
   const t = useI18n()
   /** Every deferred scroll or focus in here is a frame that belongs to this
@@ -952,25 +970,50 @@ export default function PdfViewer({
     />
   )
 
+  /** Continuous scroll draws one box per page. `annsOn(n)` filtered every
+   *  annotation for every page and `findMarks(n)` walked every hit for every
+   *  page, so a long paper with many marks cost O(pages * marks) on each
+   *  render. Both answers are indexed by page once, when they change. */
+  const annsByPageNumber = useMemo(() => {
+    const m = new Map<number, Annotation[]>()
+    for (const a of anns) {
+      // The same rule as annsOn: a positioned mark can span several pages.
+      const pages = a.pos?.length ? new Set(a.pos.map((p) => p.page)) : new Set([a.page])
+      for (const n of pages) {
+        const arr = m.get(n) ?? []
+        arr.push(a)
+        m.set(n, arr)
+      }
+    }
+    return m
+  }, [anns])
+  const findHitsByPage = useMemo(() => {
+    const m = new Map<number, { hit: FindHit; index: number }[]>()
+    findHits.forEach((hit, index) => {
+      const arr = m.get(hit.page) ?? []
+      arr.push({ hit, index })
+      m.set(hit.page, arr)
+    })
+    return m
+  }, [findHits])
+
   /** The query's boxes on page `n`.  The one the caret is on is drawn louder,
    *  because "which of them am I looking at" is the whole point of a count. */
   const findMarks = (n: number) =>
-    findHits.flatMap((h, i) =>
-      h.page !== n
-        ? []
-        : h.rects.map((r, k) => (
-            <div
-              key={`f-${i}-${k}`}
-              className={i === findAt ? 'find-hit cur' : 'find-hit'}
-              style={{
-                position: 'absolute',
-                left: `${r.x * 100}%`,
-                top: `${r.y * 100}%`,
-                width: `${r.w * 100}%`,
-                height: `${r.h * 100}%`
-              }}
-            />
-          ))
+    (findHitsByPage.get(n) ?? []).flatMap(({ hit, index }) =>
+      hit.rects.map((r, k) => (
+        <div
+          key={`f-${index}-${k}`}
+          className={index === findAt ? 'find-hit cur' : 'find-hit'}
+          style={{
+            position: 'absolute',
+            left: `${r.x * 100}%`,
+            top: `${r.y * 100}%`,
+            width: `${r.w * 100}%`,
+            height: `${r.h * 100}%`
+          }}
+        />
+      ))
     )
 
   /**
@@ -1060,7 +1103,13 @@ export default function PdfViewer({
               e.stopPropagation()
               if (l.page) revealRef.current(l.page)
               else if (own) openDocRef.current?.(own.id)
-              else if (l.url) void window.api.openExternal(l.url)
+              else if (l.url) {
+                const url = l.url
+                void runAcknowledgedAction(
+                  () => window.api.openExternal(url),
+                  '打开链接失败', t, setErr
+                )
+              }
             }}
           />
         )
@@ -1517,7 +1566,10 @@ export default function PdfViewer({
           <div className="pdf-outline">
             {side === 'outline'
               ? (outline ?? []).map((r, i) => (
-                  <div
+                  // A real button: the outline used to be a div with a hover
+                  // rule and no way to reach a heading from the keyboard.
+                  <button
+                    type="button"
                     key={i}
                     className="ol-row"
                     style={{ paddingLeft: 6 + r.depth * 12 }}
@@ -1525,10 +1577,11 @@ export default function PdfViewer({
                     onClick={() => goTo(r.node)}
                   >
                     {r.node.title || t('(无标题)')}
-                  </div>
+                  </button>
                 ))
               : annsByPage.map((a) => (
-                  <div
+                  <button
+                    type="button"
                     key={a.id}
                     className="ol-row"
                     onClick={() => {
@@ -1544,7 +1597,7 @@ export default function PdfViewer({
                     />
                     <span className="pg">p{a.page}</span>
                     {a.note || a.text || t(a.type === 'note' ? '笔记' : '高亮')}
-                  </div>
+                  </button>
                 ))}
             {side === 'anns' && !annsByPage.length && (
               <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
@@ -1610,7 +1663,7 @@ export default function PdfViewer({
                       }}
                       style={{ display: 'block' }}
                     />
-                    {annsOn(n).map((a) =>
+                    {(annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map((a) =>
                       rectsFor(a, n).map((r, i) => overlay(a, r, `${a.id}-${i}`))
                     )}
                     {findMarks(n)}
@@ -1674,4 +1727,4 @@ export default function PdfViewer({
       )}
     </div>
   )
-}
+})

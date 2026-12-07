@@ -111,6 +111,7 @@ import { useUndo } from './lib/hooks/useUndo'
 import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
+import { runAcknowledgedAction } from './lib/openAction'
 import { createConfirmQueue, type ConfirmRequest, type Queued as QueuedConfirm } from './lib/confirmQueue'
 import { createActionGuard } from './lib/actionGuard'
 import { useSelection } from './lib/hooks/useSelection'
@@ -183,7 +184,14 @@ export default function App() {
    *  while the app and its staged installer stay alive. */
   const deferUpdatePrompt = useCallback(() => {
     setUpdateDeferredFor(readyVersion)
-    void window.api.deferUpdate()
+    // The main process answers `{ ok: false }` when there is no staged
+    // installer. A bare `void` used to hide that and any rejected IPC too.
+    void runAcknowledgedAction(
+      () => window.api.deferUpdate(),
+      '稍后安装',
+      translatorRef.current,
+      setErr
+    )
   }, [readyVersion])
   // What the middle of the window is.  Six separate pieces of state used to
   // decide that between them, and the one that was non-null won, which meant
@@ -1100,7 +1108,7 @@ export default function App() {
    * switching back reopens that paper where the hit pointed without keeping
    * a second pdf.js document alive.
    */
-  const activatePaper = (p: OpenPaper) => {
+  const activatePaper = useCallback((p: OpenPaper) => {
     setSelId(p.id)
     // A trashed record is not in `docs`, and `selected` would otherwise
     // resolve to nothing the moment it left the current filter.
@@ -1109,15 +1117,15 @@ export default function App() {
     // A hit names a page; opening from a list or a link does not, and must
     // keep restoring the reading position instead of jumping to page one.
     setJump(p.page === null ? null : { page: p.page, nonce: ++jumpNonce.current })
-  }
+  }, [docs])
 
   /** A single click opens a preview. The next single click replaces it, so
    *  walking through a result list never piles up tabs. */
-  const openPaper = (d: Doc, page: number | null) => {
+  const openPaper = useCallback((d: Doc, page: number | null) => {
     const entry = paperEntry(d, page, true)
     setOpenPapers((prev) => upsertPaper(prev, entry))
     activatePaper(entry)
-  }
+  }, [activatePaper])
 
   /** A double click makes the tab permanent. Kept as one rule here: every
    *  view opens a paper with onOpen/onSelect, and none of them needs to know
@@ -1362,7 +1370,7 @@ export default function App() {
   const saveView = () => {
     setAsk({
       title: '给这个视图起个名字',
-      initial: cols.length + ' 列',
+      initial: translator('{n} 列', { n: cols.length }),
       onOk: (name) => {
         setAsk(null)
         if (!name) return
@@ -2341,7 +2349,10 @@ export default function App() {
       { label: translator('复制 BibTeX 条目'), run: () => void copyCitation(list, 'bibtex') },
       {
         label: translator('复制标题'),
-        run: () => void window.api.copyText(list.map((d) => d.title ?? '').join('\n'))
+        run: () => void runAcknowledgedAction(
+          () => window.api.copyText(list.map((d) => d.title ?? '').join('\n')),
+          '复制失败', translator, setErr
+        )
       },
       { sep: true },
       {
@@ -2361,13 +2372,19 @@ export default function App() {
         label: translator('在文件夹中显示'),
         disabled: list.length !== 1 || !list[0]?.localPdf,
         title: list[0]?.localPdf ?? translator('这篇没有本地 PDF'),
-        run: () => void window.api.revealPdf(list[0]!.localPdf!)
+        run: () => void runAcknowledgedAction(
+          () => window.api.revealPdf(list[0]!.localPdf!),
+          '显示文件失败', translator, setErr
+        )
       },
       {
         label: translator('用系统程序打开'),
         disabled: list.length !== 1 || !list[0]?.localPdf,
         title: list[0]?.localPdf ?? translator('这篇没有本地 PDF'),
-        run: () => void window.api.openPdfExternally(list[0]!.localPdf!)
+        run: () => void runAcknowledgedAction(
+          () => window.api.openPdfExternally(list[0]!.localPdf!),
+          '打开文件失败', translator, setErr
+        )
       },
       // taking a paper out of a folder is only offered while a folder is being
       // looked at, and only when at least one of the targets is actually in it;
@@ -2435,7 +2452,14 @@ export default function App() {
   const copyCitation = async (list: Doc[], style: CiteStyle = citeStyle) => {
     if (!list.length) return
     const text = formatCitation(list, style)
-    await window.api.copyText(text)
+    // A `false` from the clipboard used to be followed by "已复制 N 条引文".
+    // In the demo build `copyText` is not even registered, so the rejection
+    // reached the window as an unhandled error on the most used shortcut.
+    const copied = await runAcknowledgedAction(
+      () => window.api.copyText(text),
+      '复制失败', translator, setErr
+    )
+    if (!copied) return
     flashBatch(
       list.length > 1
         ? translator('已复制 {n} 条引文', { n: list.length })
@@ -2580,6 +2604,27 @@ export default function App() {
   const refDocFor = useCallback((entry: string) => docForRef(refIx, entry), [refIx])
   const linkDocFor = useCallback((url: string) => docForUrl(refIx, url), [refIx])
 
+  /** Two stable callbacks for the memoised reader. An inline arrow here made
+   *  `memo` useless: App re-renders for a keystroke or a sync push, both props
+   *  changed identity, and the whole pdf.js reader rebuilt anyway. */
+  const readerLocalPdf = useCallback((id: string, p: string) => {
+    setLib((l) =>
+      l ? { ...l, docs: l.docs.map((x) => (x.id === id ? { ...x, localPdf: p } : x)) } : l
+    )
+  }, [setLib])
+  const readerOpenDoc = useCallback((id: string) => {
+    const d = docs.find((x) => x.id === id)
+    // Opening a link out of the paper keeps the paper it came from on
+    // its own tab instead of replacing it.
+    if (d) openPaper(d, null)
+    // Bring the folder tree with it: otherwise the tree keeps pointing at
+    // a folder that may not even contain the paper now on screen.
+    // `folderId` is both the highlight and the list filter, so moving it
+    // keeps what is shown and what is selected the same thing (171).
+    setFolderId(folderForOpenedDoc(d, folderId, folders))
+    setActiveSearch(null)
+  }, [docs, openPaper, folderId, folders])
+
   const reader = selected ? (
     <PdfViewer
       doc={selected}
@@ -2589,29 +2634,14 @@ export default function App() {
       // paper is where it has to be checkable
       hitQuery={view.kind === 'fulltext' ? ftQuery : query}
       confirm={askConfirm}
-      onLocalPdf={(id, p) =>
-        setLib((l) =>
-          l ? { ...l, docs: l.docs.map((x) => (x.id === id ? { ...x, localPdf: p } : x)) } : l
-        )
-      }
+      onLocalPdf={readerLocalPdf}
       // asked for when a citation is hovered, so a reference that is already
       // on the shelf can be opened from the paper that cites it
       refDoc={refDocFor}
       // and for every link out of the paper, so one that points at a paper
       // already on the shelf opens here instead of in a browser
       linkDoc={linkDocFor}
-      onOpenDoc={(id) => {
-        const d = docs.find((x) => x.id === id)
-        // Opening a link out of the paper keeps the paper it came from on
-        // its own tab instead of replacing it.
-        if (d) openPaper(d, null)
-        // Bring the folder tree with it: otherwise the tree keeps pointing at
-        // a folder that may not even contain the paper now on screen.
-        // `folderId` is both the highlight and the list filter, so moving it
-        // keeps what is shown and what is selected the same thing (171).
-        setFolderId(folderForOpenedDoc(d, folderId, folders))
-        setActiveSearch(null)
-      }}
+      onOpenDoc={readerOpenDoc}
     />
   ) : null
 
@@ -2643,7 +2673,14 @@ export default function App() {
         busy={busy}
         onSync={syncAndFetchPdfs}
         upd={upd}
-        onSettings={() => setSettings(true)}
+        // A toggle, not a one-way set: the toolbar press and the sheet's own
+        // close answer the same state. Opening from the toolbar also drops a
+        // leftover "go to settings" focus, or the sheet would scroll to a
+        // section from a previous visit instead of opening at the top.
+        onSettings={() => {
+          setSettings((v) => !v)
+          setSetSec(null)
+        }}
         onSetup={() => setShowSetup(true)}
         canRead={!!selected?.localPdf}
         onRead={() => setView((v) => viewAfterReadingToggle(v))}
@@ -2720,7 +2757,10 @@ export default function App() {
         status={status}
         onRestartUpdate={
           !showUpdatePrompt && upd?.phase === 'downloaded'
-            ? () => void window.api.installUpdate()
+            ? () => void runAcknowledgedAction(
+              () => window.api.installUpdate(),
+              '安装更新', translator, setErr
+            )
             : undefined
         }
       />
@@ -2728,15 +2768,14 @@ export default function App() {
         <UpdatePrompt
           version={upd?.version}
           onLater={deferUpdatePrompt}
-          onRestart={() => void window.api.installUpdate().catch((e) =>
-            setErr(friendlyError(e, translator('安装更新'), translator))
+          onRestart={() => void runAcknowledgedAction(
+            () => window.api.installUpdate(),
+            '安装更新', translator, setErr
           )}
-          onChangelog={() => void window.api.openExternal(PROJECT_URL + '/releases')
-            .then((r) => {
-              if (r.error) setErr(friendlyError(r.error, translator('打开项目主页失败'), translator))
-            })
-            .catch((e) => setErr(friendlyError(e, translator('打开项目主页失败'), translator)))
-          }
+          onChangelog={() => void runAcknowledgedAction(
+            () => window.api.openExternal(PROJECT_URL + '/releases'),
+            '打开项目主页失败', translator, setErr
+          )}
         />
       )}
 
@@ -2808,7 +2847,7 @@ export default function App() {
             <span>{translator('文件夹')}</span>
             <span className="grow" />
             <button
-              style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+              className="pane-head-btn"
               onClick={() =>
                 setAsk({
                   title: '新文件夹名称',
@@ -3101,17 +3140,17 @@ export default function App() {
           <div className="pane-head">
             <span>{translator('文献')}</span>
             <span className="grow" />
-            <span style={{ fontSize: '0.733rem' }}>
+            <span className="pane-head-stat" title={pdfDir || undefined}>
               {pdfDir ? 'PDF: ' + pdfDir.slice(-42) : translator('未设置 PDF 目录')}
             </span>
             <button
-              style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+              className="pane-head-btn"
               onClick={() => void pickDir()}
             >
               {translator('改目录')}
             </button>
             <button
-              style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+              className="pane-head-btn"
               title={translator('设置下载与重命名 PDF 用的文件名模板')}
               onClick={askNameTemplate}
             >
@@ -3128,8 +3167,7 @@ export default function App() {
           {!pdfDir && (
             <div className="setup-hint">
               <span>
-                还没设 PDF 目录。下载的 PDF 没有地方放，全文检索也只能读磁盘上的文件——
-                这两件事都还不能用。
+                {translator('还没设 PDF 目录。下载的 PDF 没有地方放，全文检索也只能读磁盘上的文件——这两件事都还不能用。')}
               </span>
               <button onClick={() => void pickDir()}>{translator('选择目录')}</button>
             </div>
@@ -3156,9 +3194,11 @@ export default function App() {
               {currentFolder && (
                 <button
                   onClick={batchUnfolder}
-                  title={`把选中的文献从「${currentFolder.name}」里去掉，文献本身保留`}
+                  title={translator('把选中的文献从「{name}」里去掉，文献本身保留', {
+                    name: currentFolder.name
+                  })}
                 >
-                  移出「{currentFolder.name}」
+                  {translator('移出「{name}」', { name: currentFolder.name })}
                 </button>
               )}
               <button className="danger" onClick={batchTrash}>
@@ -3184,8 +3224,8 @@ export default function App() {
                     onClick={() => void batchDownload(selectedDocs)}
                     title={
                       need
-                        ? `把选中的 ${need} 篇里本地还没有的 PDF 从云端下载下来`
-                        : '选中的这些本地都已经有 PDF 了'
+                        ? translator('把选中的 {n} 篇里本地还没有的 PDF 从云端下载下来', { n: need })
+                        : translator('选中的这些本地都已经有 PDF 了')
                     }
                   >
                     {translator('下载 PDF')}{need ? `（${need}）` : ''}
@@ -3205,7 +3245,9 @@ export default function App() {
           {dlRun && (
             <div className="batch-bar">
               <span>
-                正在下载 PDF {dlRun.done} / {dlRun.total}…
+                {translator('正在下载 PDF {done} / {total}…', {
+                  done: dlRun.done, total: dlRun.total
+                })}
               </span>
               {/* which paper is the only honest answer to "is it stuck?": a
                   counter that has not moved for a minute looks exactly like a
@@ -3213,14 +3255,13 @@ export default function App() {
                   anything else while it ran would be the wrong trade */}
               <span style={{ flex: 1 }} />
               <button
-                className="danger"
-                style={{ padding: '2px 6px' }}
+                className="danger mini-btn"
                 title={translator('停下。已经下载下来的会留着')}
                 onClick={() => {
                   dlStop.current = true
                 }}
               >
-                停止
+                {translator('停止')}
               </button>
             </div>
           )}
@@ -3331,7 +3372,7 @@ export default function App() {
                     title={p.doc.title ?? ''}
                     onClick={() => activatePaper(p)}
                   >
-                    {p.doc.title || '(无标题)'}
+                    {p.doc.title || translator('(无标题)')}
                   </button>
                   <button
                     className="paper-tab-close"
@@ -3346,15 +3387,13 @@ export default function App() {
           ) : null}
           <div className="pane-head">
             <button
-              className={rightTab === 'details' ? 'primary' : ''}
-              style={{ padding: '3px 10px', fontSize: '0.8rem' }}
+              className={(rightTab === 'details' ? 'primary ' : '') + 'mini-btn'}
               onClick={() => setRightTab('details')}
             >
               {translator('详情')}
             </button>
             <button
-              className={rightTab === 'pdf' ? 'primary' : ''}
-              style={{ padding: '3px 10px', fontSize: '0.8rem' }}
+              className={(rightTab === 'pdf' ? 'primary ' : '') + 'mini-btn'}
               onClick={() => setRightTab('pdf')}
             >
               PDF
@@ -3408,9 +3447,18 @@ export default function App() {
           version={version}
           focus={setSec}
           upd={upd}
-          onCheckUpdate={() => void actionGuard.attempt('检查更新', async () => { await window.api.checkUpdate() })}
-          onDownloadUpdate={() => void actionGuard.attempt('下载更新', async () => { await window.api.downloadUpdate() })}
-          onInstallUpdate={() => void actionGuard.attempt('安装更新', async () => { await window.api.installUpdate() })}
+          onCheckUpdate={() => void actionGuard.attempt('检查更新', async () => {
+            const r = await window.api.checkUpdate()
+            if (r?.error) setErr(friendlyError(r.error, translator('检查更新'), translator))
+          })}
+          onDownloadUpdate={() => void actionGuard.attempt('下载更新', async () => {
+            const r = await window.api.downloadUpdate()
+            if (r?.error) setErr(friendlyError(r.error, translator('下载更新'), translator))
+          })}
+          onInstallUpdate={() => void runAcknowledgedAction(
+            () => window.api.installUpdate(),
+            '安装更新', translator, setErr
+          )}
           onClose={() => {
             setSettings(false)
             setSetSec(null)
@@ -3428,6 +3476,7 @@ export default function App() {
           onPickPdfDir={() => void pickDir()}
           onNameTemplate={() => {
             setSettings(false)
+            setSetSec(null)
             askNameTemplate()
           }}
           onCiteStyle={(s) => {

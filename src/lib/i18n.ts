@@ -1014,6 +1014,23 @@ const EN: Record<string, string> = {
   '正在拉取全部文献…': 'Fetching the whole library…',
   '正在核对哪些文献带有云端 PDF…': 'Checking which papers have online PDFs…',
   '正在匹配本地 PDF 目录里的文件…': 'Matching files in the local PDF folder…',
+  // ---- the last untranslated chrome: import, batch bar, dialogs ----
+  '导入中 {done}/{total}…': 'Importing {done}/{total}…',
+  '再显示 {n} 条…': 'Show {n} more entries…',
+  '稍后安装': 'Install later',
+  '删除这条笔记？': 'Delete this note?',
+  '不可恢复，云端那条也会一并删掉。':
+    'This cannot be undone; the cloud copy is deleted too.',
+  '还没设 PDF 目录。下载的 PDF 没有地方放，全文检索也只能读磁盘上的文件——这两件事都还不能用。':
+    'No PDF folder is set yet. Downloaded PDFs have nowhere to go, and full-text search can only read files on disk — neither works.',
+  '把选中的文献从「{name}」里去掉，文献本身保留':
+    'Remove the selected papers from "{name}"; the papers themselves are kept',
+  '把选中的 {n} 篇里本地还没有的 PDF 从云端下载下来':
+    'Download the PDFs missing locally for {n} of the selected papers from the cloud',
+  '选中的这些本地都已经有 PDF 了':
+    'All of the selected papers already have a local PDF',
+  '正在下载 PDF {done} / {total}…': 'Downloading PDFs {done} / {total}…',
+  '{n} 列': '{n} columns',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

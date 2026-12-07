@@ -7,6 +7,7 @@ import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullT
 import { updateLine } from '../lib/updateText'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
+import { useVeilArm } from '../lib/hooks/useVeilArm'
 import logoUrl from '../../assets/logo.svg'
 
 interface Props {
@@ -117,6 +118,7 @@ export default function Settings({
   }, [ftPages, t, pagesDirty])
   const sheet = useRef<HTMLDivElement>(null)
   useDialogFocus(sheet)
+  const canDismiss = useVeilArm()
 
   // Scrolls to the section that was asked for.  It cannot be done by id: the
   // sections are headings in a scrolling box and there is nowhere to put an
@@ -167,7 +169,12 @@ export default function Settings({
   ]
 
   return (
-    <div className="modal-veil" onMouseDown={onClose}>
+    <div
+      className="modal-veil"
+      onMouseDown={(e) => {
+        if (canDismiss() && e.target === e.currentTarget) onClose()
+      }}
+    >
       <div
         className="modal settings"
         ref={sheet}

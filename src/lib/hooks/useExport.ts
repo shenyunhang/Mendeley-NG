@@ -204,8 +204,11 @@ export function useExport({
       })
       if (go) copies = plan.copies
     }
-    const fresh = await window.api.loadAnnotations()
-    const freshNotes = await window.api.loadNotes()
+    // Two independent local reads; one round trip rather than two.
+    const [fresh, freshNotes] = await Promise.all([
+      window.api.loadAnnotations(),
+      window.api.loadNotes()
+    ])
     const allIds = new Set(docs.map((d) => d.id))
     const pickedIds = new Set(target.map((d) => d.id))
     const annsOut = fresh.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
