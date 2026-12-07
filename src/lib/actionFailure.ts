@@ -87,7 +87,13 @@ export function describeActionFailure(error: unknown, t: Translator = zh): strin
   }
 }
 
-/** `setErr` and friends take a string; this keeps the raw detail out of it. */
+/** `setErr` and friends take a string; this keeps the raw detail out of it.
+ *  The separator follows the language of the finished line: an English
+ *  failure used to read "Export failed：Check the connection", with a
+ *  full-width colon left over from the Chinese sentence shape. */
 export function friendlyError(error: unknown, what: string, t: Translator = zh): string {
-  return `${what}：${describeActionFailure(error, t)}`
+  const description = describeActionFailure(error, t)
+  const cjk = /[\u3400-\u9fff]/
+  const colon = cjk.test(what) || cjk.test(description) ? '：' : ': '
+  return `${what}${colon}${description}`
 }

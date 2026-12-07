@@ -153,7 +153,8 @@ describe('the details pane draws the derived links', () => {
     expect(panel()).toContain("<label>{t('链接')}</label>")
     expect(panel()).toContain('className="source-links"')
     expect(panel()).toContain('title={link.url}')
-    expect(panel()).toContain('void window.api.openExternal(link.url)')
+    expect(panel()).toContain('() => window.api.openExternal(link.url),')
+    expect(panel()).toContain("'打开链接失败'")
   })
 
   it('gives every link a key of its own, since two can share one address', () => {

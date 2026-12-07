@@ -1,6 +1,7 @@
 import type { Annotation, Doc } from '../../shared/types'
 import { bibtexType, hasJournalField, risType } from './exportTypes'
 import { citationKeyStem } from './citeKey'
+import { makeTranslator, type Translator } from './i18n'
 
 /** EndNote ref-type name and its numeric code, which the desktop importer
  *  still relies on.  The names are the ones import.ts maps back from, so a
@@ -231,45 +232,45 @@ export function toAnnotationsMarkdown(
  * folder that pretends otherwise would have the reader discovering it after
  * the old library was gone.
  */
-export function toExitReadme(c: {
-  docs: number
-  notes: number
-  anns: number
-  pdfs: number
-}): string {
+export function toExitReadme(
+  c: { docs: number; notes: number; anns: number; pdfs: number },
+  t: Translator = makeTranslator('zh')
+): string {
   const when = todayIso()
   const held = [
-    `${c.docs} 篇文献`,
-    c.notes ? `${c.notes} 条笔记` : '',
-    c.anns ? `${c.anns} 条标注` : '',
-    c.pdfs ? `${c.pdfs} 份 PDF` : ''
+    t('{n} 篇文献', { n: c.docs }),
+    c.notes ? t('{n} 条笔记', { n: c.notes }) : '',
+    c.anns ? t('{n} 条标注', { n: c.anns }) : '',
+    c.pdfs ? t('{n} 份 PDF', { n: c.pdfs }) : ''
   ].filter(Boolean)
   const lines = [
-    `Mendeley NG 导出 · ${when}`,
+    t('Mendeley NG 导出 · {when}', { when }),
     '',
-    `这个文件夹里是：${held.join('、')}。`,
+    t('这个文件夹里是：{held}。', { held: held.join(t('、')) }),
     '',
-    '  library.bib           BibTeX，Zotero / JabRef / LaTeX 都能读',
-    '  library.ris           RIS，EndNote / Papers 一类',
+    '  library.bib           ' + t('BibTeX，Zotero / JabRef / LaTeX 都能读'),
+    '  library.ris           ' + t('RIS，EndNote / Papers 一类'),
     '  library.endnote.xml   EndNote XML',
-    c.notes ? '  notes.md              写在每一篇上的笔记' : '',
-    c.anns ? '  annotations.md        高亮与批注，按篇分组，带页码和被划的那句话' : '',
-    c.pdfs ? '  pdf/                  PDF 原件，文件名是它在本地原来的名字' : '',
+    c.notes ? '  notes.md              ' + t('写在每一篇上的笔记') : '',
+    c.anns
+      ? '  annotations.md        ' + t('高亮与批注，按篇分组，带页码和被划的那句话')
+      : '',
+    c.pdfs ? '  pdf/                  ' + t('PDF 原件，文件名是它在本地原来的名字') : '',
     '',
-    '怎么拿回去：在要去的地方 import library.bib（或 .ris / .xml），书目就回来了。',
+    t('怎么拿回去：在要去的地方 import library.bib（或 .ris / .xml），书目就回来了。'),
     c.pdfs
-      ? '  PDF 是原文件本身，不需要导入；要重新挂回条目，按文件名在 pdf/ 里找。'
-      : '  这次没有复制 PDF——它们是你在设置里选的那个目录里的原文件，本来就在你手上。'
+      ? '  ' + t('PDF 是原文件本身，不需要导入；要重新挂回条目，按文件名在 pdf/ 里找。')
+      : '  ' + t('这次没有复制 PDF——它们是你在设置里选的那个目录里的原文件，本来就在你手上。')
   ]
   if (c.notes || c.anns) {
     lines.push(
       '',
-      '两件没有导入格式的事，先说清楚：',
-      '  笔记和标注没有通用格式，哪个工具都不 import 它们。它们是给你读、粘进稿子、',
-      '  或者 grep 的——按篇写好了，翻到哪篇都能对上。'
+      t('两件没有导入格式的事，先说清楚：'),
+      '  ' + t('笔记和标注没有通用格式，哪个工具都不 import 它们。它们是给你读、粘进稿子、'),
+      '  ' + t('或者 grep 的——按篇写好了，翻到哪篇都能对上。')
     )
   }
-  lines.push('', '这次导出没有改动库里的任何东西，也没有联网。')
+  lines.push('', t('这次导出没有改动库里的任何东西，也没有联网。'))
   return lines.filter((l) => l !== '').join('\n') + '\n'
 }
 

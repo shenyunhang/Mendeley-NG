@@ -340,6 +340,21 @@
   white-space: nowrap;
   color: var(--fg-dim);
 }
+/* The filter is the only field in this bar that has to give way on a narrow
+   pane; its clear press sits inside it on the same 26px hit area as the
+   toolbar's ×, rather than over the label or the copy button. */
+.notes-filter {
+  display: flex;
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+}
+.notes-filter input {
+  flex: 1;
+  min-width: 0;
+  padding-right: 30px;
+}
 .notes-list {
   flex: 1;
   min-height: 0;
@@ -406,8 +421,12 @@
 }
 .notes-act {
   flex: 0 0 auto;
-  padding: 1px 5px;
-  font-size: var(--fs-xs);
+  /* The old 1px padding made an 18px-high target for the two presses a
+     reader uses most in this list. Same 26px floor as the other pane
+     actions, without turning them into primary-sized buttons. */
+  padding: 4px 8px;
+  min-height: 26px;
+  font-size: var(--fs-sm);
 }
 
 .ol-row .pg {

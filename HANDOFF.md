@@ -1060,6 +1060,18 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   且 effect 依赖带上 `docs`，排序或同步把选中行挪位后视口会跟上。
 - `FolderTree` 的 `dragover` 只在目标行变化时更新，`dragleave` 用
   `relatedTarget` 检查是否还在同一行内，避免拖过子元素的整树重画与高亮闪烁。
+- **五个 pane 共用一个窗口规则**：全文、参考文献、全部标注、回收站、查重都按
+  `src/lib/resultPaging.ts` 的 `firstPage / shownLimit / nextPage / remainingCount`
+  先画 40 项，末尾一个真按钮再显示下一批；窗口复位在渲染期完成，不用 effect
+  先画一次旧答案。答案由多个控件决定时用 `pagingKey(...)` 组合（分隔符是用户
+  打不出的 `\u0000`）：标注是筛选词 + 「只看写了笔记的」，查重是
+  `showIgnored` + 两组计数。标注与回收站的筛选另用 `useDeferredValue` 把
+  分组/排序与按键拆开，pane 头显示的是全量计数，窗口只管画出来的那一段。
+  新增长列表先接这条规则，别再 `.map()` 全量数组。
+- `annotations:push` 不再一条 `await` 一个 `createAnnotation`：`src/lib/parallelInOrder.ts`
+  的 3 个 worker 拉取下一个下标、写进预分配的输出槽，顺序与入参一致，在飞请求
+  不超过 3 个，一个失败整批 reject；并发数与 `annotations:syncAtStart` 对齐。
+  `tests/parallel-in-order.test.ts` 用倒序 resolve 锁住顺序、峰值与失败传播。
 
 ### 8.10 通用
 
@@ -1097,6 +1109,20 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `memo`，不要给组件加语言 prop。
   `DetailsPanel` 也已全量接 `t()`：状态色看 `{ kind: 'ok' | 'err' }`，不看文案首字；
   全字段与 UUID/路径默认折叠，别把内部字段名铺成首屏。
+  导出文件夹里的 `README.txt` 也走字典：`toExitReadme(counts, t)` 由 `useExport`
+  注入当前 translator，中文逐字不变（冒烟据此断言 `没有导入格式`），英文整篇英文。
+  `friendlyError` 的冒号跟随成句的语言，别在英文失败行里留全角冒号。
+- **`{ ok, error }` 型通道只有一个收口**：`openExternal` / `revealPdf` /
+  `openPdfExternally` 在主进程里自己 catch，resolved 的 `ok: false` 不会变成
+  rejected promise；`copyText` 的 `false` 同理。`src/lib/openAction.ts` 的
+  `runAcknowledgedAction(action, whatKey, t, report)` 同时管两种失败，原始
+  `ENOENT` 只进 console，`what` 传**字典 key** 而不是先翻好的句子，
+  两个面板通过 `onErr={setErr}` 接到窗口那一条错误行。别再写
+  `void window.api.*()` 而不接结果。
+- `.grow` 是全局 flex 占位（`base.css`），之前只在 `.toolbar` 下定义，pane 头、
+  对话框动作行与查重头里的同名 span 全是哑的：按钮挤在标题旁边而不是靠右。
+  筛选框统一 `.pane-search` / `.notes-filter`，清除 × 复用 `.search-clear` 的
+  26px 热区；小型动作不低于 26px 高。
 
 ### 8.11 搜索范围与参考文献
 

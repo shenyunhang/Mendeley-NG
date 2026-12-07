@@ -972,6 +972,37 @@ const EN: Record<string, string> = {
   '{n} 个文件': '{n} files',
   '{n} 份 PDF': '{n} PDFs',
   '{n} 份失败': '{n} failed',
+  '再显示 {n} 组…': 'Show {n} more groups…',
+  // ---- the note left in the export folder, written in the interface language ----
+  '{n} 篇文献': '{n} papers',
+  '{n} 条笔记': '{n} notes',
+  '{n} 条标注': '{n} annotations',
+  'Mendeley NG 导出 · {when}': 'Mendeley NG export · {when}',
+  '这个文件夹里是：{held}。': 'This folder holds {held}.',
+  'BibTeX，Zotero / JabRef / LaTeX 都能读': 'BibTeX, readable by Zotero / JabRef / LaTeX',
+  'RIS，EndNote / Papers 一类': 'RIS, for EndNote / Papers and the like',
+  '写在每一篇上的笔记': 'Notes written on each paper',
+  '高亮与批注，按篇分组，带页码和被划的那句话':
+    'Highlights and comments, grouped by paper, with page numbers and the marked sentence',
+  'PDF 原件，文件名是它在本地原来的名字':
+    'Original PDF files, named as they were on this disk',
+  '怎么拿回去：在要去的地方 import library.bib（或 .ris / .xml），书目就回来了。':
+    'To get it back: import library.bib (or .ris / .xml) where you are going, and the bibliography is back.',
+  'PDF 是原文件本身，不需要导入；要重新挂回条目，按文件名在 pdf/ 里找。':
+    'The PDFs are the originals and need no importing; to attach them again, find them by name in pdf/.',
+  '这次没有复制 PDF——它们是你在设置里选的那个目录里的原文件，本来就在你手上。':
+    'No PDFs were copied — the originals are in the folder you chose in Settings and were already yours.',
+  '两件没有导入格式的事，先说清楚：': 'Two things no other tool can import, said up front:',
+  '笔记和标注没有通用格式，哪个工具都不 import 它们。它们是给你读、粘进稿子、':
+    'Notes and highlights have no common format, so no tool imports them. They are here to read, paste into a draft,',
+  '或者 grep 的——按篇写好了，翻到哪篇都能对上。':
+    'or grep — grouped by paper, so whichever one you open lines up.',
+  '这次导出没有改动库里的任何东西，也没有联网。':
+    'This export changed nothing in the library and used no network.',
+  // ---- open/reveal commands that answer with { ok, error } ----
+  '打开链接失败': 'Could not open the link',
+  '显示文件失败': 'Could not show the file',
+  '打开文件失败': 'Could not open the file',
   '把这一库放到哪个文件夹': 'Where should this library go?',
   'PDF 也复制一份？': 'Copy the PDFs too?',
   '只导出数据': 'Export data only',

@@ -1,9 +1,17 @@
-import { useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
 import { useI18n } from '../lib/i18nContext'
-import { friendlyError } from '../lib/actionFailure'
+import { runAcknowledgedAction } from '../lib/openAction'
+import {
+  firstPage,
+  nextPage,
+  pagingKey,
+  remainingCount,
+  shownLimit,
+  type ResultPage
+} from '../lib/resultPaging'
 import { useFlashMessage } from '../lib/hooks/useFlashMessage'
 
 interface Props {
@@ -14,7 +22,9 @@ interface Props {
   /** Select the document and open its reader at the page. */
   onOpen: (d: Doc, page: number) => void
   onDelete: (id: string) => void
-  onCopy: (a: Annotation, d: Doc | undefined) => void
+  /** Resolves to whether the clipboard accepted the text, so one press can
+   *  answer "Copied" or tell the reader why it did not. */
+  onCopy: (a: Annotation, d: Doc | undefined) => Promise<boolean>
   /** The window's one visible error line. */
   onErr?: (message: string) => void
 }
@@ -71,6 +81,10 @@ export default function NotesView({
   const tr = useI18n()
   const [q, setQ] = useState('')
   const [onlyNotes, setOnlyNotes] = useState(false)
+  // A library can carry thousands of highlights. The typed character has to
+  // land in the box on this frame; grouping and sorting the answer can wait
+  // for the next one rather than blocking the key.
+  const deferredQuery = useDeferredValue(q)
   const { message: copied, flash: flashCopied } = useFlashMessage()
 
   const byId = useMemo(() => {
@@ -80,7 +94,7 @@ export default function NotesView({
   }, [docs])
 
   const rows = useMemo<Row[]>(() => {
-    const s = normaliseQuery(q)
+    const s = normaliseQuery(deferredQuery)
     const out: Row[] = []
     for (const a of anns) {
       const doc = byId.get(a.docId)
@@ -97,7 +111,7 @@ export default function NotesView({
     // newest first: "what did I just mark" is asked more often than "what did
     // I mark two years ago"
     return out.sort((x, y) => String(y.a.created ?? '').localeCompare(String(x.a.created ?? '')))
-  }, [anns, byId, q, onlyNotes])
+  }, [anns, byId, deferredQuery, onlyNotes])
 
   /** Grouped by document, so a paper with six highlights reads as one block
    *  instead of six unrelated lines. */
@@ -112,25 +126,47 @@ export default function NotesView({
     return [...m.values()].sort((a, b) => b.rows.length - a.rows.length)
   }, [rows])
 
+  // The same window the full-text and references panels use: a reader who
+  // highlighted their way through five thousand papers should not pay for
+  // five thousand groups of rows in one commit. The key covers both controls
+  // that change the answer, so the window resets during render rather than
+  // after one stale full-size paint.
+  const key = pagingKey(deferredQuery, onlyNotes)
+  const [page, setPage] = useState<ResultPage>(() => firstPage(key))
+  const limit = shownLimit(page, key, groups.length)
+  const more = nextPage(page, key, groups.length)
+
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
         <span>{tr('全部标注')}</span>
         <span className="grow" />
-        <span style={{ color: 'var(--fg-dim)' }}>
+        <span className="pane-head-stat">
           {tr('{n} 条 · {m} 篇', { n: rows.length, m: groups.length })}
         </span>
-        <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={onClose}>
+        <button className="pane-head-btn" onClick={onClose}>
           {tr('返回库')}
         </button>
       </div>
       <div className="notes-bar">
-        <input
-          style={{ flex: 1 }}
-          placeholder={tr('在标注里筛选（笔记内容、篇名）')}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+        <span className="notes-filter">
+          <input
+            aria-label={tr('在标注里筛选（笔记内容、篇名）')}
+            placeholder={tr('在标注里筛选（笔记内容、篇名）')}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          {q && (
+            <button
+              className="search-clear"
+              title={tr('清空搜索')}
+              aria-label={tr('清空搜索')}
+              onClick={() => setQ('')}
+            >
+              ×
+            </button>
+          )}
+        </span>
         <label className="notes-only">
           <input
             type="checkbox"
@@ -140,15 +176,23 @@ export default function NotesView({
           {tr('只看写了笔记的')}
         </label>
         <button
+          className="pane-head-btn"
           title={tr('把当前筛选出来的标注文本复制到剪贴板')}
           disabled={!rows.length}
           onClick={() =>
-            void window.api.copyText(
-              rows.map((r) => `${annotationLabel(r.a).text}\t${r.doc?.title ?? ''}\tp${r.page}`).join('\n')
+            void runAcknowledgedAction(
+              () =>
+                window.api.copyText(
+                  rows
+                    .map((r) => `${annotationLabel(r.a).text}\t${r.doc?.title ?? ''}\tp${r.page}`)
+                    .join('\n')
+                ),
+              '复制列表失败',
+              tr,
+              onErr
             ).then((ok) => {
               if (ok) flashCopied(tr('已复制'), 1800)
-              else onErr?.(friendlyError(null, tr('复制列表失败'), tr))
-            }).catch((e) => onErr?.(friendlyError(e, tr('复制列表失败'), tr)))
+            })
           }
         >
           {copied ?? tr('复制列表')}
@@ -160,7 +204,7 @@ export default function NotesView({
             {anns.length ? tr('没有匹配的标注') : tr('还没有任何标注。在阅读器里选中文字即可高亮。')}
           </div>
         ) : (
-          groups.map((g, i) => (
+          groups.slice(0, limit).map((g, i) => (
             <div key={g.doc?.id ?? i} className="notes-group">
               <div className="notes-doc" title={g.doc?.title ?? tr('(已不在库中)')}>
                 <span className="notes-count">{g.rows.length}</span>
@@ -200,7 +244,14 @@ export default function NotesView({
                     title={tr('复制这条标注的文本')}
                     onClick={(e) => {
                       e.stopPropagation()
-                      onCopy(a, doc)
+                      void runAcknowledgedAction(
+                        () => onCopy(a, doc),
+                        '复制失败',
+                        tr,
+                        onErr
+                      ).then((ok) => {
+                        if (ok) flashCopied(tr('已复制'), 1800)
+                      })
                     }}
                   >
                     {tr('复制')}
@@ -219,6 +270,13 @@ export default function NotesView({
               ))}
             </div>
           ))
+        )}
+        {more && (
+          <div className="ft-more-pager">
+            <button className="ft-empty-action" onClick={() => setPage(more)}>
+              {tr('再显示 {n} 篇…', { n: remainingCount(page, key, groups.length) })}
+            </button>
+          </div>
         )}
       </div>
     </div>

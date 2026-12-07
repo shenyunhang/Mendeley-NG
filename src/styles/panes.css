@@ -183,6 +183,39 @@ body.resizing {
   text-overflow: ellipsis;
 }
 
+/* A warning that sits in a row of small controls. The old inline colour and
+   0.733rem font put it on a different rhythm from the count next to it and
+   let a long sentence push the buttons off the edge. */
+.pane-warn {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--warn);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The filter above a pane-wide list. One rule instead of a per-view inline
+   wrapper: 8px rhythm, a full-width field and room for its clear press. */
+.pane-search {
+  display: flex;
+  position: relative;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.pane-search input {
+  flex: 1;
+  min-width: 0;
+  padding-right: 30px;
+}
+.pane-search .search-clear {
+  right: 11px;
+}
+
 /* Papers opened from a hit or a link each keep a tab. The row is fixed-height
    and scrolls sideways, so a long list cannot steal height from the reader
    or widen the pane past the splitter. */

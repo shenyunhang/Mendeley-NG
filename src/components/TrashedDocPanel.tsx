@@ -1,11 +1,14 @@
 import type { Doc } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
+import { runAcknowledgedAction } from '../lib/openAction'
 
 interface Props {
   doc: Doc
   onRestore: () => void
   onPurge: () => void
   onOpenPdf: () => void
+  /** The window's one visible error line, so a file that has moved says so. */
+  onErr?: (message: string) => void
 }
 
 /** What the right pane shows for a paper that is in the bin.
@@ -16,7 +19,7 @@ interface Props {
  *  button on a document already in the bin is a contradiction.  This is a
  *  read-only view of the same record, with the two things that really are
  *  available: look at the file, or put the paper back. */
-export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf }: Props) {
+export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf, onErr }: Props) {
   const t = useI18n()
   const authors = (doc.authors ?? [])
     .map((a) => [a.last_name, a.first_name].filter(Boolean).join(', '))
@@ -77,13 +80,27 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf }: 
             <div className="trash-doc-actions">
               <button
                 className="pane-head-btn"
-                onClick={() => void window.api.revealPdf(doc.localPdf!)}
+                onClick={() =>
+                  void runAcknowledgedAction(
+                    () => window.api.revealPdf(doc.localPdf!),
+                    '显示文件失败',
+                    t,
+                    onErr
+                  )
+                }
               >
                 {t('在文件夹中显示')}
               </button>{' '}
               <button
                 className="pane-head-btn"
-                onClick={() => void window.api.openPdfExternally(doc.localPdf!)}
+                onClick={() =>
+                  void runAcknowledgedAction(
+                    () => window.api.openPdfExternally(doc.localPdf!),
+                    '打开文件失败',
+                    t,
+                    onErr
+                  )
+                }
               >
                 {t('用系统程序打开')}
               </button>

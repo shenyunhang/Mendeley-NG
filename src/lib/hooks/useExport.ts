@@ -219,7 +219,7 @@ export function useExport({
         notes: notesOut.length,
         anns: annsOut.length,
         pdfs: copies.length
-      }) }
+      }, t) }
     ]
     if (notesOut.length) {
       files.push({ name: 'notes.md', text: toNotesMarkdown(notesOut, freshNotes) })

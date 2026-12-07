@@ -26,6 +26,18 @@ export function firstPage(key: string): ResultPage {
   return { key, limit: RESULT_PAGE_SIZE }
 }
 
+/** The identity of one answer, built from every control that changes it.
+ *
+ *  The full-text and references panels answer one query. The annotation,
+ *  trash and duplicate panes answer a combination of a filter, a checkbox
+ *  and a "show dismissed" switch; forgetting one of them leaves an expanded
+ *  window open over a brand-new answer, which is both a stale first paint
+ *  and the very stall the window exists to avoid. A separator the user can
+ *  never type keeps two filters from composing into the same key. */
+export function pagingKey(...parts: (string | number | boolean)[]): string {
+  return parts.join('\u0000')
+}
+
 /** How many rows belong on screen, clamped to the answer that arrived. */
 export function shownLimit(page: ResultPage, key: string, total: number): number {
   const limit = page.key === key ? page.limit : RESULT_PAGE_SIZE

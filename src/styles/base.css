@@ -147,6 +147,16 @@
   box-sizing: border-box;
 }
 
+/* The one spacer used by every flex row in the app. It was defined only for
+   .toolbar, so the copies in pane heads, dialog actions and duplicate heads
+   were inert: counts and buttons sat bunched next to the title instead of
+   at the far edge, and a long title had nothing to give way to. A global
+   rule keeps the alignment on the same 8px gap everywhere. */
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 html,
 body,
 #root {

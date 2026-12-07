@@ -10,6 +10,7 @@ import {
 import { byName } from '../lib/tree'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
+import { runAcknowledgedAction } from '../lib/openAction'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { documentSourceLinks } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldsToPatch } from '../lib/allDocumentFields'
@@ -22,6 +23,9 @@ interface Props {
   onTrash?: () => void
   notes: DocumentNotes
   onLoadNotes: () => void
+  /** The window's one visible error line, for the open/reveal commands that
+   *  answer with { ok, error } instead of rejecting. */
+  onErr?: (message: string) => void
 }
 
 const AUTHOR_SEP = '; '
@@ -66,7 +70,8 @@ export default memo(function DetailsPanel({
   onToggleFolder,
   onTrash,
   notes,
-  onLoadNotes
+  onLoadNotes,
+  onErr
 }: Props) {
   const t = useI18n()
   const [form, setForm] = useState({
@@ -500,7 +505,12 @@ export default memo(function DetailsPanel({
                   title={link.url}
                   onClick={(e) => {
                     e.preventDefault()
-                    void window.api.openExternal(link.url)
+                    void runAcknowledgedAction(
+                      () => window.api.openExternal(link.url),
+                      '打开链接失败',
+                      t,
+                      onErr
+                    )
                   }}
                 >
                   <span className="source-link-kind">{link.label}</span>
@@ -614,14 +624,28 @@ export default memo(function DetailsPanel({
                 <br />
                 <button
                   className="mini-btn" style={{ marginTop: 4 }}
-                  onClick={() => void window.api.revealPdf(doc.localPdf!)}
+                  onClick={() =>
+                    void runAcknowledgedAction(
+                      () => window.api.revealPdf(doc.localPdf!),
+                      '显示文件失败',
+                      t,
+                      onErr
+                    )
+                  }
                   title={t('在文件管理器里选中这个文件，方便改名或挪走')}
                 >
                   {t('在文件夹中显示')}
                 </button>{' '}
                 <button
                   className="mini-btn" style={{ marginTop: 4 }}
-                  onClick={() => void window.api.openPdfExternally(doc.localPdf!)}
+                  onClick={() =>
+                    void runAcknowledgedAction(
+                      () => window.api.openPdfExternally(doc.localPdf!),
+                      '打开文件失败',
+                      t,
+                      onErr
+                    )
+                  }
                   title={t('用系统默认的 PDF 程序打开，例如 Edge 或 Acrobat')}
                 >
                   {t('用系统程序打开')}

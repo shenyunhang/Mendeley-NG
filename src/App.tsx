@@ -2961,7 +2961,7 @@ export default function App() {
             onDelete={(id) => void deleteAnnotation(id)}
             onErr={setErr}
             onCopy={(a, d) =>
-              void window.api.copyText(
+              window.api.copyText(
                 [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
                   .filter(Boolean)
                   .join('\n')
@@ -3372,6 +3372,7 @@ export default function App() {
               onRestore={() => void restoreTrashed(selected.id)}
               onPurge={() => void purgeTrashed(selected.id)}
               onOpenPdf={() => setRightTab('pdf')}
+              onErr={setErr}
             />
           ) : rightTab === 'details' ? (
             <DetailsPanel
@@ -3382,6 +3383,7 @@ export default function App() {
               notes={notes}
               onLoadNotes={reloadNotes}
               onToggleFolder={detailsToggleFolder}
+              onErr={setErr}
             />
           ) : (
             reader

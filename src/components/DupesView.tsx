@@ -2,6 +2,14 @@ import { useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { pickKeeper, type DupeGroup } from '../lib/dupes'
 import { useI18n } from '../lib/i18nContext'
+import {
+  firstPage,
+  nextPage,
+  pagingKey,
+  remainingCount,
+  shownLimit,
+  type ResultPage
+} from '../lib/resultPaging'
 
 interface Props {
   groups: DupeGroup[]
@@ -87,12 +95,28 @@ export default function DupesView({
   const keeperOf = (g: DupeGroup) =>
     g.docs.find((d) => d.id === keep[g.key]) ?? pickKeeper(g.docs)
 
+  /** The list actually on screen, as one array, so the window and its pager
+   *  can agree on the count without duplicating the branch in JSX. */
+  const listedGroups = useMemo(
+    () => (showIgnored ? [...open, ...put] : open),
+    [open, put, showIgnored]
+  )
+  // A library with thousands of same-title entries produces thousands of
+  // group headings, each with two or more rows and three buttons. Drawing
+  // them all in one commit is the same stall the other panes answer with a
+  // window; the key changes when groups are dismissed or brought back, so
+  // an expanded window never sits over a different answer.
+  const key = pagingKey(showIgnored, open.length, put.length)
+  const [page, setPage] = useState<ResultPage>(() => firstPage(key))
+  const limit = shownLimit(page, key, listedGroups.length)
+  const more = nextPage(page, key, listedGroups.length)
+
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
         <span>{t('查重')}</span>
         <span className="grow" />
-        <span style={{ color: 'var(--fg-dim)' }}>
+        <span className="pane-head-stat">
           {t('{n} 组 · 合并会保留最完整的一条，其余移入回收站', { n: open.length })}
         </span>
         {put.length > 0 && (
@@ -110,7 +134,7 @@ export default function DupesView({
         </button>
       </div>
       <div className="folders">
-        {(showIgnored ? [...open, ...put] : open).map((g) => {
+        {listedGroups.slice(0, limit).map((g) => {
           const keeper = keeperOf(g)
           // A group always holds at least two records, but pickKeeper is
           // honest about an empty array: do not render a group with no keeper.
@@ -120,13 +144,13 @@ export default function DupesView({
             <div key={g.key} className={'dupe-group' + (gone ? ' dupe-gone' : '')}>
               <div className="dupe-head">
                 <span className="badge">{t(REASON_KEY[g.reason])}</span>
-                <span style={{ color: 'var(--fg-dim)' }}>{t('{n} 条', { n: g.docs.length })}</span>
+                <span className="pane-head-stat">{t('{n} 条', { n: g.docs.length })}</span>
                 {g.reason === 'title' && (
-                  <span style={{ color: 'var(--warn)', fontSize: '0.733rem' }}>
+                  <span className="pane-warn">
                     {t('仅标题相同，可能是不同文件（如多份 rebuttal）')}
                   </span>
                 )}
-                <span style={{ flex: 1 }} />
+                <span className="grow" />
                 <button
                   className="pane-head-btn"
                   title={t(
@@ -219,6 +243,13 @@ export default function DupesView({
           )
         })}
         {!groups.length && <div className="empty">{t('没有发现重复')}</div>}
+        {more && (
+          <div className="ft-more-pager">
+            <button className="ft-empty-action" onClick={() => setPage(more)}>
+              {t('再显示 {n} 组…', { n: remainingCount(page, key, listedGroups.length) })}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

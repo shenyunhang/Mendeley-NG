@@ -1,8 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
 import { useI18n } from '../lib/i18nContext'
+import {
+  firstPage,
+  nextPage,
+  remainingCount,
+  shownLimit,
+  type ResultPage
+} from '../lib/resultPaging'
 
 interface Props {
   docs: Doc[]
@@ -42,9 +49,12 @@ export default function TrashView({
 }: Props) {
   const t = useI18n()
   const [q, setQ] = useState('')
+  // A bin can hold years of deletions. Filtering it is cheap next to drawing
+  // it, so the box answers the key on this frame and the list catches up.
+  const deferredQuery = useDeferredValue(q)
 
   const rows = useMemo(() => {
-    const s = normaliseQuery(q)
+    const s = normaliseQuery(deferredQuery)
     if (!s) return docs
     return docs.filter((d) =>
       queryMatches(
@@ -56,7 +66,14 @@ export default function TrashView({
         true
       )
     )
-  }, [docs, q])
+  }, [docs, deferredQuery])
+
+  // One press for the next window, shared with the annotation, full-text and
+  // references panes. The filter is the answer's identity, so widening the
+  // window can never survive a new search.
+  const [page, setPage] = useState<ResultPage>(() => firstPage(deferredQuery))
+  const limit = shownLimit(page, deferredQuery, rows.length)
+  const more = nextPage(page, deferredQuery, rows.length)
 
   return (
     <div className="pane pane-mid">
@@ -83,17 +100,26 @@ export default function TrashView({
           {t('返回库')}
         </button>
       </div>
-      <div style={{ padding: '6px 8px', flex: '0 0 auto' }}>
+      <div className="pane-search">
         <input
-          style={{ width: '100%' }}
           aria-label={t('在回收站里筛选')}
           placeholder={t('在回收站里筛选')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        {q && (
+          <button
+            className="search-clear"
+            title={t('清空搜索')}
+            aria-label={t('清空搜索')}
+            onClick={() => setQ('')}
+          >
+            ×
+          </button>
+        )}
       </div>
       <div className="folders trash-list">
-        {rows.map((d) => (
+        {rows.slice(0, limit).map((d) => (
           <div
             key={d.id}
             // which paper a row is cannot be asked by position: the same
@@ -156,7 +182,14 @@ export default function TrashView({
         ))}
         {!rows.length && (
           <div className="empty">
-            {q ? t('没有匹配的文献') : t('回收站是空的')}
+            {deferredQuery ? t('没有匹配的文献') : t('回收站是空的')}
+          </div>
+        )}
+        {more && (
+          <div className="ft-more-pager">
+            <button className="ft-empty-action" onClick={() => setPage(more)}>
+              {t('再显示 {n} 篇…', { n: remainingCount(page, deferredQuery, rows.length) })}
+            </button>
           </div>
         )}
       </div>

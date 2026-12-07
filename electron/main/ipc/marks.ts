@@ -14,6 +14,20 @@ import {
   markPushed,
   mergeCloudAnnotations
 } from '../../../src/lib/annotationMerge'
+import { parallelInOrder } from '../../../src/lib/parallelInOrder'
+
+/** A page can carry dozens of new highlights. Three in flight matches the
+ *  start-up annotation pool: enough to stop the serial wait, small enough
+ *  that one reader cannot flood the annotation endpoint. */
+const PUSH_CONCURRENCY = 3
+
+interface HighlightToPush {
+  page: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
 export function registerMarksIpc() {
   registerLocalMarksIpc()
@@ -29,25 +43,27 @@ export function registerMarksIpc() {
 
   ipcMain.handle(
     'annotations:push',
-    async (_e, docId: string, filehash: string, items: { page: number; x: number; y: number; w: number; h: number }[]) => {
+    async (_e, docId: string, filehash: string, items: HighlightToPush[]) => {
       const c = ensureClient()
-      const out: CloudAnnotation[] = []
-      for (const it of items) {
-        const created = await c.createAnnotation({
-          document_id: docId,
-          filehash,
-          type: 'highlight',
-          positions: [
-            {
-              top_left: { x: it.x, y: it.y },
-              bottom_right: { x: it.x + it.w, y: it.y + it.h },
-              page: it.page
-            }
-          ]
-        })
-        out.push(created)
-      }
-      return out
+      // Results must stay in the order of `items`: the caller pairs each
+      // returned cloud id with the local highlight that produced it.
+      return parallelInOrder<HighlightToPush, CloudAnnotation>(
+        items,
+        PUSH_CONCURRENCY,
+        (it) =>
+          c.createAnnotation({
+            document_id: docId,
+            filehash,
+            type: 'highlight',
+            positions: [
+              {
+                top_left: { x: it.x, y: it.y },
+                bottom_right: { x: it.x + it.w, y: it.y + it.h },
+                page: it.page
+              }
+            ]
+          })
+      )
     }
   )
 

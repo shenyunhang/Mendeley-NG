@@ -51,4 +51,12 @@ describe('a failed action is described by cause, not by its raw text', () => {
     )
     expect(describeActionFailure('401', en)).toContain('authorization expired')
   })
+
+  it('separates the two halves with a colon from that language', () => {
+    expect(friendlyError('ENOENT', en('导出失败'), en)).toBe(
+      'Export failed: A file could not be read or written. Check permissions or free disk space and retry.'
+    )
+    expect(friendlyError('ENOENT', '导出失败', zh)).toContain('导出失败：')
+    expect(friendlyError('ENOENT', en('导出失败'), en)).not.toContain('：')
+  })
 })
