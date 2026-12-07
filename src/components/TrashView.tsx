@@ -63,28 +63,31 @@ export default function TrashView({
       <div className="pane-head">
         <span>{t('回收站')}</span>
         <span className="grow" />
-        <span style={{ color: 'var(--fg-dim)' }}>
-          {rows.length} / {docs.length} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹
+        <span className="pane-head-stat">
+          {t('{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹', {
+            shown: rows.length,
+            total: docs.length
+          })}
         </span>
         {onPurgeAll && (
           <button
-            className="danger"
-            style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+            className="danger pane-head-btn"
             disabled={!docs.length}
-            title="逐条彻底删除回收站里的全部文献，云端记录一并删除，不可恢复；筛选不影响范围"
+            title={t('逐条彻底删除回收站里的全部文献，云端记录一并删除，不可恢复；筛选不影响范围')}
             onClick={onPurgeAll}
           >
             {t('清空回收站')}
           </button>
         )}
-        <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={onClose}>
+        <button className="pane-head-btn" onClick={onClose}>
           {t('返回库')}
         </button>
       </div>
       <div style={{ padding: '6px 8px', flex: '0 0 auto' }}>
         <input
           style={{ width: '100%' }}
-          placeholder="在回收站里筛选"
+          aria-label={t('在回收站里筛选')}
+          placeholder={t('在回收站里筛选')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -98,20 +101,34 @@ export default function TrashView({
             // names one has to be able to name it
             data-id={d.id}
             className={'trash-row' + (d.id === openId ? ' open' : '')}
-            title={
-              (d.title ?? '')
-              + (d.localPdf ? '　点一下打开 PDF' : '　没有本地文件，点一下看详情')
-            }
+            title={t(
+              d.localPdf
+                ? '{title}　点一下打开 PDF'
+                : '{title}　没有本地文件，点一下看详情',
+              { title: d.title ?? '' }
+            )}
+            // A row that opens a paper on click is a button to the keyboard
+            // as well; the buttons inside it keep their own presses.
+            role="button"
+            tabIndex={0}
+            aria-pressed={d.id === openId}
             onClick={() => onOpen(d)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onOpen(d)
+              }
+            }}
           >
             <span className="t">{d.title || t('(无标题)')}</span>
             <span className="n">
               {d.authors?.[0]?.last_name ?? ''}
               {d.year ? ` ${d.year}` : ''}
-              {d.localPdf ? ' · 有PDF' : ' · 无PDF'}
+              {t(d.localPdf ? ' · 有PDF' : ' · 无PDF')}
             </span>
             <button
-              style={{ padding: '2px 8px', fontSize: '0.733rem' }}
+              className="pane-head-btn"
               // the row opens the paper, so this one has to say it is not
               // the row: pressing 恢复 and having the right pane jump to a
               // different paper is the sort of surprise that makes people
@@ -125,9 +142,8 @@ export default function TrashView({
             </button>
             {onPurge && (
               <button
-                className="danger"
-                style={{ padding: '2px 8px', fontSize: '0.733rem' }}
-                title="不可恢复，云端记录也会一并删除"
+                className="danger pane-head-btn"
+                title={t('不可恢复，云端记录也会一并删除')}
                 onClick={(e) => {
                   e.stopPropagation()
                   onPurge(d.id)
@@ -138,7 +154,11 @@ export default function TrashView({
             )}
           </div>
         ))}
-        {!rows.length && <div className="empty">{t('回收站是空的')}</div>}
+        {!rows.length && (
+          <div className="empty">
+            {q ? t('没有匹配的文献') : t('回收站是空的')}
+          </div>
+        )}
       </div>
     </div>
   )

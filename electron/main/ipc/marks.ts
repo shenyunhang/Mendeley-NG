@@ -88,10 +88,21 @@ export function registerMarksIpc() {
       return out
     }
     out.docs = docIds.length
-    for (const docId of docIds) {
+    /** Papers are independent, and a start-up pass is judged by how long the
+     *  window stays quiet. A small pool keeps the network busy without
+     *  turning one sync into thousands of requests at once. Every read that
+     *  leads to a write is in the same synchronous block as that write, so
+     *  two papers can never clobber each other's file. */
+    const STARTUP_MARKS_CONCURRENCY = 3
+    const syncDoc = async (docId: string) => {
       try {
         const cloud = await c.listAnnotations(docId)
-        const mine = loadAnnotations().filter((a) => a.docId === docId)
+        // One fresh read after the await serves the merge, the write and the
+        // upload list. It used to read the whole JSON table three times per
+        // paper and once per mark, which is the costliest local work in a
+        // start-up pass over a library with many highlights.
+        const current = loadAnnotations()
+        const mine = current.filter((a) => a.docId === docId)
         const { merged } = mergeCloudAnnotations(
           docId,
           mine,
@@ -104,18 +115,22 @@ export function registerMarksIpc() {
         // Everything local-only already lives in the file, so keeping it out
         // of the merge leaves the current file authoritative for those rows.
         const cloudOwned = merged.filter((m) => !!m.remoteId)
-        saveAnnotations(applyMergedAnnotations(loadAnnotations(), docId, cloudOwned))
+        // With no remote rows the merge changes nothing; skip the write and
+        // its read guard instead of rewriting the whole file per paper.
+        if (cloudOwned.length) {
+          saveAnnotations(applyMergedAnnotations(current, docId, cloudOwned))
+        }
         out.pulled += cloud.length
         // The upload list is taken from the file, not from the merge snapshot:
         // a mark deleted (or already pushed) during the awaits above must not
         // be uploaded. "不 push 旧项" — local-only rows always come from the
         // current file.
-        const candidates = loadAnnotations()
+        const candidates = current
           .filter((a) => a.docId === docId && !a.remoteId && !!a.pos?.length)
           .map((a) => ({ id: a.id, pos: a.pos! }))
-        if (!candidates.length) continue
+        if (!candidates.length) return
         const hash = await c.fileHash(docId)
-        if (!hash) continue
+        if (!hash) return
         for (const item of candidates) {
           // fileHash and each createAnnotation are awaits: re-read before
           // every upload and only push a mark that still exists locally and
@@ -143,6 +158,21 @@ export function registerMarksIpc() {
         out.skipped.push(docId + ': ' + String(e))
       }
     }
+    let next = 0
+    const worker = async () => {
+      for (;;) {
+        const i = next++
+        if (i >= docIds.length) return
+        // One paper is its own unit, so a broken id cannot stop the rest.
+        await syncDoc(docIds[i]!)
+      }
+    }
+    await Promise.all(
+      Array.from(
+        { length: Math.min(STARTUP_MARKS_CONCURRENCY, docIds.length) },
+        () => worker()
+      )
+    )
     return out
   })
 }

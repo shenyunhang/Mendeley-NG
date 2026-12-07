@@ -135,6 +135,57 @@ describe('the duplicate browser is translated and keyboard reachable', () => {
   })
 })
 
+describe('the trash browser speaks the interface language and answers the keyboard', () => {
+  const trash = () => read('src/components/TrashView.tsx')
+  const panel = () => read('src/components/TrashedDocPanel.tsx')
+
+  it('every Chinese literal is a dictionary key', () => {
+    for (const src of [trash(), panel()]) {
+      for (const text of chineseLiterals(src)) expect(keys.has(text), text).toBe(true)
+    }
+  })
+
+  it('no hardcoded Chinese JSX text is left in either pane', () => {
+    for (const src of [trash(), panel()]) {
+      expect(src).toContain('const t = useI18n()')
+      expect(src).not.toMatch(/<span>\s*[^<{]*[\u4e00-\u9fff]/)
+      expect(src).not.toMatch(/<div className="empty">\s*[^<{]*[\u4e00-\u9fff]/)
+      expect(src).not.toMatch(/<div className="trash-doc-banner">\s*[^<{]*[\u4e00-\u9fff]/)
+    }
+  })
+
+  it('a row announces and answers the keyboard, with its buttons independent', () => {
+    const src = trash()
+    expect(src).toContain('role="button"')
+    expect(src).toContain('tabIndex={0}')
+    expect(src).toContain('aria-pressed={d.id === openId}')
+    expect(src).toContain("if (e.target !== e.currentTarget) return")
+    expect(src).toContain("e.key === 'Enter' || e.key === ' '")
+    expect(src).toContain('e.stopPropagation()')
+    expect(src).toContain('aria-label={t(\'在回收站里筛选\')}')
+  })
+
+  it('counts and tooltips are whole dictionary sentences', () => {
+    expect(trash()).toContain("t('{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹'")
+    const en = makeTranslator('en')
+    expect(en('{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹', {
+      shown: 2, total: 5
+    })).toContain('2 / 5')
+    expect(en('这条在回收站里。恢复之后才能编辑、归入文件夹或同步。'))
+      .toBe('This paper is in the trash. Restore it before editing, filing or syncing.')
+  })
+
+  it('small presses stay on the shared size baseline', () => {
+    expect(trash()).not.toContain("fontSize: '0.733rem'")
+    expect(panel()).not.toContain('fontSize: 11')
+    const css = read('src/styles/tree-actions.css')
+    expect(css.slice(css.indexOf('.trash-list .trash-row button {')).slice(0, 160))
+      .toContain('min-height: 26px')
+    expect(css).toContain('.trash-doc-actions {')
+    expect(css.slice(css.indexOf('.trash-doc-id {')).slice(0, 160)).toContain('color: var(--fg-dim)')
+  })
+})
+
 describe('the reader bar speaks the interface language', () => {
   it('every Chinese literal in PdfViewer is a dictionary key', () => {
     const left = chineseLiterals(viewer()).filter(
@@ -253,6 +304,15 @@ describe('main-process reads do not pay for writes', () => {
     expect(src).toContain('loadLibrarySnapshot()?.docs.find((d) => d.id === docId)')
     expect(src.slice(src.indexOf("ipcMain.handle('meta:lookup'")).slice(0, 500))
       .not.toContain('const lib = ensureLibrary()')
+  })
+
+  it('the reference near fallback cuts windows instead of tokenising whole bibliographies', () => {
+    const src = read('electron/main/refsindex.ts')
+    const block = src.slice(src.indexOf('const nearIn = (hay: string)'))
+    expect(block).toContain('hay.slice(windowFrom, windowTo)')
+    expect(block).toContain('at: s.at + windowFrom')
+    expect(block).toContain('MAX_WINDOWS_PER_DOC')
+    expect(src).not.toContain('nearSpans(wordSpans(hay), needle)')
   })
 
   it('the full-text entry order is cached and invalidated on a write', () => {

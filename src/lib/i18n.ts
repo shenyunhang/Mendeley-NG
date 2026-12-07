@@ -224,6 +224,16 @@ const EN: Record<string, string> = {
   '彻底删除': 'Delete permanently',
   '清空回收站': 'Empty trash',
   '回收站是空的': 'Trash is empty',
+  '在回收站里筛选': 'Filter the trash',
+  '{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹':
+    '{shown} / {total} · click a row for the PDF or details · restoring does not put it back in folders',
+  '逐条彻底删除回收站里的全部文献，云端记录一并删除，不可恢复；筛选不影响范围':
+    'Permanently delete every paper in the trash one by one, including the cloud records. This cannot be undone; filtering does not change the scope.',
+  '不可恢复，云端记录也会一并删除':
+    'Cannot be undone; the cloud record is deleted too',
+  '这条在回收站里。恢复之后才能编辑、归入文件夹或同步。':
+    'This paper is in the trash. Restore it before editing, filing or syncing.',
+  '文献 id：{id}': 'Paper id: {id}',
   '返回列表': 'Back to list',
   '复制列表': 'Copy list',
   '复制': 'Copy',

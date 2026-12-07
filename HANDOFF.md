@@ -1261,6 +1261,35 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   扫完才 `setFindOpen(true)`，于是几十到上百页的论文会先出现橙框、很久之后才有
   写着词的查找栏（`box: 0`）。首次 publish 已证明词就在这篇里，此时就开框；
   冒烟的 `the marks come with a box` / `shutting the box` 两条即此项回归。
+- **冒烟里的源码串护栏要跟着实现走**：文件夹树缩进改成 `--tree-indent` +
+  `--tree-step` 后，顶层行判据不能再读 `style.paddingLeft === "8px"`，改认
+  `0 * var(--tree-step)`；`DetailsPanel` 双语化后「加入时间」判据读 `{t('加入时间')}`；
+  同步写回的 watermark 已由 `syncWatermark(...)` 决定，返回值多带 `trashedIds`。
+  `IMPORT_FINISHED_MESSAGE_VISIBLE_MS` 有两个调用点（导入占用提示与完成提示），
+  时长护栏用 `REPEATS` 表显式承认；失败门数随新增调用点变成 7 ignore / 6 report。
+  `export:pdfPlan` 只接受已登记附件或 `pdfDir` 内的文件，冒烟的假 PDF 因此放在
+  `loadConfig().pdfDir` 下而不是临时目录，用完即删。全文空态按 `pages === 0`
+  （全部页）分支：此时说「全部页」「库里没有」、给「重建索引」，限额时才说
+  「前 N 页」「每篇索引页数」、给「打开设置」并量设置焦点。打包护栏读
+  `package-installer.mjs`，更新回执用 `updateLine` 求该 phase 的字典 key，
+  渲染层对账认 `currentDocs` 与 `protectLocalAdditions`。
+- **回收站两块也进了双语与键盘层**：`TrashView` 的整句计数、tooltip、占位符、
+  行标题与「有PDF / 无PDF」全部走 `t()`，筛选无结果显示「没有匹配的文献」而非
+  「回收站是空的」；行加 `role="button"` / `tabIndex` / `aria-pressed` 与
+  Enter/Space，内层按钮保留 `stopPropagation`。`TrashedDocPanel` 的横幅、id 行与
+  删除 tooltip 同样进字典；行内按钮复用 `.pane-head-btn`，面板里的文件按钮和
+  数量/id 行收敛到 `.trash-doc-actions` / `.trash-doc-id` 与
+  `.trash-list .trash-row button`，统一 26px 下限与 8px 间距。
+- **两个索引的近义兜底共用一个窗口法**：`refsindex.ts` 不再对整篇参考文献做
+  `wordSpans`，改为在每个锚点周围切 160/200 字符、
+  每篇最多 12 个窗口，偏移加回 `windowFrom`；缓存结构与 `version: 1` 不变。
+  `tests/refs-index.test.ts` 的长参考文献用例守住「后来才出现的锚点」与
+  「隔得太远不许拼词」。
+- **启动标注同步是小并发池，不是一条长链**：`annotations:syncAtStart` 以 3 个
+  worker 分头跑论文，每篇先 `listAnnotations`，其后一次 `loadAnnotations()`
+  同时供合并、写回与上传清单；没有云端行就不写盘。上传前仍逐条重读，且
+  **读与写始终在同一个同步块里**，所以并发论文不会互相覆盖 `annotations.json`。
+  别把 `loadAnnotations()` 的快照跨 `await` 带去写回。
 
 ---
 

@@ -34,7 +34,7 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf }: 
     <>
       <div className="details trash-doc">
         <div className="trash-doc-banner">
-          这条在回收站里。恢复之后才能编辑、归入文件夹或同步。
+          {t('这条在回收站里。恢复之后才能编辑、归入文件夹或同步。')}
         </div>
         <div className="field">
           <label>{t('标题')}</label>
@@ -74,15 +74,15 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf }: 
           <div className="field">
             <label>{t('本地 PDF')}</label>
             <div className="trash-doc-pdf">{doc.localPdf}</div>
-            <div style={{ marginTop: 4 }}>
+            <div className="trash-doc-actions">
               <button
-                style={{ padding: '1px 5px', fontSize: 11 }}
+                className="pane-head-btn"
                 onClick={() => void window.api.revealPdf(doc.localPdf!)}
               >
                 {t('在文件夹中显示')}
               </button>{' '}
               <button
-                style={{ padding: '1px 5px', fontSize: 11 }}
+                className="pane-head-btn"
                 onClick={() => void window.api.openPdfExternally(doc.localPdf!)}
               >
                 {t('用系统程序打开')}
@@ -90,8 +90,8 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf }: 
             </div>
           </div>
         )}
-        <div style={{ fontSize: 11, color: 'var(--fg-dim)', marginTop: 10 }}>
-          id {doc.id}
+        <div className="trash-doc-id">
+          {t('文献 id：{id}', { id: doc.id })}
         </div>
       </div>
       <div className="meta-actions">
@@ -107,7 +107,7 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf }: 
         <button
           className="danger"
           onClick={onPurge}
-          title="不可恢复，云端记录也会一并删除"
+          title={t('不可恢复，云端记录也会一并删除')}
         >
           {t('彻底删除')}
         </button>

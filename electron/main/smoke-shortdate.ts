@@ -44,8 +44,8 @@ export function shortDateRules(ctx: SmokeCtx) {
     )
     ctx.expect(
       'the details pane shows it read-only with the exact moment on hover',
-      /<label>加入时间<\/label>/.test(panelSrc) &&
-        /shortDate\(doc\.created\) \|\| '未知'/.test(panelSrc) &&
+      /<label>\{t\('加入时间'\)\}<\/label>/.test(panelSrc) &&
+        /shortDate\(doc\.created\) \|\| t\('未知'\)/.test(panelSrc) &&
         /readOnly/.test(panelSrc) &&
         /title=\{doc\.created \?\? ''\}/.test(panelSrc),
       { panel: panelSrc.length > 0 }

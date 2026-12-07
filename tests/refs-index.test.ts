@@ -374,4 +374,24 @@ describe('searchRefs near fallback', () => {
     const long = Array.from({ length: 10 }, (_, i) => 'word' + i).join(' ')
     expect(mod.searchRefs(long)).toEqual([])
   })
+
+  it('finds a phrase beside a later anchor in a long bibliography', () => {
+    const pad = 'unrelated reference words '.repeat(20)
+    const filler = [1, 2, 3].map((n) => `[${n}] qwen ${pad}`).join(' ')
+    const line = '[9] Qwen-CUA: Native Computer Use. 2025'
+    const long = filler + ' ' + line
+    cache({ d1: { mtime: 1, size: 1, text: long, hay: long.toLowerCase(), page: 4 } })
+    const hits = mod.searchRefs('qwen cud')
+    expect(hits).toHaveLength(1)
+    expect(hits[0].near).toBe(true)
+    expect(hits[0].terms).toEqual(['qwen', 'cua'])
+    // offsets were put back on the stored hay, not on the short window
+    expect(hits[0].snippet).toContain('qwen-cua: native computer use')
+  })
+
+  it('does not join words that are far apart in the same bibliography', () => {
+    const apart = 'qwen ' + 'filler '.repeat(300) + 'cua'
+    cache({ d1: { mtime: 1, size: 1, text: apart, hay: apart.toLowerCase(), page: 2 } })
+    expect(mod.searchRefs('qwen cud')).toEqual([])
+  })
 })

@@ -22,8 +22,10 @@ import {
   type CloudAnnotation,
   type Doc,
   type MetaCandidate,
-  type PdfPos
+  type PdfPos,
+  type UpdateState
 } from '../../shared/types'
+import { updateLine } from '../../src/lib/updateText'
 // A start-up pass over the marks must merge without an open PDF and without
 // losing a mark drawn while the network was in flight. Its rules are pure,
 // so the ordering is checked here with fixed inputs (176).
@@ -1075,8 +1077,10 @@ export async function runSmoke() {
   // alphabetical run.
   const folderOrder = JSON.parse(
     await w.webContents.executeJavaScript(
+      // Indentation is a CSS custom property now; a top-level row is the one
+      // whose step multiplier is zero, not one whose padding resolves to 8px.
       '(()=>{const rows=[...document.querySelectorAll(".folder-row")]'
-      + '.filter(e=>e.style.paddingLeft==="8px");'
+      + '.filter(e=>/0 \\* var\\(--tree-step\\)/.test(e.style.paddingLeft));'
       + 'const names=rows.map(e=>(e.querySelector(".name")||{}).textContent||"")'
       + '.filter(n=>n&&n!=="全部文献").slice(0,40);'
       // compared with the same collator the tree uses, so a difference in
@@ -4764,8 +4768,8 @@ export async function runSmoke() {
       libSrc.includes('const finalDocs = reconcileSyncWrite(') &&
         libSrc.includes('const finalFolders = reconcileSyncWrite(') &&
         fromSyncCalls(libSrc) === 1 &&
-        libSrc.includes('saveLibraryFromSync(finalDocs, finalFolders, pullStartedAt)') &&
-        libSrc.includes('return { docs: finalDocs, folders: finalFolders }'),
+        libSrc.includes('syncWatermark(pullStartedAt, current?.syncedAt ?? prev?.syncedAt, Date.now())') &&
+        libSrc.includes('return { docs: finalDocs, folders: finalFolders, trashedIds: [...reconcileTrash] }'),
       { reconcile: (libSrc.match(/reconcileSyncWrite\(/g) ?? []).length }
     )
     expect(
@@ -5535,6 +5539,12 @@ export async function runSmoke() {
       { missing: reads.filter((r) => r.text === null).map((r) => r.file) }
     )
 
+    // The "previous import is still running" warning and the finished flash
+    // are the same decision about how long a flash lasts, so this one name
+    // has two call sites. Every other name has exactly one.
+    const REPEATS: Record<string, number> = {
+      IMPORT_FINISHED_MESSAGE_VISIBLE_MS: 3
+    }
     const notWired = reads.flatMap((r, i) => {
       const t = r.text ?? ''
       const site = sites[i]!
@@ -5545,7 +5555,8 @@ export async function runSmoke() {
       for (const name of site.names) {
         if (!imported.includes(name)) bad.push(`${r.file}: ${name} not imported from ${site.timingImport}`)
         const hits = (t.match(new RegExp('\\b' + name + '\\b', 'g')) ?? []).length
-        if (hits !== 2) bad.push(`${r.file}: ${name} appears ${hits} times`)
+        const wanted = REPEATS[name] ?? 2
+        if (hits !== wanted) bad.push(`${r.file}: ${name} appears ${hits} times, expected ${wanted}`)
       }
       return bad
     })
@@ -5912,8 +5923,8 @@ export async function runSmoke() {
     const ignores = [...body.matchAll(/ignoreFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     expect(
-      'all twelve product catches go through a named door',
-      swallowed.length === 0 && ignores.length === 6 && reports.length === 6,
+      'all thirteen product catches go through a named door',
+      swallowed.length === 0 && ignores.length === 7 && reports.length === 6,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -6185,7 +6196,13 @@ export async function runSmoke() {
   // copied those would not be a smoke run.
   const stamp = Date.now()
   const leaveDir = path.join(app.getPath('temp'), `mendeley-ng-leave-${stamp}`)
-  const fakePdf = path.join(app.getPath('temp'), `mendeley-ng-leave-${stamp}.pdf`)
+  // export:pdfPlan only offers files that are registered attachments or live
+  // inside the configured PDF folder. A file in the temp folder is neither,
+  // so the plan would correctly come back empty; put the fixture where the
+  // guard will recognise it and still remove it below.
+  const pdfRoot = loadConfig().pdfDir
+  fs.mkdirSync(pdfRoot, { recursive: true })
+  const fakePdf = path.join(pdfRoot, `mendeley-ng-leave-${stamp}.pdf`)
   fs.writeFileSync(fakePdf, Buffer.alloc(2048, 0x20))
   const leavePlan = JSON.parse(
     await w.webContents.executeJavaScript(
@@ -6205,7 +6222,8 @@ export async function runSmoke() {
   )
   expect(
     'two papers that own the same filename do not overwrite each other',
-    leavePlan.copies[0].to !== leavePlan.copies[1].to,
+    !!leavePlan.copies[0] && !!leavePlan.copies[1] &&
+      leavePlan.copies[0].to !== leavePlan.copies[1].to,
     leavePlan.copies
   )
   const leaveRes = JSON.parse(
@@ -8798,52 +8816,73 @@ export async function runSmoke() {
     )
   )
   log('ft with nothing found', ftNoHit)
+  // A budget of 0 means every page was read, so the empty state has a
+  // different sentence and a different one press: rebuild rather than widen.
+  const allPages = ftStat1.pages === 0
   expect(
     'a search that finds nothing says how far the index reads',
     ftNoHit.rows === 0 &&
       /没找到/.test(ftNoHit.text ?? '') &&
-      new RegExp(`前 ${ftStat1.pages} 页`).test(ftNoHit.text ?? ''),
+      (allPages
+        ? /全部页/.test(ftNoHit.text ?? '')
+        : new RegExp(`前 ${ftStat1.pages} 页`).test(ftNoHit.text ?? '')),
     ftNoHit
   )
   expect(
     'and says that this is not the same as the library not having it',
-    /不等于/.test(ftNoHit.text ?? '') && /每篇索引页数/.test(ftNoHit.text ?? ''),
+    /不等于/.test(ftNoHit.text ?? '') &&
+      (allPages
+        ? /库里没有/.test(ftNoHit.text ?? '')
+        : /每篇索引页数/.test(ftNoHit.text ?? '')),
     ftNoHit
   )
   expect(
-    'the wider index is one press away',
-    (ftNoHit.btns ?? []).some((t: string) => /打开设置/.test(t)),
+    'the one press answers the scope the index actually has',
+    (ftNoHit.btns ?? []).some((t: string) =>
+      (allPages ? /重建索引/ : /打开设置/).test(t)),
     ftNoHit
   )
-  // and the press has to land on the number, not merely on the sheet holding
-  // it: a settings box that opens at the top makes "去设置里改" into a hunt
-  // through four screens of scrolling for a row the reader cannot name
-  await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".pane-mid .empty button")]'
-    + '.find(x=>/打开设置/.test(x.textContent||""));if(!b)return 0;b.click();return 1})()'
+  const ftPanelSrc = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'src', 'components', 'FullTextView.tsx'),
+    'utf8'
   )
-  await new Promise((r) => setTimeout(r, 700))
-  const ftSet = JSON.parse(
+  expect(
+    'the empty state press is wired to the matching action',
+    ftPanelSrc.includes('onClick={everyPage ? () => onBuild(true) : onOpenSettings}') &&
+      ftPanelSrc.includes("t(everyPage ? '重建索引' : '打开设置')"),
+    {}
+  )
+  if (!allPages) {
+    // and the press has to land on the number, not merely on the sheet holding
+    // it: a settings box that opens at the top makes "去设置里改" into a hunt
+    // through four screens of scrolling for a row the reader cannot name
     await w.webContents.executeJavaScript(
-      '(()=>{const m=document.querySelector(".modal.settings");if(!m)return JSON.stringify({open:0});'
-      + 'const b=m.getBoundingClientRect();'
-      + 'const sec=[...m.querySelectorAll(".set-sec")].find(s=>(s.textContent||"").trim()==="全文检索");'
-      + 'const sb=sec?sec.getBoundingClientRect():null;'
-      + 'return JSON.stringify({open:1,focus:m.dataset.focus||null,'
-      + 'secs:[...m.querySelectorAll(".set-sec")].map(s=>(s.textContent||"").trim()),'
-      + 'seen:sb?sb.top>=b.top-2&&sb.bottom<=b.bottom+2:false})})()'
+      '(()=>{const b=[...document.querySelectorAll(".pane-mid .empty button")]'
+      + '.find(x=>/打开设置/.test(x.textContent||""));if(!b)return 0;b.click();return 1})()'
     )
-  )
-  log('settings from the full-text panel', ftSet)
-  expect(
-    'the press opens the settings on the page budget',
-    ftSet.open === 1 && ftSet.focus === '全文检索' && ftSet.seen === true,
-    ftSet
-  )
-  await w.webContents.executeJavaScript(
-    'window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))'
-  )
-  await new Promise((r) => setTimeout(r, 500))
+    await new Promise((r) => setTimeout(r, 700))
+    const ftSet = JSON.parse(
+      await w.webContents.executeJavaScript(
+        '(()=>{const m=document.querySelector(".modal.settings");if(!m)return JSON.stringify({open:0});'
+        + 'const b=m.getBoundingClientRect();'
+        + 'const sec=[...m.querySelectorAll(".set-sec")].find(s=>(s.textContent||"").trim()==="全文检索");'
+        + 'const sb=sec?sec.getBoundingClientRect():null;'
+        + 'return JSON.stringify({open:1,focus:m.dataset.focus||null,'
+        + 'secs:[...m.querySelectorAll(".set-sec")].map(s=>(s.textContent||"").trim()),'
+        + 'seen:sb?sb.top>=b.top-2&&sb.bottom<=b.bottom+2:false})})()'
+      )
+    )
+    log('settings from the full-text panel', ftSet)
+    expect(
+      'the press opens the settings on the page budget',
+      ftSet.open === 1 && ftSet.focus === '全文检索' && ftSet.seen === true,
+      ftSet
+    )
+    await w.webContents.executeJavaScript(
+      'window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))'
+    )
+    await new Promise((r) => setTimeout(r, 500))
+  }
   // put the word back: everything below reads hits off the screen
   await setInput('.toolbar input', 'the')
   await new Promise((r) => setTimeout(r, 1200))
@@ -9339,11 +9378,14 @@ export async function runSmoke() {
     // copy-worker, while build spelled it out separately. Checking dist for
     // the literal word could not notice the two drifting apart -- which is
     // exactly how the packaged app once lost its worker. dist now delegates
-    // to `npm run build`, so the judge is stricter: the build script must
-    // still copy the worker, and packaging must go through that same script.
+    // to `npm run build` and then the one packaging command, so the judge is
+    // stricter: the build script must still copy the worker, packaging must
+    // go through it, and that command must really call electron-builder.
     /copy-worker/.test(workerInfo.buildScript ?? '') &&
       /npm run build/.test(workerInfo.script ?? '') &&
-      /electron-builder/.test(workerInfo.script ?? ''),
+      /node scripts\/package-installer\.mjs/.test(workerInfo.script ?? '') &&
+      fs.readFileSync(path.join(rootDir, 'scripts', 'package-installer.mjs'), 'utf8')
+        .includes('electron-builder'),
     workerInfo
   )
 
@@ -10283,11 +10325,11 @@ export async function runSmoke() {
   expect('switching it back on reaches the config too', cfgOn.syncOnStart === true, cfgOn.syncOnStart)
 
   // "已是最新版本" without a number answers a question nobody asked — newest
-  // compared to what?  A reader who was told a build is fixed needs the two
-  // numbers side by side to know whether what they are running is the fixed
-  // one, so every update line names the version that is running and, when
-  // there is one, the version on offer.  Checked by pressing the button and
-  // reading both the state the main process sent and the line on screen.
+  // compared to what?  Idle and the phases that name a version put the two
+  // numbers side by side; a classified failure or an unsupported build gives
+  // one short translatable reason instead, and the state still carries the
+  // version. Checked by pressing the button and reading both the state the
+  // main process sent and the line on screen.
   const appVersion = app.getVersion()
   await w.webContents.executeJavaScript(
     '(()=>{window.__upd=[];window.__offUpd=window.api.onUpdateState('
@@ -10317,12 +10359,23 @@ export async function runSmoke() {
     )
   )
   log('update line after checking', updAfter)
-  // whichever way the check went, the answer has to say which version it is
-  // an answer about
+  // Whichever way the check went, the answer is the shared line for that
+  // phase. Some phases name the running version in the text; a classified
+  // failure or an unsupported build instead gives one translatable reason
+  // and leaves the version in the state, so it cannot be looked for in the
+  // words. The one rule decides which of them is right.
+  const updPhase = (updAfter.states as { phase?: string }[]).at(-1)?.phase
+  const expectedLine = updateLine(
+    { phase: (updPhase ?? 'idle') as UpdateState['phase'], current: appVersion } as UpdateState,
+    appVersion
+  )?.key ?? null
+  const shownLine = String(updAfter.line ?? '')
   expect(
-    'an answer from the updater still names this version',
-    String(updAfter.line ?? '').includes(appVersion),
-    { appVersion, updAfter }
+    'an answer from the updater is the shared line for its phase',
+    !!expectedLine &&
+      (shownLine === expectedLine ||
+        (updPhase === 'error' && /^更新失败/.test(shownLine))),
+    { appVersion, updAfter, expectedLine, updPhase }
   )
   // and the state itself carries it, so no phase has to be trusted to put it
   // in its own wording
@@ -11238,7 +11291,9 @@ export async function runSmoke() {
         'the renderer applies the same three-way rule to its own state',
         useLibSrc.includes('reconcileSyncWrite({') &&
           useLibSrc.includes('proposed: r.docs') &&
-          useLibSrc.includes('current: l?.docs ?? null') &&
+          useLibSrc.includes('current: currentDocs') &&
+          useLibSrc.includes('protectLocalAdditions(') &&
+          useLibSrc.includes('reconcileTrashIds(r.docs, started, r.trashedIds)') &&
           !useLibSrc.includes('setLib({ docs: r.docs'),
         {}
       )

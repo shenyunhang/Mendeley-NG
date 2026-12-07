@@ -442,7 +442,44 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
   // rejects those anyway; a very long phrase costs more to scan than it
   // can return.
   if (wanted.length < 2 || wanted.length > MAX_NEAR_WORDS) return hits
+  // The shared near rule insists the words sit within a handful of tokens of
+  // an exact anchor, so tokenising the whole bibliography to find that phrase
+  // is wasted work: a References section can be tens of thousands of
+  // characters and there are thousands of papers. Only a neighbourhood of
+  // each anchor occurrence is cut, with the offsets put back so snippets
+  // still read the stored `hay`. This is the same window the full-text
+  // catalogue uses, so a query answers the same way in both indexes. Short
+  // anchors are allowed here because the window cap bounds their cost; the
+  // catalogue has to reject them since it anchors on the whole corpus.
   const anchors = wanted.filter((w) => w.length >= 2)
+  if (!anchors.length) return hits
+  const WINDOW_BEFORE = 160
+  const WINDOW_AFTER = 200
+  const MAX_WINDOWS_PER_DOC = 12
+  const nearIn = (hay: string) => {
+    const tried = new Set<number>()
+    for (const a of anchors) {
+      let from = 0
+      let used = 0
+      for (;;) {
+        const i = hay.indexOf(a, from)
+        if (i < 0 || used >= MAX_WINDOWS_PER_DOC) break
+        used++
+        from = i + Math.max(1, a.length)
+        const windowFrom = Math.max(0, i - WINDOW_BEFORE)
+        if (tried.has(windowFrom)) continue
+        tried.add(windowFrom)
+        const windowTo = Math.min(hay.length, i + WINDOW_AFTER)
+        const spans = wordSpans(hay.slice(windowFrom, windowTo)).map((s) => ({
+          ...s,
+          at: s.at + windowFrom
+        }))
+        const near = nearSpans(spans, needle)
+        if (near?.length) return near
+      }
+    }
+    return null
+  }
   let nearScanned = 0
   for (const docId of Object.keys(c.entries).sort()) {
     if (++nearScanned % CHUNK_DOCS === 0) yield
@@ -450,7 +487,7 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
     if (!e.text) continue
     const hay = e.hay ?? normaliseQuery(e.text)
     if (!anchors.some((a) => hay.includes(a))) continue
-    const near = nearSpans(wordSpans(hay), needle)
+    const near = nearIn(hay)
     if (!near || !near.length) continue
     // Both the match and the slice happen on `hay`, so its offsets are still
     // the ones snippetAt was written for. Cover every hit word, not just the

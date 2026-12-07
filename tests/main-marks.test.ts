@@ -19,6 +19,7 @@ const stub = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const state: {
     annotations: Annotation[]
+    annotationReads: number
     reading: Record<string, number>
     notes: Record<string, string>
     savedAnnotations: Annotation[][]
@@ -33,6 +34,7 @@ const stub = vi.hoisted(() => {
     readingReadError: string | null
   } = {
     annotations: [],
+    annotationReads: 0,
     reading: {},
     notes: {},
     savedAnnotations: [],
@@ -79,6 +81,7 @@ vi.mock('../electron/main/library', () => ({
 
 vi.mock('../electron/main/store', () => ({
   loadAnnotations: () => {
+    stub.state.annotationReads++
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     return stub.state.annotations.map((a) => ({ ...a }))
   },
@@ -138,6 +141,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   stub.state.annotations = []
+  stub.state.annotationReads = 0
   stub.state.reading = {}
   stub.state.notes = {}
   stub.state.savedAnnotations = []
@@ -198,6 +202,36 @@ describe('annotations:syncAtStart', () => {
       const r = (await invoke('annotations:syncAtStart')) as { docs: number }
       expect(r.docs).toBe(2)
       expect(asked).toEqual(['d1', 'd2'])
+    } finally {
+      stub.client.listAnnotations = original
+    }
+  })
+
+  it('keeps several papers in flight and reads the table once per paper', async () => {
+    stub.state.annotations = [
+      ann({ id: 'L1', docId: 'd1' }),
+      ann({ id: 'L2', docId: 'd2' }),
+      ann({ id: 'L3', docId: 'd3' })
+    ]
+    let inFlight = 0
+    let peak = 0
+    const original = stub.client.listAnnotations
+    stub.client.listAnnotations = async (id: string) => {
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise((r) => setTimeout(r, 5))
+      inFlight--
+      return original(id)
+    }
+    try {
+      const r = (await invoke('annotations:syncAtStart')) as { docs: number; pulled: number }
+      expect(r.docs).toBe(3)
+      expect(r.pulled).toBe(0)
+      expect(peak).toBeGreaterThan(1)
+      // one pass to learn the ids, then one fresh read per paper
+      expect(stub.state.annotationReads).toBe(4)
+      // nothing came back from the cloud, so no file needs rewriting
+      expect(stub.state.savedAnnotations).toEqual([])
     } finally {
       stub.client.listAnnotations = original
     }

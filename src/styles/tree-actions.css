@@ -120,6 +120,35 @@ button.danger:hover:not(:disabled) {
   font-size: var(--fs-md);
   word-break: break-all;
 }
+/* The two file buttons and the id line used to carry their own inline
+   padding and margins. Same 8px rhythm as every other pane action. */
+.trash-doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.trash-doc-actions button {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 4px 8px;
+  font-size: var(--fs-sm);
+}
+.trash-doc-id {
+  margin-top: 10px;
+  font-size: var(--fs-sm);
+  color: var(--fg-dim);
+  word-break: break-all;
+}
+.trash-list .trash-row button {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 4px 8px;
+  font-size: var(--fs-sm);
+}
+.trash-list .trash-row .n {
+  flex: 0 0 auto;
+}
 .app.dropping {
   outline: 2px dashed var(--accent);
   outline-offset: -4px;
