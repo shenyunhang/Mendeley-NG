@@ -188,6 +188,19 @@ for (const icon of ['build/icon.ico', 'build/icon.icns', 'build/icons/512x512.pn
 }
 console.log('cross-platform packaging wiring OK')
 
+// The Linux runtime demo launches the unpacked Electron binary from a hosted
+// checkout. Two environment details have already broken that step after the
+// installer itself was built: electron-builder cannot setuid chrome-sandbox
+// without sudo, and a headless runner needs a display. Guard the workflow so
+// the acceptance run cannot quietly disappear with them.
+if (!/install -y libfuse2 xvfb/.test(releaseYml)) {
+  fail('release.yml no longer installs xvfb for the Linux runtime demo')
+}
+if (!/chmod 4755 dist\/linux-unpacked\/chrome-sandbox/.test(releaseYml)) {
+  fail('release.yml no longer fixes the unpacked chrome-sandbox mode')
+}
+console.log('Linux runtime acceptance wiring OK')
+
 // The font resources have two more links in that chain: a prebuild/predev
 // step that fills Vite's publicDir, and an asarUnpack rule so Chromium can
 // fetch them in an installed app (it cannot read files inside app.asar).

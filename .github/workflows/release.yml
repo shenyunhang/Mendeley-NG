@@ -101,10 +101,12 @@ jobs:
       - run: npm ci
 
       # AppImage packing invokes the appimage tools, which need fuse on the
-      # hosted Ubuntu image.
+      # hosted Ubuntu image. xvfb runs the packaged-app demo on a headless
+      # runner; installing it explicitly keeps the step independent of which
+      # packages the current runner image happens to ship.
       - name: AppImage build dependencies
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libfuse2
+        run: sudo apt-get update && sudo apt-get install -y libfuse2 xvfb
 
       # The gate recorded the annotated tag's commit. Assert every packaging
       # checkout is that exact commit, so a tag that GitHub resolved to a
@@ -169,7 +171,16 @@ jobs:
         shell: bash
         run: |
           exe=$(node scripts/packaged-exe.mjs ${{ matrix.platform }})
+          echo "packaged executable: $exe"
           if [ "${{ matrix.platform }}" = 'linux' ]; then
+            # electron-builder cannot setuid chrome-sandbox without sudo in a
+            # hosted checkout, and Electron 33 aborts rather than starting
+            # unsandboxed. Fix the unpacked copy for this acceptance run only;
+            # the AppImage installer itself is unchanged.
+            sudo chown root:root dist/linux-unpacked/chrome-sandbox
+            sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
+            ls -la dist/linux-unpacked/
+            command -v xvfb-run
             xvfb-run -a npm run demo -- --executable "$exe" --out "$RUNNER_TEMP/mendeley-ng-acceptance"
           else
             npm run demo -- --executable "$exe" --out "$RUNNER_TEMP/mendeley-ng-acceptance"

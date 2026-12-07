@@ -61,6 +61,25 @@ export function linuxExecutableName(pkg) {
     : sanitizeFileName(pkg.name ?? '').toLowerCase()
 }
 
+/**
+ * Prefer the derived name, but let the unpacked directory have the last word.
+ * electron-builder owns that filename and its rule has changed between major
+ * versions; guessing wrong once made the Linux runtime acceptance step fail
+ * after the installer itself had been built correctly.  The directory holds
+ * exactly one dotless executable that is not Chromium's own helper.
+ */
+function linuxExecutable(pkg) {
+  const dir = path.join(root, 'dist', 'linux-unpacked')
+  const derived = path.join(dir, linuxExecutableName(pkg))
+  if (fs.existsSync(derived) || !fs.existsSync(dir)) return derived
+  const binaries = fs.readdirSync(dir).filter((name) => {
+    if (name.includes('.') || /^(chrome|lib|vk_|LICENSE)/.test(name)) return false
+    const stat = fs.statSync(path.join(dir, name))
+    return stat.isFile() && (stat.mode & 0o111) !== 0
+  })
+  return binaries.length === 1 ? path.join(dir, binaries[0]) : derived
+}
+
 export function packagedExecutable(platform) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
   const product = pkg.build?.productName
@@ -68,7 +87,7 @@ export function packagedExecutable(platform) {
   const candidates = {
     win32: path.join(root, 'dist', 'win-unpacked', product + '.exe'),
     darwin: path.join(root, 'dist', 'mac', product + '.app', 'Contents', 'MacOS', product),
-    linux: path.join(root, 'dist', 'linux-unpacked', linuxExecutableName(pkg))
+    linux: linuxExecutable(pkg)
   }
   const exe = candidates[platform]
   if (!exe) throw new Error(`no packaged executable is defined for ${platform}`)
