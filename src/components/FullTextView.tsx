@@ -112,6 +112,14 @@ export default function FullTextView({
   const limit = shownLimit(page, query, groups.length)
   const more = nextPage(page, query, groups.length)
 
+  // Four hits per paper keep the first paint cheap, but the rest used to be
+  // announced as a dead-end line of text. The ids are tied to the query in
+  // the same render-phase way as the page, so a new word starts folded.
+  const [expanded, setExpanded] = useState<{ key: string; ids: Set<string> }>(() => ({
+    key: query, ids: new Set()
+  }))
+  const openIds = expanded.key === query ? expanded.ids : new Set<string>()
+
   const building = status?.building
   const pct =
     status && status.total
@@ -358,6 +366,7 @@ export default function FullTextView({
           ) : (
             <>
               {groups.slice(0, limit).map(({ id, hs: list, d }) => {
+                const shownHits = openIds.has(id) ? list.length : Math.min(4, list.length)
                 return (
                   <div key={id} data-id={id} className="ft-row">
                     <div
@@ -374,7 +383,7 @@ export default function FullTextView({
                       }}
                       title={d?.title}
                     >
-                      {d?.title || t('(无标题)')}
+                      <span className="ft-name">{d?.title || t('(无标题)')}</span>
                       <span className="ft-meta">
                         {d?.year ? ` ${d.year}` : ''}
                         {d?.source ? ` · ${d.source}` : ''}
@@ -385,7 +394,7 @@ export default function FullTextView({
                         </span>
                       ) : null}
                     </div>
-                    {list.slice(0, 4).map((h, i) => (
+                    {list.slice(0, shownHits).map((h, i) => (
                       <div
                         key={i}
                         className="ft-hit"
@@ -411,8 +420,20 @@ export default function FullTextView({
                         </span>
                       </div>
                     ))}
-                    {list.length > 4 && (
-                      <div className="ft-more">{t('还有 {n} 处…', { n: list.length - 4 })}</div>
+                    {list.length > shownHits && (
+                      <button
+                        className="ft-more"
+                        aria-expanded={openIds.has(id)}
+                        onClick={() =>
+                          setExpanded((prev) => {
+                            const ids = new Set(prev.key === query ? prev.ids : [])
+                            ids.add(id)
+                            return { key: query, ids }
+                          })
+                        }
+                      >
+                        {t('还有 {n} 处…', { n: list.length - shownHits })}
+                      </button>
                     )}
                   </div>
                 )

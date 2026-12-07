@@ -258,7 +258,10 @@ describe('the trash has a one-press empty action', () => {
     const app = read('src/App.tsx')
     const view = read('src/components/TrashView.tsx')
     expect(app).toContain('const purgeAllTrashed = async () => {')
-    expect(app).toContain('title: `清空回收站里的 ${list.length} 条文献？`')
+    // The count is a placeholder now, so English can put it in its own word
+    // order; the question is still asked with the whole list's count.
+    expect(app).toContain("title: '清空回收站里的 {n} 条文献？'")
+    expect(app).toContain('vars: { n: list.length }')
     expect(app).toContain('gone.add(d.id)')
     expect(app).toContain('onPurgeAll={() => void purgeAllTrashed()}')
     expect(view).toContain('onPurgeAll?: () => void')

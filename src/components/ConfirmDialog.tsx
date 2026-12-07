@@ -11,6 +11,9 @@ interface Props {
    * and a box that does not say which one this is has not really asked.
    */
   body?: string
+  /** Placeholder values for the two sentences above.  Paper titles and folder
+   *  names are reader data, so they travel as values and never as keys. */
+  vars?: Record<string, string | number>
   /** Label for the button that does it.  Defaults to 删除. */
   ok?: string
   /** Label for the other one, when 取消 does not say what it is choosing —
@@ -36,6 +39,7 @@ interface Props {
 export default function ConfirmDialog({
   title,
   body,
+  vars,
   ok = '删除',
   cancel = '取消',
   onOk,
@@ -60,8 +64,8 @@ export default function ConfirmDialog({
   return (
     <div className="modal-veil" onMouseDown={onCancel}>
       <div className="modal confirm-modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby={body ? "confirm-dialog-body" : undefined} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head" id="confirm-dialog-title">{t(title)}</div>
-        {body ? <div className="confirm-body" id="confirm-dialog-body">{t(body)}</div> : null}
+        <div className="modal-head" id="confirm-dialog-title">{t(title, vars)}</div>
+        {body ? <div className="confirm-body" id="confirm-dialog-body">{t(body, vars)}</div> : null}
         <div className="modal-acts">
           <button className="danger" onClick={onOk}>
             {t(ok)}

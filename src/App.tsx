@@ -559,7 +559,9 @@ export default function App() {
     } catch (e) {
       // The main process only writes library.json after the cloud confirms;
       // leaving the row in the bin is the truthful outcome on either side.
-      setErr(`${friendlyError(e, '恢复失败')}，这条仍在回收站里。`)
+      setErr(translator('{reason}，这条仍在回收站里。', {
+        reason: friendlyError(e, translator('恢复失败'), translator)
+      }))
       return
     }
     setLib((l) => (l ? {
@@ -576,7 +578,8 @@ export default function App() {
   const purgeTrashed = async (id: string) => {
     const d = view.kind === 'trash' ? view.docs.find((x) => x.id === id) : undefined
     const go = await askConfirm({
-      title: `彻底删除「${d?.title || '无标题'}」？`,
+      title: '彻底删除「{title}」？',
+      vars: { title: d?.title || translator('无标题') },
       body: '此操作不可恢复，云端那条记录也会一并删掉。',
       ok: '彻底删除'
     })
@@ -585,11 +588,13 @@ export default function App() {
     try {
       r = await window.api.purgeDoc(id)
     } catch (e) {
-      setErr(`${friendlyError(e, '彻底删除失败')}，这条还留在回收站里。`)
+      setErr(translator('{reason}，这条还留在回收站里。', {
+        reason: friendlyError(e, translator('彻底删除失败'), translator)
+      }))
       return
     }
     if (!r.ok) {
-      setErr('彻底删除失败：云端没有确认，这条还留在回收站里。')
+      setErr(translator('彻底删除失败：云端没有确认，这条还留在回收站里。'))
       return
     }
     setView((v) =>
@@ -606,7 +611,8 @@ export default function App() {
     const list = view.kind === 'trash' ? view.docs : []
     if (!list.length) return
     const go = await askConfirm({
-      title: `清空回收站里的 ${list.length} 条文献？`,
+      title: '清空回收站里的 {n} 条文献？',
+      vars: { n: list.length },
       body: '会逐条彻底删除，云端记录一并删掉，不能恢复；当前筛选不影响清空范围。',
       ok: '清空回收站'
     })
@@ -620,7 +626,7 @@ export default function App() {
         if (!r.ok) throw new Error('the cloud refused to purge this document')
         gone.add(d.id)
       },
-      (done, total) => showBatch(`正在清空回收站 ${done}/${total}…`)
+      (done, total) => batchProgress('正在清空回收站', done, total)
     )
     setView((v) =>
       v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => !gone.has(d.id)) } : v
@@ -1015,18 +1021,21 @@ export default function App() {
     const id = selected.id
     const go = await askConfirm({
       title: '把这条文献移入回收站？',
-      body: `「${selected.title || '无标题'}」会移入回收站，可以在回收站里恢复。`,
+      body: '「{title}」会移入回收站，可以在回收站里恢复。',
+      vars: { title: selected.title || translator('无标题') },
       ok: '移入回收站'
     })
     if (!go) return
     try {
       const r = await window.api.trashDoc(id)
       if (!r.ok) {
-        setErr('移入回收站失败：云端没有确认，这条还在库里。')
+        setErr(translator('移入回收站失败：云端没有确认，这条还在库里。'))
         return
       }
     } catch (e) {
-      setErr(`${friendlyError(e, '移入回收站失败')}，这条还在库里。`)
+      setErr(translator('{reason}，这条还在库里。', {
+        reason: friendlyError(e, translator('移入回收站失败'), translator)
+      }))
       return
     }
     setLib((l) => (l ? { ...l, docs: l.docs.filter((x) => x.id !== id) } : l))
@@ -1040,7 +1049,7 @@ export default function App() {
         if (has) await window.api.removeFromFolder(fid, id)
         else await window.api.addToFolder(fid, id)
       } catch (e) {
-        setErr(friendlyError(e, '修改文件夹归属失败'))
+        setErr(friendlyError(e, translator('修改文件夹归属失败'), translator))
         return
       }
       setLib((l) =>
@@ -1238,7 +1247,8 @@ export default function App() {
   const deleteSearch = async (id: string) => {
     const s = saved.find((x) => x.id === id)
     const go = await askConfirm({
-      title: `删除保存的搜索「${s?.name}」？`,
+      title: '删除保存的搜索「{name}」？',
+      vars: { name: s?.name ?? '' },
       body: '保存的搜索没有回收站，删掉就没了。',
       ok: '删除'
     })
@@ -1356,7 +1366,8 @@ export default function App() {
   const deleteView = async (id: string) => {
     const v = views.find((x) => x.id === id)
     const go = await askConfirm({
-      title: `删除视图「${v?.name}」？`,
+      title: '删除视图「{name}」？',
+      vars: { name: v?.name ?? '' },
       body: '视图只是一套列的排布，删掉不影响文献本身。',
       ok: '删除'
     })
@@ -1494,16 +1505,35 @@ export default function App() {
    * because "some of them failed" is not something anybody can act on.
    */
   const reportBatch = (what: string, ok: number, failed: string[]) => {
+    // `what` is a dictionary key, so the verb is translated before it is
+    // dropped into another whole sentence; a sentence assembled from a
+    // translated verb around Chinese quantifiers is not a key any more.
+    const verb = translator(what)
     if (!failed.length) {
-      flashBatch(`${what} ${ok} 条`, BATCH_CLEAN_MESSAGE_VISIBLE_MS)
+      flashBatch(translator('{what} {n} 条', { what: verb, n: ok }), BATCH_CLEAN_MESSAGE_VISIBLE_MS)
       return
     }
-    flashBatch(`${what} ${ok} 条，${failed.length} 条失败`, BATCH_FAILED_MESSAGE_VISIBLE_MS)
+    flashBatch(
+      translator('{what} {n} 条，{m} 条失败', {
+        what: verb, n: ok, m: failed.length
+      }),
+      BATCH_FAILED_MESSAGE_VISIBLE_MS
+    )
     setErr(
-      `${what}时有 ${failed.length} 条没成功（其余 ${ok} 条已生效）：\n` +
-        failed.join('\n')
+      translator('{what}时有 {m} 条没成功（其余 {n} 条已生效）：', {
+        what: verb, m: failed.length, n: ok
+      }) + '\n' + failed.join('\n')
     )
   }
+
+  /** One progress line for every batch, so a long run never reports its
+   *  counts in a language the reader has already switched away from. */
+  const batchProgress = (what: string, done: number, total: number) =>
+    showBatch(
+      translator('{what} {done}/{total}…', {
+        what: translator(what), done, total
+      })
+    )
 
   /** Drop every condition that is narrowing the list, so an empty table is
    *  not a dead end. */
@@ -1696,7 +1726,9 @@ export default function App() {
     try {
       back = await window.api.restoreDoc(d.id)
     } catch (e) {
-      setErr(`${friendlyError(e, '撤销删除失败')}，可到回收站里手动恢复。`)
+      setErr(translator('{reason}，可到回收站里手动恢复。', {
+        reason: friendlyError(e, translator('撤销删除失败'), translator)
+      }))
       return
     }
     setLib((l) =>
@@ -1792,11 +1824,18 @@ export default function App() {
         const preview = outcome.plan
         if (!planned || !preview || !preview.total) return
         const go = await askConfirm({
-          title: `按新模板要改名 ${preview.total} 个本地 PDF`,
-          body:
-            preview.sample.join('\n') +
-            (preview.total > preview.sample.length ? `\n…还有 ${preview.total - preview.sample.length} 个` : '') +
-            '\n\n同名的会跳过，不会覆盖。',
+          title: '按新模板要改名 {n} 个本地 PDF',
+          vars: {
+            n: preview.total,
+            // The sample names are reader data: they travel as one value so
+            // the sentence around them stays a dictionary key.
+            sample:
+              preview.sample.join('\n') +
+              (preview.total > preview.sample.length
+                ? '\n' + translator('…还有 {n} 个', { n: preview.total - preview.sample.length })
+                : '')
+          },
+          body: '{sample}\n\n同名的会跳过，不会覆盖。',
           ok: '改名'
         })
         if (!go) return
@@ -1808,7 +1847,13 @@ export default function App() {
           // a count of renamed files is not an error, and the red banner was
           // the only place it had to go, so it landed there reading as one
           if (r.renamed) {
-            flashBatch(`已重命名 ${r.renamed} 个文件${r.skipped ? `，跳过 ${r.skipped} 个` : ''}`, RENAME_RESULT_MESSAGE_VISIBLE_MS)
+            flashBatch(
+              translator('已重命名 {n} 个文件{extra}', {
+                n: r.renamed,
+                extra: r.skipped ? translator('，跳过 {m} 个', { m: r.skipped }) : ''
+              }),
+              RENAME_RESULT_MESSAGE_VISIBLE_MS
+            )
           }
         })
       }
@@ -1827,7 +1872,10 @@ export default function App() {
     const inside = (d: Doc) => (d.folder_uuids ?? []).includes(folderId)
     const todo = list.filter((d) => (op === 'add' ? !inside(d) : inside(d)))
     if (!todo.length) {
-      flashBatch(op === 'add' ? '这些文献已经在这个文件夹里' : '这些文献不在这个文件夹里', FOLDER_NOOP_MESSAGE_VISIBLE_MS)
+      flashBatch(
+        translator(op === 'add' ? '这些文献已经在这个文件夹里' : '这些文献不在这个文件夹里'),
+        FOLDER_NOOP_MESSAGE_VISIBLE_MS
+      )
       return
     }
     const verb = op === 'add' ? '加入' : '移出'
@@ -1838,7 +1886,7 @@ export default function App() {
         if (op === 'add') await window.api.addToFolder(folderId, d.id)
         else await window.api.removeFromFolder(folderId, d.id)
       },
-      (done, total) => showBatch(`正在${verb}文件夹 ${done}/${total}…`)
+      (done, total) => batchProgress(verb === '加入' ? '正在加入文件夹' : '正在移出文件夹', done, total)
     )
     // only what actually landed, so a paper that failed is not recorded as
     // moved and then shown as undoable
@@ -1861,9 +1909,13 @@ export default function App() {
           }
         : l
     )
-    reportBatch(`已${verb}文件夹`, n, failed)
+    reportBatch(op === 'add' ? '已加入文件夹' : '已移出文件夹', n, failed)
     if (n) {
-      pushUndo(`把 ${n} 条${verb}文件夹`, async () => {
+      const undoLabel = translator('把 {n} 条{what}文件夹', {
+        n,
+        what: translator(verb === '加入' ? '加入' : '移出')
+      })
+      pushUndo(undoLabel, async () => {
         for (const id of moved) {
           if (op === 'add') await window.api.removeFromFolder(folderId, id).catch((e) => reportFailure(FAILURE.undoFolderRemove, e))
           else await window.api.addToFolder(folderId, id).catch((e) => reportFailure(FAILURE.undoFolderAdd, e))
@@ -2001,7 +2053,7 @@ export default function App() {
       setDlRun(null)
       const okN = need.length - failed.length - queue.length
       if (stopped) {
-        flashBatch(`已停止，下载了 ${okN} 篇`, DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS)
+        flashBatch(translator('已停止，下载了 {n} 篇', { n: okN }), DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS)
         return
       }
       reportBatch('已下载', okN, failed)
@@ -2067,7 +2119,7 @@ export default function App() {
         await setFlags(d, patch)
         changedIds.push(d.id)
       },
-      (done, total) => showBatch(`${label} ${done}/${total}…`)
+      (done, total) => batchProgress(label, done, total)
     )
     reportBatch(label, n, failed)
     if (n) {
@@ -2075,7 +2127,7 @@ export default function App() {
       // so filter by ids actually reported successful rather than by the
       // failed names, which would drop a successful namesake.
       const changed = list.filter((d) => changedIds.includes(d.id))
-      pushUndo(`${label} ${n} 条`, async () => {
+      pushUndo(translator('{label} {n} 条', { label: translator(label), n }), async () => {
         await Promise.all(
           changed.map((d) => window.api.patchDoc(d.id, prev.get(d.id)!).catch(() => null))
         )
@@ -2115,8 +2167,13 @@ export default function App() {
     const go = await askConfirm({
       title: '删除这条标注？',
       body: gone?.text
-        ? `「${gone.text.slice(0, 60)}${gone.text.length > 60 ? '…' : ''}」\n\n不可恢复，云端那条也会一并删掉。`
+        ? '「{text}」\n\n不可恢复，云端那条也会一并删掉。'
         : '不可恢复，云端那条也会一并删掉。',
+      vars: {
+        text: gone?.text
+          ? gone.text.slice(0, 60) + (gone.text.length > 60 ? '…' : '')
+          : ''
+      },
       ok: '删除标注'
     })
     if (!go) return
@@ -2166,11 +2223,15 @@ export default function App() {
       async (d) => {
         await setFlags(d, patchFor(d))
       },
-      (done, total) => showBatch(`批量修改 ${done}/${total}…`)
+      (done, total) => batchProgress('批量修改', done, total)
     )
     reportBatch('已修改', n, failed)
     if (n) {
-      pushUndo(`批量修改 ${n} 条的${field === 'tags' ? '标签' : '字段'}`, async () => {
+      const undoLabel = translator('批量修改 {n} 条的{what}', {
+        n,
+        what: translator(field === 'tags' ? '标签' : '字段')
+      })
+      pushUndo(undoLabel, async () => {
         await Promise.all(
           list.map((d, i) =>
             window.api
@@ -2188,10 +2249,16 @@ export default function App() {
   const trashDocs = async (list: Doc[]) => {
     if (!list.length) return
     const go = await askConfirm({
-      title: `把 ${list.length} 条文献移入回收站？`,
-      body:
-        (list.length === 1 ? `「${list[0]?.title || '无标题'}」` : `选中的 ${list.length} 条`) +
-        '会移入回收站，可以在回收站里恢复。',
+      title: '把 {n} 条文献移入回收站？',
+      body: '{subject}会移入回收站，可以在回收站里恢复。',
+      // `vars` is shared by title and body, so the subject travels as one
+      // value built in the current language; the sentence stays a key.
+      vars: {
+        n: list.length,
+        subject: list.length === 1
+          ? `「${list[0]?.title || translator('无标题')}」`
+          : translator('选中的 {n} 条', { n: list.length })
+      },
       ok: '移入回收站'
     })
     if (!go) return
@@ -2202,7 +2269,7 @@ export default function App() {
         const r = await window.api.trashDoc(d.id)
         if (!r.ok) throw new Error('the cloud refused to trash this document')
       },
-      (done, total) => showBatch(`正在移入回收站 ${done}/${total}…`)
+      (done, total) => batchProgress('正在移入回收站', done, total)
     )
     // Match by identity, not by title: two papers can share a title, and
     // deriving the successful ids from the failed names removed both.
@@ -2215,7 +2282,7 @@ export default function App() {
     setSelId(null)
     reportBatch('已移入回收站', n, failed)
     if (n) {
-      pushUndo(`删除 ${n} 条`, async () => {
+      pushUndo(translator('删除 {n} 条', { n }), async () => {
         for (const d of list.filter((x) => goneIds.has(x.id))) await readmit(d)
       })
     }
@@ -2345,7 +2412,9 @@ export default function App() {
     const text = formatCitation(list, style)
     await window.api.copyText(text)
     flashBatch(
-      list.length > 1 ? `已复制 ${list.length} 条引文` : `已复制引文：${text.split('\n')[0]}`,
+      list.length > 1
+        ? translator('已复制 {n} 条引文', { n: list.length })
+        : translator('已复制引文：{text}', { text: text.split('\n')[0] }),
       CITATION_COPIED_MESSAGE_VISIBLE_MS
     )
   }
@@ -2385,7 +2454,9 @@ export default function App() {
     try {
       for (let i = 0; i < files.length; i++) {
         const f = files[i]
-        showImport(`导入 ${i + 1}/${files.length}：${f.name}`)
+        showImport(translator('导入 {done}/{total}：{name}', {
+          done: i + 1, total: files.length, name: f.name
+        }))
         try {
           const buf = await f.readBytes()
           const ids = await extractIds(buf)
@@ -2406,7 +2477,9 @@ export default function App() {
           ? translator('导入没有成功，请检查文件是否可以读取，然后重新拖入重试')
           : translator('{ok} 篇导入成功，{failed} 篇失败，可以重新拖入失败的文件再试',
               { ok, failed: failed.length })
-        setErr(`${what}。${describeActionFailure(firstError, translator)}`)
+        setErr(translator('{what}。{detail}', {
+          what, detail: describeActionFailure(firstError, translator)
+        }))
       }
       if (ok > 0) {
         flashImport(
@@ -2681,6 +2754,7 @@ export default function App() {
         <ConfirmDialog
           title={confirm.req.title}
           body={confirm.req.body}
+          vars={confirm.req.vars}
           ok={confirm.req.ok}
           cancel={confirm.req.cancel}
           onOk={() => confirmQueue.current.settle(true)}
@@ -2758,8 +2832,9 @@ export default function App() {
               const kids = (tree.subtree.get(fid) ?? [fid]).length - 1
               const go = await askConfirm({
                 title: kids
-                  ? `删除文件夹「${f?.name}」及其 ${kids} 个子文件夹？`
-                  : `删除文件夹「${f?.name}」？`,
+                  ? '删除文件夹「{name}」及其 {n} 个子文件夹？'
+                  : '删除文件夹「{name}」？',
+                vars: { name: f?.name ?? '', n: kids },
                 body: '其中的文献不会被删除，只是不再属于这个文件夹。',
                 ok: '删除文件夹'
               })
@@ -2897,10 +2972,13 @@ export default function App() {
             onMerge={async (g, keeper) => {
               const others = g.docs.filter((d) => d.id !== keeper.id)
               const go = await askConfirm({
-                title: `合并这 ${g.docs.length} 条？`,
-                body:
-                  `留下的那条是「${keeper.title || '无标题'}」，它的空字段会用其余几条补上。\n` +
-                  `其余 ${others.length} 条会移入回收站，可以在回收站里恢复。`,
+                title: '合并这 {n} 条？',
+                body: '留下的那条是「{title}」，它的空字段会用其余几条补上。\n其余 {others} 条会移入回收站，可以在回收站里恢复。',
+                vars: {
+                  n: g.docs.length,
+                  title: keeper.title || translator('无标题'),
+                  others: others.length
+                },
                 ok: '合并'
               })
               if (!go) return
@@ -2917,7 +2995,9 @@ export default function App() {
               for (const o of others) {
                 const r = await window.api.trashDoc(o.id)
                 if (!r.ok) {
-                  setErr(`合并没能完成：「${o.title || '无标题'}」没有被移入回收站。`)
+                  setErr(translator('合并没能完成：「{title}」没有被移入回收站。', {
+                    title: o.title || translator('无标题')
+                  }))
                   return
                 }
               }
@@ -2935,7 +3015,7 @@ export default function App() {
               setView((v) =>
                 v.kind === 'dupes' ? { ...v, groups: v.groups.filter((x) => x.key !== g.key) } : v
               )
-              pushUndo(`合并 ${others.length} 条`, async () => {
+              pushUndo(translator('合并 {n} 条', { n: others.length }), async () => {
                 await revertFields(keeper.id, prev)
                 for (const o of others) await readmit(o)
                 setView((v) => (v.kind === 'dupes' ? { ...v, groups: [...v.groups, g] } : v))

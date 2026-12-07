@@ -6,7 +6,7 @@ import { lookup, resolveIdentifier } from '../lookup'
 import { attachPdfs, parseName } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
-import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, readLibraryForUpdate, saveLibrary } from '../store'
+import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, loadLibrarySnapshot, readLibraryForUpdate, saveLibrary } from '../store'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
@@ -147,8 +147,10 @@ export function registerDocsIpc() {
   })
 
   ipcMain.handle('meta:lookup', async (_e, docId: string) => {
-    const lib = ensureLibrary()
-    const doc = lib.docs.find((d) => d.id === docId)
+    // A read-only question. ensureLibrary() deep-copies every row before this
+    // find, so opening the details pane paid 13–24 ms cloning a 12 MB cache
+    // to locate one document. Never mutate what the snapshot returns.
+    const doc = loadLibrarySnapshot()?.docs.find((d) => d.id === docId)
     if (!doc) return []
     return lookup(doc)
   })

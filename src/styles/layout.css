@@ -94,8 +94,12 @@ html.custom-title-bar .toolbar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  /* 26px of hit area instead of 18: the × sits inside a compact toolbar,
+     so the extra pixels are cheap and the press is no longer a needle. */
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
   padding: 0;
   border: none;
   border-radius: var(--radius-sm);

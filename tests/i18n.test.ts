@@ -104,6 +104,40 @@ describe('the translator', () => {
       '建索引失败', '参考文献索引状态读取失败', '参考文献查询失败']) {
       expect(keys.has(name), name).toBe(true)
     }
+    // Keys chosen by a ternary or read from a lookup at runtime are invisible
+    // to the literal scanner, so they are named here as well.
+    for (const name of [
+      '同一 DOI', '同一 arXiv id', '标题相同', '不是重复', '撤销「不是重复」',
+      '下载中…', '从云端下载 PDF', '显示 PDF 目录', '这个 PDF 没有目录',
+      'Mendeley 云端有这篇的附件，可以直接下载。',
+      'Mendeley 云端没有这篇的附件——那就得自己找一份。把 PDF 拖进窗口，会按里面读到的 DOI / arXiv id 挂到这条上。',
+      '拖选即高亮 · 本页 {n} 条', '拖选即选中文字，可以复制 · 本页 {n} 条标注',
+      '高亮已开启：在页面上拖选即生成高亮。再点一次关掉，拖选就只是选中文字',
+      '开启后，在页面上拖选即生成高亮。关闭时拖选只是选中文字，可以直接复制',
+      '笔记', '高亮',
+      '退出全文搜索，回到书目字段', '清空搜索',
+      '已彻底删除', '已下载', '已修改', '已移入回收站', '已加入文件夹', '已移出文件夹',
+      '正在清空回收站', '正在加入文件夹', '正在移出文件夹', '正在移入回收站', '批量修改',
+      '正在拉取文献…'
+    ]) {
+      expect(keys.has(name), name).toBe(true)
+    }
+  })
+
+  it('a whole sentence with a placeholder reads correctly in both languages', () => {
+    const en = makeTranslator('en')
+    const zh = makeTranslator('zh')
+    expect(zh('彻底删除「{title}」？', { title: '综述' })).toBe('彻底删除「综述」？')
+    expect(en('彻底删除「{title}」？', { title: '综述' }))
+      .toBe('Delete "综述" permanently?')
+    expect(zh('{what} {n} 条，{m} 条失败', { what: '已下载', n: 3, m: 2 }))
+      .toBe('已下载 3 条，2 条失败')
+    expect(en('{what} {n} 条，{m} 条失败', { what: en('已下载'), n: 3, m: 2 }))
+      .toBe('Downloaded: 3 done, 2 failed')
+    expect(en('第 {at} 个匹配 · 共 {total} 个', { at: 2, total: 9 }))
+      .toBe('Match 2 of 9')
+    expect(zh('第 {at} 个匹配 · 共 {total} 个', { at: 2, total: 9 }))
+      .toBe('第 2 个匹配 · 共 9 个')
   })
 
   it('the detector can see a missing key', () => {

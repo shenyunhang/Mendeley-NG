@@ -127,7 +127,11 @@ export default function Settings({
   const commit = () => {
     const { shown, applied } = commitPageBudget(pages, t('全部'))
     setPages(shown)
-    onFtPages(applied)
+    // Leaving the field after Enter used to commit a second time. The guard
+    // refused it with "still in progress", and a change to the same value
+    // drops the index again. Only a value that is actually different is a
+    // change worth sending up.
+    if (applied !== ftPages) onFtPages(applied)
   }
 
   // updateLine returns a key + vars now; render it through the translator so
@@ -165,21 +169,24 @@ export default function Settings({
         <div className="modal-head" id="settings-dialog-title">{t('设置')}</div>
 
         <div className="set-sec">{t('外观')}</div>
-        <div className="set-row">
-          <span className="set-key">{t('主题')}</span>
+        <div className="set-row" role="group" aria-labelledby="settings-theme">
+          <span className="set-key" id="settings-theme">{t('主题')}</span>
           <button
+            aria-pressed={theme === 'dark'}
             className={theme === 'dark' ? 'primary' : ''}
             onClick={() => onTheme('dark')}
           >
             {t('深色')}
           </button>
           <button
+            aria-pressed={theme === 'light'}
             className={theme === 'light' ? 'primary' : ''}
             onClick={() => onTheme('light')}
           >
             {t('浅色')}
           </button>
           <button
+            aria-pressed={theme === 'system'}
             className={theme === 'system' ? 'primary' : ''}
             onClick={() => onTheme('system')}
             title={t('深浅色与强调色都跟着系统设置变化')}
@@ -200,10 +207,11 @@ export default function Settings({
             </button>
           ))}
         </div>
-        <div className="set-row" data-lang-row>
-          <span className="set-key">{t('语言')}</span>
+        <div className="set-row" data-lang-row role="group" aria-labelledby="settings-language">
+          <span className="set-key" id="settings-language">{t('语言')}</span>
           <button
             data-lang="zh"
+            aria-pressed={language === 'zh'}
             className={language === 'zh' ? 'primary' : ''}
             onClick={() => onLanguage('zh')}
           >
@@ -211,6 +219,7 @@ export default function Settings({
           </button>
           <button
             data-lang="en"
+            aria-pressed={language === 'en'}
             className={language === 'en' ? 'primary' : ''}
             onClick={() => onLanguage('en')}
           >
@@ -249,7 +258,7 @@ export default function Settings({
         </div>
         <div className="set-row">
           <span className="set-key">{t('引文样式')}</span>
-          <select value={citeStyle} onChange={(e) => onCiteStyle(e.target.value)}>
+          <select aria-label={t('引文样式')} value={citeStyle} onChange={(e) => onCiteStyle(e.target.value)}>
             <option value="author-year">{t('作者（年份）')}</option>
             <option value="authors">{t('全部作者')}</option>
             <option value="numeric">{t('编号')}</option>
@@ -305,15 +314,22 @@ export default function Settings({
         <div className="set-row">
           <span className="set-key">{t('每篇索引页数')}</span>
           <input
+            id="settings-ft-pages"
+            type="text"
             style={{ width: 88 }}
+            aria-label={t('每篇索引页数')}
+            aria-describedby="settings-ft-pages-note"
             value={pages}
             onChange={(e) => setPages(e.target.value)}
             onBlur={commit}
             onKeyDown={(e) => {
+              // Enter also commits. Blur will fire afterwards if focus leaves
+              // the field, but commit() now refuses a value that is already
+              // applied, so the second press is not a second index rebuild.
               if (e.key === 'Enter') commit()
             }}
           />
-          <span className="set-note">
+          <span className="set-note" id="settings-ft-pages-note">
             {ft?.indexed
               ? isFullTextAllPages(ft.pages)
                 ? t('已索引 {indexed} 篇，每篇全文；改动后需要重建', {

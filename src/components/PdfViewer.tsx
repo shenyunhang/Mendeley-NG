@@ -49,11 +49,14 @@ import type { CiteMark } from '../lib/pdfrefs'
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
 /** The reader bar's mode hint.  One wording for both the visible text and its
- *  tooltip, so a squeezed bar cannot show one sentence and offer another. */
-function readerHint(marking: boolean, annotationCount: number): string {
+ *  tooltip, so a squeezed bar cannot show one sentence and offer another.
+ *  The count is a placeholder now: the sentence is a dictionary key, so an
+ *  English reader does not get a Chinese hint on the most used bar in the
+ *  app, and the two renderings still come from one source. */
+function readerHint(marking: boolean): string {
   return marking
-    ? `拖选即高亮 · 本页 ${annotationCount} 条`
-    : `拖选即选中文字，可以复制 · 本页 ${annotationCount} 条标注`
+    ? '拖选即高亮 · 本页 {n} 条'
+    : '拖选即选中文字，可以复制 · 本页 {n} 条标注'
 }
 
 export default function PdfViewer({
@@ -356,7 +359,7 @@ export default function PdfViewer({
     if (continuous && at > 1) scheduleFrame(() => scrollToPage(at))
     // A document that opens somewhere other than page one has to say why,
     // or it looks like the page counter is broken.
-    setMsg(!fresh && at > 1 ? `回到上次读到的第 ${at} 页` : null)
+    setMsg(!fresh && at > 1 ? t('回到上次读到的第 {n} 页', { n: at }) : null)
   }, [resumeReady, numPages, doc.id, doc.localPdf, jumpTo, openedAt])
 
   // Written back on a delay, so a run of page turns is one write rather than
@@ -904,12 +907,15 @@ export default function PdfViewer({
   const selected = anns.find((a) => a.id === sel) || null
   const note = noteForSelection(selected, noteDraft)
   const pageAnns = annsOn(page)
+  // One sentence for the visible hint and its tooltip, translated as a whole
+  // with the count as a placeholder.
+  const hint = t(readerHint(marking), { n: pageAnns.length })
 
   /** One highlight rectangle, shared by the single page and the column. */
   const overlay = (a: Annotation, r: Rect, key: string) => (
     <div
       key={key}
-      title={a.note || '高亮'}
+      title={a.note || t('高亮')}
       onClick={() => setSel(a.id)}
       style={{
         position: 'absolute',
@@ -1035,7 +1041,7 @@ export default function PdfViewer({
             key={`l-${i}`}
             className={'pdf-link' + (l.url ? ' ext' : '') + (own ? ' own' : '')}
             href={l.url ?? `#page-${l.page}`}
-            title={own ? `库内：${own.title ?? ''}` : l.url ? l.url : `跳到第 ${l.page} 页`}
+            title={own ? t('库内：{title}', { title: own.title ?? '' }) : l.url ? l.url : t('跳到第 {n} 页', { n: l.page ?? 1 })}
             style={{
               position: 'absolute',
               left: `${l.x * 100}%`,
@@ -1181,21 +1187,21 @@ export default function PdfViewer({
     if (busy) return
     setBusy(true)
     setDownloadNeedsToken(false)
-    setMsg('正在从云端下载…')
+    setMsg(t('正在从云端下载…'))
     try {
       const r = await window.api.downloadPdf(doc.id)
       if (r.ok && r.path) {
-        setMsg(`已保存到 ${r.path}`)
+        setMsg(t('已保存到 {path}', { path: r.path }))
         onLocalPdf?.(doc.id, r.path)
       } else {
         console.warn('[mendeley-ng] downloadPdf:', failureDetail(r.error))
         setDownloadNeedsToken(classifyActionFailure(r.error) === 'auth')
-        setMsg(friendlyError(r.error, '下载失败'))
+        setMsg(friendlyError(r.error, t('下载失败'), t))
       }
     } catch (e) {
       console.warn('[mendeley-ng] downloadPdf:', failureDetail(e))
       setDownloadNeedsToken(classifyActionFailure(e) === 'auth')
-      setMsg(friendlyError(e, '下载失败'))
+      setMsg(friendlyError(e, t('下载失败'), t))
     } finally {
       setBusy(false)
     }
@@ -1211,16 +1217,15 @@ export default function PdfViewer({
     const noToken = downloadNeedsToken
     return (
       <div className="empty">
-        <p>这篇还没有本地 PDF。</p>
+        <p>{t('这篇还没有本地 PDF。')}</p>
         <p className="sub">
-          {doc.file_attached
+          {t(doc.file_attached
             ? 'Mendeley 云端有这篇的附件，可以直接下载。'
-            : 'Mendeley 云端没有这篇的附件——那就得自己找一份。把 PDF 拖进窗口，'
-              + '会按里面读到的 DOI / arXiv id 挂到这条上。'}
+            : 'Mendeley 云端没有这篇的附件——那就得自己找一份。把 PDF 拖进窗口，会按里面读到的 DOI / arXiv id 挂到这条上。')}
         </p>
         {doc.file_attached && !noToken && (
           <button style={{ marginTop: 10 }} onClick={download} disabled={busy}>
-            {busy ? '下载中…' : '从云端下载 PDF'}
+            {t(busy ? '下载中…' : '从云端下载 PDF')}
           </button>
         )}
         {noToken && (
@@ -1233,14 +1238,14 @@ export default function PdfViewer({
                   setMsg(null)
                   setDownloadNeedsToken(false)
                 } else {
-                  setMsg(friendlyError(r?.error, '导入授权文件失败'))
+                  setMsg(friendlyError(r?.error, t('导入授权文件失败'), t))
                 }
               } catch (e) {
-                setMsg(friendlyError(e, '导入授权文件失败'))
+                setMsg(friendlyError(e, t('导入授权文件失败'), t))
               }
             }}
           >
-            导入授权文件后再下载
+            {t('导入授权文件后再下载')}
           </button>
         )}
         {msg && <div className="pdf-msg">{msg}</div>}
@@ -1250,10 +1255,10 @@ export default function PdfViewer({
   if (err) {
     return (
       <div className="empty">
-        <p>PDF 打开失败。</p>
+        <p>{t('PDF 打开失败。')}</p>
         <p className="sub">{err}</p>
         <button style={{ marginTop: 10 }} onClick={() => setOpenRetry((n) => n + 1)}>
-          重试打开
+          {t('重试打开')}
         </button>
       </div>
     )
@@ -1265,13 +1270,14 @@ export default function PdfViewer({
         <button
           onClick={() => goPage(page - 1)}
           disabled={page <= 1}
-          aria-label="上一页"
+          aria-label={t('上一页')}
         >
           ←
         </button>
         <input
           style={{ width: 58 }}
           value={page}
+          aria-label={t('页码输入框')}
           onChange={(e) => {
             const n = parseInt(e.target.value, 10)
             if (!Number.isFinite(n)) return
@@ -1284,13 +1290,13 @@ export default function PdfViewer({
         <button
           onClick={() => goPage(page + 1)}
           disabled={page >= numPages}
-          aria-label="下一页"
+          aria-label={t('下一页')}
         >
           →
         </button>
         <span style={{ marginLeft: 8 }} />
         <button
-          title="缩小（Ctrl + 滚轮也行）" aria-label="缩小"
+          title={t('缩小（Ctrl + 滚轮也行）')} aria-label={t('缩小')}
           onClick={() => {
             setZoomMode('manual')
             setScale((s) => clampScale(s - 0.2))
@@ -1300,12 +1306,12 @@ export default function PdfViewer({
         </button>
         <span
           style={{ minWidth: 46, textAlign: 'center' }}
-          title="按住 Ctrl 滚动滚轮即可缩放"
+          title={t('按住 Ctrl 滚动滚轮即可缩放')}
         >
           {Math.round(scale * 100)}%
         </span>
         <button
-          title="放大（Ctrl + 滚轮也行）" aria-label="放大"
+          title={t('放大（Ctrl + 滚轮也行）')} aria-label={t('放大')}
           onClick={() => {
             setZoomMode('manual')
             setScale((s) => clampScale(s + 0.2))
@@ -1316,55 +1322,60 @@ export default function PdfViewer({
         <button
           className={zoomMode === 'fit-width' ? 'primary' : ''}
           aria-pressed={zoomMode === 'fit-width'}
-          title="缩放到页宽，跟着窗口一起变"
+          title={t('缩放到页宽，跟着窗口一起变')}
           onClick={() => applyZoomMode('fit-width')}
         >
-          适宽
+          {t('适宽')}
         </button>
         <button
           className={zoomMode === 'fit-page' ? 'primary' : ''}
           aria-pressed={zoomMode === 'fit-page'}
-          title="缩放让整页完整可见"
+          title={t('缩放让整页完整可见')}
           onClick={() => applyZoomMode('fit-page')}
         >
-          整页
+          {t('整页')}
         </button>
         <button
           className={continuous ? 'primary' : ''}
-          title="所有页排成一列连续滚动，而不是一次一页"
+          aria-pressed={continuous}
+          title={t('所有页排成一列连续滚动，而不是一次一页')}
           onClick={toggleContinuous}
         >
-          连续
+          {t('连续')}
         </button>
         <button
           className={side === 'outline' ? 'primary' : ''}
+          aria-pressed={side === 'outline'}
           disabled={!outline?.length}
-          title={outline?.length ? '显示 PDF 目录' : '这个 PDF 没有目录'}
+          title={t(outline?.length ? '显示 PDF 目录' : '这个 PDF 没有目录')}
           onClick={() => setSide((v) => (v === 'outline' ? 'none' : 'outline'))}
         >
-          目录
+          {t('目录')}
         </button>
         <button
           className={marking ? 'primary' : ''}
-          title={
+          aria-pressed={marking}
+          title={t(
             marking
               ? '高亮已开启：在页面上拖选即生成高亮。再点一次关掉，拖选就只是选中文字'
               : '开启后，在页面上拖选即生成高亮。关闭时拖选只是选中文字，可以直接复制'
-          }
+          )}
           onClick={() => setMarking((v) => !v)}
         >
-          高亮
+          {t('高亮')}
         </button>
         <button
           className={side === 'anns' ? 'primary' : ''}
-          title="列出本篇全部标注，点一条跳到那一页"
+          aria-pressed={side === 'anns'}
+          title={t('列出本篇全部标注，点一条跳到那一页')}
           onClick={() => setSide((v) => (v === 'anns' ? 'none' : 'anns'))}
         >
-          标注 {anns.length ? `(${anns.length})` : ''}
+          {t('标注')} {anns.length ? `(${anns.length})` : ''}
         </button>
         <button
           className={findOpen ? 'primary' : ''}
-          title="在这篇 PDF 里查找文字  (Ctrl+F)"
+          aria-pressed={findOpen}
+          title={t('在这篇 PDF 里查找文字  (Ctrl+F)')}
           onClick={() => {
             setFindOpen((v) => {
               if (!v) scheduleFrame(() => findInput.current?.focus())
@@ -1372,33 +1383,33 @@ export default function PdfViewer({
             })
           }}
         >
-          查找
+          {t('查找')}
         </button>
         <span style={{ flex: 1 }} />
         <button onClick={syncCloud} disabled={busy}>
-          云同步标注
+          {t('云同步标注')}
         </button>
         <span
           className="pdf-hint"
           style={{ color: 'var(--fg-dim)', marginLeft: 8 }}
-          title={justMade ? '已高亮' : readerHint(marking, pageAnns.length)}
+          title={justMade ? t('已高亮') : hint}
         >
           {justMade ? (
             // what the reader just did, and the way out of it.  It replaces the
             // mode hint for those few seconds because that is the moment the
             // hint is least useful and the mistake is most likely
             <>
-              已高亮 ·{' '}
+              {t('已高亮')} ·{' '}
               <button
                 style={{ padding: '1px 6px', fontSize: '0.733rem' }}
-                title="撤销这条高亮"
+                title={t('撤销这条高亮')}
                 onClick={() => void undoHighlight(justMade)}
               >
-                撤销
+                {t('撤销')}
               </button>
             </>
           ) : (
-            readerHint(marking, pageAnns.length)
+            hint
           )}
         </span>
       </div>
@@ -1417,7 +1428,7 @@ export default function PdfViewer({
 
       {selected && (
         <div className="ann-box">
-          <span style={{ color: 'var(--fg-dim)' }}>颜色</span>
+          <span style={{ color: 'var(--fg-dim)' }}>{t('颜色')}</span>
           {PALETTE.map((c) => (
             <button
               key={c}
@@ -1429,10 +1440,11 @@ export default function PdfViewer({
           ))}
           <span style={{ flex: 1 }} />
           <button className="danger" onClick={() => remove(selected.id)}>
-            删除
+            {t('删除')}
           </button>
           <input
-            placeholder="笔记…"
+            aria-label={t('笔记…')}
+            placeholder={t('笔记…')}
             value={note}
             onChange={(e) => setNoteDraft({ id: selected.id, text: e.target.value })}
             onBlur={() => saveNote(selected.id, note)}
@@ -1455,33 +1467,34 @@ export default function PdfViewer({
           <input
             ref={findInput}
             value={findQ}
-            placeholder="在这篇 PDF 里查找…"
+            aria-label={t('在这篇 PDF 里查找…')}
+            placeholder={t('在这篇 PDF 里查找…')}
             onChange={(e) => setFindQ(e.target.value)}
           />
           <button
             disabled={!findHits.length}
-            title="上一个 (Shift+Enter)" aria-label="上一个匹配"
+            title={t('上一个 (Shift+Enter)')} aria-label={t('上一个匹配')}
             onClick={() => gotoHit(findAt - 1)}
           >
             ↑
           </button>
           <button
             disabled={!findHits.length}
-            title="下一个 (Enter / F3)" aria-label="下一个匹配"
+            title={t('下一个 (Enter / F3)')} aria-label={t('下一个匹配')}
             onClick={() => gotoHit(findAt + 1)}
           >
             ↓
           </button>
           <span className="find-count">
             {findBusy
-              ? '查找中…'
+              ? t('查找中…')
               : findHits.length
-                ? `第 ${findAt + 1} 个匹配 · 共 ${findHits.length} 个`
+                ? t('第 {at} 个匹配 · 共 {total} 个', { at: findAt + 1, total: findHits.length })
                 : findQ.trim().length >= 2
-                  ? '无匹配'
+                  ? t('无匹配')
                   : ''}
           </span>
-          <button title="关闭 (Esc)" aria-label="关闭查找" onClick={closeFind}>
+          <button title={t('关闭 (Esc)')} aria-label={t('关闭查找')} onClick={closeFind}>
             ×
           </button>
         </div>
@@ -1501,7 +1514,7 @@ export default function PdfViewer({
                     title={r.node.title}
                     onClick={() => goTo(r.node)}
                   >
-                    {r.node.title || '(无标题)'}
+                    {r.node.title || t('(无标题)')}
                   </div>
                 ))
               : annsByPage.map((a) => (
@@ -1513,19 +1526,19 @@ export default function PdfViewer({
                       setSel(a.id)
                       if (continuous) scrollToPage(a.page)
                     }}
-                    title={a.note || a.text || '高亮'}
+                    title={a.note || a.text || t('高亮')}
                   >
                     <span
                       className="ann-dot"
                       style={{ background: a.color }}
                     />
                     <span className="pg">p{a.page}</span>
-                    {a.note || a.text || (a.type === 'note' ? '笔记' : '高亮')}
+                    {a.note || a.text || t(a.type === 'note' ? '笔记' : '高亮')}
                   </div>
                 ))}
             {side === 'anns' && !annsByPage.length && (
               <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
-                这篇还没有标注
+                {t('这篇还没有标注')}
               </div>
             )}
           </div>
@@ -1642,7 +1655,7 @@ export default function PdfViewer({
                     if (id) onOpenDoc?.(id)
                   }}
                 >
-                  打开
+                  {t('打开')}
                 </button>
               )}
             </div>

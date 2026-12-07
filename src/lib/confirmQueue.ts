@@ -15,8 +15,15 @@
  */
 
 export interface ConfirmRequest {
+  /** A whole dictionary sentence, with `{name}` placeholders where a paper
+   *  or folder name belongs. Interpolating before the call would produce a
+   *  string that is not a key, so an English interface would fall back to
+   *  Chinese on exactly the question that must be understood. */
   title: string
   body?: string
+  /** Values for the placeholders in title and body. Reader data goes in
+   *  here, never into the key itself. */
+  vars?: Record<string, string | number>
   ok?: string
   cancel?: string
 }

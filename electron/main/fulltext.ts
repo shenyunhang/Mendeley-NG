@@ -294,6 +294,23 @@ function saveMeta(owned: Meta | null = meta) {
   atomicWriteJson(metaFile(), owned)
 }
 
+/** Entries sorted by their start offset, which is what docAt's binary search
+ *  needs. The order has nothing to do with the query: re-sorting thousands of
+ *  entries on every debounced keystroke was pure overhead. The owning meta
+ *  object and the entry count are both part of the key, because a build can
+ *  append to (or replace in) the table it owns while a query is running. */
+let sortedCache: { owner: Meta; count: number; list: [string, Meta['entries'][string]][] } | null = null
+
+function sortedEntries(m: Meta): [string, Meta['entries'][string]][] {
+  const count = Object.keys(m.entries).length
+  if (sortedCache && sortedCache.owner === m && sortedCache.count === count) {
+    return sortedCache.list
+  }
+  const list = Object.entries(m.entries).sort((a, b) => a[1].start - b[1].start)
+  sortedCache = { owner: m, count, list }
+  return list
+}
+
 /**
  * Apply a budget change or a clear that was deferred because a run was busy.
  *
@@ -466,6 +483,9 @@ function appendEntry(
   // the end of the recorded text, which are not the same thing after an
   // interrupted run
   fs.writeSync(out, buf, 0, buf.length, anchor.byteAt)
+  // A replaced entry keeps the count the same, so the sorted lookup has to
+  // be dropped here rather than relying on its key alone.
+  sortedCache = null
   m.entries[d.id] = {
     start: anchor.at,
     len: g.text.length,
@@ -935,7 +955,7 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
   const m = loadMeta()
   const body = text()
   if (!body) return []
-  const sorted = Object.entries(m.entries).sort((a, b) => a[1].start - b[1].start)
+  const sorted = sortedEntries(m)
   const { coverageWords, nearWords } = fullTextQueryWords(needle)
   const hits: FtHit[] = []
   /** Every document already listed, so the broader answers can be appended

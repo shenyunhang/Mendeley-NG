@@ -48,9 +48,27 @@
    decision reachable without a trip through the settings sheet. */
 .status-restart {
   margin-left: 10px;
-  padding: 1px 8px;
-  font-size: var(--fs-sm);
+  padding: 4px 10px;
+  min-height: 26px;
+  font-size: var(--fs-md);
   vertical-align: baseline;
+}
+
+/* Details live in the accessibility tree and in the tooltip, not as a second
+   visible sentence on a row that is meant to be one line of prose. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+}
+.status-line:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--accent), 0 0 0 2px var(--accent-ring);
 }
 /* a cool hairline closes the chrome block above the paper panes */
 .status-bar {

@@ -105,15 +105,24 @@ export default function DocTable({
     v.measure()
   }, [rowH])
 
+  // One id -> index pass per list change, not a linear findIndex on every
+  // arrow key. The map also makes a re-sort or a sync answer the same
+  // question: the selected paper has moved, so the viewport follows it.
+  const indexById = useMemo(() => {
+    const m = new Map<string, number>()
+    docs.forEach((d, i) => m.set(d.id, i))
+    return m
+  }, [docs])
+
   // Arrow keys move the selection through rows that are not on screen, so the
   // list has to follow it; without this, arrowing past the fold looks exactly
   // like nothing happened.  `align: 'auto'` leaves a row alone when it is
   // already visible, so a mouse click never causes a jump.
   useEffect(() => {
     if (!selectedId) return
-    const i = docs.findIndex((d) => d.id === selectedId)
-    if (i >= 0) v.scrollToIndex(i, { align: 'auto' })
-  }, [selectedId])
+    const i = indexById.get(selectedId)
+    if (i !== undefined) v.scrollToIndex(i, { align: 'auto' })
+  }, [selectedId, indexById, v])
 
   const defs = useMemo(
     () =>
@@ -208,6 +217,7 @@ export default function DocTable({
     <>
       <div
         className="col-head"
+        role="row"
         ref={headRef}
         style={{
           display: 'grid',
@@ -229,6 +239,18 @@ export default function DocTable({
             key={c.key}
             data-col={c.key}
             className={moveKey === c.key ? 'col-moving' : undefined}
+            role="columnheader"
+            aria-sort={c.sort && sort.key === c.sort ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
+            // The CSS already gives this header a focus ring; a column that
+            // can be clicked to sort has to be a tab stop and answer Enter.
+            tabIndex={c.sort ? 0 : undefined}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget || !c.sort) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onSort(c.sort)
+              }
+            }}
             onMouseDown={(e) => startColMove(e, c)}
             onClick={() => {
               // a press that travelled was a drag, and the click that follows

@@ -69,17 +69,28 @@
   padding: 6px 10px;
   border-bottom: 1px solid var(--sep);
 }
+/* One clipped name, then the metadata and the 相近 badge pinned to the right.
+   A single nowrap block used to push the badge out of view on long titles,
+   hiding the one hint that says these hits are only near matches. */
 .ft-title {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
   font-size: var(--fs-base);
   cursor: pointer;
+  white-space: nowrap;
+}
+.ft-name {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ft-title:hover {
   color: var(--accent);
 }
 .ft-meta {
+  flex: 0 0 auto;
   color: var(--fg-dim);
   font-size: var(--fs-sm);
 }
@@ -114,6 +125,7 @@
 /* A near hit is not an exact hit. Say so on both panels, and mark the words
    that really occurred rather than the query the reader mistyped. */
 .ft-near {
+  flex: 0 0 auto;
   margin-left: 6px;
   padding: 0 5px;
   border: 1px solid var(--accent);
@@ -128,10 +140,31 @@
   border-radius: var(--radius-xs);
   padding: 0 1px;
 }
+/* The remaining hits in one paper are a real press, not an ellipsis that
+   reads like one. Quiet enough not to compete with the snippets, but with a
+   full-width hit area and a hover answer so the affordance is honest. */
 .ft-more {
-  padding-left: 4px;
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   font-size: var(--fs-sm);
+  text-align: left;
   color: var(--fg-dim);
+}
+.ft-more:hover:not(:disabled) {
+  background: var(--hover);
+  border: 0;
+  box-shadow: none;
+  color: var(--accent);
+}
+.ft-more:active:not(:disabled) {
+  background: var(--btn-hover);
+  border: 0;
 }
 
 /* An empty-state action is the one press that moves the reader forward, so

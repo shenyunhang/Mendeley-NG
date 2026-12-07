@@ -154,6 +154,9 @@ export default function Toolbar(p: Props) {
   // left is the mode, and the way out of it used to be finding the same
   // toggle that got in.
   const showClear = p.view.kind === 'fulltext' || searching.length > 0
+  const clearLabel = t(
+    p.view.kind === 'fulltext' ? '退出全文搜索，回到书目字段' : '清空搜索'
+  )
 
   /** What is left here is what has no home of its own.  It used to hold eight
    *  items, four of which were only here because nothing had claimed them:
@@ -512,12 +515,11 @@ export default function Toolbar(p: Props) {
         {showClear && (
           <button
             className="search-clear"
-            title={
-              p.view.kind === 'fulltext'
-                ? t('退出全文搜索，回到书目字段')
-                : t('清空搜索')
-            }
-            aria-label={t('清空搜索')}
+            // aria-label overrides title as the accessible name, so a reader
+            // in full-text mode must not be told this button clears a search
+            // when it actually leaves full-text search altogether.
+            title={clearLabel}
+            aria-label={clearLabel}
             onClick={p.onClearSearch}
           >
             ×

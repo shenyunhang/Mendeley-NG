@@ -21,7 +21,11 @@
   display: flex;
 }
 button.mini {
-  padding: 0 4px;
+  /* These appear only on hover or focus, which makes a small target twice as
+     hard to hit. A 26px box on the same 8px rhythm costs no extra column. */
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0 6px;
   font-size: var(--fs-sm);
   line-height: 1.5;
   background: transparent;
@@ -223,9 +227,6 @@ button.danger:hover:not(:disabled) {
    edit/delete buttons appear for a keyboard reader just as they do on hover. */
 .folder-row:focus-within .acts {
   display: flex;
-}
-button.mini {
-  min-width: 1.4rem;
 }
 button.mini:active:not(:disabled) {
   background: var(--btn-active);

@@ -838,6 +838,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 搜索框的值与列表用的值允许差一个字符（`useDeferredValue`），大库打字不卡；
   两者不等时工具条徽标显示「正在筛选…」，`computeLibrarySearch` 只吃 deferred 值，
   其余吃 `query` 的逻辑（参考文献 IPC、引文高亮、空态文案）保持不变。
+- 面板里的小按钮共用一个 26px 下限（`.pane-head-btn` / `button.mini` /
+  `.search-clear` / `.status-restart` / `.ft-more`）：原先 17–21px 的落地在
+  hover 或 `:focus-within` 才出现的 `.acts` 里尤其难点。小目标不该靠放大图标补救。
+- 表头是 `role="columnheader"` 的 Tab 落点，Enter/Space 排序，带 `aria-sort`；
+  目录行、查重行、回收站行这类「点一下就打开」的 div 同时给 `role="button"`
+  `tabIndex=0` 和 Enter/Space，`e.target !== e.currentTarget` 时跳过，免得行内按钮
+  被键盘按两次。`.col-head > div:focus-visible` 与 `.trash-row:focus-visible`
+  这两条 CSS 现在有真实焦点可落。
+- `aria-label` 会盖掉 `title` 成为可访问名：工具条 × 在全文模式下是「退出全文搜索」，
+  `title` 与 `aria-label` 必须同出一个 `clearLabel`。状态行的诊断原句放在
+  `.sr-only` 里，用 `aria-describedby` 挂到可聚焦 `tabIndex=0` 的行上，别只写
+  在普通 div 的 `title` 上。主题/语言三档互斥按钮带 `aria-pressed` 和
+  `role="group" aria-labelledby`，设置里的页数框带 `aria-label` / `aria-describedby`。
+- 全文结果的「还有 N 处…」是真按钮：状态按查询词在渲染期复位，展开只作用到
+  那一篇。标题、`ft-meta` 与 `.ft-near` 改成 flex 三段，长标题只裁 `.ft-name`，
+  「相近」徽标不会被挤出可视区。
+- 设置里的页数框 Enter 仍直接提交（冒烟派发的是合成 keydown，没有真焦点，
+  `blur()` 不会触发 focusout）；防重复提交靠 `commit()` 比较 `applied !== ftPages`，
+  同值不再触发 `actionGuard` 的「还在进行中」误报，也不再白扔一次索引。
 
 ### 8.5 图标与视觉
 
@@ -1024,6 +1043,15 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 详情面板把每条缓存字段画成受控输入框，所以展开结果、脏字段、脏状态与来源
   链接都按 `doc` 缓存，整块用 `memo` 包住，App 侧四个回调是 `useCallback` 的
   稳定引用。搜索词变化不该让这几十行重建。
+- `meta:lookup` 只读一条文献，改用 `loadLibrarySnapshot()` 的 `find`，不再走
+  `ensureLibrary()` 把 12 MB 缓存整份深拷贝一遍。写路径才用 `ensureLibrary()`。
+- `fulltext.ts` 的按 `start` 排序结果只随 meta 变化、与查询无关，现在按
+  `{ owner, count }` 缓存在 `sortedEntries()`，`appendEntry` 里显式作废
+  （替换同 id 的条目时 count 不变）。`docAt` 的二分输入语义一点没改。
+- `DocTable` 用一次 `useMemo` 建 `id → index` Map，切行不再对全库 `findIndex`，
+  且 effect 依赖带上 `docs`，排序或同步把选中行挪位后视口会跟上。
+- `FolderTree` 的 `dragover` 只在目标行变化时更新，`dragleave` 用
+  `relatedTarget` 检查是否还在同一行内，避免拖过子元素的整树重画与高亮闪烁。
 
 ### 8.10 通用
 
@@ -1049,6 +1077,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   文献标题、笔记、文件夹名是读者的数据，不过 `t()`。
   右键菜单的「（{n} 条）」标签和具名动作是在调用点拼 key 的，
   扫描器看不见，`tests/i18n.test.ts` 另有显式清单守着，新增同类写法要补进去。
+  确认框与批量反馈更进一步：`ConfirmRequest.vars` 把文献名、数量等读者数据
+  作为占位符值传进 `ConfirmDialog`，`t(title, vars)` / `t(body, vars)` 整句翻译；
+  **不要先把变量插值进句子再交给 `t()`**，那样英文模式会查不到 key 而退回中文，
+  偏偏是在最需要读懂的破坏性提问和失败告警上。`reportBatch` / `batchProgress`
+  同样先翻动词再套整句 key；含 `\n` 转义的 key 会与 `translatedKeys()` 的运行时
+  换行不一致，尽量把换行放在拼接里，别塞进 key 本身。
+  `PdfViewer` / `DupesView` 的 aria-label、title、placeholder、空态与查找计数
+  已全量接 `t()`；`tests/interface-language-parity.test.ts` 扫这两个组件里的
+  中文字符串字面量，漏进字典或绕过 `t()` 会红。英文模式切换靠 context 穿过
+  `memo`，不要给组件加语言 prop。
   `DetailsPanel` 也已全量接 `t()`：状态色看 `{ kind: 'ok' | 'err' }`，不看文案首字；
   全字段与 UUID/路径默认折叠，别把内部字段名铺成首屏。
 

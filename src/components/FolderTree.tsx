@@ -110,6 +110,15 @@ export default function FolderTree({
     return out
   }, [tree, filter, collapsed])
 
+  // The filter is one box for the whole column, so it has to narrow the saved
+  // searches too. Otherwise a word that matches nothing still lists every
+  // saved search under "没有匹配的文件夹" — the sentence and the screen
+  // disagree about what is empty.
+  const visibleSaved = useMemo(() => {
+    const q = normaliseQuery(filter)
+    return (saved ?? []).filter((s) => !q || queryMatches(normaliseQuery(s.name), q, true))
+  }, [saved, filter])
+
   // The request arrives from a key press handled somewhere else, so it is
   // answered here rather than in the event: the box belongs to a row and only
   // this component knows which row that is.  A folder currently filtered out
@@ -242,9 +251,16 @@ export default function FolderTree({
               // dropping a folder here would nest it; dropping a document adds it
               onDragOver={(e) => {
                 e.preventDefault()
-                setDragOver(f.id)
+                // dragover fires continuously; only a change of row is a
+                // change of the whole tree's render.
+                if (dragOver !== f.id) setDragOver(f.id)
               }}
-              onDragLeave={() => setDragOver(null)}
+              onDragLeave={(e) => {
+                // Moving onto a child bubbles a dragleave from the row; the
+                // highlight used to flicker off on every such crossing.
+                if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+                setDragOver((v) => (v === f.id ? null : v))
+              }}
               onDrop={(e) => {
                 e.preventDefault()
                 setDragOver(null)
@@ -316,10 +332,10 @@ export default function FolderTree({
           )
         })}
 
-        {saved?.length ? (
+        {visibleSaved.length ? (
           <>
             <div className="group-head">{t('保存的搜索')}</div>
-            {saved.map((s) => (
+            {visibleSaved.map((s) => (
               <div
                 key={s.id}
                 className={'folder-row' + (activeSearch === s.id ? ' sel' : '')}
@@ -330,7 +346,7 @@ export default function FolderTree({
                 title={searchTip(s, t)}
                 onClick={() => onSelectSearch?.(s)}
               >
-                <span className="name">🔍 {s.name}</span>
+                <span className="name"><span aria-hidden="true">🔍</span> {s.name}</span>
                 <span className="n">{savedCounts?.get(s.id) ?? 0}</span>
                 <span className="acts">
                   <button
@@ -349,7 +365,9 @@ export default function FolderTree({
           </>
         ) : null}
 
-        {!rows.length && <div className="empty">{t('没有匹配的文件夹')}</div>}
+        {!rows.length && !visibleSaved.length && (
+          <div className="empty">{t('没有匹配的文件夹或保存的搜索')}</div>
+        )}
 
         {/* dropping a folder on empty space moves it back to the top level */}
         <div

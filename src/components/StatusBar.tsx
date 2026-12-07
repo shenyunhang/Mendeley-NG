@@ -73,8 +73,14 @@ export default function StatusBar({
           className={'status-line' + (upd?.phase === 'error' ? ' err' : ' update')}
           aria-live={upd?.phase === 'error' ? 'assertive' : undefined}
           title={detail ?? undefined}
+          // A tooltip on a plain div is unreachable from the keyboard and
+          // invisible to a screen reader. When there is more to say, the row
+          // becomes a tab stop and the detail is its description.
+          tabIndex={detail ? 0 : undefined}
+          aria-describedby={detail ? 'status-update-detail' : undefined}
         >
           {updateText}
+          {detail && <span className="sr-only" id="status-update-detail">{detail}</span>}
           {upd?.phase === 'downloaded' && onRestartUpdate && (
             <button className="status-restart" onClick={onRestartUpdate}>
               {t('重启并安装')}
@@ -83,8 +89,14 @@ export default function StatusBar({
         </div>
       )}
       {syncText && (
-        <div className="status-line sync" title={syncDetail ?? undefined}>
+        <div
+          className="status-line sync"
+          title={syncDetail ?? undefined}
+          tabIndex={syncDetail ? 0 : undefined}
+          aria-describedby={syncDetail ? 'status-sync-detail' : undefined}
+        >
           {syncText}
+          {syncDetail && <span className="sr-only" id="status-sync-detail">{syncDetail}</span>}
         </div>
       )}
     </div>
