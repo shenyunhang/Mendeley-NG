@@ -1,5 +1,5 @@
 /**
- * Delays that are part of how the interface behaves, not arbitrary waits.
+ * 产品行为使用的具名时长，不包含测试等待时间。
  *
  * Every one of these used to be a bare literal at its call site. They are
  * gathered here so that a change to one is a change to a named decision, and
@@ -7,8 +7,7 @@
  * panes happen to wait the same amount of time today, but either may need to
  * change on its own.
  *
- * These are all renderer-side. Test waits in `electron/main/smoke.ts` are
- * deliberately not here -- a test's patience is not a product behaviour.
+ * 主进程更新调度器使用启动检查延时，其余时长用于渲染进程的界面交互。
  *
  * Short-message durations joined in 168: they used to be bare arguments to
  * `flashBatch` / `flashImport`, so the same number was written out at a dozen

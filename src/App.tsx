@@ -80,8 +80,7 @@ import {
   IMPORT_FINISHED_MESSAGE_VISIBLE_MS,
   OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
   RENAME_RESULT_MESSAGE_VISIBLE_MS,
-  REFERENCE_SEARCH_DEBOUNCE_MS,
-  STARTUP_UPDATE_CHECK_DELAY_MS
+  REFERENCE_SEARCH_DEBOUNCE_MS
 } from './lib/timing'
 import {
   FILTER_LABEL,
@@ -551,25 +550,6 @@ export default function App() {
     setLanguage(next)
     void writeConfig({ language: next })
   }
-
-  // Look for an update without being asked.  Nothing did this before, so the
-  // app stayed at whatever version it was installed at while releases piled
-  // up behind it: four of them went out unread, and a reader running a two
-  // week old build met behaviour that had already been changed and reported
-  // it as a bug.  The main process now downloads the installer on its own as
-  // well; only the restart waits for a press, because a relaunch nobody asked
-  // for is worse than a version behind.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      window.api
-        .checkUpdate(true)
-        .then((r) => {
-          if (!r?.available) setUpd(null)
-        })
-        .catch(() => setUpd(null))
-    }, STARTUP_UPDATE_CHECK_DELAY_MS)
-    return () => clearTimeout(t)
-  }, [])
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {

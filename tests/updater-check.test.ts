@@ -18,15 +18,18 @@ const stub = vi.hoisted(() => {
     downloads: 0,
     installs: 0,
     downloadError: null as unknown,
+    transfer: null as Promise<string[]> | null,
     resolveCheck: null as null | ((r: unknown) => void),
     emitter: null as null | import('node:events').EventEmitter
   }
-  return { handlers, state }
+  const listeners = new Map<string, (event: { reply: (...args: unknown[]) => void }) => void>()
+  return { handlers, state, listeners }
 })
 
 vi.mock('electron', () => ({
   app: { getVersion: () => '1.0.0', isPackaged: true },
   ipcMain: {
+    on: stub.listeners.set.bind(stub.listeners),
     handle: (channel: string, fn: (...a: unknown[]) => unknown) => {
       stub.handlers.set(channel, fn)
     }
@@ -50,7 +53,7 @@ vi.mock('electron-updater', async () => {
       stub.state.downloads++
       return stub.state.downloadError
         ? Promise.reject(stub.state.downloadError)
-        : Promise.resolve([])
+        : stub.state.transfer ?? Promise.resolve([])
     },
     quitAndInstall: () => {
       stub.state.installs++
@@ -80,6 +83,7 @@ beforeEach(async () => {
   stub.state.downloads = 0
   stub.state.installs = 0
   stub.state.downloadError = null
+  stub.state.transfer = null
   stub.state.resolveCheck = null
   emitter().emit('checking-for-update')
   stub.state.states.length = 0
@@ -171,6 +175,36 @@ describe('the download nobody asked for', () => {
 
     stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
     await a
+  })
+
+  it('a scheduled check does not restart a transfer or silence manual progress', async () => {
+    let finish!: (paths: string[]) => void
+    stub.state.transfer = new Promise(resolve => { finish = resolve })
+    const first = check(false)
+    emitter().emit('update-available', { version: '2.0.0' })
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await first
+    try {
+      expect(await check(true)).toEqual({ available: true, version: '2.0.0' })
+      emitter().emit('download-progress', { percent: 50 })
+      expect(stub.state.states.at(-1)?.phase).toBe('downloading')
+      expect([stub.state.checks, stub.state.downloads]).toEqual([1, 1])
+    } finally { finish([]) }
+  })
+
+  it('preserves a staged update across midnight and replays it to a new window', async () => {
+    const reply = vi.fn()
+    const subscribe = stub.listeners.get('updater:subscribed')!
+    subscribe({ reply })
+    expect(reply).not.toHaveBeenCalled()
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    stub.state.states.length = 0
+    expect(await check(true)).toEqual({ available: true, version: '2.0.0' })
+    expect(stub.state.checks).toBe(0)
+    expect(stub.state.states).toEqual([])
+    subscribe({ reply })
+    expect(reply).toHaveBeenCalledWith('updater:state', { phase: 'downloaded', version: '2.0.0', current: '1.0.0' })
+    expect(install()).toEqual({ ok: true })
   })
 
   it('a failed background download stays quiet, and a manual retry is loud', async () => {

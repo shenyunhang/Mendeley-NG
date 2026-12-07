@@ -204,6 +204,8 @@ const api: Api = {
   onUpdateState: (cb: (s: UpdateState) => void) => {
     const h = (_e: unknown, s: UpdateState) => cb(s)
     ipcRenderer.on('updater:state', h)
+    // A download can finish before this window opens (or while macOS has no window).
+    ipcRenderer.send('updater:subscribed')
     return () => ipcRenderer.removeListener('updater:state', h)
   },
   getSystemTheme: () => ipcRenderer.invoke('theme:system') as Promise<SystemTheme>,

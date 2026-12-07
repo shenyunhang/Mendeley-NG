@@ -199,63 +199,45 @@ function installHandlers() {
   autoUpdater.on('error', (e: Error) => reportUpdateError(e))
 }
 
+/** Shared by the main-process schedule and the manual IPC button. */
+export async function checkForUpdate(quiet = false): Promise<CheckResult> {
+  if (activeCheck) return activeCheck.result
+  // Checking again during a transfer would steal its quiet flag; checking
+  // after staging would clear the install guard and lose the restart prompt.
+  if (downloadInFlight || downloaded) {
+    if (downloaded && !quiet) send({ phase: 'downloaded', version: offered })
+    return { available: true, version: offered }
+  }
+  quietCycle = quiet
+  const idle = () => send({ phase: 'idle' })
+  if (!app.isPackaged) {
+    if (quiet) idle()
+    else send({ phase: 'unsupported', message: `当前 ${app.getVersion()}：开发模式不支持更新（需打包安装后的版本）` })
+    return { unsupported: true }
+  }
+  const token = Symbol()
+  const result = runCheck(quiet, idle)
+  activeCheck = { token, quiet, result }
+  try {
+    return await result
+  } finally {
+    if (activeCheck?.token === token) activeCheck = null
+  }
+}
+
 export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
   if (demoMode) {
-    // 包括渲染器延迟发出的静默检查；不初始化更新器或注册退出安装监听器。
+    // 不初始化更新器或注册退出安装监听器。
     ipcMain.handle('updater:check', () => ({ unsupported: true }))
     ipcMain.handle('updater:download', () => ({ noUpdate: true }))
     ipcMain.handle('updater:install', () => ({ ok: false }))
     return
   }
-  // Every state carries the version that is running, so the panel can put the
-  // two numbers next to each other without the renderer having to ask again.
-  // "已是最新版本" on its own is unanswerable: newest compared to what?
   send = (s: UpdateState) => emit({ ...s, current: app.getVersion() })
   installHandlers()
-
-  /**
-   * `quiet` is the check the app makes on its own at startup rather than the
-   * one the reader asked for.
-   *
-   * Nothing looked for an update unless the button was pressed, so a build sat
-   * at whatever version it was installed at while the releases page filled up
-   * behind it: four releases went out unread, and a reader met the old
-   * behaviour and reported it as a bug.  The same reasoning now covers the
-   * download: a version found on its own is downloaded on its own, and only
-   * the finished installer is announced.
-   */
-  ipcMain.handle('updater:check', async (_e, quiet?: boolean): Promise<CheckResult> => {
-    const idle = () => send({ phase: 'idle' as const })
-    // A check already in flight owns the global events. Adopt its answer
-    // rather than starting a second, un-attributable checkForUpdates.  A
-    // loud caller adopting a quiet check does not make that cycle loud: the
-    // events still belong to the check that started it.
-    const inFlight = activeCheck
-    if (inFlight) return await inFlight.result
-    quietCycle = !!quiet
-    if (!app.isPackaged) {
-      if (quiet) {
-        idle()
-        return { unsupported: true }
-      }
-      // the version is in the message as well as in `current`, so the one
-      // phase that has nothing to offer still answers "what am I running?"
-      send({
-        phase: 'unsupported',
-        message: `当前 ${app.getVersion()}：开发模式不支持更新（需打包安装后的版本）`
-      })
-      return { unsupported: true }
-    }
-    const token = Symbol()
-    const result = runCheck(!!quiet, idle)
-    activeCheck = { token, quiet: !!quiet, result }
-    try {
-      return await result
-    } finally {
-      // Clear only if this check is still the active one; a stale finally
-      // must never clear a newer run's slot.
-      if (activeCheck?.token === token) activeCheck = null
-    }
+  ipcMain.handle('updater:check', (_event, quiet?: boolean) => checkForUpdate(quiet))
+  ipcMain.on('updater:subscribed', (event) => {
+    if (downloaded) event.reply('updater:state', { phase: 'downloaded', version: offered, current: app.getVersion() })
   })
 
   /** Manual retry, for the one case the automatic run cannot recover from:

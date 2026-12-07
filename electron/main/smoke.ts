@@ -5417,12 +5417,9 @@ export async function runSmoke() {
   }
 
 
-  // 164 named eight setTimeout delays; the automatic restart delay has since
-  // been retired, leaving seven in the gate above. Fourteen more were hiding
-  // as arguments to flashBatch / flashImport (168):
-  // ten in App.tsx and four in useExport.ts. Naming them is a readability
-  // change only if not one number moved, and only if the call sites really
-  // stopped using the literals.
+  // 此处保留 14 个旧值作对照（168）：1 个启动检查延时、13 个消息显示时长。
+  // 批量操作提示的旧调用已移除；其余 13 处分别在 App（8）、useExport（4）
+  // 和主进程更新调度器（1）中，每处都必须使用对应的具名时长。
   {
     const legacy: Record<string, number> = {
       STARTUP_UPDATE_CHECK_DELAY_MS: 4000,
@@ -5460,7 +5457,7 @@ export async function runSmoke() {
       Object.keys(legacy).filter((k) => got[k] !== legacy[k])
 
     expect(
-      'every newly named message duration still answers its old literal',
+      'every named message duration and the startup delay still answer their old literals',
       Object.keys(legacy).length === 14 &&
         Object.keys(named).length === 14 &&
         drift(named).length === 0,
@@ -5507,13 +5504,12 @@ export async function runSmoke() {
       { values: Object.values(named) }
     )
 
-    // Values alone do not prove the wiring. Read the two product files back
-    // from the checkout, as 164 did for its eight sites.
-    const sites: { file: string; names: string[] }[] = [
+    // 逐文件检查导入与使用位置，避免常量值正确但仍由旧进程调度。
+    const sites = [
       {
         file: 'src/App.tsx',
+        timingImport: './lib/timing',
         names: [
-          'STARTUP_UPDATE_CHECK_DELAY_MS',
           'BATCH_CLEAN_MESSAGE_VISIBLE_MS',
           'BATCH_FAILED_MESSAGE_VISIBLE_MS',
           'RENAME_RESULT_MESSAGE_VISIBLE_MS',
@@ -5530,12 +5526,18 @@ export async function runSmoke() {
       },
       {
         file: 'src/lib/hooks/useExport.ts',
+        timingImport: '../timing',
         names: [
           'EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS',
           'EXPORT_NOTES_MESSAGE_VISIBLE_MS',
           'EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS',
           'EXPORT_LIBRARY_MESSAGE_VISIBLE_MS'
         ]
+      },
+      {
+        file: 'electron/main/updateSchedule.ts',
+        timingImport: '../../src/lib/timing',
+        names: ['STARTUP_UPDATE_CHECK_DELAY_MS']
       }
     ]
     const root = path.join(__dirname, '../..')
@@ -5544,27 +5546,42 @@ export async function runSmoke() {
       return { file: s.file, text: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null }
     })
     expect(
-      'both product files can be read from this checkout',
+      'all three product files can be read from this checkout',
       reads.every((r) => r.text !== null),
       { missing: reads.filter((r) => r.text === null).map((r) => r.file) }
     )
 
     const notWired = reads.flatMap((r, i) => {
       const t = r.text ?? ''
+      const site = sites[i]!
       const bad: string[] = []
-      if (!/from '[^']*timing'/.test(t))
-        bad.push(sites[i].file + ': no timing import')
-      for (const name of sites[i].names) {
+      const imported = [...t.matchAll(/^import\s*\{([^{}]*)\}\s*from\s*['"]([^'"]+)['"]/gm)]
+        .filter((m) => m[2] === site.timingImport)
+        .flatMap((m) => m[1].split(',').map((name) => name.trim()))
+      for (const name of site.names) {
+        if (!imported.includes(name)) bad.push(`${r.file}: ${name} not imported from ${site.timingImport}`)
         const hits = (t.match(new RegExp('\\b' + name + '\\b', 'g')) ?? []).length
-        // once in the import, once at its own call site
-        if (hits !== 2) bad.push(sites[i].file + ': ' + name + ' appears ' + hits + ' times')
+        if (hits !== 2) bad.push(`${r.file}: ${name} appears ${hits} times`)
       }
       return bad
     })
     expect(
       'all thirteen live call sites use their named duration exactly once',
-      notWired.length === 0 && sites[0]!.names.length === 9 && sites[1]!.names.length === 4,
-      { notWired, appNames: sites[0]!.names.length, exportNames: sites[1]!.names.length }
+      notWired.length === 0 &&
+        sites[0]!.names.length === 8 &&
+        sites[1]!.names.length === 4 &&
+        sites[2]!.names.length === 1,
+      {
+        notWired,
+        appNames: sites[0]!.names.length,
+        exportNames: sites[1]!.names.length,
+        scheduleNames: sites[2]!.names.length
+      }
+    )
+    expect(
+      'App no longer owns the startup update check delay',
+      !reads[0]!.text?.includes('STARTUP_UPDATE_CHECK_DELAY_MS'),
+      { file: reads[0]!.file }
     )
     expect(
       'the retired batch-action duration really has no call site left',
@@ -5583,7 +5600,7 @@ export async function runSmoke() {
       bareNumbers(r.text ?? '').map((n) => r.file + ': ' + n)
     )
     expect(
-      'no bare message duration is left in either product file',
+      'no bare duration is left in any of the three product files',
       leftovers.length === 0,
       { leftovers }
     )
