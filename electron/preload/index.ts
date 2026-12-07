@@ -25,7 +25,7 @@ const api: Api = {
   loadLibrary: () => ipcRenderer.invoke('library:load') as Promise<Library | { error: string } | null>,
   sync: (full = true) =>
     ipcRenderer.invoke('library:sync', full) as Promise<
-      { docs: Doc[]; folders: Folder[] } | { error: string }
+      { docs: Doc[]; folders: Folder[]; trashedIds?: string[] } | { error: string }
     >,
   hasToken: () => ipcRenderer.invoke('library:hasToken') as Promise<boolean>,
   onSyncStatus: (cb: (s: SyncStatus) => void) => {

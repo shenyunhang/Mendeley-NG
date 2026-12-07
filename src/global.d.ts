@@ -27,7 +27,9 @@ import type { PickedImportFile } from '../shared/importFileRules'
 
 export interface Api {
   loadLibrary: () => Promise<Library | { error: string } | null>
-  sync: (full?: boolean) => Promise<{ docs: Doc[]; folders: Folder[] } | { error: string }>
+  sync: (full?: boolean) => Promise<
+    { docs: Doc[]; folders: Folder[]; trashedIds?: string[] } | { error: string }
+  >
   hasToken: () => Promise<boolean>
   onSyncStatus: (cb: (s: SyncStatus) => void) => () => void
   appVersion: () => Promise<string>
