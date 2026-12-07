@@ -78,7 +78,7 @@ function scenario(route: string) {
     }
     if (firstRun) {
       await click('接入 Mendeley 账号…')
-      await click('选择已有的 token.json')
+      await click('选择已有的 token 文件')
       await wait(() => text('[role=alert]', '当前没有已加载的本地文献'), '空库断网提示')
     } else {
       await wait(() => text('.row', local.title), '离线缓存列表')
@@ -87,17 +87,21 @@ function scenario(route: string) {
       await wait(() => button('重新授权'), '授权恢复入口')
       if (!text('.row', local.title)) throw Error('授权失败遮住了缓存列表')
       await click('重新授权')
-      await click('返回本地库')
+      await click('先离线使用（可以导入 PDF）')
       await wait(() => text('.row', local.title), '不授权直接返回文献')
       if (calls.length !== 1 || text('.status-line', '401')) throw Error('取消后重复同步或残留原始错误')
       await click('设置 ▾'); await click('设置…'); await click('重新全量同步')
       await click('重新授权')
       await wait(() => document.querySelector('.setup-auth'), '已有缓存时可打开授权表单')
+      // Field order in the auth form, not placeholder text: those labels are
+      // translated now, and a null querySelector used to surface as the
+      // unreadable "Illegal invocation" from the native value setter.
+      const fields = document.querySelectorAll<HTMLInputElement>('.setup-auth input')
+      if (fields.length !== 2) throw Error('授权表单应有两个输入框')
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-      for (const [key, value] of [['client_id', 'test-id'], ['client_secret', 'test-secret']]) {
-        const field = document.querySelector(`input[placeholder="${key}"]`)!
-        setValue.call(field, value)
-        field.dispatchEvent(new Event('input', { bubbles: true }))
+      for (const [i, value] of ['test-id', 'test-secret'].entries()) {
+        setValue.call(fields[i], value)
+        fields[i]!.dispatchEvent(new Event('input', { bubbles: true }))
       }
       await click('授权并接入')
       await wait(() => text('[role=alert]', '本地这 1 篇照常能用'), '重新接入后断网提示')
