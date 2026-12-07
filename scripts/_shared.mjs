@@ -11,11 +11,20 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
-const require = createRequire(import.meta.url)
-const sanitizeFileName = require('sanitize-filename')
+/**
+ * The part of electron-builder's sanitize-filename rule that matters here:
+ * no control characters, no characters illegal in a filename, no leading
+ * dots or trailing dots/spaces. Kept local because the publish job runs these
+ * scripts with only a checkout and downloaded artifacts -- it has no
+ * node_modules, so even a devDependency cannot be required from here.
+ */
+const sanitizeFileName = (name) =>
+  String(name)
+    .replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, '')
+    .replace(/^\.+/, '')
+    .replace(/[. ]+$/, '')
 
 /** Absolute path to the repository root, independent of the caller's cwd. */
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')

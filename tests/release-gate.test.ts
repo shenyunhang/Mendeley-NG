@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import { expect, it } from 'vitest'
 
 /**
@@ -29,6 +30,14 @@ it('compares release versions numerically and handles prereleases', () => {
   expect(result.stderr).toBe('')
   expect(result.stdout).toContain('ok')
   expect(result.status).toBe(0)
+})
+
+/** The publish job checks out the repo and downloads artifacts but runs no
+ *  `npm ci`, so every script it calls must work without node_modules. */
+it('keeps shared release scripts free of npm dependencies', () => {
+  const shared = fs.readFileSync('scripts/_shared.mjs', 'utf8')
+  expect(shared).not.toMatch(/require\(/)
+  expect(shared).not.toContain('createRequire')
 })
 
 /**
