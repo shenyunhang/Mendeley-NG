@@ -1,0 +1,73 @@
+/**
+ * One confirmation box, many callers, none of them left waiting forever.
+ *
+ * The whole app shares a themed dialog served through a promise, so a caller
+ * reads like the `confirm()` it replaced. A single `setState` slot could only
+ * hold one request: a second destructive action arriving while the first box
+ * was open overwrote it, dropped the first `resolve`, and left that caller's
+ * `await` pending for the rest of the session. The reader saw a box change
+ * its question mid-action, and the earlier action simply never continued.
+ *
+ * The queue keeps the same single box. Requests wait their turn, and settling
+ * one publishes the next. Nothing outside this module has to know that more
+ * than one request can exist; the shape is pure so it can be tested without
+ * React.
+ */
+
+export interface ConfirmRequest {
+  title: string
+  body?: string
+  ok?: string
+  cancel?: string
+}
+
+export interface Queued<R extends ConfirmRequest> {
+  req: R
+  resolve: (v: boolean) => void
+}
+
+export interface ConfirmQueue<R extends ConfirmRequest> {
+  ask: (req: R) => Promise<boolean>
+  settle: (answer: boolean) => void
+  /** Called when the window goes away: refuse everything still outstanding. */
+  clear: () => void
+  current: () => Queued<R> | null
+  size: () => number
+}
+
+export function createConfirmQueue<R extends ConfirmRequest>(
+  publish: (current: Queued<R> | null) => void
+): ConfirmQueue<R> {
+  let showing: Queued<R> | null = null
+  const waiting: Queued<R>[] = []
+
+  const next = () => {
+    showing = waiting.shift() ?? null
+    publish(showing)
+  }
+
+  return {
+    ask(req) {
+      return new Promise<boolean>((resolve) => {
+        waiting.push({ req, resolve })
+        if (!showing) next()
+      })
+    },
+    settle(answer) {
+      if (!showing) return
+      const done = showing
+      showing = null
+      done.resolve(answer)
+      next()
+    },
+    clear() {
+      const outstanding = showing ? [showing, ...waiting] : [...waiting]
+      showing = null
+      waiting.length = 0
+      publish(null)
+      for (const q of outstanding) q.resolve(false)
+    },
+    current: () => showing,
+    size: () => waiting.length
+  }
+}

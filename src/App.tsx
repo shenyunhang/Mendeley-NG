@@ -1,6 +1,7 @@
 import { clampToRange } from '../shared/clamp'
-import { isPdfImportFileName, type PickedImportPdf } from '../shared/importFileRules'
-import { ignoreFailure, reportFailure, FAILURE } from '../shared/failures'
+import { isPdfImportFileName, splitPickedImportFiles, type PickedImportPdf } from '../shared/importFileRules'
+import { parseAny, type Entry } from './lib/import'
+import { ignoreFailure, reportFailure, setFailureSink, FAILURE } from '../shared/failures'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { DocumentNotes } from './lib/documentNotes'
 import type {
@@ -109,6 +110,8 @@ import { useFullText } from './lib/hooks/useFullText'
 import { useUndo } from './lib/hooks/useUndo'
 import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
+import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
+import { createConfirmQueue, type ConfirmRequest, type Queued as QueuedConfirm } from './lib/confirmQueue'
 import { useSelection } from './lib/hooks/useSelection'
 import { usePaneWidths } from './lib/hooks/usePaneWidths'
 import { usePersistAfterMount } from './lib/hooks/usePersistAfterMount'
@@ -128,10 +131,6 @@ import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
  *  allocates a fresh array every time, which is enough to make the haystacks,
  *  the sort keys and the whole search recompute for no reason. */
 const EMPTY_LIBRARY_DOCS: Doc[] = []
-
-/** IPC rejections carry an Error, but a thrown string is possible too; the
- *  error banner should show the message, not "Error: <message>". */
-const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export default function App() {
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -278,18 +277,14 @@ export default function App() {
    * thing can be undone, and cannot be tested — the smoke run had to stub it
    * to always refuse, so the paths behind it were never exercised.
    */
-  const [confirm, setConfirm] = useState<{
-    title: string
-    body?: string
-    ok?: string
-    cancel?: string
-    resolve: (v: boolean) => void
-  } | null>(null)
-  const askConfirm = useCallback(
-    (req: { title: string; body?: string; ok?: string; cancel?: string }) =>
-      new Promise<boolean>((resolve) => setConfirm({ ...req, resolve })),
-    []
-  )
+  const [confirm, setConfirm] = useState<QueuedConfirm<ConfirmRequest> | null>(null)
+  /**
+   * A second destructive action used to overwrite the one box on screen and
+   * drop the first caller's `resolve`, hanging that `await` forever. The box
+   * is still single; requests wait their turn in `createConfirmQueue`.
+   */
+  const confirmQueue = useRef(createConfirmQueue<ConfirmRequest>(setConfirm))
+  const askConfirm = useCallback((req: ConfirmRequest) => confirmQueue.current.ask(req), [])
   // 未操作时优先展示本地库；已接入账号的空库仍保留原来的同步引导。
   const [showSetup, setShowSetup] = useState<boolean | null>(null)
   const {
@@ -457,6 +452,16 @@ export default function App() {
     // Every preference write routes through writeConfig, which cannot reach
     // the error banner by itself.  Hand it the setter once, here.
     setConfigWriteReporter(setErr)
+    // `reportFailure` promises a visible line for a reader's side effect that
+    // did not land.  Without a sink that promise went to the console only, so
+    // a failed cloud write looked exactly like a successful one.  The
+    // start-up annotation sync is best effort and offline is a normal way to
+    // start a local-first app, so that one stays quiet.
+    setFailureSink((reason, kind) => {
+      if (kind !== 'reported' || reason === FAILURE.startupAnnotationSync) return
+      console.warn('[mendeley-ng] reported failure:', reason)
+      setErr(makeTranslator(language)('云端操作没有生效，本地改动仍在。'))
+    })
     const onFocus = () => reloadNotes()
     window.addEventListener('focus', onFocus)
     const offUpd = window.api.onUpdateState((s) => {
@@ -481,9 +486,10 @@ export default function App() {
       if (updateIdleTimer.current !== null) window.clearTimeout(updateIdleTimer.current)
       window.removeEventListener('focus', onFocus)
       setConfigWriteReporter(null)
+      setFailureSink(null)
       offUpd()
     }
-  }, [loadNotes, reloadNotes])
+  }, [loadNotes, reloadNotes, language])
 
   /** Opening the trash and switching the theme, named because the toolbar
    *  asks for them rather than doing them. */
@@ -493,7 +499,10 @@ export default function App() {
     void window.api.listTrash().then((docs) => {
       if (!viewRef.current.still(from)) return
       setView({ kind: 'trash', docs })
-    }).catch((e) => setErr(`打开回收站失败：${errorMessage(e)}`))
+    }).catch((e) => {
+      console.warn('[mendeley-ng] open trash:', failureDetail(e))
+      setErr(friendlyError(e, translator('打开回收站失败'), translator))
+    })
   }
   /** Both the bin row and the read-only panel can put a paper back or remove
    *  it for good.  One implementation, so the two cannot drift into asking
@@ -505,7 +514,7 @@ export default function App() {
     } catch (e) {
       // The main process only writes library.json after the cloud confirms;
       // leaving the row in the bin is the truthful outcome on either side.
-      setErr(`恢复失败：${errorMessage(e)}，这条仍在回收站里。`)
+      setErr(`${friendlyError(e, '恢复失败')}，这条仍在回收站里。`)
       return
     }
     setLib((l) => (l ? {
@@ -531,7 +540,7 @@ export default function App() {
     try {
       r = await window.api.purgeDoc(id)
     } catch (e) {
-      setErr(`彻底删除失败：${errorMessage(e)}，这条还留在回收站里。`)
+      setErr(`${friendlyError(e, '彻底删除失败')}，这条还留在回收站里。`)
       return
     }
     if (!r.ok) {
@@ -950,7 +959,7 @@ export default function App() {
         return
       }
     } catch (e) {
-      setErr(`移入回收站失败：${errorMessage(e)}，这条还在库里。`)
+      setErr(`${friendlyError(e, '移入回收站失败')}，这条还在库里。`)
       return
     }
     setLib((l) => (l ? { ...l, docs: l.docs.filter((x) => x.id !== id) } : l))
@@ -964,7 +973,7 @@ export default function App() {
         if (has) await window.api.removeFromFolder(fid, id)
         else await window.api.addToFolder(fid, id)
       } catch (e) {
-        setErr(`修改文件夹归属失败：${errorMessage(e)}`)
+        setErr(friendlyError(e, '修改文件夹归属失败'))
         return
       }
       setLib((l) =>
@@ -1032,7 +1041,7 @@ export default function App() {
       const hit = paperForDoubleClick(target)
       if (!hit) return
       pinOpenPaper(hit.id)
-      // A double click on one of the two paper catalogues is also a request
+      // A double click on one of the three paper catalogues is also a request
       // to read. The first click of the gesture has already selected and
       // opened that paper, so the reading view resolves to the same one; the
       // pinned tab still survives the trip back to the list.
@@ -1506,15 +1515,20 @@ export default function App() {
               <p role="status">{startView === 'failed'
                 ? translator('本地文献库读取失败。') : translator('未读到本地文献库。')}</p>
               <p className="sub">{startView === 'failed'
-                ? translator('请检查 library.json 的读取权限或从备份恢复后重试。重新读取不会覆盖文件。')
+                ? translator('请检查文献库文件的读取权限或从备份恢复后重试。重新读取不会覆盖文件。')
                 : translator('如果这台设备上已有文献，可以重新读取。这个操作不需要账号，也不会同步云端。')}</p>
               <button onClick={retryLocalRead}>{translator('重新读取本地库')}</button>
             </>
           ) : (
             <>
               <p>{translator('本地库还没有文献。')}</p>
-              <p className="sub">{translator('已缓存的文献可以离线阅读。导入新文献或同步云端需要接入 Mendeley 账号。')}</p>
+              <p className="sub">{translator('拖入 PDF 或点下面的按钮导入，都不需要账号；只有同步云端需要。')}</p>
             </>
+          )}
+          {startView !== 'failed' && (
+            <button className="primary" onClick={() => void openImportFiles()}>
+              {translator('导入 PDF…')}
+            </button>
           )}
           {startView !== 'failed' && hasToken !== null && (
             <button onClick={() => setShowSetup(true)}>
@@ -1530,10 +1544,12 @@ export default function App() {
       const f = folders.find((x) => x.id === folderId)
       if (f) bits.push(`文件夹「${f.name}」`)
     }
-    for (const k of filters) bits.push(FILTER_LABEL[k])
+    for (const k of filters) bits.push(translator(FILTER_LABEL[k]))
     return (
       <div className="empty">
-        <p>{bits.length ? `${bits.join(' · ')} 之下没有文献` : '没有匹配的文献'}</p>
+        <p>{bits.length
+          ? translator('{bits} 之下没有文献', { bits: bits.join(' · ') })
+          : translator('没有匹配的文献')}</p>
         {/*
           The most common of these is a term that is in the paper but not in
           its title or abstract, and the answer is in the same toolbar.  Saying
@@ -1541,14 +1557,14 @@ export default function App() {
         */}
         {query.trim() && view.kind !== 'fulltext' && isMetadataScope(scope) ? (
           <p className="sub">
-            搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。
-            要搜 PDF 正文，点工具栏的「全文」
-            {ftStat && ftStat.indexed === 0 ? '（要先建一次索引）' : ''}。
+            {translator('搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。要搜 PDF 正文，点工具栏的「全文」{hint}。', {
+              hint: ftStat && ftStat.indexed === 0 ? translator('（要先建一次索引）') : ''
+            })}
           </p>
         ) : null}
         {bits.length ? (
           <button style={{ marginTop: 10 }} onClick={clearFilters}>
-            清空这些条件
+            {translator('清空这些条件')}
           </button>
         ) : null}
       </div>
@@ -1582,7 +1598,7 @@ export default function App() {
     try {
       back = await window.api.restoreDoc(d.id)
     } catch (e) {
-      setErr(`撤销删除失败：${errorMessage(e)}，可到回收站里手动恢复。`)
+      setErr(`${friendlyError(e, '撤销删除失败')}，可到回收站里手动恢复。`)
       return
     }
     setLib((l) =>
@@ -1961,10 +1977,15 @@ export default function App() {
    */
   const openNotes = async () => {
     const from = viewRef.current.read()
-    const all = await window.api.loadAnnotations()
-    if (!viewRef.current.still(from)) return
-    setAnns(all)
-    setView({ kind: 'annotations', anns: all })
+    try {
+      const all = await window.api.loadAnnotations()
+      if (!viewRef.current.still(from)) return
+      setAnns(all)
+      setView({ kind: 'annotations', anns: all })
+    } catch (e) {
+      console.warn('[mendeley-ng] open annotations:', failureDetail(e))
+      setErr(friendlyError(e, translator('打开全部标注失败'), translator))
+    }
   }
 
   const deleteAnnotation = async (id: string) => {
@@ -2164,6 +2185,13 @@ export default function App() {
     ]
   }
 
+  /**
+   * A filter that matches nothing used to grey out the whole export menu,
+   * including the one item that takes the library out of this program. When
+   * the view is empty the export acts on the whole library instead, which is
+   * what the reader is trying to reach at that moment.
+   */
+  const exportTarget = target.length ? target : docs
   const {
     exportBib,
     exportRis,
@@ -2173,7 +2201,7 @@ export default function App() {
     leaveLibrary,
     canExportNotes,
     canExportAnnotations
-  } = useExport({ target, docs, noteMap, anns, setErr, flashBatch, showBatch, askConfirm })
+  } = useExport({ target: exportTarget, docs, noteMap, anns, setErr, flashBatch, showBatch, askConfirm })
 
   /**
    * Put a formatted citation on the clipboard.  This is the single most
@@ -2199,6 +2227,10 @@ export default function App() {
   }
 
   const [dropping, setDropping] = useState(false)
+  /** A dropped batch and a picked batch must not import the same PDF twice,
+   *  and a second drag while the first is running must not open a second
+   *  queue of reads and uploads. */
+  const importing = useRef(false)
   const { message: importMsg, flash: flashImport, show: showImport } = useFlashMessage()
 
   /**
@@ -2212,22 +2244,49 @@ export default function App() {
   const importPdfFiles = async (
     files: { name: string; readBytes: () => Promise<ArrayBuffer> }[]
   ) => {
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i]
-      showImport(`导入 ${i + 1}/${files.length}：${f.name}`)
-      try {
-        const buf = await f.readBytes()
-        const ids = await extractIds(buf)
-        const doc = await window.api.importPdf(f.name, buf, ids)
-        setLib((l) => (l ? { ...l, docs: [...l.docs, doc] } : l))
-      } catch (err) {
-        setErr(`导入「${f.name}」失败：${String(err)}`)
-      }
+    if (importing.current) {
+      flashImport(translator('上一次导入还没完成'), IMPORT_FINISHED_MESSAGE_VISIBLE_MS)
+      return
     }
-    flashImport(
-      files.length > 1 ? `已导入 ${files.length} 篇` : '导入完成',
-      IMPORT_FINISHED_MESSAGE_VISIBLE_MS
-    )
+    importing.current = true
+    let ok = 0
+    let firstError: unknown = null
+    const failed: string[] = []
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i]
+        showImport(`导入 ${i + 1}/${files.length}：${f.name}`)
+        try {
+          const buf = await f.readBytes()
+          const ids = await extractIds(buf)
+          const doc = await window.api.importPdf(f.name, buf, ids)
+          setLib((l) => (l ? { ...l, docs: [...l.docs, doc] } : l))
+          ok++
+        } catch (e) {
+          failed.push(f.name)
+          firstError ??= e
+          console.warn('[mendeley-ng] importPdf:', f.name, failureDetail(e))
+        }
+      }
+      // The old line said 导入完成 even when every file failed, and the red
+      // banner beside it said `Error: ...`. Both the count and the wording now
+      // describe what actually happened and what to do about it.
+      if (failed.length) {
+        const what = ok === 0
+          ? translator('导入没有成功，请检查文件是否可以读取，然后重新拖入重试')
+          : translator('{ok} 篇导入成功，{failed} 篇失败，可以重新拖入失败的文件再试',
+              { ok, failed: failed.length })
+        setErr(`${what}。${describeActionFailure(firstError, translator)}`)
+      }
+      if (ok > 0) {
+        flashImport(
+          ok === 1 && files.length === 1 ? translator('导入完成') : translator('已导入 {n} 篇', { n: ok }),
+          IMPORT_FINISHED_MESSAGE_VISIBLE_MS
+        )
+      }
+    } finally {
+      importing.current = false
+    }
   }
 
   const onDrop = async (e: React.DragEvent) => {
@@ -2248,6 +2307,27 @@ export default function App() {
     importPdfFiles(
       pdfs.map((f) => ({ name: f.name, readBytes: () => Promise.resolve(f.bytes) }))
     )
+
+  /**
+   * The import menu and the empty-library button share this path: one file
+   * dialog, PDFs straight into the library, bibliography files into the
+   * preview. Cancelling the dialog is not a failure; a rejected IPC call is,
+   * and used to leave an unhandled rejection behind a silent button.
+   */
+  const openImportFiles = async () => {
+    try {
+      const files = await window.api.openRefFiles()
+      const { pdfs, bibliographies } = splitPickedImportFiles(files)
+      if (pdfs.length) await importPickedPdfs(pdfs)
+      if (!bibliographies.length) return
+      const all: Entry[] = []
+      for (const f of bibliographies) all.push(...parseAny(f.name, f.text ?? ''))
+      setView({ kind: 'import', entries: all })
+    } catch (e) {
+      console.warn('[mendeley-ng] openRefFiles:', failureDetail(e))
+      setErr(friendlyError(e, translator('选择导入文件失败'), translator))
+    }
+  }
 
   /**
    * The reader, whether it is being given the whole window or the pane beside
@@ -2340,6 +2420,7 @@ export default function App() {
         onRead={() => setView((v) => viewAfterReadingToggle(v))}
         onImportRefs={(entries) => setView({ kind: 'import', entries })}
         onImportPdfs={importPickedPdfs}
+        onImportFiles={() => void openImportFiles()}
         onExportBib={exportBib}
         onExportRis={exportRis}
         onExportEndnote={exportEndnote}
@@ -2441,7 +2522,7 @@ export default function App() {
             it used to sit there until some later operation happened to
             push it off.  So it gets a way out instead of a timeout.
           */}
-          <button className="err-close" title="关掉这条提示" onClick={() => setErr(null)}>
+          <button className="err-close" title={translator('关掉这条提示')} onClick={() => setErr(null)}>
             ×
           </button>
         </div>
@@ -2458,18 +2539,12 @@ export default function App() {
       )}
       {confirm && (
         <ConfirmDialog
-          title={confirm.title}
-          body={confirm.body}
-          ok={confirm.ok}
-          cancel={confirm.cancel}
-          onOk={() => {
-            confirm.resolve(true)
-            setConfirm(null)
-          }}
-          onCancel={() => {
-            confirm.resolve(false)
-            setConfirm(null)
-          }}
+          title={confirm.req.title}
+          body={confirm.req.body}
+          ok={confirm.req.ok}
+          cancel={confirm.req.cancel}
+          onOk={() => confirmQueue.current.settle(true)}
+          onCancel={() => confirmQueue.current.settle(false)}
         />
       )}
 
@@ -2727,13 +2802,17 @@ export default function App() {
                 await syncAfterAuthorization()
                 return null
               }
-              return r?.error && r.error !== '取消了授权' ? r.error : null
+              return r?.error && r.error !== '取消了授权'
+                ? describeActionFailure(r.error, translator)
+                : null
             }}
             onImportToken={async () => {
-              const r = await window.api.importToken().catch((e: unknown) => ({ ok: false, error: String(e) }))
+              const what = translator('导入授权文件失败')
+              const r = await window.api.importToken()
+                .catch((e: unknown) => ({ ok: false, error: failureDetail(e) }))
               if (r?.ok) {
                 await syncAfterAuthorization()
-              } else if (r) setErr('导入 token 失败：' + (r.error ?? '未选择文件'))
+              } else if (r) setErr(friendlyError(r.error, what, translator))
             }}
             onSync={() => void syncAndFetchPdfs(false)}
             onDismiss={() => {

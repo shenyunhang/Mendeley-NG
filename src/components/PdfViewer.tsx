@@ -42,6 +42,7 @@ import { usePdfRefs } from '../lib/hooks/usePdfRefs'
 import { usePdfAnnotations } from '../lib/hooks/usePdfAnnotations'
 import { useCiteCard } from '../lib/hooks/useCiteCard'
 import { writeConfig } from '../lib/configWrite'
+import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
 import type { CiteMark } from '../lib/pdfrefs'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -136,6 +137,12 @@ export default function PdfViewer({
   const [noteDraft, setNoteDraft] = useState<{ id: string; text: string } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Whether a failed download was about the credential. It decides which
+   *  button is offered next, so it must not be inferred from the visible
+   *  sentence — that sentence is friendly text, not an error code. */
+  const [downloadNeedsToken, setDownloadNeedsToken] = useState(false)
+  /** Pressing 重试打开 re-runs the load effect without changing the document. */
+  const [openRetry, setOpenRetry] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -271,7 +278,11 @@ export default function PdfViewer({
           /* a PDF without a valid outline is not an error worth showing */
         }
       })
-      .catch((e) => !dead && setErr(String(e)))
+      .catch((e) => {
+        if (dead) return
+        console.warn('[mendeley-ng] open pdf:', failureDetail(e))
+        setErr(describeActionFailure(e))
+      })
     return () => {
       dead = true
       pending.current?.cancel()
@@ -281,7 +292,7 @@ export default function PdfViewer({
       // the document the previous row had opened.
       void destroyLoadingTask(task)
     }
-  }, [doc.localPdf])
+  }, [doc.localPdf, openRetry])
 
   // Where the reader left off.  Loaded once, and only consulted once the
   // document's length is known, because a remembered page says nothing about
@@ -798,7 +809,8 @@ export default function PdfViewer({
     render().catch((e) => {
       // cancelling is a normal part of switching zoom, not a failure
       if ((e as { name?: string })?.name === 'RenderingCancelledException') return
-      setErr(String(e))
+      console.warn('[mendeley-ng] render pdf:', failureDetail(e))
+      setErr(describeActionFailure(e))
     })
   }, [render])
 
@@ -1156,27 +1168,44 @@ export default function PdfViewer({
 
   const citeMarks = (n: number) => (refPage ? (citeLayers[n] ?? null) : null)
 
+  /**
+   * Both ways this can fail — an `{ error }` reply and a rejected IPC call —
+   * used to leave `busy` set, so the button stayed on 下载中… forever with no
+   * way to try again. One boundary covers both, and the reason decides which
+   * of the two buttons below comes back.
+   */
   const download = async () => {
     if (busy) return
     setBusy(true)
+    setDownloadNeedsToken(false)
     setMsg('正在从云端下载…')
-    const r = await window.api.downloadPdf(doc.id)
-    setBusy(false)
-    if (r.ok && r.path) {
-      setMsg(`已保存到 ${r.path}`)
-      onLocalPdf?.(doc.id, r.path)
-    } else {
-      setMsg('下载失败：' + (r.error ?? '未知错误'))
+    try {
+      const r = await window.api.downloadPdf(doc.id)
+      if (r.ok && r.path) {
+        setMsg(`已保存到 ${r.path}`)
+        onLocalPdf?.(doc.id, r.path)
+      } else {
+        console.warn('[mendeley-ng] downloadPdf:', failureDetail(r.error))
+        setDownloadNeedsToken(classifyActionFailure(r.error) === 'auth')
+        setMsg(friendlyError(r.error, '下载失败'))
+      }
+    } catch (e) {
+      console.warn('[mendeley-ng] downloadPdf:', failureDetail(e))
+      setDownloadNeedsToken(classifyActionFailure(e) === 'auth')
+      setMsg(friendlyError(e, '下载失败'))
+    } finally {
+      setBusy(false)
     }
   }
 
   /**
    * No file on disk.  Which of the three ways out applies depends on whether
    * Mendeley has a copy, and on whether the failure to fetch it was about
-   * the token — so the reason is looked at rather than printed.
+   * the credential. That is a classified state now: the visible sentence is
+   * friendly text and cannot be searched for an error code.
    */
   if (!doc.localPdf) {
-    const noToken = /NO_TOKEN/.test(msg ?? '')
+    const noToken = downloadNeedsToken
     return (
       <div className="empty">
         <p>这篇还没有本地 PDF。</p>
@@ -1195,18 +1224,37 @@ export default function PdfViewer({
           <button
             style={{ marginTop: 10 }}
             onClick={async () => {
-              const r = await window.api.importToken()
-              if (r?.ok) setMsg(null)
+              try {
+                const r = await window.api.importToken()
+                if (r?.ok) {
+                  setMsg(null)
+                  setDownloadNeedsToken(false)
+                } else {
+                  setMsg(friendlyError(r?.error, '导入授权文件失败'))
+                }
+              } catch (e) {
+                setMsg(friendlyError(e, '导入授权文件失败'))
+              }
             }}
           >
-            导入 token 后再下载
+            导入授权文件后再下载
           </button>
         )}
         {msg && <div className="pdf-msg">{msg}</div>}
       </div>
     )
   }
-  if (err) return <div className="err">PDF 打开失败：{err}</div>
+  if (err) {
+    return (
+      <div className="empty">
+        <p>PDF 打开失败。</p>
+        <p className="sub">{err}</p>
+        <button style={{ marginTop: 10 }} onClick={() => setOpenRetry((n) => n + 1)}>
+          重试打开
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="pdf-pane" ref={paneRef} tabIndex={0} onKeyDown={onPaneKey}>

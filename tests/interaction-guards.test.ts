@@ -47,3 +47,42 @@ describe('text fields keep their own shortcuts', () => {
     )
   })
 })
+
+describe('a slow or failing action cannot leave the window stuck', () => {
+  it('a rejected PDF download still releases the busy button', () => {
+    const viewer = read('src/components/PdfViewer.tsx')
+    const download = viewer.slice(viewer.indexOf('const download = async ()'))
+    expect(download).toContain('try {')
+    expect(download).toContain('catch (e)')
+    expect(download).toContain('finally')
+    expect(download).toContain('setBusy(false)')
+  })
+
+  it('imports are gated and reported by what actually landed', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('const importing = useRef(false)')
+    expect(app).toContain('if (importing.current)')
+    expect(app).toContain('importing.current = false')
+    expect(app).toContain('if (ok > 0)')
+  })
+
+  it('the confirm box is served by the queue, not one writable slot', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('createConfirmQueue<ConfirmRequest>(setConfirm)')
+    expect(app).toContain('confirmQueue.current.settle(true)')
+    expect(app).toContain('confirmQueue.current.settle(false)')
+    expect(app).toContain('setFailureSink(null)')
+  })
+
+  it('an empty filter cannot disable the way out of the library', () => {
+    const toolbar = read('src/components/Toolbar.tsx')
+    expect(toolbar).toContain('disabled={!p.docs.length}')
+    expect(toolbar).not.toContain('disabled={!p.filtered.length}')
+    expect(read('src/App.tsx')).toContain('const exportTarget = target.length ? target : docs')
+  })
+
+  it('the first-run guide is translated and a result card is double-clickable', () => {
+    expect(read('src/components/SetupGuide.tsx')).toContain('const t = useI18n()')
+    expect(read('src/components/SearchResults.tsx')).toContain('{...READ_ON_DOUBLE_CLICK_PROPS}')
+  })
+})

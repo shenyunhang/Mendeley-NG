@@ -1974,10 +1974,12 @@ describe('describeSyncFailure: classify the failure and reassure about the local
     expect(describeSyncFailure('token refresh failed: 400 invalid_grant', 3).kind).toBe('auth')
   })
 
-  it('an unclassified failure is reported plainly', () => {
+  it('an unclassified failure says what to try without echoing the raw error', () => {
     const r = describeSyncFailure('weird', 2)
     expect(r.kind).toBe('other')
-    expect(r.text).toContain('同步失败：weird')
+    expect(r.text).toContain('同步没能完成，请稍后重试。')
+    expect(r.text).not.toContain('weird')
+    expect(r.text).toContain('本地这 2 篇照常能用')
   })
 
   it('a null-ish message is coerced to a string', () => {

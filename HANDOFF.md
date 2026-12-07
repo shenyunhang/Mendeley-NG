@@ -503,7 +503,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   直接 reject。渲染层两种都要处理。
 - 配置读取、全文索引控制、四个导出动作与本地缓存读取都有 rejection 边界；
   「静默失败」走 `shared/failures.ts` 的具名 `ignoreFailure` / `reportFailure` 两道门，
-  不写没有名字的空 catch。
+  不写没有名字的空 catch。`reportFailure` 的 reader 副作用失败由 App 注册的
+  `setFailureSink` 显示一行「本地改动仍在」，启动期的 best effort 例外保持安静。
+- 面向用户的失败文案只写一类原因和一件可做的事：`src/lib/actionFailure.ts`
+  把 auth / network / file / other 分类成短句，原始异常只进 console、title 或日志，
+  不回显 `ENOENT`、`fetch failed` 之类的开发术语。
 
 ---
 
@@ -900,6 +904,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   Esc 必须是取消且与已有 Esc 逻辑不打架。
 - 确认只在 App 一侧挂一份（`onMerge` / `onPurge` / `onBuild` / `onClear` 都由 App
   提供），组件里不各自 `confirm()`；只有 `PdfViewer` 的「删除标注」传一个 `confirm` 进去。
+  并发请求由 `src/lib/confirmQueue.ts` 排队：单个状态槽位直接覆盖会丢掉前一个
+  `resolve`，让先发起的操作永久停在 `await`。
 - 批量反馈走 `runBatch` / `reportBatch` 报「没做成几条」并给失败名单，
   undo 只登记真正成功的 id（按失败名单反推会误伤同名记录）。
 - `batchMsg` / `importMsg` 2.5 秒自己消失、不加关闭按钮；只有 `err` 不自动消失、

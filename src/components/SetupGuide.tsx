@@ -13,10 +13,16 @@
  * out, and sign in once.  Registration cannot be removed — Mendeley has no
  * PKCE, and its implicit flow returns no refresh token — but that is one trip
  * to a web page rather than a trip to a terminal.
+ *
+ * The page is translated like the rest of the interface, and the protocol
+ * details live behind a disclosure: they explain why the trip exists, but
+ * they are not part of doing it.
  */
 import { useEffect, useState } from 'react'
 import { OAUTH_REDIRECT } from '../../shared/types'
 import { COPIED_FEEDBACK_VISIBLE_MS } from '../lib/timing'
+import { describeActionFailure } from '../lib/actionFailure'
+import { useI18n } from '../lib/i18nContext'
 
 interface Props {
   /** which thing is missing; one at a time, because three problems at once
@@ -38,6 +44,7 @@ export default function SetupGuide({
   onSync,
   onDismiss
 }: Props) {
+  const t = useI18n()
   const [id, setId] = useState('')
   const [secret, setSecret] = useState('')
   const [running, setRunning] = useState(false)
@@ -46,8 +53,8 @@ export default function SetupGuide({
 
   useEffect(() => {
     if (!copied) return
-    const t = setTimeout(() => setCopied(false), COPIED_FEEDBACK_VISIBLE_MS)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_VISIBLE_MS)
+    return () => clearTimeout(timer)
   }, [copied])
 
   const run = async () => {
@@ -57,7 +64,7 @@ export default function SetupGuide({
       const msg = await onAuthorize(id, secret)
       if (msg) setErr(msg)
     } catch (e) {
-      setErr(String(e))
+      setErr(describeActionFailure(e, t))
     } finally {
       setRunning(false)
     }
@@ -68,22 +75,21 @@ export default function SetupGuide({
       <div className="setup">
         {step === 'token' ? (
           <>
-            <h2>先接入你的 Mendeley 账号</h2>
+            <h2>{t('先接入你的 Mendeley 账号')}</h2>
             <p className="setup-once">
-              通常授权后会自动续期。若之前注册过应用，可以使用原来的 Client ID 和 Secret，不需要重新注册。
+              {t('通常授权后会自动续期。若之前注册过应用，可以使用原来的 Client ID 和 Secret，不需要重新注册。')}
             </p>
             <p className="lede">
-              这个程序要一把能读你库的钥匙，而 Mendeley 没有「给某个应用授权」这种按钮：
-              它的做法是让你在 <b>dev.mendeley.com</b> 上登记一个名字。
-              <b>这不是注册开发者账号，也不用写任何代码</b>——页面上只有两个框要填，
-              填完它给你两串字符，粘到下面就行。
+              {t('这个程序要一把能读你库的钥匙，而 Mendeley 没有「给某个应用授权」这种按钮：它的做法是让你在 dev.mendeley.com 上登记一个名字。')}
+              <b>{t('这不是注册开发者账号，也不用写任何代码')}</b>
+              {t('——页面上只有两个框要填，填完它给你两串字符，粘到下面就行。')}
             </p>
             <ol className="steps">
               <li>
-                到 <b>dev.mendeley.com/myapps.html</b> 注册一个应用，Redirect URL 填
+                {t('到 dev.mendeley.com/myapps.html 注册一个应用，Redirect URL 填')}
                 <code
                   className="copyable"
-                  title={copied ? '已复制' : '点击复制'}
+                  title={copied ? t('已复制') : t('点击复制')}
                   onClick={() => {
                     void window.api.copyText(OAUTH_REDIRECT)
                     setCopied(true)
@@ -91,18 +97,17 @@ export default function SetupGuide({
                 >
                   {OAUTH_REDIRECT}
                 </code>
-                。注册完会拿到 <code>client_id</code> 和 <code>client_secret</code>。
+                {t('。注册完会拿到应用编号和应用密钥两串字符。')}
               </li>
               <li>
-                把这两个值填进下面，点「授权并接入」。会弹一个窗口让你登录并同意，
-                同意完就好了——token 会自动放好，不用再回命令行。
+                {t('把这两个值填进下面，点「授权并接入」。会弹一个窗口让你登录并同意，同意完就好了——授权文件会自动放好，不用再回命令行。')}
               </li>
             </ol>
             <div className="setup-auth">
               <input
                 className="setup-id"
-                placeholder="client_id"
-                title="注册应用页面上 Client ID 那一行"
+                placeholder={t('应用编号')}
+                title={t('注册应用页面上 Client ID 那一行')}
                 spellCheck={false}
                 autoComplete="off"
                 value={id}
@@ -111,8 +116,8 @@ export default function SetupGuide({
               <input
                 className="setup-id"
                 type="password"
-                placeholder="client_secret"
-                title="注册应用页面上 Secret 那一行"
+                placeholder={t('应用密钥')}
+                title={t('注册应用页面上 Secret 那一行')}
                 spellCheck={false}
                 autoComplete="off"
                 value={secret}
@@ -123,44 +128,47 @@ export default function SetupGuide({
                 disabled={busy || running || !id.trim() || !secret.trim()}
                 onClick={() => void run()}
               >
-                {running || busy ? '授权中…' : '授权并接入'}
+                {running || busy ? t('授权中…') : t('授权并接入')}
               </button>
             </div>
             {err && <p className="setup-err">{err}</p>}
             <div className="setup-actions">
-              <button disabled={busy || running} onClick={onImportToken}>选择已有的 token.json</button>
-              <button onClick={onDismiss}>返回本地库</button>
+              <button disabled={busy || running} onClick={onImportToken}>
+                {t('选择已有的 token 文件')}
+              </button>
+              <button onClick={onDismiss}>{t('先离线使用（可以导入 PDF）')}</button>
             </div>
-            <p className="foot">
-              为什么非要这一步：Mendeley 的 OAuth 没有 PKCE，implicit 流程又不给
-              refresh token（access token 约一小时就过期），所以只有这条路能拿到一把
-              不会一小时就失效的钥匙。
-              <br />
-              不想把 client_secret 粘进输入框，也可以在项目目录里跑
-              <code>node scripts/get-token.mjs &lt;client_id&gt; &lt;client_secret&gt;</code>
-              ——那条路会写出一个 token.json，用上面的按钮选中它就行。
-              已经放好的 token 不用导入：应用会自动在
-              <code>&lt;userData&gt;/token.json</code>、
-              <code>&lt;userData&gt;/mendeley-token.json</code>，
-              以及环境变量 <code>MENDELEY_TOKEN_PATH</code> 指向的位置找。
-            </p>
+            <details className="setup-tech">
+              <summary>{t('技术细节（不接入账号也可以先看）')}</summary>
+              <p className="foot">
+                {t('为什么非要这一步：Mendeley 的 OAuth 没有 PKCE，implicit 流程又不给 refresh token（access token 约一小时就过期），所以只有这条路能拿到一把不会一小时就失效的钥匙。')}
+                <br />
+                {t('不想把应用密钥粘进输入框，也可以在项目目录里跑')}
+                <code>node scripts/get-token.mjs &lt;client_id&gt; &lt;client_secret&gt;</code>
+                {t('——那条路会写出一个 token.json，用上面的按钮选中它就行。已经放好的 token 不用导入：应用会自动在')}
+                <code>&lt;userData&gt;/token.json</code>
+                {t('、')}
+                <code>&lt;userData&gt;/mendeley-token.json</code>
+                {t('，以及环境变量')}
+                <code>MENDELEY_TOKEN_PATH</code>
+                {t('指向的位置找。')}
+              </p>
+            </details>
           </>
         ) : (
           <>
-            <h2>库还是空的</h2>
+            <h2>{t('库还是空的')}</h2>
             <p className="lede">
-              token 已经有了。同步一次，把云端的文献拉到本地缓存——之后每次启动只要
-              几秒，只有第一次要把整个库搬过来。
+              {t('授权文件已经有了。同步一次，把云端的文献拉到本地缓存——之后每次启动只要几秒，只有第一次要把整个库搬过来。')}
             </p>
             <div className="setup-actions">
               <button className="primary" disabled={busy} onClick={onSync}>
-                {busy ? '同步中…' : '同步云端'}
+                {busy ? t('同步中…') : t('同步云端')}
               </button>
-              <button onClick={onDismiss}>以后再说</button>
+              <button onClick={onDismiss}>{t('以后再说')}</button>
             </div>
             <p className="foot">
-              也可以先拖几个 PDF 进来，或者用「按标识符添加」按 DOI / arXiv id 建条目——
-              这些不需要先同步。
+              {t('也可以先拖几个 PDF 进来，或者用「按标识符添加」按 DOI / arXiv id 建条目——这些不需要先同步。')}
             </p>
           </>
         )}

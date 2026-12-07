@@ -126,6 +126,29 @@
   font-size: var(--fs-md);
   line-height: 1.75;
 }
+/* The protocol explanation answers "why", not "what do I do". It is behind
+   a disclosure so the two fields and the one button stay the whole page,
+   while the answer is still there for the reader who wants it. */
+.setup-tech {
+  border-top: 1px solid var(--sep);
+  padding-top: 12px;
+}
+.setup-tech summary {
+  cursor: pointer;
+  color: var(--fg-dim);
+  font-size: var(--fs-md);
+  line-height: 1.75;
+}
+.setup-tech summary:hover {
+  color: var(--accent);
+}
+.setup-tech[open] summary {
+  margin-bottom: 12px;
+}
+.setup-tech .foot {
+  border-top: none;
+  padding-top: 0;
+}
 
 .cand-box {
   flex: 0 0 auto;

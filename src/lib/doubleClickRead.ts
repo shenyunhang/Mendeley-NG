@@ -5,11 +5,11 @@
  * The gesture is answered once, in capture phase, because every list opens a
  * paper with its own single-click handler and none of them should have to
  * know whether that click was the first half of a double one. Pinning the
- * preview tab stays the answer for anything carrying a document id; the two
- * catalogues of papers — the library table and the references results — also
- * ask for the whole window, which is what double clicking a paper means to a
- * reader. An explicit attribute marks those rows: the full-text results use
- * the same visual class as the references results without being that list.
+ * preview tab stays the answer for anything carrying a document id; the three
+ * catalogues of papers — the library table, the field-search cards and the
+ * references results — also ask for the whole window, which is what double
+ * clicking a paper means to a reader. An explicit attribute marks those rows:
+ * the full-text results use the same visual class without being that list.
  *
  * Only the shape of a DOM element needed to answer this is taken here, so
  * the rule can be tested without a browser.

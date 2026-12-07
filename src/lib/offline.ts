@@ -18,6 +18,7 @@
  */
 
 import type { Library } from '../../shared/types'
+import { classifyActionFailure } from './actionFailure'
 import { makeTranslator } from './i18n'
 
 export type LocalLibraryRead =
@@ -64,25 +65,6 @@ export function libraryStartView(
 
 type SyncFailureKind = 'auth' | 'network' | 'other'
 
-/** Node reports an unreachable host as a bare `fetch failed`, with the real
- *  reason one level down in `cause`; the string that reaches the renderer is
- *  whichever of the two survived being turned into a message. */
-const NETWORK = [
-  'fetch failed',
-  'getaddrinfo',
-  'enotfound',
-  'eai_again',
-  'econnrefused',
-  'econnreset',
-  'etimedout',
-  'ehostunreach',
-  'enetunreach',
-  'network',
-  'socket',
-  'offline'
-]
-
-const AUTH = /\b(?:no_token|401|403|invalid_grant|invalid_client|re-authorisation|unauthori[sz]ed)\b/i
 const zh = makeTranslator('zh')
 
 export interface ManualSyncError { reason: string; full: boolean }
@@ -99,13 +81,13 @@ export function describeSyncFailure(
   docs: number,
   t = zh
 ): { kind: SyncFailureKind; text: string } {
-  const low = String(msg ?? '').toLowerCase()
   const here = docs > 0
     ? t('本地这 {n} 篇照常能用，浏览条目和阅读已下载的 PDF 不经过网络。', { n: docs })
     : t('当前没有已加载的本地文献。')
-  const kind = AUTH.test(low) ? 'auth' : NETWORK.some((k) => low.includes(k)) ? 'network' : 'other'
+  const classified = classifyActionFailure(msg)
+  const kind: SyncFailureKind = classified === 'auth' || classified === 'network' ? classified : 'other'
   const reason = kind === 'auth' ? t('账号未授权或授权已失效。请重新授权后再同步。')
     : kind === 'network' ? t('连不上 Mendeley，请检查网络后重试。')
-    : t('同步失败：{reason}。', { reason: msg })
+    : t('同步没能完成，请稍后重试。')
   return { kind, text: `${reason} ${here}` }
 }

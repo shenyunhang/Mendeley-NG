@@ -9,6 +9,7 @@ import {
   toNotesMarkdown,
   toRis
 } from '../export'
+import { friendlyError } from '../actionFailure'
 import {
   EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS,
   EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS,
@@ -70,12 +71,12 @@ export function useExport({
       const text =
         fmt === 'bib' ? toBibtex(target) : fmt === 'ris' ? toRis(target) : toEndnoteXml(target)
       const r = await window.api.saveText(`library.${fmt}`, text, kind, fmt)
-      if (r.error) setErr(`导出失败：${r.error}`)
+      if (r.error) setErr(friendlyError(r.error, '导出失败'))
       else if (r.path) {
         flashBatch(`已导出 ${target.length} 条到 ${r.path}`, EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS)
       }
     } catch (e) {
-      setErr(`导出失败：${String(e)}`)
+      setErr(friendlyError(e, '导出失败'))
     }
   }
   const exportBib = () => void exportAs('bib')
@@ -101,12 +102,12 @@ export function useExport({
         '笔记（Markdown）',
         'md'
       )
-      if (r.error) setErr(`导出失败：${r.error}`)
+      if (r.error) setErr(friendlyError(r.error, '导出失败'))
       else if (r.path) {
         flashBatch(`已导出 ${withNotes.length} 条笔记到 ${r.path}`, EXPORT_NOTES_MESSAGE_VISIBLE_MS)
       }
     } catch (e) {
-      setErr(`导出笔记失败：${String(e)}`)
+      setErr(friendlyError(e, '导出笔记失败'))
     }
   }
   /** Whether there is anything to export, so the item can say so rather than
@@ -149,12 +150,12 @@ export function useExport({
         '标注（Markdown）',
         'md'
       )
-      if (r.error) setErr(`导出失败：${r.error}`)
+      if (r.error) setErr(friendlyError(r.error, '导出失败'))
       else if (r.path) {
         flashBatch(`已导出 ${picked.length} 条标注到 ${r.path}`, EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS)
       }
     } catch (e) {
-      setErr(`导出标注失败：${String(e)}`)
+      setErr(friendlyError(e, '导出标注失败'))
     }
   }
   /**
@@ -219,7 +220,7 @@ export function useExport({
     })
     try {
       const r = await window.api.leaveLibrary(dir, files, copies)
-      if (r.error) setErr(`导出失败：${r.error}`)
+      if (r.error) setErr(friendlyError(r.error, '导出失败'))
       else {
         const bits = [`${target.length} 篇`, `${files.length} 个文件`]
         if (copies.length) bits.push(`${r.copied ?? 0} 份 PDF`)
@@ -238,7 +239,7 @@ export function useExport({
     try {
       await leaveLibraryInner()
     } catch (e) {
-      setErr(`导出失败：${String(e)}`)
+      setErr(friendlyError(e, '导出失败'))
     }
   }
 

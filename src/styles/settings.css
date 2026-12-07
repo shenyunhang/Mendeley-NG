@@ -66,6 +66,33 @@
   flex: 1;
   min-width: 0;
 }
+/* The shortcut list is a two-column sheet, not a control row: keys on the
+   left in a fixed column, what they do on the right. */
+.shortcut-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  column-gap: var(--set-column-gap);
+  row-gap: 3px;
+  margin: 0 0 4px;
+  font-size: var(--fs-sm);
+}
+.shortcut-row {
+  display: contents;
+}
+.shortcut-row kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-3);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.shortcut-row span {
+  color: var(--fg-dim);
+}
 .set-check input[type="checkbox"] {
   flex: 0 0 auto;
   width: auto;

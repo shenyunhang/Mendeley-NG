@@ -1,8 +1,5 @@
 import { useRef, type RefObject } from 'react'
-import {
-  splitPickedImportFiles,
-  type PickedImportPdf
-} from '../../shared/importFileRules'
+import type { PickedImportPdf } from '../../shared/importFileRules'
 import {
   PROJECT_URL,
   type Doc,
@@ -18,12 +15,13 @@ import MenuButton, { type MenuItem } from './MenuButton'
 import SortMenu from './SortMenu'
 import { CITE_STYLES, isCiteStyle, type CiteStyle } from '../lib/cite'
 import { findDuplicates } from '../lib/dupes'
-import { parseAny, type Entry } from '../lib/import'
+import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
 import { SCOPE_LABEL, SEARCH_SCOPES, type SearchScope } from '../lib/searchScope'
 import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
+import { friendlyError } from '../lib/actionFailure'
 
 interface Props {
   /** Focused by Ctrl+F from wherever the reader is typing. */
@@ -38,6 +36,8 @@ interface Props {
   /** PDFs chosen in the same dialog as a bibliography file. They are created
    *  from the file itself, so they never appear in the import preview. */
   onImportPdfs: (pdfs: PickedImportPdf[]) => Promise<void>
+  /** The same file dialog, shared with the empty-library call to action. */
+  onImportFiles: () => void
   onExportBib: () => void
   onExportRis: () => void
   onExportEndnote: () => void
@@ -227,18 +227,7 @@ export default function Toolbar(p: Props) {
     {
       label: t('导入文件…'),
       title: t('导入 BibTeX / RIS / EndNote XML / PDF'),
-      run: async () => {
-        const files = await window.api.openRefFiles()
-        const { pdfs, bibliographies } = splitPickedImportFiles(files)
-        if (pdfs.length) await p.onImportPdfs(pdfs)
-        // Cancelling the dialog, or picking only PDFs, must not open an empty
-        // preview. A picked bibliography file still opens it even when no
-        // record can be parsed, because that is the place that says so.
-        if (!bibliographies.length) return
-        const all: Entry[] = []
-        for (const f of bibliographies) all.push(...parseAny(f.name, f.text ?? ''))
-        p.onImportRefs(all)
-      }
+      run: () => p.onImportFiles()
     },
     {
       label: t('按标识符添加…'),
@@ -264,8 +253,8 @@ export default function Toolbar(p: Props) {
       run: () => {
         void window.api.importToken().then((r) => {
           if (r?.ok) return p.onSync(false)
-          if (r) p.onErr(t('导入 token 失败：') + (r.error ?? t('未选择文件')))
-        })
+          if (r) p.onErr(friendlyError(r.error, t('导入授权文件失败'), t))
+        }).catch((e) => p.onErr(friendlyError(e, t('导入授权文件失败'), t)))
       }
     },
     { sep: true },
@@ -330,8 +319,8 @@ export default function Toolbar(p: Props) {
       </button>
       <MenuButton
         label={t('导出')}
-        title={t('把当前筛选结果写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown')}
-        disabled={!p.filtered.length}
+        title={t('把当前列表写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown；列表为空时导出整库')}
+        disabled={!p.docs.length}
         items={[
           { label: 'BibTeX', run: p.onExportBib },
           { label: 'RIS', run: p.onExportRis },
@@ -344,7 +333,7 @@ export default function Toolbar(p: Props) {
             // has to exist, and has to be visible even when there is nothing
             // to carry
             title: p.canExportNotes
-              ? t('笔记只存在本机（Mendeley 没有 /notes 接口），这是把它们带走的方式')
+              ? t('笔记只存在本机，Mendeley 云端不保存，这是把它们带走的方式')
               : t('当前这些文献没有写笔记'),
             run: p.onExportNotes
           },
@@ -364,10 +353,10 @@ export default function Toolbar(p: Props) {
             // menu item that silently exports something else than it says is
             // worse than one that never offers it
             label:
-              p.target.length === p.docs.length
+              p.target.length === 0 || p.target.length === p.docs.length
                 ? t('带走整个库…')
                 : t('带走这 {n} 篇…', { n: p.target.length }),
-            title: t('书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处 import 不了'),
+            title: t('书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处导入不了'),
             run: p.onLeave
           }
         ]}

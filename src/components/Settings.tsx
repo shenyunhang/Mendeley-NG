@@ -132,6 +132,23 @@ export default function Settings({
   // the about panel and the status bar agree in both languages.
   const update = updateLine(upd, version)
 
+  /** Shortcuts that already work, listed where someone who wonders "is there
+   *  a faster way" would look. A shortcut nobody can find is a feature that
+   *  does not exist. */
+  const shortcuts: [string, string][] = [
+    ['Ctrl / ⌘ + F', t('聚焦搜索框')],
+    ['Ctrl / ⌘ + A', t('全选当前列表')],
+    ['Ctrl / ⌘ + Z', t('撤销上一步')],
+    ['Ctrl / ⌘ + Shift + C', t('复制格式化引文')],
+    ['Ctrl / ⌘ + = / −', t('调整界面字号')],
+    ['↑ / ↓', t('在文献间移动')],
+    ['Home / End', t('跳到列表首尾')],
+    ['Enter', t('打开选中的文献')],
+    ['F2', t('重命名选中的文件夹')],
+    ['Esc', t('关闭当前面板或回到列表')],
+    [t('双击一条文献'), t('打开阅读视图')]
+  ]
+
   return (
     <div className="modal-veil" onMouseDown={onClose}>
       <div
@@ -309,6 +326,16 @@ export default function Settings({
         </div>
         <div className="set-note">
           {t('填「全部」索引整篇 PDF；也可以填 1–50 只索引前几页来省空间。前 3 页约 60 MB，全文约 293 MB。')}
+        </div>
+
+        <div className="set-sec">{t('快捷键')}</div>
+        <div className="shortcut-list">
+          {shortcuts.map(([key, what]) => (
+            <div className="shortcut-row" key={key}>
+              <kbd>{key}</kbd>
+              <span>{what}</span>
+            </div>
+          ))}
         </div>
 
         <div className="set-sec">{t('关于')}</div>

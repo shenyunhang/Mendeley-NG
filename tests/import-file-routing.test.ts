@@ -98,13 +98,16 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
     expect(source).toContain("return { name, text: fs.readFileSync(p, 'utf-8') }")
   })
 
-  it('the toolbar splits the answer and the app reuses the dropped-file path', () => {
+  it('one dialog in the app serves both the toolbar item and the empty-library button', () => {
     const toolbar = read('src/components/Toolbar.tsx')
-    expect(toolbar).toContain('splitPickedImportFiles(files)')
-    expect(toolbar).toContain('if (pdfs.length) await p.onImportPdfs(pdfs)')
-    expect(toolbar).toContain('if (!bibliographies.length) return')
+    expect(toolbar).toContain('run: () => p.onImportFiles()')
     expect(toolbar).toContain('导入 BibTeX / RIS / EndNote XML / PDF')
     const app = read('src/App.tsx')
+    expect(app).toContain('splitPickedImportFiles(files)')
+    expect(app).toContain('if (pdfs.length) await importPickedPdfs(pdfs)')
+    expect(app).toContain('if (!bibliographies.length) return')
+    expect(app).toContain('onImportFiles={() => void openImportFiles()}')
+    expect(app).toContain("translator('导入 PDF…')")
     expect(app).toContain('const importPdfFiles = async (')
     expect(app).toContain('onImportPdfs={importPickedPdfs}')
     expect(app).toContain('isPdfImportFileName(f.name)')

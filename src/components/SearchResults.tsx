@@ -5,6 +5,7 @@ import { isListBlank } from '../lib/listBlank'
 import { matchDoc, partsToPlainText, type DocMatch, type Part } from '../lib/match'
 import { normaliseQuery } from '../lib/searchScope'
 import { useI18n } from '../lib/i18nContext'
+import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 
 interface Props {
   docs: Doc[]
@@ -147,6 +148,10 @@ export default function SearchResults({
                 // table rows carry it for the same reason, and a search is
                 // exactly the case where a check needs to name one paper.
                 data-id={d.id}
+                // Searching is the most common way to reach a paper, so the
+                // same double click that reads a table row reads a result
+                // card. The window-level handler owns the gesture.
+                {...READ_ON_DOUBLE_CLICK_PROPS}
                 className={
                   'res-row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
                 }

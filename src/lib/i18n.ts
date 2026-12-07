@@ -135,14 +135,14 @@ const EN: Record<string, string> = {
   '正在读取本地文献库…': 'Reading the local library…',
   '本地文献库读取失败。': 'Could not read the local library.',
   '未读到本地文献库。': 'No local library could be loaded.',
-  '请检查 library.json 的读取权限或从备份恢复后重试。重新读取不会覆盖文件。':
-    'Check read access to library.json or restore it from backup, then retry. Reloading does not overwrite the file.',
+  '请检查文献库文件的读取权限或从备份恢复后重试。重新读取不会覆盖文件。':
+    'Check read access to the library file or restore it from backup, then retry. Reloading does not overwrite the file.',
   '如果这台设备上已有文献，可以重新读取。这个操作不需要账号，也不会同步云端。':
     'If you already have papers on this device, try reading the library again. This does not require an account or sync with the cloud.',
   '重新读取本地库': 'Reload local library',
   '本地库还没有文献。': 'The local library is empty.',
-  '已缓存的文献可以离线阅读。导入新文献或同步云端需要接入 Mendeley 账号。':
-    'Cached papers can be read offline. Importing new papers or syncing requires a Mendeley account.',
+  '拖入 PDF 或点下面的按钮导入，都不需要账号；只有同步云端需要。':
+    'Drag in PDFs or use the button below to import them. Neither needs an account; only syncing with the cloud does.',
   '接入 Mendeley 账号…': 'Connect a Mendeley account…',
   '查看同步选项': 'View sync options',
   '当前没有已加载的本地文献。': 'No local papers are currently loaded.',
@@ -341,15 +341,15 @@ const EN: Record<string, string> = {
   '回到列表（Esc 也可以）': 'Back to the list (Esc works too)',
   '把这篇 PDF 放到整个窗口里读（Esc 回到列表）':
     'Read this PDF in the whole window (Esc returns to the list)',
-  '把当前筛选结果写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown':
-    'Write the filtered results as BibTeX / RIS / EndNote XML, or export the notes and annotations written here as Markdown',
-  '笔记只存在本机（Mendeley 没有 /notes 接口），这是把它们带走的方式':
-    'Notes live only on this machine (Mendeley has no /notes API); this is how to take them with you',
+  '把当前列表写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown；列表为空时导出整库':
+    'Write the current list as BibTeX / RIS / EndNote XML, or export the notes and annotations written here as Markdown; when the list is empty, exports the whole library',
+  '笔记只存在本机，Mendeley 云端不保存，这是把它们带走的方式':
+    'Notes live only on this machine and Mendeley keeps no copy; this is how to take them with you',
   '当前这些文献没有写笔记': 'None of these papers have notes',
   '高亮与批注按篇分组导出，带页码和被划的那句话':
     'Highlights and comments exported grouped by paper, with the page number and the marked sentence',
   '当前这些文献没有任何标注': 'None of these papers have annotations',
-  '书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处 import 不了':
+  '书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处导入不了':
     'Bibliography (BibTeX + RIS + EndNote XML), notes, annotations and PDFs written to one folder in one go, with a readme saying what each file is and which two cannot be imported elsewhere',
   '把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)':
     'Copy the formatted citation of the selected papers to the clipboard  (Ctrl+Shift+C)',
@@ -505,6 +505,93 @@ const EN: Record<string, string> = {
   '按{label}排序　·　': 'Sort by {label}　·　',
   '左右拖动可以把「{label}」挪到别的位置': 'Drag left or right to move 「{label}」 elsewhere',
   '拖动改变「{label}」的宽度，双击复位': 'Drag to resize 「{label}」, double-click to reset',
+  // Action failures: one actionable sentence, no raw Node or API text.
+  '账号授权已失效，请重新授权后再试。': 'Your account authorization expired. Sign in again and retry.',
+  '连不上网络，请检查连接后重试。': 'Could not reach the network. Check your connection and retry.',
+  '文件读写失败，请检查文件权限或磁盘空间后重试。':
+    'A file could not be read or written. Check permissions or free disk space and retry.',
+  '操作没能完成，请稍后重试。': 'The action could not be completed. Please retry in a moment.',
+  '同步没能完成，请稍后重试。': 'Sync could not be completed. Please retry in a moment.',
+  '云端操作没有生效，本地改动仍在。': 'The cloud change did not take effect; your local change is still here.',
+  // Empty library and filtering.
+  '导入 PDF…': 'Import PDFs…',
+  '清空这些条件': 'Clear these conditions',
+  '{bits} 之下没有文献': 'No papers under {bits}',
+  '搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。要搜 PDF 正文，点工具栏的「全文」{hint}。':
+    'This searches record fields: title, authors, journal, abstract, tags and your notes. To search inside PDFs, use Full text in the toolbar{hint}.',
+  '（要先建一次索引）': ' (build the index first)',
+  '云端操作未生效：{reason}，本地改动仍在。':
+    'The cloud change did not take effect: {reason}. Your local change is still here.',
+  // Import results and guards.
+  '已导入 {n} 篇': 'Imported {n} papers',
+  '导入完成': 'Import complete',
+  '{ok} 篇导入成功，{failed} 篇失败，可以重新拖入失败的文件再试':
+    '{ok} imported, {failed} failed. Drag the failed files in again to retry',
+  '导入没有成功，请检查文件是否可以读取，然后重新拖入重试':
+    'Nothing was imported. Check that the files can be read, then drag them in again',
+  '上一次导入还没完成': 'The previous import is still running',
+  '选择导入文件失败': 'Could not choose files to import',
+  '导入授权文件失败': 'Could not import the authorization file',
+  '打开全部标注失败': 'Could not open the annotation list',
+  '打开回收站失败': 'Could not open the trash',
+  // Export menu when a filter leaves nothing on screen.
+  '当前筛选结果为空，没有书目可以导出': 'The current filter has no records to export',
+  // First-run guide.
+  '先接入你的 Mendeley 账号': 'Connect your Mendeley account first',
+  '库还是空的': 'Your library is still empty',
+  '授权中…': 'Authorizing…',
+  '授权并接入': 'Authorize and connect',
+  '选择已有的 token 文件': 'Choose an existing token file',
+  '先离线使用（可以导入 PDF）': 'Use offline first (you can import PDFs)',
+  '以后再说': 'Later',
+  '应用编号': 'Application ID',
+  '应用密钥': 'Application secret',
+  '注册应用页面上 Client ID 那一行': 'The Client ID line on the application page',
+  '注册应用页面上 Secret 那一行': 'The Secret line on the application page',
+  '已复制': 'Copied',
+  '点击复制': 'Click to copy',
+  '技术细节（不接入账号也可以先看）': 'Technical details (optional)',
+  '通常授权后会自动续期。若之前注册过应用，可以使用原来的 Client ID 和 Secret，不需要重新注册。':
+    'Authorization renews automatically. If you already registered an application, reuse its Client ID and Secret instead of registering again.',
+  '这个程序要一把能读你库的钥匙，而 Mendeley 没有「给某个应用授权」这种按钮：它的做法是让你在 dev.mendeley.com 上登记一个名字。':
+    'This app needs a key that can read your library, and Mendeley has no "authorize an app" button: you register a name at dev.mendeley.com instead.',
+  '这不是注册开发者账号，也不用写任何代码':
+    'This is not a developer account and needs no code',
+  '——页面上只有两个框要填，填完它给你两串字符，粘到下面就行。':
+    ' — the page has only two fields to fill in, and gives you two strings to paste below.',
+  '到 dev.mendeley.com/myapps.html 注册一个应用，Redirect URL 填':
+    'Register an application at dev.mendeley.com/myapps.html and set the Redirect URL to',
+  '。注册完会拿到应用编号和应用密钥两串字符。':
+    '. You will get an application ID and an application secret.',
+  '把这两个值填进下面，点「授权并接入」。会弹一个窗口让你登录并同意，同意完就好了——授权文件会自动放好，不用再回命令行。':
+    'Paste both values below and press "Authorize and connect". A window opens for you to sign in and agree; the authorization file is then stored for you, with no terminal involved.',
+  '为什么非要这一步：Mendeley 的 OAuth 没有 PKCE，implicit 流程又不给 refresh token（access token 约一小时就过期），所以只有这条路能拿到一把不会一小时就失效的钥匙。':
+    'Why this step exists: Mendeley OAuth has no PKCE, and its implicit flow gives no refresh token (the access token expires in about an hour), so this is the only way to get a key that lasts.',
+  '不想把应用密钥粘进输入框，也可以在项目目录里跑':
+    'If you would rather not paste the application secret here, run this in the project directory:',
+  '——那条路会写出一个 token.json，用上面的按钮选中它就行。已经放好的 token 不用导入：应用会自动在':
+    ' — that writes a token.json you can pick with the button above. An already stored token needs no importing: the app looks in',
+  '、': ', ',
+  '，以及环境变量': ', and the location named by the environment variable ',
+  '指向的位置找。': '.',
+  '授权文件已经有了。同步一次，把云端的文献拉到本地缓存——之后每次启动只要几秒，只有第一次要把整个库搬过来。':
+    'The authorization file is ready. Sync once to pull your cloud library into the local cache — later starts take only seconds; only the first one moves the whole library.',
+  '也可以先拖几个 PDF 进来，或者用「按标识符添加」按 DOI / arXiv id 建条目——这些不需要先同步。':
+    'You can also drag in a few PDFs, or use "Add by identifier" to create entries from a DOI or arXiv id — neither needs a sync first.',
+  // Shortcut sheet in Settings.
+  '快捷键': 'Keyboard shortcuts',
+  '聚焦搜索框': 'Focus the search box',
+  '全选当前列表': 'Select all papers in the current list',
+  '撤销上一步': 'Undo the last action',
+  '复制格式化引文': 'Copy the formatted citation',
+  '调整界面字号': 'Change interface font size',
+  '在文献间移动': 'Move between papers',
+  '跳到列表首尾': 'Jump to the first or last paper',
+  '打开选中的文献': 'Open the selected paper',
+  '重命名选中的文件夹': 'Rename the selected folder',
+  '关闭当前面板或回到列表': 'Close the top panel or return to the list',
+  '双击一条文献': 'Double-click a paper',
+  '打开阅读视图': 'Open the reading view',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 
