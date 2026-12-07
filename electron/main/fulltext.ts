@@ -361,8 +361,11 @@ async function textAsync(): Promise<string> {
 
 
 export function ftStatus(docs: Doc[]): FtStatus {
+  return statusWithTotal(docs.reduce((n, d) => d.localPdf ? n + 1 : n, 0))
+}
+
+function statusWithTotal(total: number): FtStatus {
   const m = loadMeta()
-  const withPdf = docs.filter((d) => d.localPdf)
   let bytes = 0
   try {
     bytes = fs.statSync(dataFile()).size
@@ -371,7 +374,7 @@ export function ftStatus(docs: Doc[]): FtStatus {
   }
   return {
     indexed: Object.keys(m.entries).length,
-    total: withPdf.length,
+    total,
     building,
     done: progress.done,
     pages: pages,
@@ -654,7 +657,7 @@ export async function ftBuild(
     if (!progressAllowed(lastPing, now, FULL_TEXT_PROGRESS_MIN_MS)) return
     lastPing = now
     progress.current = cur
-    onProgress(ftStatus(docs))
+    onProgress(statusWithTotal(progress.total))
   }
   try {
     // Opening the file used to happen before this `try`, which meant one
