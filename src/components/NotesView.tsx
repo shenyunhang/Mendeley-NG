@@ -3,6 +3,8 @@ import type { Annotation, Doc } from '../../shared/types'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
 import { useI18n } from '../lib/i18nContext'
+import { friendlyError } from '../lib/actionFailure'
+import { useFlashMessage } from '../lib/hooks/useFlashMessage'
 
 interface Props {
   /** Every annotation in the store, not just the open document's. */
@@ -13,6 +15,8 @@ interface Props {
   onOpen: (d: Doc, page: number) => void
   onDelete: (id: string) => void
   onCopy: (a: Annotation, d: Doc | undefined) => void
+  /** The window's one visible error line. */
+  onErr?: (message: string) => void
 }
 
 interface Row {
@@ -42,11 +46,13 @@ export default function NotesView({
   onClose,
   onOpen,
   onDelete,
-  onCopy
+  onCopy,
+  onErr
 }: Props) {
   const tr = useI18n()
   const [q, setQ] = useState('')
   const [onlyNotes, setOnlyNotes] = useState(false)
+  const { message: copied, flash: flashCopied } = useFlashMessage()
 
   const byId = useMemo(() => {
     const m = new Map<string, Doc>()
@@ -120,10 +126,13 @@ export default function NotesView({
           onClick={() =>
             void window.api.copyText(
               rows.map((r) => `${label(r.a)}\t${r.doc?.title ?? ''}\tp${r.page}`).join('\n')
-            )
+            ).then((ok) => {
+              if (ok) flashCopied(tr('已复制'), 1800)
+              else onErr?.(friendlyError(null, tr('复制列表失败'), tr))
+            }).catch((e) => onErr?.(friendlyError(e, tr('复制列表失败'), tr)))
           }
         >
-          {tr('复制列表')}
+          {copied ?? tr('复制列表')}
         </button>
       </div>
       <div className="notes-list">

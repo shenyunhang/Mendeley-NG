@@ -150,7 +150,7 @@ describe('the details pane draws the derived links', () => {
 
   it('uses the pure rule and keeps the editable link field', () => {
     expect(panel()).toContain('documentSourceLinks(doc)')
-    expect(panel()).toContain('<label>链接</label>')
+    expect(panel()).toContain("<label>{t('链接')}</label>")
     expect(panel()).toContain('className="source-links"')
     expect(panel()).toContain('title={link.url}')
     expect(panel()).toContain('void window.api.openExternal(link.url)')

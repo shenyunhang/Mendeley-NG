@@ -229,7 +229,7 @@ describe('the details pane edits the full record', () => {
     expect(panel()).toContain('className="all-fields-name" title={f.name}')
     expect(panel()).toContain('setFieldEdits({})')
     expect(panel()).toContain('fieldDirty')
-    expect(panel()).toContain('可编辑 {editableCount} 项')
+    expect(panel()).toContain("t('{n} 项 · 可编辑 {m} 项', { n: allFields.length, m: editableCount })")
   })
 
   it('keeps the DOI the form owns when another identifier is edited', () => {

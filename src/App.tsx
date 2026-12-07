@@ -12,7 +12,7 @@ import type {
   SavedView,
   UpdateState
 } from '../shared/types'
-import { DEFAULT_PDF_TEMPLATE } from '../shared/types'
+import { DEFAULT_PDF_TEMPLATE, PROJECT_URL } from '../shared/types'
 import { clampFullTextPages } from '../shared/fullTextPages'
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
@@ -153,6 +153,10 @@ export default function App() {
   const [refsProgress, setRefsProgress] = useState<{ done: number; total: number } | null>(null)
   const [refsStatus, setRefsStatus] = useState<{ indexed: number; total: number } | null>(null)
   const [refsError, setRefsError] = useState<string | null>(null)
+  /** The technical text stays one hover away, never in the visible line. */
+  const [refsErrorDetail, setRefsErrorDetail] = useState<string | null>(null)
+  /** Retry asks the debounced lookup for the same word again. */
+  const [refsRetry, setRefsRetry] = useState(0)
   const { selId, setSelId, pinned, setPinned, multi, setMulti, lastIdx } = useSelection()
   const [rightTab, setRightTab] = useState<'pdf' | 'details'>('details')
   /** One tab per paper opened from a hit, a link or a list. The pane still
@@ -229,6 +233,14 @@ export default function App() {
     configHydrated,
     restoredOpenPapers
   } = useConfig()
+  /** One translator for the whole window. App owns it so the root component
+   *  can translate its own labels without sitting below its own provider;
+   *  children receive the same one through context. Declared before anything
+   *  that reports a failure, so an early effect can name its action in the
+   *  reader's language too. The ref is for a listener installed once. */
+  const translator = useMemo(() => makeTranslator(language), [language])
+  const translatorRef = useRef(translator)
+  translatorRef.current = translator
   const {
     lib,
     setLib,
@@ -305,6 +317,15 @@ export default function App() {
   /** References are indexed on demand. The first pass reads the last pages of
    *  every local PDF, so it reports progress instead of blocking an invoke. */
   const refsBuildRef = useRef(false)
+  /** Every references fault is one actionable sentence in the current
+   *  language. The raw Node/pdf.js text goes to the console and the tooltip;
+   *  showing it as `String(e)` made a broken index read like a broken app. */
+  const reportRefsFailure = useCallback((e: unknown, whatKey: string) => {
+    console.warn('[mendeley-ng] references:', whatKey, failureDetail(e))
+    setRefsErrorDetail(failureDetail(e))
+    const tr = translatorRef.current
+    setRefsError(friendlyError(e, tr(whatKey), tr))
+  }, [])
   const buildRefs = useCallback(async () => {
     // Two entries into the scope, or a second press of 建索引, must not start
     // a second build. The main process has its own gate, but without this one
@@ -313,22 +334,41 @@ export default function App() {
     refsBuildRef.current = true
     setRefsBuilding(true)
     setRefsError(null)
+    setRefsErrorDetail(null)
     try {
       const r = await window.api.buildRefsIndex()
       if ('error' in r) {
-        setRefsError(r.error)
+        reportRefsFailure(r.error, '建索引失败')
       } else {
         const s = await window.api.refsStatus()
         if (!('error' in s)) setRefsStatus(s)
+        else reportRefsFailure(s.error, '参考文献索引状态读取失败')
       }
     } catch (e) {
-      setRefsError(String(e))
+      reportRefsFailure(e, '建索引失败')
     } finally {
       refsBuildRef.current = false
       setRefsBuilding(false)
       setRefsProgress(null)
     }
-  }, [])
+  }, [reportRefsFailure])
+
+  /** Retry is offered on the panel itself: leaving the scope and coming back
+   *  is not an answer a reader should have to discover. It refreshes the
+   *  status and lets the query effect ask for its word again. */
+  const retryRefs = useCallback(() => {
+    setRefsError(null)
+    setRefsErrorDetail(null)
+    setRefsRetry((n) => n + 1)
+    void window.api.refsStatus().then((s) => {
+      if ('error' in s) {
+        reportRefsFailure(s.error, '参考文献索引状态读取失败')
+        return
+      }
+      setRefsStatus(s)
+      if (s.indexed === 0 && s.total > 0) void buildRefs()
+    }).catch((e: unknown) => reportRefsFailure(e, '参考文献索引状态读取失败'))
+  }, [buildRefs, reportRefsFailure])
 
   useEffect(() => window.api.onRefsProgress((p) => setRefsProgress(p)), [])
 
@@ -340,7 +380,7 @@ export default function App() {
       .then((s) => {
         if (!live) return
         if ('error' in s) {
-          setRefsError(String(s.error))
+          reportRefsFailure(s.error, '参考文献索引状态读取失败')
           return
         }
         setRefsStatus(s)
@@ -349,12 +389,12 @@ export default function App() {
       .catch((e: unknown) => {
         // A rejected invoke is a fault too, not an empty index. Without this
         // the panel keeps stale hits and never says anything is wrong.
-        if (live) setRefsError('参考文献索引状态读取失败：' + String(e))
+        if (live) reportRefsFailure(e, '参考文献索引状态读取失败')
       })
     return () => {
       live = false
     }
-  }, [scope, buildRefs])
+  }, [scope, buildRefs, reportRefsFailure])
 
   // A references scope owns the library pane only. Every other view is
   // reached through its own setView call, so the selector is reset here
@@ -389,17 +429,18 @@ export default function App() {
           // An IPC failure is a fault, not an empty answer. Turning the error
           // object into [] made a broken index look like "not in the library".
           if (!Array.isArray(r)) {
-            setRefsError('error' in r ? String(r.error) : '参考文献查询失败')
+            reportRefsFailure('error' in r ? r.error : null, '参考文献查询失败')
             return
           }
           setRefsError(null)
+          setRefsErrorDetail(null)
           setRefsHits(r)
         })
         .catch((e: unknown) => {
           // clearTimeout cannot recall an invoke that was already sent, so
           // check the word again here before writing anything to the panel.
           if (live && normaliseQuery(query) === q) {
-            setRefsError('参考文献查询失败：' + String(e))
+            reportRefsFailure(e, '参考文献查询失败')
           }
         })
     }, REFERENCE_SEARCH_DEBOUNCE_MS)
@@ -407,7 +448,7 @@ export default function App() {
       live = false
       clearTimeout(t)
     }
-  }, [scope, query])
+  }, [scope, query, refsRetry, reportRefsFailure])
 
   /** Page to open the reader at.  The nonce re-triggers a jump to the same
    *  page on the same document, which a bare number could not. */
@@ -451,8 +492,11 @@ export default function App() {
     loadNotes()
     window.api.loadAnnotations().then((a) => setAnns(a ?? [])).catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     // Every preference write routes through writeConfig, which cannot reach
-    // the error banner by itself.  Hand it the setter once, here.
-    setConfigWriteReporter(setErr)
+    // the error banner or the current language by itself. Hand it a reporter
+    // that names the failure in the language of this render.
+    setConfigWriteReporter((e) =>
+      setErr(friendlyError(e, translator('设置未能保存'), translator))
+    )
     // `reportFailure` promises a visible line for a reader's side effect that
     // did not land.  Without a sink that promise went to the console only, so
     // a failed cloud write looked exactly like a successful one.  The
@@ -594,14 +638,8 @@ export default function App() {
     void writeConfig({ theme: 'system' })
   }
 
-  /** One translator for the whole window. App owns it so the root component
-   *  can translate its own labels without sitting below its own provider;
-   *  children receive the same one through context. */
-  const translator = useMemo(() => makeTranslator(language), [language])
   /** The guard is created once, but its wording has to follow the language
    *  that is current when the failure happens, not the one at mount. */
-  const translatorRef = useRef(translator)
-  translatorRef.current = translator
   const actionGuard = useRef(
     createActionGuard<string>({
       report: (message) => setErr(message),
@@ -1632,7 +1670,9 @@ export default function App() {
 
   const { message: batchMsg, flash: flashBatch, show: showBatch } = useFlashMessage()
 
-  const { undo, pushUndo, doUndo, undoRef } = useUndo(setErr)
+  const { undo, pushUndo, doUndo, undoRef } = useUndo((e) =>
+    setErr(friendlyError(e, translator('撤销失败'), translator))
+  )
   navRef.current = {
     step: stepSel,
     edge: (end) => selectOnly(end ? filtered.length - 1 : 0),
@@ -2198,29 +2238,36 @@ export default function App() {
   const rowMenuItems = (id: string): RowMenuItem[] => {
     const list = menuTargets(id)
     const many = list.length > 1
-    const tail = many ? `（${list.length} 条）` : ''
+    // The count belongs in the translated sentence, not glued onto its end:
+    // "复制引文（3 条）" is not a dictionary key, so the whole menu stayed
+    // Chinese in English mode. RowMenu is presentational and never translates
+    // a paper title or a path by accident.
+    const label = (base: string) =>
+      many
+        ? translator(base + '（{n} 条）', { n: list.length })
+        : translator(base)
     // a batch reads as "on" only when every row is already on, otherwise the
     // menu would offer to unstar a set that is only partly starred
     const starred = list.length > 0 && list.every((d) => !!d.starred)
     const unread = list.some((d) => d.read === false)
     return [
       {
-        label: `复制引文${tail}`,
-        title: '按工具条上选的样式',
+        label: label('复制引文'),
+        title: translator('按工具条上选的样式'),
         run: () => void copyCitation(list)
       },
-      { label: '复制 BibTeX 条目', run: () => void copyCitation(list, 'bibtex') },
+      { label: translator('复制 BibTeX 条目'), run: () => void copyCitation(list, 'bibtex') },
       {
-        label: '复制标题',
+        label: translator('复制标题'),
         run: () => void window.api.copyText(list.map((d) => d.title ?? '').join('\n'))
       },
       { sep: true },
       {
-        label: starred ? `取消星标${tail}` : `加星标${tail}`,
+        label: label(starred ? '取消星标' : '加星标'),
         run: () => void setFlagsFor(list, { starred: !starred }, starred ? '取消星标' : '加星标')
       },
       {
-        label: unread ? `标为已读${tail}` : `标为未读${tail}`,
+        label: label(unread ? '标为已读' : '标为未读'),
         run: () =>
           void setFlagsFor(list, { read: unread ? true : false }, unread ? '标为已读' : '标为未读')
       },
@@ -2229,15 +2276,15 @@ export default function App() {
       // disk: revealing two files at once is not a thing, and an entry that
       // does nothing on click is worse than no entry
       {
-        label: '在文件夹中显示',
+        label: translator('在文件夹中显示'),
         disabled: list.length !== 1 || !list[0]?.localPdf,
-        title: list[0]?.localPdf ?? '这篇没有本地 PDF',
+        title: list[0]?.localPdf ?? translator('这篇没有本地 PDF'),
         run: () => void window.api.revealPdf(list[0]!.localPdf!)
       },
       {
-        label: '用系统程序打开',
+        label: translator('用系统程序打开'),
         disabled: list.length !== 1 || !list[0]?.localPdf,
-        title: list[0]?.localPdf ?? '这篇没有本地 PDF',
+        title: list[0]?.localPdf ?? translator('这篇没有本地 PDF'),
         run: () => void window.api.openPdfExternally(list[0]!.localPdf!)
       },
       // taking a paper out of a folder is only offered while a folder is being
@@ -2247,16 +2294,21 @@ export default function App() {
         ? [
             { sep: true },
             {
-              label: `移出「${currentFolder.name}」${tail}`,
+              label: many
+                ? translator('移出「{name}」（{n} 条）', {
+                    name: currentFolder.name,
+                    n: list.length
+                  })
+                : translator('移出「{name}」', { name: currentFolder.name }),
               disabled: !list.some((d) => (d.folder_uuids ?? []).includes(currentFolder.id)),
-              title: '从这个文件夹里去掉，文献本身保留',
+              title: translator('从这个文件夹里去掉，文献本身保留'),
               run: () => void folderBatch(list, currentFolder.id, 'remove')
             }
           ]
         : []),
       { sep: true },
       {
-        label: `移入回收站${tail}`,
+        label: label('移入回收站'),
         danger: true,
         run: () => void trashDocs(list)
       }
@@ -2494,6 +2546,7 @@ export default function App() {
         onSync={syncAndFetchPdfs}
         upd={upd}
         onSettings={() => setSettings(true)}
+        onSetup={() => setShowSetup(true)}
         canRead={!!selected?.localPdf}
         onRead={() => setView((v) => viewAfterReadingToggle(v))}
         onImportRefs={(entries) => setView({ kind: 'import', entries })}
@@ -2577,7 +2630,15 @@ export default function App() {
         <UpdatePrompt
           version={upd?.version}
           onLater={deferUpdatePrompt}
-          onRestart={() => void window.api.installUpdate()}
+          onRestart={() => void window.api.installUpdate().catch((e) =>
+            setErr(friendlyError(e, translator('安装更新'), translator))
+          )}
+          onChangelog={() => void window.api.openExternal(PROJECT_URL + '/releases')
+            .then((r) => {
+              if (r.error) setErr(friendlyError(r.error, translator('打开项目主页失败'), translator))
+            })
+            .catch((e) => setErr(friendlyError(e, translator('打开项目主页失败'), translator)))
+          }
         />
       )}
 
@@ -2798,6 +2859,7 @@ export default function App() {
               openPaper(d, p)
             }}
             onDelete={(id) => void deleteAnnotation(id)}
+            onErr={setErr}
             onCopy={(a, d) =>
               void window.api.copyText(
                 [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
@@ -3082,6 +3144,8 @@ export default function App() {
               progress={refsProgress}
               status={refsStatus}
               error={refsError}
+              errorDetail={refsErrorDetail}
+              onRetry={retryRefs}
               onBuild={() => void buildRefs()}
               onClose={() => {
                 setView(LIBRARY)
@@ -3124,9 +3188,10 @@ export default function App() {
                 setMenu({ x: e.clientX, y: e.clientY, docId: d.id })
               }}
               onToggleStar={(d) => {
-                setFlags(d, { starred: !d.starred }).catch((e) =>
-                  setErr('改星标失败：' + String(e))
-                )
+                setFlags(d, { starred: !d.starred }).catch((e) => {
+                  console.warn('[mendeley-ng] toggle star:', failureDetail(e))
+                  setErr(friendlyError(e, translator('改星标失败'), translator))
+                })
               }}
               onSelect={onRowSelect}
               onClearSelection={clearSelection}

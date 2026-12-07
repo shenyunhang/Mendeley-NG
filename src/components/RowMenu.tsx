@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useI18n } from '../lib/i18nContext'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { menuKeyAction, nextMenuIndex } from '../lib/menuNav'
 
 export interface RowMenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -15,8 +15,12 @@ export interface RowMenuItem {
 interface Props {
   x: number
   y: number
-  /** The heading, e.g. how many rows the actions will apply to. */
+  /** The heading, e.g. how many rows the actions will apply to. Already
+   *  rendered text: it can be a paper title, which is the reader's data. */
   head?: string
+  /** Labels and tooltips are translated by the caller. A paper title or a
+   *  file path must never pass through the translator: a title that happens
+   *  to equal a dictionary key would come back rewritten. */
   items: RowMenuItem[]
   onClose: () => void
 }
@@ -31,11 +35,26 @@ const MARGIN = 8
  * It is a plain absolutely positioned card rather than a native menu: the
  * actions are the renderer's own, and a native menu would mean another round
  * of IPC for every item.
+ *
+ * `role="menu"` promises arrow keys. It used to keep only an Escape handler,
+ * so opening it left the focus on the row underneath: ArrowDown moved the
+ * library selection instead of the menu, and Enter opened the paper. The
+ * same pure rules as the toolbar dropdown now drive it, and Escape gives the
+ * focus back to the row that was right-clicked.
  */
 export default function RowMenu({ x, y, head, items, onClose }: Props) {
-  const t = useI18n()
   const ref = useRef<HTMLDivElement>(null)
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const opener = useRef<HTMLElement | null>(null)
   const [pos, setPos] = useState({ left: x, top: y })
+  const [active, setActive] = useState(-1)
+
+  const close = useCallback(() => {
+    onClose()
+    // Closing from Escape or an outside press should not drop the keyboard
+    // reader on the body. The row is still there under the menu.
+    opener.current?.focus()
+  }, [onClose])
 
   // Opened downwards and rightwards by default, then pulled back in when that
   // would put part of the card outside the window: a menu that opens
@@ -51,15 +70,30 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
     setPos({ left, top })
   }, [x, y, items.length])
 
+  useLayoutEffect(() => {
+    opener.current = document.activeElement as HTMLElement | null
+    const first = nextMenuIndex(items, -1, 'first')
+    setActive(first)
+    itemRefs.current[first]?.focus()
+    return () => {
+      opener.current = null
+    }
+  // One mount, one opening: re-running this on every parent render would
+  // steal the focus back to the first item while the reader walked the list.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
+      // A press on another control owns the focus from here on; only Escape
+      // should hand it back to the row.
       if (!ref.current?.contains(e.target as Node)) onClose()
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      onClose()
+      close()
     }
     // capture, so a menu dismissed by a click on a row does not also let that
     // click through and open another one
@@ -75,7 +109,31 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
       window.removeEventListener('scroll', onClose, true)
       window.removeEventListener('resize', onClose)
     }
-  }, [onClose])
+  }, [onClose, close])
+
+  const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Tab moves on to the next control; a menu left floating behind that
+    // focus is a menu that answers the wrong click.
+    if (e.key === 'Tab') {
+      onClose()
+      return
+    }
+    const action = menuKeyAction(e.key)
+    if (!action) return
+    // These keys are ours: the window-level shortcuts must not also move the
+    // library list, open a paper or close the sheet under the menu.
+    e.preventDefault()
+    e.stopPropagation()
+    if (action === 'close') return close()
+    if (action === 'activate') {
+      itemRefs.current[active]?.click()
+      return
+    }
+    const next = nextMenuIndex(items, active, action)
+    if (next < 0) return
+    setActive(next)
+    itemRefs.current[next]?.focus()
+  }
 
   return (
     <div
@@ -84,24 +142,27 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
       role="menu"
       style={{ left: pos.left, top: pos.top, width: W }}
       onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={onMenuKey}
     >
-      {head && <div className="row-menu-head" title={t(head)}>{t(head)}</div>}
+      {head && <div className="row-menu-head" title={head}>{head}</div>}
       {items.map((it, i) =>
         it.sep ? (
           <div key={'s' + i} className="row-menu-sep" role="separator" />
         ) : (
           <button
             key={it.label}
+            ref={(el) => { itemRefs.current[i] = el }}
             className={'row-menu-item' + (it.danger ? ' danger' : '')}
             role="menuitem"
             disabled={it.disabled}
-            title={it.title ? t(it.title) : undefined}
+            title={it.title}
+            onFocus={() => setActive(i)}
             onClick={() => {
               onClose()
               it.run?.()
             }}
           >
-            {t(it.label ?? '')}
+            {it.label}
           </button>
         )
       )}

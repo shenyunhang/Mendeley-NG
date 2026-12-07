@@ -237,6 +237,24 @@
   background: none;
   opacity: 1;
 }
+/* A references fault sits above the results rather than replacing them.
+   It is one line with one thing to do, and the technical text is a tooltip. */
+.refs-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--err) 8%, transparent);
+  color: var(--err);
+  font-size: var(--fs-md);
+}
+.refs-error > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .badge {
   font-size: var(--fs-sm);
   padding: 1px 6px;

@@ -9,6 +9,7 @@ import {
   type DocumentLoad,
   type ForDocument
 } from '../documentScope'
+import { friendlyError } from '../actionFailure'
 
 /** One stable empty list, so a paper with no marks does not hand a new array
  *  to every memo that depends on `anns` on every render. */
@@ -40,6 +41,9 @@ export function usePdfAnnotations(o: {
   busy: boolean
   onBusy: (b: boolean) => void
   onMsg: (m: string | null) => void
+  /** Turn a failed sync into one actionable sentence in the current language.
+   *  Injected rather than hard-coded so the hook stays language-agnostic. */
+  describeFailure?: (error: unknown, what: string) => string
 }) {
   /**
    * Three pieces of state that all belong to one paper. Each carries the id it
@@ -293,7 +297,9 @@ export function usePdfAnnotations(o: {
         `云端 ${cloudCount} 条${hash ? ` · 新上传 ${pushed} 条` : ' · 云端无 filehash，本地高亮未上传'}`
       )
     } catch (e) {
-      o.onMsg('同步失败：' + String(e))
+      o.onMsg(o.describeFailure
+        ? o.describeFailure(e, '同步失败')
+        : friendlyError(e, '同步失败'))
     } finally {
       o.onBusy(false)
     }

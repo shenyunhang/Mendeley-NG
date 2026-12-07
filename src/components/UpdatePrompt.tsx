@@ -6,6 +6,9 @@ interface Props {
   /** Defer the restart without throwing the installer away. */
   onLater: () => void
   onRestart: () => void
+  /** What changed in this version. A restart is a decision; the changelog is
+   *  the reason to be glad the update arrived. */
+  onChangelog?: () => void
 }
 
 /**
@@ -22,7 +25,7 @@ interface Props {
  * next quit; the status row and the settings sheet keep a restart button in
  * the meantime.  Escape is wired to the same answer in App.
  */
-export default function UpdatePrompt({ version, onLater, onRestart }: Props) {
+export default function UpdatePrompt({ version, onLater, onRestart, onChangelog }: Props) {
   const t = useI18n()
   return (
     <div
@@ -60,6 +63,14 @@ export default function UpdatePrompt({ version, onLater, onRestart }: Props) {
         </div>
       </div>
       <div className="update-prompt-acts">
+        {onChangelog && (
+          <button
+            onClick={onChangelog}
+            title={t('在默认浏览器里看这次更新改了什么')}
+          >
+            {t('更新日志 ↗')}
+          </button>
+        )}
         <button
           onClick={onLater}
           title={t('退出应用时静默安装，不用现在打断阅读')}

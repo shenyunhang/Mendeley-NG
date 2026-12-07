@@ -169,10 +169,15 @@ describe('source-string guards for the optimisation pass', () => {
     expect(read('src/components/SearchResults.tsx')).not.toContain('query.trim()')
   })
 
-  it('refs query and status rejections reach refsError', () => {
+  it('refs query and status rejections reach the one friendly reporter', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain("setRefsError('参考文献查询失败：'")
-    expect(app).toContain("setRefsError('参考文献索引状态读取失败：'")
+    expect(app).toContain("reportRefsFailure(e, '参考文献查询失败')")
+    expect(app).toContain("reportRefsFailure(e, '参考文献索引状态读取失败')")
+    expect(app).toContain('setRefsError(friendlyError(e, tr(whatKey), tr))')
+    // The raw exception is a tooltip, not the visible sentence.
+    expect(app).not.toContain("setRefsError('参考文献查询失败：'")
+    expect(app).not.toContain("setRefsError('参考文献索引状态读取失败：'")
+    expect(read('src/components/RefsView.tsx')).toContain('title={errorDetail || undefined}')
   })
 
   it('the UA literal is one string across the TypeScript and script halves', () => {

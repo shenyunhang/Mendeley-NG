@@ -130,3 +130,97 @@ describe('a click names itself and a key has somewhere to go', () => {
     expect(app).toContain("translator('只清空筛选')")
   })
 })
+
+describe('a failure names itself without showing the exception', () => {
+  it('every config write hands the error to the app, in the app language', () => {
+    expect(read('src/lib/configWrite.ts')).toContain('reporter?.(e)')
+    expect(read('src/lib/configWrite.ts')).toContain('failureDetail(e)')
+    expect(read('src/lib/configWrite.ts')).not.toContain('String(e)')
+    // The wording lives in App, which owns the translator.
+    expect(read('src/App.tsx')).toContain("friendlyError(e, translator('设置未能保存'), translator)")
+  })
+
+  it('undo and annotation sync report a cause, not String(e)', () => {
+    expect(read('src/lib/hooks/useUndo.ts')).not.toContain('String(e)')
+    expect(read('src/lib/hooks/useUndo.ts')).toContain('onError(e)')
+    expect(read('src/lib/hooks/usePdfAnnotations.ts')).not.toContain('String(e)')
+    expect(read('src/lib/hooks/usePdfAnnotations.ts')).toContain('describeFailure?')
+    expect(read('src/components/PdfViewer.tsx')).toContain(
+      'describeFailure: (e, what) => friendlyError(e, t(what), t)'
+    )
+  })
+
+  it('the details pane translates its labels and colours the outcome, not the text', () => {
+    const panel = read('src/components/DetailsPanel.tsx')
+    expect(panel).toContain('const t = useI18n()')
+    expect(panel).toContain("msg.kind === 'ok' ? 'var(--ok)' : 'var(--err)'")
+    expect(panel).not.toContain("msg.startsWith('已')")
+    expect(panel).not.toContain('String(e)')
+    expect(panel).toContain('useState(false)')
+    expect(panel).toContain('className="technical-details"')
+    expect(panel).toContain("t('笔记（只存在本机，不会同步到云端）')")
+  })
+
+  it('a references fault is a retryable banner, not a replacement for the results', () => {
+    const refs = read('src/components/RefsView.tsx')
+    expect(refs).toContain('className="refs-error"')
+    expect(refs).toContain('title={errorDetail || undefined}')
+    expect(refs).toContain('onClick={onRetry}')
+    const app = read('src/App.tsx')
+    expect(app).toContain('errorDetail={refsErrorDetail}')
+    expect(app).toContain('onRetry={retryRefs}')
+    expect(app).toContain('setRefsRetry((n) => n + 1)')
+  })
+})
+
+describe('a right-click menu owns its keys and never translates reader data', () => {
+  it('uses the same pure navigation rules as the toolbar dropdown', () => {
+    const menu = read('src/components/RowMenu.tsx')
+    expect(menu).toContain('menuKeyAction(e.key)')
+    expect(menu).toContain('nextMenuIndex(items, active, action)')
+    expect(menu).toContain('opener.current?.focus()')
+    expect(menu).toContain('itemRefs.current[next]?.focus()')
+    expect(menu).toContain('className="row-menu-head" title={head}')
+    expect(menu).not.toContain('useI18n')
+  })
+
+  it('builds counted labels from dictionary keys', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain("translator(base + '（{n} 条）'")
+    expect(app).toContain("translator('移出「{name}」', { name: currentFolder.name })")
+  })
+
+  it('the three cards say when they are open and give Escape its focus back', () => {
+    const toolbar = read('src/components/Toolbar.tsx')
+    expect((toolbar.match(/aria-expanded=\{p\./g) ?? []).length).toBe(3)
+    for (const card of ['FilterMenu.tsx', 'SortMenu.tsx', 'ColumnPicker.tsx']) {
+      expect(read('src/components/' + card)).toContain('onKeyDown={onCardKey}')
+    }
+    expect(read('src/components/ColumnPicker.tsx')).toContain('role="button"')
+  })
+})
+
+describe('a long action has a way out and a short action says it worked', () => {
+  it('add-by-identifier has progress, a stop, a finally and a retry of failures', () => {
+    const view = read('src/components/AddByIdView.tsx')
+    expect(view).toContain('const MAX_QUERIES = 200')
+    expect(view).toContain('stopRef.current = false')
+    expect(view).toContain('setProgress({ done: i + 1')
+    expect(view).toContain('setPicked(failedKeys)')
+    expect(view).toContain('describeActionFailure(e, t)')
+    expect((view.match(/finally \{/g) ?? []).length).toBe(2)
+  })
+
+  it('the setup guide can be reopened and the update card says what changed', () => {
+    expect(read('src/components/Toolbar.tsx')).toContain("label: t('接入 Mendeley 账号…')")
+    expect(read('src/App.tsx')).toContain('onSetup={() => setShowSetup(true)}')
+    expect(read('src/components/UpdatePrompt.tsx')).toContain("t('更新日志 ↗')")
+    expect(read('src/App.tsx')).toContain("PROJECT_URL + '/releases'")
+  })
+
+  it('copying the annotation list answers with the copied state', () => {
+    const notes = read('src/components/NotesView.tsx')
+    expect(notes).toContain("flashCopied(tr('已复制'), 1800)")
+    expect(notes).toContain('{copied ?? tr(\'复制列表\')}')
+  })
+})

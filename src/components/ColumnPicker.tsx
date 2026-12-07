@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from 'react'
+import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { COLUMNS, DEFAULT_COLS, type ColKey } from '../lib/columns'
 import { usePopSpot } from '../lib/popspot'
 import { useI18n } from '../lib/i18nContext'
@@ -54,8 +54,24 @@ export default function ColumnPicker({
     onChange(next)
   }
 
+  /** Escape answers this card, not two layers at once, and gives the focus
+   *  back to the button that opened it rather than dropping it on the body. */
+  const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    anchor.current?.focus()
+    onClose()
+  }
+
   return (
-    <div className="col-picker" ref={card} style={spot ?? undefined} onMouseLeave={onClose}>
+    <div
+      className="col-picker"
+      ref={card}
+      style={spot ?? undefined}
+      onMouseLeave={onClose}
+      onKeyDown={onCardKey}
+    >
       <div className="col-picker-head">
         <b>{t('列')}</b>
         <span style={{ flex: 1 }} />
@@ -112,7 +128,17 @@ export default function ColumnPicker({
             <div
               key={v.id}
               className="ol-row"
+              role="button"
+              tabIndex={0}
+              aria-label={v.name}
               onClick={() => onApplyView(v)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onApplyView(v)
+                }
+              }}
               title={`${v.name} · ${v.cols.join(' · ')}`}
             >
               <span className="name" title={v.name}>{v.name}</span>

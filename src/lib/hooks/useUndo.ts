@@ -26,7 +26,7 @@ interface UndoEntry {
  * synchronously before the first `await` makes the second press see the new
  * top, which is what "undo twice" is supposed to mean.
  */
-export function useUndo(onError: (message: string) => void) {
+export function useUndo(onError: (error: unknown) => void) {
   const [undo, setUndo] = useState<UndoEntry[]>([])
   const stackRef = useRef<UndoEntry[]>([])
 
@@ -50,7 +50,9 @@ export function useUndo(onError: (message: string) => void) {
     try {
       await top.run()
     } catch (e) {
-      onError('撤销失败：' + String(e))
+      // The app names this action in the reader's language. A Node error code
+      // is neither a sentence nor something to do next.
+      onError(e)
     }
   }, [onError])
 

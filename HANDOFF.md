@@ -369,8 +369,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 原子写盘统一走 `shared/atomicJson.ts` 的 tmp + rename。`token.json` 等凭据与
   `saveConfig` 的内联写法是**刻意例外**：前者涉及 inode / 明文 tmp / 文件权限，后者
   受一条源码串断言守护。动这两处先改约定和断言。
-- 配置写盘在渲染层统一走 `src/lib/configWrite.ts` 的 `writeConfig`。它把失败交给
-  App 注册的错误提示，不让「内存已更新、磁盘没写进去」无声发生。
+- 配置写盘在渲染层统一走 `src/lib/configWrite.ts` 的 `writeConfig`。它把**错误对象**
+  交给 App 注册的 reporter，由 App 用当前语言拼出可操作的一行；原始异常在这里只进
+  console。不让「内存已更新、磁盘没写进去」无声发生，也不让英文模式看到中文报错。
 - `reading:set` 每次先 `loadReading()` 再合并再 `saveReading()`，不留进程内快照。
   曾经缓存一份在 handler 闭包里，外部（第二个窗口、恢复、手改）一写就过期，
   下一次 set 会把旧页码写回去，而 `reading:load` 读的是文件、两边答案不一致。
@@ -507,7 +508,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `setFailureSink` 显示一行「本地改动仍在」，启动期的 best effort 例外保持安静。
 - 面向用户的失败文案只写一类原因和一件可做的事：`src/lib/actionFailure.ts`
   把 auth / network / file / other 分类成短句，原始异常只进 console、title 或日志，
-  不回显 `ENOENT`、`fetch failed` 之类的开发术语。
+  不回显 `ENOENT`、`fetch failed` 之类的开发术语。**所有**失败出口都走它：
+  `configWrite`、`useUndo`、`usePdfAnnotations`（注入 `describeFailure`）、
+  `DetailsPanel`、右键星标、参考文献三处 IPC、`AddByIdView`、
+  工具条更新/外链与「复制列表」。动作名是字典键，由持有 translator 的一方传入；
+  不要在纯模块里拼中文句子。
 - 由点击发起的短异步动作统一走 `src/lib/actionGuard.ts` 的 `run`（带并发闸门）或
   `attempt`（不带闸门）：动作自己报名字，失败显示一行可操作文案并在 `finally` 释放闸门，
   二次点击明确回答「还在进行中」。不要再写没有 `catch` 的 `async` 事件回调，
@@ -782,7 +787,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 批量下载并发 2–3、失败跳过、路径攒 10 条 flush 一次再末尾 flush；
   按钮写篇数，为 0 时禁用并写明原因。
 
-### 8.4 键盘、焦点与浮层
+### 8.4 交互状态、键盘、焦点与浮层
+
+- 串行网络循环（`AddByIdView` 的查询与添加）必须有 `进度 done/total`、
+  可点的「停止」和 `finally` 释放按钮；一次上限 200 条，超出先说明而不是
+  静默跑几分钟。单项失败存 `describeActionFailure`，添加失败的项目**留在选中里**，
+  再点一次就是只重试失败项。
+- 短动作要有一句确认：「复制列表」成功后按钮临时显示「已复制」（`useFlashMessage`），
+  失败走友好文案；工具条的检查/安装更新与项目主页外链也要 `catch`。
+- 接入引导可以从「设置」菜单重新打开（先选离线用的人后来还能接账号）；
+  更新卡片给「更新日志 ↗」直达 releases，让重启之外还有一个正向触达。
 
 - 一次 Esc 只关最上面一层：capture 阶段接键 → `preventDefault` + `stopPropagation`
   → 只关自己这层，浮层分支排在「退出视图」之前；`AskDialog` / `BatchEdit` /
@@ -812,6 +826,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 声明了 `role="menu"` 就要能走键盘：`src/lib/menuNav.ts` 决定按键含义与落点，
   分隔线 / disabled / 计数说明都不是落点，方向键首尾环绕，Esc 归还焦点给开菜单的按钮，
   Tab 不拦但会收起菜单。计数这类信息用 `.menu-note` 文本，别用 disabled 的按钮。
+  `MenuButton` 与右键 `RowMenu` 共用这套规则；后者记录打开时的 `activeElement`，
+  Esc 时把焦点还给那一行。菜单是纯展示组件：label / title 由 App 翻好再传，
+  标题与本地路径是读者数据，绝不过 `t()`。
+- 三张工具条卡片的触发按钮带 `aria-haspopup` / `aria-expanded`；卡片自己接 Esc
+  （`stopPropagation` 后归还焦点给锚点），避免与 window 上的 `closeTopOnEscape`
+  一次关两层。`ColumnPicker` 的视图行是 `role="button" tabIndex=0`，Enter/Space 可用。
 - `aria-modal="true"` 的对话框配 `src/lib/hooks/useDialogFocus.ts`：Tab 在框内环绕、
   关闭后把焦点还给打开它的控件；`ConfirmDialog` 指定「取消」，`AskDialog` 与
   `BatchEdit` 指定输入框。焦点规则挂在对话框本身，不要挂到 window 抢别层的快捷键。
@@ -1027,6 +1047,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `tests/i18n.test.ts` 扫全部 `t('…')` 字面量，漏进字典会红。冒烟固定中文运行
   （几十处按中文按钮文字定位 DOM），只在自己的语言断言里切到英文再切回。
   文献标题、笔记、文件夹名是读者的数据，不过 `t()`。
+  右键菜单的「（{n} 条）」标签和具名动作是在调用点拼 key 的，
+  扫描器看不见，`tests/i18n.test.ts` 另有显式清单守着，新增同类写法要补进去。
+  `DetailsPanel` 也已全量接 `t()`：状态色看 `{ kind: 'ok' | 'err' }`，不看文案首字；
+  全字段与 UUID/路径默认折叠，别把内部字段名铺成首屏。
 
 ### 8.11 搜索范围与参考文献
 
@@ -1171,6 +1195,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `at + Math.max(1, needle.length)`，单字查询才不会死循环。短文本仍可能
   四条的片段完全相同（±80 的窗口覆盖了全文），要区分得让 `RefHit` 带上
   命中在片段内的偏移，尚未做。
+- **参考文献故障是一条可重试的横幅，不是空态**：`refsError` 只存
+  `friendlyError` 拼出的一行，`refsErrorDetail` 是 tooltip 里的原始文本，
+  三处 IPC 失败共用 `reportRefsFailure`。`RefsView` 把 `.refs-error` 画在
+  pane-head 下面，命中列表与进度照常保留；「重试」刷新 `refsStatus` 并自增
+  `refsRetry` 让防抖查询按同一个词再问一次。别把故障写成替换整个面板的
+  `{error ? <Empty/> : ...}` 分支，那会让已读到的结果一起消失。
 - **PDF 查找栏的位置**：原来 `.pdf-find` 是 `.pdf-body` 里的 `position: absolute`
   浮层，压住页面右上角正文。现改为 `.pdf-bar` 与 `.pdf-body` 之间的**独立一行**
   （`flex: 0 0 auto`、底边框、`--panel-head` 底），代价是打开时页面下移一行，

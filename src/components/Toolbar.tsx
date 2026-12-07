@@ -32,6 +32,9 @@ interface Props {
   onSync: (full: boolean) => void
   upd: UpdateState | null
   onSettings: () => void
+  /** Reopen the first-run guide. Choosing offline use once used to leave no
+   *  way back to connecting an account for a non-empty library. */
+  onSetup: () => void
   onImportRefs: (entries: Entry[]) => void
   /** PDFs chosen in the same dialog as a bibliography file. They are created
    *  from the file itself, so they never appear in the import preview. */
@@ -250,6 +253,11 @@ export default function Toolbar(p: Props) {
       run: () => p.onSettings()
     },
     {
+      label: t('接入 Mendeley 账号…'),
+      title: t('重新打开接入引导：授权并接入、选一个已有的授权文件，或继续离线使用'),
+      run: () => p.onSetup()
+    },
+    {
       label: t('导入 token…'),
       title: t('选择 get-token 生成的 token.json'),
       run: () => {
@@ -278,11 +286,11 @@ export default function Toolbar(p: Props) {
           })
         : t('启动时自动检查并在后台下载新版本，装好后询问是否重启'),
       run: () => {
-        if (p.upd?.phase === 'downloaded') {
-          void window.api.installUpdate()
-          return
-        }
-        void window.api.checkUpdate()
+        const what = p.upd?.phase === 'downloaded' ? t('安装更新') : t('检查更新')
+        const call = p.upd?.phase === 'downloaded'
+          ? window.api.installUpdate()
+          : window.api.checkUpdate()
+        void call.catch((e) => p.onErr(friendlyError(e, what, t)))
       }
     },
     {
@@ -291,7 +299,9 @@ export default function Toolbar(p: Props) {
       // is a surprise rather than a convenience
       label: t('项目主页 ↗'),
       title: t('在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志'),
-      run: () => void window.api.openExternal(PROJECT_URL)
+      run: () => void window.api.openExternal(PROJECT_URL).then((r) => {
+        if (r.error) p.onErr(friendlyError(r.error, t('打开项目主页失败'), t))
+      }).catch((e) => p.onErr(friendlyError(e, t('打开项目主页失败'), t)))
     }
   ]
 
@@ -407,6 +417,8 @@ export default function Toolbar(p: Props) {
         <button
           ref={filterBtn}
           className={p.filters.length ? 'primary' : ''}
+          aria-haspopup="dialog"
+          aria-expanded={p.showFilters}
           onClick={() => p.onShowFilters(!p.showFilters)}
           title={t('按星标 / 未读 / 有没有 PDF / 归没归文件夹来收窄列表')}
         >
@@ -427,6 +439,8 @@ export default function Toolbar(p: Props) {
         <button
           ref={sortBtn}
           className={p.showSort ? 'primary' : ''}
+          aria-haspopup="dialog"
+          aria-expanded={p.showSort}
           onClick={() => p.onShowSort(!p.showSort)}
           title={t('按哪个字段排，以及从哪一头开始读')}
         >
@@ -445,6 +459,8 @@ export default function Toolbar(p: Props) {
         <button
           ref={colsBtn}
           className={p.showCols ? 'primary' : ''}
+          aria-haspopup="dialog"
+          aria-expanded={p.showCols}
           onClick={() => p.onShowCols(!p.showCols)}
           title={t('选择要显示哪些列、按什么顺序，并可以存成视图')}
         >

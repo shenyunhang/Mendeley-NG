@@ -8,6 +8,8 @@ import {
   type ForDocument
 } from '../lib/documentScope'
 import { byName } from '../lib/tree'
+import { useI18n } from '../lib/i18nContext'
+import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { documentSourceLinks } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldsToPatch } from '../lib/allDocumentFields'
@@ -66,6 +68,7 @@ export default memo(function DetailsPanel({
   notes,
   onLoadNotes
 }: Props) {
+  const t = useI18n()
   const [form, setForm] = useState({
     title: '',
     authors: '',
@@ -83,10 +86,13 @@ export default memo(function DetailsPanel({
     keywords: ''
   })
   const [saving, setSaving] = useState(false)
-  const [msg, setMsg] = useState<string | null>(null)
-  // The full record is open by default; a reader can fold it away to get the
-  // editable form back to its full height.
-  const [fieldsOpen, setFieldsOpen] = useState(true)
+  /** The colour follows the outcome, not the first character of a sentence:
+   *  guessing from a Chinese success prefix painted every English one red. */
+  const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
+  // Internal field names, UUIDs and paths are behind one fold. Opening the
+  // pane used to greet a reader with a screen of `citation_key` and
+  // `folder_uuids` while 保存到云端 sat at the very bottom of the scroll.
+  const [fieldsOpen, setFieldsOpen] = useState(false)
   // Edits to the full record, keyed by the field name shown in each row.
   const [fieldEdits, setFieldEdits] = useState<Record<string, string>>({})
   // A candidate list carries the id of the paper that was looked up, so a
@@ -224,10 +230,11 @@ export default memo(function DetailsPanel({
       if (!scope.current.isCurrent(id, at)) return
       onSaved({ ...doc, ...updated })
       setFieldEdits({})
-      setMsg('已保存到云端')
+      setMsg({ text: t('已保存到云端'), kind: 'ok' })
     } catch (e) {
       if (!scope.current.isCurrent(id, at)) return
-      setMsg('保存失败：' + String(e))
+      console.warn('[mendeley-ng] save details:', failureDetail(e))
+      setMsg({ text: friendlyError(e, t('保存失败'), t), kind: 'err' })
     } finally {
       if (scope.current.isCurrent(id, at)) setSaving(false)
     }
@@ -244,7 +251,10 @@ export default memo(function DetailsPanel({
       if (!scope.current.isCurrent(id, at)) return
       onSaved({ ...doc, ...updated })
     } catch (e) {
-      if (scope.current.isCurrent(id, at)) setMsg('保存失败：' + String(e))
+      if (scope.current.isCurrent(id, at)) {
+        console.warn('[mendeley-ng] save flags:', failureDetail(e))
+        setMsg({ text: friendlyError(e, t('保存失败'), t), kind: 'err' })
+      }
     }
   }
 
@@ -271,10 +281,11 @@ export default memo(function DetailsPanel({
       // The answer carries the id of the paper it was looked up for, so a
       // list that outlives its paper can neither be drawn nor applied.
       setCands({ docId: id, value: list })
-      if (!list.length) setMsg('没找到可信的匹配（阈值 0.90，宁缺勿错）')
+      if (!list.length) setMsg({ text: t('没找到可信的匹配，宁缺勿错。'), kind: 'ok' })
     } catch (e) {
       if (!scope.current.isCurrent(id, at)) return
-      setMsg('查询失败：' + String(e))
+      console.warn('[mendeley-ng] lookup metadata:', failureDetail(e))
+      setMsg({ text: friendlyError(e, t('查询失败'), t), kind: 'err' })
     } finally {
       if (scope.current.isCurrent(id, at)) setLooking(false)
     }
@@ -288,9 +299,12 @@ export default memo(function DetailsPanel({
       if (!scope.current.isCurrent(ownerId, at)) return
       onSaved({ ...doc, ...updated })
       setCands(null)
-      setMsg('已按 ' + c.from + ' 补全')
+      setMsg({ text: t('已按 {from} 补全', { from: c.from }), kind: 'ok' })
     } catch (e) {
-      if (scope.current.isCurrent(ownerId, at)) setMsg('写入失败：' + String(e))
+      if (scope.current.isCurrent(ownerId, at)) {
+        console.warn('[mendeley-ng] apply candidate:', failureDetail(e))
+        setMsg({ text: friendlyError(e, t('写入失败'), t), kind: 'err' })
+      }
     } finally {
       if (scope.current.isCurrent(ownerId, at)) setSaving(false)
     }
@@ -301,10 +315,10 @@ export default memo(function DetailsPanel({
       {visibleCands.length > 0 && (
         <div className="cand-box">
           <div className="cand-head">
-            <span>候选元数据 · 点一条写回云端</span>
+            <span>{t('候选元数据 · 点一条写回云端')}</span>
             <span style={{ flex: 1 }} />
             <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={() => setCands(null)}>
-              收起
+              {t('收起')}
             </button>
           </div>
           {visibleCands.map((c, i) => (
@@ -324,14 +338,14 @@ export default memo(function DetailsPanel({
       )}
       <div className="details">
         <div className="field">
-          <label>标题</label>
+          <label>{t('标题')}</label>
           <input
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
           />
         </div>
         <div className="field">
-          <label>作者（姓, 名，分号分隔）</label>
+          <label>{t('作者（姓, 名，分号分隔）')}</label>
           <input
             value={form.authors}
             onChange={(e) => setForm({ ...form, authors: e.target.value })}
@@ -339,14 +353,14 @@ export default memo(function DetailsPanel({
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <div className="field" style={{ flex: '0 0 90px' }}>
-            <label>年份</label>
+            <label>{t('年份')}</label>
             <input
               value={form.year}
               onChange={(e) => setForm({ ...form, year: e.target.value })}
             />
           </div>
           <div className="field" style={{ flex: 1 }}>
-            <label>发表处</label>
+            <label>{t('发表处')}</label>
             <input
               value={form.source}
               onChange={(e) => setForm({ ...form, source: e.target.value })}
@@ -357,9 +371,9 @@ export default memo(function DetailsPanel({
               exact moment is one hover away. It is not part of `form`, so it
               cannot make the save button light up. */}
           <div className="field" style={{ flex: '0 0 108px' }}>
-            <label>加入时间</label>
+            <label>{t('加入时间')}</label>
             <input
-              value={shortDate(doc.created) || '未知'}
+              value={shortDate(doc.created) || t('未知')}
               readOnly
               title={doc.created ?? ''}
             />
@@ -376,11 +390,11 @@ export default memo(function DetailsPanel({
             height of a paragraph dropped between the authors and the year
             would cut that block in half. */}
         <div className="field">
-          <label>摘要</label>
+          <label>{t('摘要')}</label>
           <textarea
             className="abs-box"
             value={form.abstract}
-            placeholder="这篇还没有摘要"
+            placeholder={t('这篇还没有摘要')}
             onChange={(e) => setForm({ ...form, abstract: e.target.value })}
           />
         </div>
@@ -402,7 +416,7 @@ export default memo(function DetailsPanel({
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <div className="field" style={{ flex: 1 }}>
-            <label>类型</label>
+            <label>{t('类型')}</label>
             {/* patched the moment it is picked: it is a choice from a fixed
                 vocabulary, so there is nothing to type and nothing to confirm,
                 and making the reader press 保存 for a dropdown would be
@@ -412,35 +426,35 @@ export default memo(function DetailsPanel({
             <select
               value={form.type}
               onChange={(e) => {
-                const t = e.target.value
-                setForm({ ...form, type: t })
-                if (t) void setFlags({ type: t })
+                const nextType = e.target.value
+                setForm({ ...form, type: nextType })
+                if (nextType) void setFlags({ type: nextType })
               }}
             >
-              <option value="">（未设）</option>
-              {DOC_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {DOC_TYPE_LABELS[t] ?? t}
+              <option value="">{t('（未设）')}</option>
+              {DOC_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(DOC_TYPE_LABELS[type] ?? type)}
                 </option>
               ))}
             </select>
           </div>
           <div className="field" style={{ flex: '0 0 64px' }}>
-            <label>卷</label>
+            <label>{t('卷')}</label>
             <input
               value={form.volume}
               onChange={(e) => setForm({ ...form, volume: e.target.value })}
             />
           </div>
           <div className="field" style={{ flex: '0 0 64px' }}>
-            <label>期</label>
+            <label>{t('期')}</label>
             <input
               value={form.issue}
               onChange={(e) => setForm({ ...form, issue: e.target.value })}
             />
           </div>
           <div className="field" style={{ flex: '0 0 84px' }}>
-            <label>页码</label>
+            <label>{t('页码')}</label>
             <input
               value={form.pages}
               placeholder="1–12"
@@ -450,14 +464,14 @@ export default memo(function DetailsPanel({
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <div className="field" style={{ flex: 1 }}>
-            <label>出版社 / 机构</label>
+            <label>{t('出版社 / 机构')}</label>
             <input
               value={form.publisher}
               onChange={(e) => setForm({ ...form, publisher: e.target.value })}
             />
           </div>
           <div className="field" style={{ flex: 1 }}>
-            <label>关键词（逗号分隔）</label>
+            <label>{t('关键词（逗号分隔）')}</label>
             <input
               value={form.keywords}
               onChange={(e) => setForm({ ...form, keywords: e.target.value })}
@@ -465,7 +479,7 @@ export default memo(function DetailsPanel({
           </div>
         </div>
         <div className="field">
-          <label>链接</label>
+          <label>{t('链接')}</label>
           <input
             value={form.url}
             placeholder="https://…"
@@ -494,15 +508,15 @@ export default memo(function DetailsPanel({
                 </a>
               ))
             ) : (
-              <span className="source-links-empty">暂无来源链接</span>
+              <span className="source-links-empty">{t('暂无来源链接')}</span>
             )}
           </div>
         </div>
         <div className="field">
-          <label>标签（逗号分隔）</label>
+          <label>{t('标签（逗号分隔）')}</label>
           <input
             value={tags}
-            placeholder="to-read, 综述…"
+            placeholder={t('to-read, 综述…')}
             onChange={(e) => setTags(e.target.value)}
             onBlur={saveTags}
             onKeyDown={(e) => {
@@ -514,19 +528,19 @@ export default memo(function DetailsPanel({
           />
         </div>
         <div className="field">
-          <label>笔记（只存在本地，Mendeley 没有 /notes 接口，不会同步）</label>
+          <label>{t('笔记（只存在本机，不会同步到云端）')}</label>
           <textarea
             className="note-box"
             value={notes.text(doc.id)}
             disabled={notes.status !== 'ready'}
-            placeholder={notes.status === 'error' ? '笔记读取失败，未改动原文件' :
-              notes.status !== 'ready' ? '正在读取本地笔记…' : '这篇讲了什么、要不要读、和哪篇相关…'}
+            placeholder={notes.status === 'error' ? t('笔记读取失败，未改动原文件') :
+              notes.status !== 'ready' ? t('正在读取本地笔记…') : t('这篇讲了什么、要不要读、和哪篇相关…')}
             onChange={(e) => notes.edit(doc.id, e.target.value)}
             onBlur={() => void notes.save(doc.id)}
           />
-          {notes.status === 'error' && <button onClick={onLoadNotes}>重新读取笔记</button>}
+          {notes.status === 'error' && <button onClick={onLoadNotes}>{t('重新读取笔记')}</button>}
           {notes.failed(doc.id) && (
-            <button onClick={() => void notes.save(doc.id)}>笔记未保存，重试</button>
+            <button onClick={() => void notes.save(doc.id)}>{t('笔记未保存，重试')}</button>
           )}
         </div>
         <div className="flag-row">
@@ -536,7 +550,7 @@ export default memo(function DetailsPanel({
               checked={!!doc.starred}
               onChange={(e) => setFlags({ starred: e.target.checked })}
             />
-            星标
+            {t('星标')}
           </label>
           <label>
             <input
@@ -544,14 +558,14 @@ export default memo(function DetailsPanel({
               checked={doc.read !== false}
               onChange={(e) => setFlags({ read: e.target.checked })}
             />
-            已读
+            {t('已读')}
           </label>
           <span style={{ color: 'var(--fg-dim)', fontSize: 11 }}>
-            标签 / 星标 / 已读都存在云端，跟着账号走
+            {t('标签 / 星标 / 已读都存在云端，跟着账号走')}
           </span>
         </div>
         <div className="field">
-          <label>文件夹归属（点击切换，会同步到云端）</label>
+          <label>{t('文件夹归属（点击切换，会同步到云端）')}</label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 2 }}>
             {folders
               .filter((f) => owned.has(f.id))
@@ -561,7 +575,7 @@ export default memo(function DetailsPanel({
                   className="primary"
                   style={{ padding: '2px 8px', fontSize: 12 }}
                   onClick={() => onToggleFolder(f.id, true)}
-                  title="点击移出"
+                  title={t('点击移出')}
                 >
                   {f.name} ×
                 </button>
@@ -574,7 +588,7 @@ export default memo(function DetailsPanel({
               if (e.target.value) onToggleFolder(e.target.value, false)
             }}
           >
-            <option value="">＋ 加入文件夹…</option>
+            <option value="">{t('＋ 加入文件夹…')}</option>
             {folders
               .filter((f) => !owned.has(f.id))
               .sort(byName)
@@ -586,30 +600,36 @@ export default memo(function DetailsPanel({
           </select>
         </div>
 
-        <div style={{ fontSize: 11, color: 'var(--fg-dim)', marginTop: 10 }}>
-          id {doc.id}
-          {doc.localPdf ? (
-            <>
-              <br />
-              本地 PDF：{doc.localPdf}
-              <br />
-              <button
-                style={{ padding: '1px 5px', fontSize: 11, marginTop: 4 }}
-                onClick={() => void window.api.revealPdf(doc.localPdf!)}
-                title="在文件管理器里选中这个文件，方便改名或挪走"
-              >
-                在文件夹中显示
-              </button>{' '}
-              <button
-                style={{ padding: '1px 5px', fontSize: 11, marginTop: 4 }}
-                onClick={() => void window.api.openPdfExternally(doc.localPdf!)}
-                title="用系统默认的 PDF 程序打开，例如 Edge 或 Acrobat"
-              >
-                用系统程序打开
-              </button>
-            </>
-          ) : null}
-        </div>
+        {/* A UUID and an absolute path are not part of deciding whether to
+            read a paper. They stay available, but behind a fold that says
+            what it holds, so the form above them reads as a form. */}
+        <details className="technical-details">
+          <summary>{t('文献编号与本地文件')}</summary>
+          <div style={{ fontSize: 11, color: 'var(--fg-dim)', marginTop: 4 }}>
+            id {doc.id}
+            {doc.localPdf ? (
+              <>
+                <br />
+                {t('本地 PDF：{path}', { path: doc.localPdf })}
+                <br />
+                <button
+                  style={{ padding: '1px 5px', fontSize: 11, marginTop: 4 }}
+                  onClick={() => void window.api.revealPdf(doc.localPdf!)}
+                  title={t('在文件管理器里选中这个文件，方便改名或挪走')}
+                >
+                  {t('在文件夹中显示')}
+                </button>{' '}
+                <button
+                  style={{ padding: '1px 5px', fontSize: 11, marginTop: 4 }}
+                  onClick={() => void window.api.openPdfExternally(doc.localPdf!)}
+                  title={t('用系统默认的 PDF 程序打开，例如 Edge 或 Acrobat')}
+                >
+                  {t('用系统程序打开')}
+                </button>
+              </>
+            ) : null}
+          </div>
+        </details>
       </div>
 
       {/* Outside `.details` on purpose: the full record stays on screen while
@@ -617,19 +637,20 @@ export default memo(function DetailsPanel({
           smoke checks read that list as the editable form. */}
       <div className="all-fields">
         <div className="all-fields-head">
-          <span>全部字段</span>
+          <span>{t('全部字段')}</span>
           <span
             className="all-fields-count"
-            title="可编辑字段与上方表单一起保存；云端不接受的字段保存后会弹回原值"
+            title={t('可编辑字段与上方表单一起保存；云端不接受的字段保存后会弹回原值')}
           >
-            {allFields.length} 项 · 可编辑 {editableCount} 项
+            {t('{n} 项 · 可编辑 {m} 项', { n: allFields.length, m: editableCount })}
           </span>
           <button
             className="all-fields-toggle"
+            aria-expanded={fieldsOpen}
             onClick={() => setFieldsOpen((v) => !v)}
-            title={fieldsOpen ? '收起全部字段' : '展开全部字段'}
+            title={fieldsOpen ? t('收起全部字段') : t('展开全部字段')}
           >
-            {fieldsOpen ? '收起' : '展开'}
+            {fieldsOpen ? t('收起') : t('展开')}
           </button>
         </div>
         {fieldsOpen ? (
@@ -651,7 +672,7 @@ export default memo(function DetailsPanel({
                 ) : (
                   <span
                     className="all-fields-value"
-                    title="由上方表单、专用控件或云端管理，不在这里编辑"
+                    title={t('由上方表单、专用控件或云端管理，不在这里编辑')}
                   >
                     {f.value}
                   </span>
@@ -664,25 +685,23 @@ export default memo(function DetailsPanel({
 
       <div className="meta-actions">
         <button className="primary" onClick={save} disabled={!dirty || saving}>
-          {saving ? '保存中…' : dirty ? '保存到云端' : '无改动'}
+          {saving ? t('保存中…') : dirty ? t('保存到云端') : t('无改动')}
         </button>
         {msg && (
-          <span style={{ fontSize: 12, color: msg.startsWith('已') ? 'var(--ok)' : 'var(--err)' }}>
-            {msg}
+          <span style={{ fontSize: 12, color: msg.kind === 'ok' ? 'var(--ok)' : 'var(--err)' }}>
+            {msg.text}
           </span>
         )}
-        <button onClick={findMeta} disabled={looking} title="查 Crossref 与 arXiv 补全">
-          {looking ? '查询中…' : '补全元数据'}
+        <button onClick={findMeta} disabled={looking} title={t('查 Crossref 与 arXiv 补全')}>
+          {looking ? t('查询中…') : t('补全元数据')}
         </button>
         <span style={{ flex: 1 }} />
         <button
           className="danger"
-          onClick={async () => {
-            await onTrash?.()
-          }}
-          title="移入回收站，可在回收站恢复"
+          onClick={() => { void onTrash?.() }}
+          title={t('移入回收站，可在回收站恢复')}
         >
-          移入回收站
+          {t('移入回收站')}
         </button>
       </div>
     </>

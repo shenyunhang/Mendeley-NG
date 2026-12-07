@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { normaliseQuery } from '../lib/searchScope'
 import { useI18n } from '../lib/i18nContext'
+import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 
 interface Props {
   docs: Doc[]
@@ -14,6 +15,11 @@ interface Found {
   cands: MetaCandidate[]
   error?: string
 }
+
+/** A pasted list of a few hundred DOIs is a normal thing; a pasted whole
+ *  file is a mistake that would otherwise turn into minutes of serial
+ *  network calls with no way to tell how long is left. */
+const MAX_QUERIES = 200
 
 /** Everything the paste box accepts.  A DOI, a doi.org link, an arXiv id, or
  *  a plain title; one per line. */
@@ -55,6 +61,11 @@ function alreadyHave(c: MetaCandidate, docs: Doc[]): boolean {
  *
  * Nothing is created until the user confirms, because a DOI resolves to
  * whatever the publisher last pushed and that is occasionally wrong.
+ *
+ * Both loops are serial on purpose — the catalogues rate-limit bursts — so a
+ * long paste needs a progress line and a way out. A failed single item used
+ * to show `String(e)` and a failed add cleared the whole selection, which
+ * made a weak network unrecoverable without pasting everything again.
  */
 export default function AddByIdView({ docs, onClose, onAdded }: Props) {
   const t = useI18n()
@@ -63,6 +74,12 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [progress, setProgress] = useState<{
+    done: number
+    total: number
+    phase: 'resolve' | 'add'
+  } | null>(null)
+  const stopRef = useRef(false)
 
   const key = (qi: number, ci: number) => `${qi}:${ci}`
   const toggle = (k: string) =>
@@ -71,53 +88,84 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
   const resolve = async () => {
     const qs = splitQueries(text)
     if (!qs.length) return
+    if (qs.length > MAX_QUERIES) {
+      setMsg(t('一次最多查 {n} 条，请分批粘贴', { n: MAX_QUERIES }))
+      return
+    }
+    stopRef.current = false
     setBusy(true)
     setMsg(null)
+    setProgress({ done: 0, total: qs.length, phase: 'resolve' })
     const out: Found[] = []
     const picks: string[] = []
-    for (let i = 0; i < qs.length; i++) {
-      try {
-        const cands = await window.api.resolveIdentifier(qs[i])
-        out.push({ query: qs[i], cands })
-        // preselect the best non-duplicate candidate, so a single paste
-        // followed by "add" does the obvious thing
-        const first = cands.findIndex((c) => !alreadyHave(c, docs))
-        if (first >= 0) picks.push(key(i, first))
-      } catch (e) {
-        out.push({ query: qs[i], cands: [], error: String(e) })
+    try {
+      for (let i = 0; i < qs.length; i++) {
+        if (stopRef.current) break
+        try {
+          const cands = await window.api.resolveIdentifier(qs[i])
+          out.push({ query: qs[i], cands })
+          // preselect the best non-duplicate candidate, so a single paste
+          // followed by "add" does the obvious thing
+          const first = cands.findIndex((c) => !alreadyHave(c, docs))
+          if (first >= 0) picks.push(key(i, first))
+        } catch (e) {
+          console.warn('[mendeley-ng] resolve identifier:', qs[i], failureDetail(e))
+          out.push({ query: qs[i], cands: [], error: describeActionFailure(e, t) })
+        }
+        setProgress({ done: i + 1, total: qs.length, phase: 'resolve' })
       }
+      setFound(out.slice())
+      setPicked(picks)
+      if (stopRef.current) setMsg(t('已停止，查到的结果都留着'))
+    } finally {
+      // An exception outside the per-item catch used to leave the button at
+      // 查询中… forever. The dialog is usable again whatever happened.
+      setBusy(false)
+      setProgress(null)
     }
-    setFound(out)
-    setPicked(picks)
-    setBusy(false)
   }
 
   const add = async () => {
+    stopRef.current = false
     setBusy(true)
+    setMsg(null)
     const created: Doc[] = []
-    let failed = 0
-    for (const k of picked) {
-      const [qi, ci] = k.split(':').map(Number)
-      const c = found[qi]?.cands[ci]
-      if (!c) continue
-      try {
-        // POST /documents rejects a body without `type`, and neither Crossref
-        // nor arXiv always maps to one, so fall back to journal here rather
-        // than letting the whole paste fail
-        const body = { type: 'journal', ...c.patch }
-        created.push(await window.api.createDoc(body))
-      } catch {
-        failed++
+    const failedKeys: string[] = []
+    try {
+      for (let i = 0; i < picked.length; i++) {
+        if (stopRef.current) {
+          failedKeys.push(...picked.slice(i))
+          break
+        }
+        const k = picked[i]
+        const [qi, ci] = k.split(':').map(Number)
+        const c = found[qi]?.cands[ci]
+        if (!c) continue
+        try {
+          // POST /documents rejects a body without `type`, and neither Crossref
+          // nor arXiv always maps to one, so fall back to journal here rather
+          // than letting the whole paste fail
+          const body = { type: 'journal', ...c.patch }
+          created.push(await window.api.createDoc(body))
+        } catch (e) {
+          console.warn('[mendeley-ng] create document:', k, failureDetail(e))
+          failedKeys.push(k)
+        }
+        setProgress({ done: i + 1, total: picked.length, phase: 'add' })
       }
+      setMsg(
+        failedKeys.length
+          ? t('已添加 {n} 条，失败 {m} 条', { n: created.length, m: failedKeys.length })
+          : t('已添加 {n} 条', { n: created.length })
+      )
+      onAdded(created)
+      // Only the successful ones leave the list; the failed ones stay
+      // selected so 添加选中项 is a retry of exactly what did not land.
+      setPicked(failedKeys)
+    } finally {
+      setBusy(false)
+      setProgress(null)
     }
-    setBusy(false)
-    setMsg(
-      failed
-        ? t('已添加 {n} 条，失败 {m} 条', { n: created.length, m: failed })
-        : t('已添加 {n} 条', { n: created.length })
-    )
-    onAdded(created)
-    setPicked([])
   }
 
   return (
@@ -125,6 +173,20 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       <div className="pane-head">
         <span>{t('按标识符添加')}</span>
         <span className="grow" />
+        {progress && (
+          <span style={{ color: 'var(--fg-dim)' }} role="status">
+            {t('{done} / {total}', { done: progress.done, total: progress.total })}
+          </span>
+        )}
+        {progress && (
+          <button
+            style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+            title={t('停下，已经查到的结果会留着')}
+            onClick={() => { stopRef.current = true }}
+          >
+            {t('停止')}
+          </button>
+        )}
         {found.length > 0 && (
           <span style={{ color: 'var(--fg-dim)' }}>
             {t('已选 {n} 条', { n: picked.length })}

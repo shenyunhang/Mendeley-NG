@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from 'react'
+import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import type { ListFilter } from '../lib/filters'
 import { usePopSpot } from '../lib/popspot'
 import { useI18n } from '../lib/i18nContext'
@@ -45,8 +45,24 @@ export default function FilterMenu({
   const t = useI18n()
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
+  /** Escape answers this card, not two layers at once, and gives the focus
+   *  back to the button that opened it rather than dropping it on the body. */
+  const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    anchor.current?.focus()
+    onClose()
+  }
+
   return (
-    <div className="col-picker filter-menu" ref={card} style={spot ?? undefined} onMouseLeave={onClose}>
+    <div
+      className="col-picker filter-menu"
+      ref={card}
+      style={spot ?? undefined}
+      onMouseLeave={onClose}
+      onKeyDown={onCardKey}
+    >
       <div className="col-picker-head">
         <b>{t('筛选')}</b>
         <span style={{ flex: 1 }} />

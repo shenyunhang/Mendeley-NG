@@ -145,6 +145,21 @@
   padding: 0 0.25rem;
   font-size: var(--fs-sm);
 }
+/* The identifier and the absolute path belong to the app, not to the paper.
+   They stay reachable without taking a line in the editable form. */
+.technical-details {
+  margin-top: 10px;
+  font-size: var(--fs-sm);
+  color: var(--fg-dim);
+}
+.technical-details > summary {
+  cursor: pointer;
+  color: var(--fg-dim);
+  list-style-position: inside;
+}
+.technical-details > div {
+  overflow-wrap: anywhere;
+}
 .meta-actions {
   display: flex;
   gap: 8px;

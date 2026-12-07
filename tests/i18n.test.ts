@@ -93,6 +93,19 @@ describe('the translator', () => {
     for (const text of literals) expect(keys.has(text), text).toBe(true)
   })
 
+  it('covers the counted labels a call site builds from a base plus a suffix', () => {
+    const keys = new Set(translatedKeys())
+    // rowMenuItems composes these at runtime, so translatedLiterals() above
+    // cannot see them. A missing one would leave that menu in Chinese.
+    for (const base of ['复制引文', '取消星标', '加星标', '标为已读', '标为未读', '移入回收站']) {
+      expect(keys.has(base + '（{n} 条）'), base).toBe(true)
+    }
+    for (const name of ['设置未能保存', '撤销失败', '改星标失败', '同步失败',
+      '建索引失败', '参考文献索引状态读取失败', '参考文献查询失败']) {
+      expect(keys.has(name), name).toBe(true)
+    }
+  })
+
   it('the detector can see a missing key', () => {
     const keys = new Set(translatedKeys())
     expect(keys.has('设置')).toBe(true)

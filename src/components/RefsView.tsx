@@ -13,6 +13,9 @@ interface Props {
   progress: { done: number; total: number } | null
   status: { indexed: number; total: number } | null
   error: string | null
+  /** The technical text, one hover away. Never the visible sentence. */
+  errorDetail?: string | null
+  onRetry: () => void
   onBuild: () => void
   onClose: () => void
   onOpen: (d: Doc, page: number) => void
@@ -62,6 +65,8 @@ export default function RefsView({
   progress,
   status,
   error,
+  errorDetail,
+  onRetry,
   onBuild,
   onClose,
   onOpen
@@ -130,11 +135,24 @@ export default function RefsView({
       )}
 
       {error ? (
-        <div className="empty">
-          <p>{t('建索引时出错了。')}</p>
-          <p className="sub">{error}</p>
+        // A fault is a line across the top, not a replacement for the whole
+        // panel: the hits already on screen are still worth reading, and an
+        // empty pane with one English exception in it gives the reader
+        // nothing to do next.
+        <div className="refs-error" role="status" title={errorDetail || undefined}>
+          <span>{error}</span>
+          <span className="grow" />
+          <button
+            className="primary"
+            style={{ padding: '2px 8px', fontSize: '0.733rem' }}
+            onClick={onRetry}
+          >
+            {t('重试')}
+          </button>
         </div>
-      ) : !building && status && !status.total ? (
+      ) : null}
+
+      {!building && status && !status.total ? (
         <div className="empty">
           <p>{t('没有可索引的 PDF。')}</p>
           <p className="sub">

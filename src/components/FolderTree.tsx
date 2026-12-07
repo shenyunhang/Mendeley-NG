@@ -5,12 +5,14 @@ import { buildTree, isSelfOrDescendant } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
 import { useI18n } from '../lib/i18nContext'
+import type { Translator } from '../lib/i18n'
 
 /** The tooltip names the same conditions as the name, the count and the
- *  restored filters: the saved filters, not the old starred flag. */
-function searchTip(s: SavedSearch): string {
+ *  restored filters: the saved filters, not the old starred flag. Filter
+ *  names are interface words; the saved query is the reader's own text. */
+function searchTip(s: SavedSearch, t: Translator): string {
   const keys = s.filters?.length ? s.filters : s.starred ? ['star'] : []
-  return [s.query, ...keys.map((k) => FILTER_LABEL[k as ListFilter])]
+  return [s.query, ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
     .filter(Boolean)
     .join(' · ')
 }
@@ -193,7 +195,7 @@ export default function FolderTree({
       <div style={{ padding: '6px 8px', flex: '0 0 auto' }}>
         <input
           style={{ width: '100%' }}
-          placeholder="筛选文件夹"
+          placeholder={t('筛选文件夹')}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
@@ -230,7 +232,7 @@ export default function FolderTree({
               onKeyDown={(e) => onTreeKey(e, f.id, kids.length > 0)}
               // the gesture has no other affordance, and a reader who does not
               // know it is there will not discover it by accident
-              title={`${f.name} · 可以把文献拖到这里`}
+              title={t('{name} · 可以把文献拖到这里', { name: f.name })}
               onClick={() => onSelect(f.id)}
               draggable={editing !== f.id}
               onDragStart={(e) => {
@@ -290,7 +292,7 @@ export default function FolderTree({
               <span className="acts">
                 <button
                   className="mini"
-                  title="重命名" aria-label="重命名"
+                  title={t('重命名')} aria-label={t('重命名')}
                   onClick={(e) => {
                     e.stopPropagation()
                     setDraft(f.name)
@@ -301,7 +303,7 @@ export default function FolderTree({
                 </button>
                 <button
                   className="mini"
-                  title="删除文件夹（其中的文献不会被删）" aria-label="删除文件夹（其中的文献不会被删）"
+                  title={t('删除文件夹（其中的文献不会被删）')} aria-label={t('删除文件夹（其中的文献不会被删）')}
                   onClick={(e) => {
                     e.stopPropagation()
                     onDelete?.(f.id)
@@ -325,7 +327,7 @@ export default function FolderTree({
                 aria-selected={activeSearch === s.id}
                 tabIndex={rovingId === `s:${s.id}` ? 0 : -1}
                 onKeyDown={onTreeKey}
-                title={searchTip(s)}
+                title={searchTip(s, t)}
                 onClick={() => onSelectSearch?.(s)}
               >
                 <span className="name">🔍 {s.name}</span>
@@ -333,7 +335,7 @@ export default function FolderTree({
                 <span className="acts">
                   <button
                     className="mini"
-                    title="删除这个保存的搜索" aria-label="删除这个保存的搜索"
+                    title={t('删除这个保存的搜索')} aria-label={t('删除这个保存的搜索')}
                     onClick={(e) => {
                       e.stopPropagation()
                       onDeleteSearch?.(s.id)

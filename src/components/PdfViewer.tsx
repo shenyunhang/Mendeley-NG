@@ -43,6 +43,7 @@ import { usePdfAnnotations } from '../lib/hooks/usePdfAnnotations'
 import { useCiteCard } from '../lib/hooks/useCiteCard'
 import { writeConfig } from '../lib/configWrite'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
+import { useI18n } from '../lib/i18nContext'
 import type { CiteMark } from '../lib/pdfrefs'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -88,6 +89,7 @@ export default function PdfViewer({
    *  destructive thing in here, and it has no way back. */
   confirm: (req: { title: string; body?: string; ok?: string }) => Promise<boolean>
 }) {
+  const t = useI18n()
   /** Every deferred scroll or focus in here is a frame that belongs to this
    *  component.  Closing the reader while one is queued used to let it run
    *  against refs that no longer point at a mounted pane. */
@@ -240,7 +242,8 @@ export default function PdfViewer({
     confirm,
     busy,
     onBusy: setBusy,
-    onMsg: setMsg
+    onMsg: setMsg,
+    describeFailure: (e, what) => friendlyError(e, t(what), t)
   })
 
   useEffect(() => {
