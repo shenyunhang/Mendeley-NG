@@ -416,6 +416,11 @@ export default function App() {
   const loadNotes = useCallback(() => {
     void notes.load().catch((e) => ignoreFailure(FAILURE.notesOptional, e))
   }, [notes])
+  /** 磁盘上的笔记可能被另一个窗口或用户在外部改动，窗口重新获得焦点时
+   *  重读已落盘快照；正在编辑、待写和写失败的草稿不会被覆盖。 */
+  const reloadNotes = useCallback(() => {
+    void notes.reload().catch((e) => ignoreFailure(FAILURE.notesOptional, e))
+  }, [notes])
   /** Highlights and their notes, held only so the export menu can tell
    *  whether there is anything to carry.  The reader writes them on its own,
    *  so the export itself reads the store again instead of trusting this. */
@@ -441,8 +446,14 @@ export default function App() {
     // Every preference write routes through writeConfig, which cannot reach
     // the error banner by itself.  Hand it the setter once, here.
     setConfigWriteReporter(setErr)
+    const onFocus = () => reloadNotes()
+    window.addEventListener('focus', onFocus)
     const offUpd = window.api.onUpdateState((s) => {
       setUpd(s)
+      if (s.phase === 'downloaded') {
+        // 主进程记录「稍后」，macOS 关窗再开时不重复弹同一个版本的提示。
+        setUpdateDeferredFor(s.deferred ? (s.version ?? '') : null)
+      }
       if (updateIdleTimer.current !== null) {
         window.clearTimeout(updateIdleTimer.current)
         updateIdleTimer.current = null
@@ -457,10 +468,11 @@ export default function App() {
     })
     return () => {
       if (updateIdleTimer.current !== null) window.clearTimeout(updateIdleTimer.current)
+      window.removeEventListener('focus', onFocus)
       setConfigWriteReporter(null)
       offUpd()
     }
-  }, [loadNotes])
+  }, [loadNotes, reloadNotes])
 
   /** Opening the trash and switching the theme, named because the toolbar
    *  asks for them rather than doing them. */
@@ -476,7 +488,15 @@ export default function App() {
    *  it for good.  One implementation, so the two cannot drift into asking
    *  different questions about the same destructive action. */
   const restoreTrashed = async (id: string) => {
-    await window.api.restoreDoc(id)
+    const back = await window.api.restoreDoc(id)
+    if (back) {
+      setLib((l) => (l ? {
+        ...l,
+        docs: l.docs.some((x) => x.id === back.id)
+          ? l.docs.map((x) => (x.id === back.id ? { ...x, ...back } : x))
+          : [...l.docs, back]
+      } : l))
+    }
     setView((v) =>
       v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => d.id !== id) } : v
     )
@@ -2357,7 +2377,10 @@ export default function App() {
       {showUpdatePrompt && (
         <UpdatePrompt
           version={upd?.version}
-          onLater={() => setUpdateDeferredFor(readyVersion)}
+          onLater={() => {
+            setUpdateDeferredFor(readyVersion)
+            void window.api.deferUpdate()
+          }}
           onRestart={() => void window.api.installUpdate()}
         />
       )}
@@ -2981,7 +3004,7 @@ export default function App() {
               onSaved={detailsSaved}
               onTrash={detailsTrash}
               notes={notes}
-              onLoadNotes={loadNotes}
+              onLoadNotes={reloadNotes}
               onToggleFolder={detailsToggleFolder}
             />
           ) : (

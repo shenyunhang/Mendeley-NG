@@ -28,10 +28,44 @@ interface SyncReconcile<T extends { id: string }> {
   trashedIds: Set<string>
 }
 
+/**
+ * A key-order-independent structural comparison, still cheap enough for a
+ * whole library merge. JSON.stringify used to decide which side won, but it
+ * spells objects in insertion order: a cloud answer whose `identifiers` keys
+ * arrived in another order looked "changed" even when it was not, so the
+ * three-way merge silently picked the wrong winner.
+ *
+ * Only objects that are not already the same reference are canonicalised,
+ * once, into a string whose object keys are sorted; the result is cached by
+ * reference (these rows come from the immutable store snapshot). This is one
+ * serialisation per object, as before, rather than a field-by-field deep
+ * comparison on every document. Scalars keep the Object.is fast path.
+ */
+const canonicalCache = new WeakMap<object, string>()
+const canonical = (v: unknown): string => {
+  if (v === null || typeof v !== 'object') return typeof v + ':' + String(JSON.stringify(v))
+  const hit = canonicalCache.get(v)
+  if (hit !== undefined) return hit
+  let out: string
+  if (Array.isArray(v)) {
+    out = '[' + v.map(canonical).join(',') + ']'
+  } else {
+    const o = v as Record<string, unknown>
+    out = '{' +
+      Object.keys(o)
+        .sort()
+        .map((k) => JSON.stringify(k) + ':' + canonical(o[k]))
+        .join(',') +
+      '}'
+  }
+  canonicalCache.set(v, out)
+  return out
+}
+
 const same = (a: unknown, b: unknown): boolean =>
   Object.is(a, b) ||
   (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null &&
-    JSON.stringify(a) === JSON.stringify(b))
+    canonical(a) === canonical(b))
 
 /**
  * A three-way merge at the **field** level for one document that survives the
@@ -58,6 +92,32 @@ export function mergeDocFields<T extends { id: string }>(
     if (!same(ov, bv) && same(tv, bv)) out[key] = ov
   }
   return out as T
+}
+
+/**
+ * The deletion set a renderer-side reconcile needs to match the main
+ * process's answer. `proposed` is that answer (already filtered by the cloud
+ * trash and by local deletions), `started` is the renderer's snapshot when
+ * the pull began, and `cloudTrash` is the same GET /trash id set the main
+ * reconcile used. Both live in the same module as reconcileSyncWrite so the
+ * two sides of the IPC boundary cannot drift apart in their input rules.
+ *
+ * An id that was in the snapshot but is gone from the answer was dropped
+ * there too; without it in the set reconcileSyncWrite appends the stale
+ * in-memory row as a "local addition" and the screen disagrees with
+ * library.json after every incremental pull.
+ */
+export function reconcileTrashIds(
+  proposed: readonly { id: string }[],
+  started: readonly { id: string }[],
+  cloudTrash: readonly string[] = []
+): Set<string> {
+  const proposedIds = new Set(proposed.map((d) => d.id))
+  const ids = new Set(cloudTrash)
+  for (const d of started) {
+    if (!proposedIds.has(d.id)) ids.add(d.id)
+  }
+  return ids
 }
 
 export function reconcileSyncWrite<T extends { id: string }>(

@@ -430,4 +430,12 @@ export interface UpdateState {
   current?: string
   percent?: number
   message?: string
+  /**
+   * True on a `downloaded` replay when the restart question for this very
+   * version was already answered with 稍后.  The main process owns the answer
+   * because on macOS the window can close while the app and its staged
+   * installer stay alive; a new window otherwise asks the same question
+   * again.  Absent means the question is still open.
+   */
+  deferred?: boolean
 }

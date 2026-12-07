@@ -196,10 +196,41 @@ describe('source-string guards for the optimisation pass', () => {
       const src = read(f)
       expect(src, f).toContain('node scripts/verify-build.mjs')
       // The 39-line inline artifact check used to be duplicated in both
-      // workflows. release.yml still has a separate, tag-only `node -e` gate.
+      // workflows. The tag-only gate is now scripts/verify-release-tag.mjs.
       expect(src, f).not.toContain('build artifact check FAILED')
     }
     expect(read('package.json')).toContain('"verify:build"')
+  })
+
+  it('both workflows use node24 action majors and a current node-version', () => {
+    for (const f of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
+      const src = read(f)
+      expect(src, f).not.toMatch(/actions\/(checkout|setup-node|upload-artifact|download-artifact)@v[0-5]\b/)
+      expect(src, f).not.toContain('node-version: 20')
+      expect(src, f).toContain('node-version: 22')
+    }
+    const release = read('.github/workflows/release.yml')
+    for (const action of ['actions/checkout@v6', 'actions/setup-node@v6',
+      'actions/upload-artifact@v7', 'actions/download-artifact@v8']) {
+      expect(release).toContain(action)
+    }
+  })
+
+  it('packaging has one --publish never entry point', () => {
+    const pkg = read('package.json')
+    const release = read('.github/workflows/release.yml')
+    const wrapper = read('scripts/package-installer.mjs')
+    expect(release).toContain('node scripts/package-installer.mjs ${{ matrix.platform }}')
+    expect(release).not.toContain('npx --no-install electron-builder')
+    expect(wrapper).toContain("args.push('--publish', 'never')")
+    for (const name of ['dist', 'dist:windows', 'dist:macos', 'dist:linux']) {
+      expect(pkg).toContain(`"${name}": "npm run build && node scripts/package-installer.mjs`)
+    }
+    expect(release).toContain('node scripts/verify-release-assets.mjs all')
+    expect(release).toContain('node scripts/smoke-update-schedule.mjs windows')
+    expect(pkg).toContain('"notarize": true')
+    expect(pkg).toContain('https://timestamp.digicert.com')
+    expect(pkg).not.toContain('http://timestamp.digicert.com')
   })
 
   it('the launchers and the tooling scripts share the helpers', () => {

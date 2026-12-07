@@ -8,17 +8,23 @@
  * file means the push gate and the release gate cannot drift apart.
  *
  * Run it after `npm run build`:  node scripts/verify-build.mjs
+ * To check a fresh build in another directory:
+ *   node scripts/verify-build.mjs --outDir path/to/out
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { root } from './_shared.mjs'
 
-const mainDir = path.join(root, 'out', 'main')
 const fail = (msg) => {
   console.error('build artifact check FAILED: ' + msg)
   process.exit(1)
 }
+const argv = process.argv.slice(2)
+const outIndex = argv.indexOf('--outDir')
+const outDir = outIndex >= 0 ? path.resolve(argv[outIndex + 1] || fail('--outDir needs a path')) : path.join(root, 'out')
+console.log('checking ' + outDir)
+const mainDir = path.join(outDir, 'main')
 
 if (!fs.existsSync(mainDir)) fail('missing directory ' + mainDir)
 const entries = fs.readdirSync(mainDir)
@@ -28,7 +34,7 @@ if (smokeChunks.length === 0) fail('no out/main/smoke-*.js chunk was produced')
 // preload is an entry point too: a truncated or syntactically broken bundle
 // would otherwise pass the existsSync-only check and fail at contextBridge
 // time on an installed machine.
-const preload = path.join(root, 'out', 'preload', 'index.js')
+const preload = path.join(outDir, 'preload', 'index.js')
 const toCheck = [path.join(mainDir, 'index.js'), preload]
 for (const name of smokeChunks) toCheck.push(path.join(mainDir, name))
 for (const file of toCheck) {
@@ -41,8 +47,36 @@ for (const file of toCheck) {
   console.log('node --check OK  ' + path.relative(root, file))
 }
 
-const renderer = path.join(root, 'out', 'renderer', 'index.html')
+const rendererDir = path.join(outDir, 'renderer')
+const renderer = path.join(rendererDir, 'index.html')
 if (!fs.existsSync(renderer)) fail('missing ' + renderer)
+const html = fs.readFileSync(renderer, 'utf8')
+if (!/<div\s+id="root">/.test(html)) fail('renderer index.html has no #root mount point')
+if (!/<script[^>]+type="module"/.test(html)) fail('renderer index.html has no module entry')
+// Vite emits hashed asset names. Checking only that index.html exists used to
+// let a broken renderer through: the referenced bundle can be missing, empty
+// or syntactically invalid while the file that loads it is fine.
+const references = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((m) => m[1])
+if (!references.some((ref) => ref.endsWith('.js'))) fail('renderer index.html references no JS bundle')
+for (const ref of references) {
+  const file = path.join(rendererDir, ref)
+  if (!fs.existsSync(file)) fail('renderer index.html references missing ' + file)
+  const size = fs.statSync(file).size
+  if (!(size > 0)) fail(file + ' is empty')
+  if (ref.endsWith('.js')) {
+    try {
+      // Vite bundles are ESM; feed them through stdin with --input-type=module
+      // so a broken bundle is a syntax error rather than a CJS import error.
+      execFileSync(process.execPath, ['--input-type=module', '--check'],
+        { input: fs.readFileSync(file), stdio: 'pipe' })
+    } catch (e) {
+      fail('renderer ESM --check failed for ' + file + '\n' + String(e.stderr || e.message))
+    }
+    console.log('renderer ESM --check OK  ' + path.relative(root, file) + ' (' + size + ' bytes)')
+  } else {
+    console.log('renderer asset OK       ' + path.relative(root, file) + ' (' + size + ' bytes)')
+  }
+}
 console.log('preload + renderer OK')
 
 const worker = path.join(mainDir, 'pdf.worker.mjs')
@@ -55,7 +89,6 @@ console.log('pdf.worker.mjs OK  ' + workerSize + ' bytes')
 // imports, so Vite cannot tell us they were copied.  Without them a CID font
 // with no /ToUnicode fails to load and the canvas drops its glyphs: boxes and
 // arrows still draw, labels do not.
-const rendererDir = path.join(root, 'out', 'renderer')
 const cMapDir = path.join(rendererDir, 'cmaps')
 const fontDir = path.join(rendererDir, 'standard_fonts')
 const cMap = path.join(cMapDir, 'Adobe-GB1-UCS2.bcmap')
@@ -88,8 +121,32 @@ for (const name of referenced) {
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const scripts = pkg.scripts ?? {}
 if (!/copy-worker/.test(scripts.build ?? '')) fail('build script no longer copies the pdf.js worker')
-if (!/npm run build/.test(scripts.dist ?? '')) fail('dist script no longer delegates to npm run build')
+for (const name of ['dist', 'dist:windows', 'dist:macos', 'dist:linux']) {
+  if (!/npm run build/.test(scripts[name] ?? '')) fail(name + ' no longer delegates to npm run build')
+}
 console.log('build/dist wiring OK')
+
+// The hosted Package step and the local dist:* scripts must go through the
+// same wrapper, and that wrapper must keep --publish never. Otherwise a
+// release.yml edit can quietly re-enable electron-builder's GitHub publisher
+// (which would create three separate releases) without touching package.json.
+const releaseYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8')
+const installer = fs.readFileSync(path.join(root, 'scripts', 'package-installer.mjs'), 'utf8')
+for (const name of ['dist', 'dist:windows', 'dist:macos', 'dist:linux']) {
+  if (!/node scripts\/package-installer\.mjs/.test(scripts[name] ?? '')) {
+    fail(name + ' no longer delegates to scripts/package-installer.mjs')
+  }
+}
+if (!/node scripts\/package-installer\.mjs \$\{\{ matrix\.platform \}\}/.test(releaseYml)) {
+  fail('release.yml no longer calls scripts/package-installer.mjs with matrix.platform')
+}
+if (/npx --no-install electron-builder/.test(releaseYml)) {
+  fail('release.yml inlines electron-builder again instead of the shared script')
+}
+if (!/args\.push\('--publish', 'never'\)/.test(installer)) {
+  fail('scripts/package-installer.mjs no longer forces --publish never')
+}
+console.log('single packaging entry point OK (--publish never)')
 
 // A target or an icon that drifts back to Windows-only is only caught on the
 // runner for that platform, and the release workflow would then upload a
@@ -108,6 +165,22 @@ if (/--win/.test(scripts.dist ?? '')) fail('dist is pinned to Windows again')
 for (const name of ['dist:windows', 'dist:macos', 'dist:linux']) {
   if (!scripts[name]) fail('missing packaging script ' + name)
 }
+// build.publish is what electron-builder would use if --publish never were
+// ever dropped. Pin its behaviour to a final, v-prefixed GitHub release and
+// refuse a plaintext RFC3161 timestamp server (a signature whose timestamp
+// travels over HTTP is not trustworthy).
+const publish = platformBuild.publish ?? {}
+if (publish.provider !== 'github') fail('build.publish.provider is no longer github')
+if (publish.releaseType !== 'release') fail('build.publish.releaseType no longer pins a final release')
+if (publish.vPrefixedTagName !== true) fail('build.publish.vPrefixedTagName is no longer true')
+const signtool = platformBuild.win?.signtoolOptions ?? {}
+for (const key of ['rfc3161TimeStampServer', 'timeStampServer']) {
+  if (!/^https:\/\//.test(signtool[key] ?? '')) fail('build.win.signtoolOptions.' + key + ' must use HTTPS')
+}
+if (platformBuild.mac?.notarize !== true) {
+  fail('build.mac.notarize is disabled; the APPLE_* secrets injected by release.yml would be ignored')
+}
+console.log('publish / timestamp / notarization wiring OK')
 for (const icon of ['build/icon.ico', 'build/icon.icns', 'build/icons/512x512.png']) {
   if (!fs.existsSync(path.join(root, icon))) {
     fail('missing generated icon ' + icon + '; run `npm run icon`')

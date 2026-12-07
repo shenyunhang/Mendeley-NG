@@ -10,10 +10,11 @@
  */
 // 须先于 store 和 fulltext：两者在模块初始化时就会解析磁盘路径。
 import { demoMode } from './demoProfile'
-import { app, BrowserWindow, ipcMain, nativeTheme, net, powerMonitor, protocol, systemPreferences } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, net, protocol, systemPreferences } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { checkForUpdate, initUpdater, type UpdateState } from './updater'
-import { startUpdateSchedule } from './updateSchedule'
+import { installUpdateSchedule } from './updateScheduleHost'
+import { runUpdateScheduleSmoke } from './updateScheduleSmoke'
 import { bringUp, wantsSingleInstance } from './instance'
 import { createWindow, getWin, setSystemAppearance } from './window'
 import { installAppMenu } from './menu'
@@ -154,14 +155,14 @@ app.whenReady().then(async () => {
     return
   }
 
+  if (process.argv.includes('--smoke-update-schedule')) {
+    await runUpdateScheduleSmoke()
+    return
+  }
+
   createWindow()
   if (app.isPackaged) {
-    const schedule = startUpdateSchedule(() => { void checkForUpdate(true) })
-    powerMonitor.on('resume', schedule.resume)
-    app.once('will-quit', () => {
-      schedule.stop()
-      powerMonitor.off('resume', schedule.resume)
-    })
+    installUpdateSchedule(() => { void checkForUpdate(true) })
   }
   app.on('activate', () => {
     // on macOS a click on the dock icon lands here rather than starting a

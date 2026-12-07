@@ -1,13 +1,20 @@
 # Builds the Windows, macOS and Linux installers and attaches them, with all
-# three update manifests, to one Release.
+# three update manifests and their differential block maps, to one Release.
 #
 # A build-* tag or a manual run produces 30-day artifacts only.
 # Only pushing a v* release tag may publish them to GitHub Releases.
 #
 # Each platform is packaged on its own runner: electron-builder needs the host
 # toolchain for its target, and its GitHub publisher would otherwise try to
-# create three separate releases. --publish never keeps that out of the way;
-# the publish job below is the only place that talks to the Releases API.
+# create three separate releases. scripts/package-installer.mjs forces
+# --publish never; the publish job below is the only place that talks to the
+# Releases API. The same wrapper backs the local dist:* scripts.
+#
+# The official action majors below (checkout v6, setup-node v6,
+# upload-artifact v7, download-artifact v8) declare runs.using: node24, so
+# the runner no longer forces a Node 20 action onto Node 24 with a deprecation
+# annotation. node-version stays 22 (see the README), which is the LTS line
+# npm ci / electron-builder 25 / vite 5 are exercised on locally.
 #
 # This repo is public, so GitHub-hosted standard runners cost nothing and the
 # artifact storage is free too.
@@ -25,20 +32,23 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    outputs:
+      tag_commit: ${{ steps.tag.outputs.commit }}
+      tag_object: ${{ steps.tag.outputs.tag_object }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          # The version gate below inspects the tag object itself, not just the
-          # commit it points at. A depth-1 checkout can leave no local tag ref
-          # for `git cat-file -t`, which made a correctly annotated v0.1.112
+          # The tag gate inspects the tag object itself, not just the commit it
+          # points at. A depth-1 checkout can leave no local tag ref for
+          # `git cat-file -t`, which made a correctly annotated v0.1.112
           # fail the gate and skip the whole release (run 42789647855).
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci
@@ -49,57 +59,17 @@ jobs:
       - name: Check both TypeScript projects and the unit suite
         run: npm run typecheck && npm test
 
-      # A tag can name any version, so refuse to ship an installer whose
-      # version disagrees with either manifest. Also insist on an annotated
-      # tag: git cat-file -t returns "tag" for those and "commit" for a
-      # lightweight one. Build-only runs do not need a release version tag.
-      - name: Verify release tag matches the package version
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      # scripts/verify-release-tag.mjs: annotated tag + version text, numeric
+      # semver comparison against the online latest release (gh api with a
+      # read-only GITHUB_TOKEN on a public repo), and the tag -> commit
+      # binding exported to every package job. No new npm dependency.
+      - name: Bind the tag to its commit and verify the version advances
+        id: tag
+        if: github.event_name == 'push'
         shell: bash
-        run: |
-          node -e '
-          const fs = require("fs")
-          const { execFileSync } = require("child_process")
-          const tag = process.env.GITHUB_REF_NAME || ""
-          if (!tag) { console.error("GITHUB_REF_NAME is empty"); process.exit(1) }
-          // Ask for the tag object explicitly as well. Fetching tags in the
-          // checkout is the first line of defence; this makes the gate work
-          // even if a future checkout setting fetches only the commit again.
-          try {
-            execFileSync("git", ["fetch", "--force", "origin",
-              "refs/tags/" + tag + ":refs/tags/" + tag], { stdio: "pipe" })
-          } catch (e) {
-            console.log("tag fetch unavailable: " + e.message)
-          }
-          let type
-          try {
-            type = execFileSync("git", ["cat-file", "-t", tag], { encoding: "utf8" }).trim()
-          } catch (e) {
-            console.error("git cat-file -t " + tag + " failed: " + e.message)
-            try {
-              console.error("local tags:\n" + execFileSync("git", ["show-ref", "--tags"], { encoding: "utf8" }))
-            } catch (inner) {
-              console.error("no local tags: " + inner.message)
-            }
-            process.exit(1)
-          }
-          console.log("git cat-file -t " + tag + " -> " + type)
-          if (type !== "tag") {
-            console.error("expected an annotated tag, got " + type + " (a lightweight tag resolves to a commit)")
-            process.exit(1)
-          }
-          const version = tag.startsWith("v") ? tag.slice(1) : tag
-          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")).version
-          const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8")).version
-          console.log("tag version:       " + version)
-          console.log("package.json:      " + pkg)
-          console.log("package-lock.json: " + lock)
-          if (version !== pkg || version !== lock) {
-            console.error("version mismatch")
-            process.exit(1)
-          }
-          console.log("release tag OK")
-          '
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/verify-release-tag.mjs
 
   package:
     needs: gate
@@ -109,24 +79,23 @@ jobs:
         include:
           - platform: windows
             os: windows-latest
-            builder_flag: --win
             manifest: latest.yml
           - platform: macos
             os: macos-latest
-            builder_flag: --mac
             manifest: latest-mac.yml
           - platform: linux
             os: ubuntu-latest
-            builder_flag: --linux
             manifest: latest-linux.yml
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 20
+          ref: ${{ github.ref }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
           cache: npm
 
       - run: npm ci
@@ -137,6 +106,22 @@ jobs:
         if: matrix.platform == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libfuse2
 
+      # The gate recorded the annotated tag's commit. Assert every packaging
+      # checkout is that exact commit, so a tag that GitHub resolved to a
+      # different ref cannot quietly ship another version of the source.
+      - name: Assert the packaged checkout is the tag's commit
+        if: github.event_name == 'push' && needs.gate.outputs.tag_commit != ''
+        shell: bash
+        run: |
+          head=$(git rev-parse HEAD)
+          expected='${{ needs.gate.outputs.tag_commit }}'
+          echo "package checkout HEAD: $head"
+          echo "tag -> commit (gate):  $expected"
+          if [ "$head" != "$expected" ]; then
+            echo "refusing to package: checkout HEAD differs from the tag's commit"
+            exit 1
+          fi
+
       # Package these exact verified bytes, without rebuilding them afterward.
       - name: Build main, preload and renderer
         run: npm run build
@@ -146,53 +131,87 @@ jobs:
 
       # CSC_LINK is the Windows OV certificate on the Windows runner and the
       # Apple Developer ID certificate on the macOS one; never both, or the
-      # wrong signer is applied to the wrong platform. electron-builder skips
-      # signing silently when neither is present, so signcheck below is what
-      # actually tells us whether it happened. The APPLE_* values are for
-      # notarization once build.mac.notarize is enabled, see the README.
+      # wrong signer is applied to the wrong platform. The wrapper drops empty
+      # secrets (an empty CSC_LINK is read as a certificate path on macOS),
+      # scrubs GH_TOKEN, forces --publish never, and turns off notarization
+      # only when the APPLE_* credentials are absent (forks).
       - name: Package
         shell: bash
-        run: |
-          # An unset secret is still a defined environment variable with an
-          # empty value. On macOS electron-builder reads an empty CSC_LINK as
-          # a certificate path, resolves it to the checkout directory and
-          # fails with "not a file". Drop the empty ones so builder takes its
-          # documented "no certificate, skip signing" path on every runner.
-          for variable in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
-            if [ -z "${!variable}" ]; then unset "$variable"; fi
-          done
-          npx --no-install electron-builder ${{ matrix.builder_flag }} --x64 --publish never
+        run: node scripts/package-installer.mjs ${{ matrix.platform }}
         env:
           CSC_LINK: ${{ (matrix.platform == 'windows' && secrets.CSC_LINK) || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK) || '' }}
           CSC_KEY_PASSWORD: ${{ (matrix.platform == 'windows' && secrets.CSC_KEY_PASSWORD) || (matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD) || '' }}
           APPLE_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+          # A build without a certificate may skip signing. Set the repository
+          # variable RELEASE_SIGNING_REQUIRED=true to force a signature and
+          # fail loudly when the certificate or notarization secrets go away.
+          REQUIRE_SIGNATURE: ${{ ((matrix.platform == 'windows' || matrix.platform == 'macos') && (vars.RELEASE_SIGNING_REQUIRED == 'true' || (matrix.platform == 'windows' && secrets.CSC_LINK != '') || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK != ''))) && '1' || '0' }}
 
       - name: Exercise the packaged Windows reader offline
         if: matrix.platform == 'windows'
         shell: bash
         run: npm run demo -- --executable "dist/win-unpacked/Mendeley NG.exe" --out "$RUNNER_TEMP/mendeley-ng-acceptance"
 
+      # Packaged-app acceptance for the update schedule: the app writes a JSON
+      # result to --smoke-update-out and exits 0. No network, no real library.
+      - name: Exercise the packaged update schedule offline
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: node scripts/smoke-update-schedule.mjs windows
+
+      # macOS and Linux used to have no runtime acceptance at all. Run the
+      # same offline demo against their unpacked executable; Ubuntu runners
+      # have no display, so Xvfb supplies one there.
+      - name: Exercise the packaged reader offline (macOS / Linux)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          exe=$(node scripts/packaged-exe.mjs ${{ matrix.platform }})
+          if [ "${{ matrix.platform }}" = 'linux' ]; then
+            xvfb-run -a npm run demo -- --executable "$exe" --out "$RUNNER_TEMP/mendeley-ng-acceptance"
+          else
+            npm run demo -- --executable "$exe" --out "$RUNNER_TEMP/mendeley-ng-acceptance"
+          fi
+
       - name: Show what was built
         shell: bash
         run: ls -la dist/
 
       # A missing certificate must not break a fork's build, but a build that
-      # was handed one and still came out unsigned is a real failure. Linux
-      # has no OS-level signature to check, so its step only proves the
+      # was handed one and still came out unsigned (or without an RFC3161
+      # timestamp) is a real failure. EXPECT_SIGNING_SECRETS is opt-in via
+      # vars.RELEASE_SIGNING_REQUIRED and makes a deleted secret fail loudly
+      # instead of downgrading to a warning.
+      # Linux has no OS-level signature to check, so its step only proves the
       # AppImage exists.
       - name: Check the installer is signed
         shell: bash
         env:
-          REQUIRE_SIGNATURE: ${{ ((matrix.platform == 'windows' && secrets.CSC_LINK != '') || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK != '')) && '1' || '0' }}
+          REQUIRE_SIGNATURE: ${{ ((matrix.platform == 'windows' || matrix.platform == 'macos') && (vars.RELEASE_SIGNING_REQUIRED == 'true' || (matrix.platform == 'windows' && secrets.CSC_LINK != '') || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK != ''))) && '1' || '0' }}
+          EXPECT_SIGNING_SECRETS: ${{ vars.RELEASE_SIGNING_REQUIRED == 'true' && '1' || '0' }}
+          CSC_LINK: ${{ matrix.platform == 'windows' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.platform == 'windows' && secrets.CSC_KEY_PASSWORD || '' }}
+          MAC_CSC_LINK: ${{ matrix.platform == 'macos' && secrets.MAC_CSC_LINK || '' }}
+          MAC_CSC_KEY_PASSWORD: ${{ matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
         run: npm run signcheck
 
-      - name: Verify installer names, sizes and update hashes
+      - name: Verify installer names, sizes, update hashes and block maps
         run: node scripts/verify-update-manifest.mjs ${{ matrix.platform }}
 
+      # upload-artifact's if-no-files-found only asks whether ANY glob matched.
+      # Name every required file instead: manifest, installers and companion
+      # .blockmap (or the AppImage's embedded blockMapSize).
+      - name: Assert every artifact this platform must upload
+        shell: bash
+        run: node scripts/verify-release-assets.mjs ${{ matrix.platform }}
+
       - name: Upload this platform's installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Mendeley-NG-${{ matrix.platform }}
           if-no-files-found: error
@@ -217,12 +236,12 @@ jobs:
       # and its history. Without a checkout this job has no .git directory and
       # fails with "not a git repository" (run 47047846400). The artifacts go
       # into dist/, which is gitignored, so the checkout cannot shadow them.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Download all three platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: Mendeley-NG-*
           path: dist
@@ -234,7 +253,12 @@ jobs:
 
       # electron-updater picks the manifest by the platform it is running on:
       # a release missing any one of the three leaves that platform stuck at
-      # the version it was installed at. Refuse to publish a partial set.
+      # the version it was installed at. Block maps are part of the contract
+      # too; without them every differential update becomes a full download.
+      - name: Assert the full release asset set
+        shell: bash
+        run: node scripts/verify-release-assets.mjs all
+
       - name: Attach every installer and update manifest to the release
         shell: bash
         env:
@@ -246,6 +270,13 @@ jobs:
               exit 1
             fi
           done
+          version=$(node -p "require('./package.json').version")
+          mapfile -t blockmaps < <(find dist -maxdepth 1 -type f -name "Mendeley-NG-${version}-*.blockmap" -print | sort)
+          if [ "${#blockmaps[@]}" -ne 3 ]; then
+            echo "expected 3 companion .blockmap files for ${version}, found ${#blockmaps[@]}"
+            printf '%s\n' "${blockmaps[@]}"
+            exit 1
+          fi
           mapfile -t files < <(find dist -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.blockmap' -o -name 'latest*.yml' \) -print | sort)
           echo "${files[@]}"
           (cd dist && sha256sum -- Mendeley-NG-* latest*.yml > SHA256SUMS.txt)

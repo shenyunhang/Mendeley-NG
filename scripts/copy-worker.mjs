@@ -16,7 +16,17 @@ const src = path.join(
   'build',
   'pdf.worker.mjs'
 )
-const destDir = path.join(root, 'out', 'main')
+// electron-vite build --outDir <dir> and verify-build.mjs --outDir <dir>
+// take the same argument; the worker has to land beside that build's main
+// bundle, not always beside out/main.
+const argv = process.argv.slice(2)
+const outIndex = argv.indexOf('--outDir')
+if (outIndex >= 0 && !argv[outIndex + 1]) {
+  console.error('--outDir needs a path')
+  process.exit(1)
+}
+const outDir = outIndex >= 0 ? path.resolve(argv[outIndex + 1]) : path.join(root, 'out')
+const destDir = path.join(outDir, 'main')
 const dest = path.join(destDir, 'pdf.worker.mjs')
 
 if (!fs.existsSync(src)) {

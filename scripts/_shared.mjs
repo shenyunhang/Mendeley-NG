@@ -38,6 +38,31 @@ export const electronBin = () => {
   return override ? path.join(override, relative) : path.join(dir, 'dist', relative)
 }
 
+/** The unpacked executable electron-builder leaves in dist/ for each host.
+ *
+ *  productName is "Mendeley NG" and sanitize-filename keeps spaces, so the
+ *  three paths are dist/win-unpacked/Mendeley NG.exe,
+ *  dist/mac/Mendeley NG.app/Contents/MacOS/Mendeley NG and
+ *  dist/linux-unpacked/Mendeley NG. The installers (dmg, zip, AppImage, nsis)
+ *  are built from these directories; launching them is what proves the
+ *  packaged app, not the repository's out/, actually starts.
+ */
+export function packagedExecutable(platform) {
+  const product = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).build?.productName
+  if (!product) throw new Error('build.productName is missing from package.json')
+  const candidates = {
+    win32: path.join(root, 'dist', 'win-unpacked', product + '.exe'),
+    darwin: path.join(root, 'dist', 'mac', product + '.app', 'Contents', 'MacOS', product),
+    linux: path.join(root, 'dist', 'linux-unpacked', product)
+  }
+  const exe = candidates[platform]
+  if (!exe) throw new Error(`no packaged executable is defined for ${platform}`)
+  if (!fs.existsSync(exe)) {
+    throw new Error(`missing packaged executable ${exe}; run \`npm run dist:*\` first`)
+  }
+  return exe
+}
+
 /** A copy of the environment without the two variables that break Electron.
  *  The regular launcher adds any smoke-only overrides after this; the demo
  *  launcher builds a separate allowlisted environment for its isolated run. */

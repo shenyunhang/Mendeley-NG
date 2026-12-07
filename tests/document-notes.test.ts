@@ -105,4 +105,104 @@ describe('文献笔记的读取、失焦和切换', () => {
     expect(report.mock.calls).toEqual([['a', true]])
     expect(notes.savedNotes().a).toBe('二稿')
   })
+
+  it('旧写失败而新草稿已存在时报告失败并保留新草稿，重试写的是新草稿', async () => {
+    const old = deferred<{ ok: boolean }>()
+    const setNote = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue({ ok: true })
+    const report = vi.fn()
+    const notes = new DocumentNotes({ loadNotes: async () => ({ a: '旧' }), setNote }, report)
+    await notes.load()
+    notes.edit('a', '一稿')
+    const leaving = notes.save('a')
+    notes.edit('a', '二稿') // 正在编辑，还没排队新的写入
+    old.reject(Error('写入失败'))
+    await leaving
+    expect(report).toHaveBeenCalledWith('a', false)
+    expect(notes.failed('a')).toBe(true)
+    expect(notes.text('a')).toBe('二稿')
+    expect(notes.savedNotes().a).toBe('旧')
+    await notes.save('a') // 错误横幅旁的重试按钮
+    expect(notes.failed('a')).toBe(false)
+    expect(notes.savedNotes().a).toBe('二稿')
+    expect(setNote.mock.calls).toEqual([['a', '一稿'], ['a', '二稿']])
+    expect(report.mock.calls).toEqual([['a', false], ['a', true]])
+  })
+})
+
+describe('外部写入后的显式失效', () => {
+  it('ready 后外部换新笔记，reload 只换已落盘快照，不覆盖正在编辑的草稿', async () => {
+    let disk: Record<string, string> = { a: '甲的旧笔记', b: '乙的旧笔记' }
+    const setNote = vi.fn().mockResolvedValue({ ok: true })
+    const notes = new DocumentNotes({ loadNotes: async () => disk, setNote }, vi.fn())
+    await notes.load()
+    expect(notes.text('b')).toBe('乙的旧笔记')
+    notes.edit('a', '正在编辑')
+    disk = { a: '外部写入', b: '乙的新笔记', c: '新增' }
+    // load() 本身仍然是一次性初始化
+    await notes.load()
+    expect(notes.savedNotes().b).toBe('乙的旧笔记')
+    await notes.reload()
+    expect(notes.status).toBe('ready')
+    expect(notes.savedNotes()).toEqual(disk)
+    expect(notes.text('a')).toBe('正在编辑')
+    expect(notes.text('b')).toBe('乙的新笔记')
+    expect(notes.text('c')).toBe('新增')
+    await notes.save('a')
+    expect(setNote).toHaveBeenCalledWith('a', '正在编辑')
+    expect(notes.savedNotes()).toEqual({ ...disk, a: '正在编辑' })
+  })
+
+  it('reload 不动失败草稿，也不干扰正在进行的写入', async () => {
+    let disk: Record<string, string> = { a: '旧' }
+    const write = deferred<{ ok: boolean }>()
+    const setNote = vi.fn().mockReturnValueOnce(write.promise).mockResolvedValue({ ok: true })
+    const report = vi.fn()
+    const notes = new DocumentNotes({ loadNotes: async () => disk, setNote }, report)
+    await notes.load()
+    notes.edit('a', '一稿')
+    const pending = notes.save('a')
+    disk = { a: '外部写入', b: '另一篇' }
+    await notes.reload()
+    expect(notes.savedNotes()).toEqual(disk)
+    write.resolve({ ok: true })
+    await pending
+    // 成功回执以新快照为基准合并，另一篇的外部笔记不丢
+    expect(notes.savedNotes()).toEqual({ a: '一稿', b: '另一篇' })
+    expect(report.mock.calls).toEqual([['a', true]])
+
+    notes.edit('c', '失败的草稿')
+    const fail = deferred<{ ok: boolean }>()
+    setNote.mockReturnValueOnce(fail.promise)
+    const retryable = notes.save('c')
+    disk = { a: '一稿', b: '另一篇', c: '外部写入' }
+    await notes.reload()
+    fail.reject(Error('写入失败'))
+    await retryable
+    expect(notes.failed('c')).toBe(true)
+    expect(notes.text('c')).toBe('失败的草稿')
+    expect(notes.savedNotes()).toEqual(disk)
+  })
+
+  it('reload 读失败进入 error 且保留草稿与旧快照，恢复后可重试', async () => {
+    let disk: Record<string, string> = { a: '旧' }
+    const loadNotes = vi.fn(async () => {
+      if (disk.a === '坏') throw Error('无法读取')
+      return disk
+    })
+    const notes = new DocumentNotes({ loadNotes, setNote: async () => ({ ok: true }) }, vi.fn())
+    await notes.load()
+    notes.edit('a', '草稿')
+    disk = { a: '坏' }
+    await expect(notes.reload()).rejects.toThrow('无法读取')
+    expect(notes.status).toBe('error')
+    expect(notes.text('a')).toBe('草稿')
+    expect(notes.savedNotes()).toEqual({ a: '旧' })
+    disk = { a: '新' }
+    await notes.reload()
+    expect(notes.status).toBe('ready')
+    expect(notes.text('a')).toBe('草稿')
+    expect(notes.text('b')).toBe('')
+    expect(notes.savedNotes()).toEqual({ a: '新' })
+    expect(loadNotes).toHaveBeenCalledTimes(3)
+  })
 })

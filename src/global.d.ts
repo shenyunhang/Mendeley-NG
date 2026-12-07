@@ -146,6 +146,7 @@ export interface Api {
   }>
   downloadUpdate: () => Promise<{ ok?: boolean; noUpdate?: boolean; error?: string }>
   installUpdate: () => Promise<{ ok: boolean }>
+  deferUpdate: () => Promise<{ ok: boolean }>
   onUpdateState: (cb: (s: UpdateState) => void) => () => void
   pdfUrl: (absPath: string) => string
   openExternal: (url: string) => Promise<{ ok: boolean; error?: string }>

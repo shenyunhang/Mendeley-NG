@@ -79,7 +79,14 @@ export function registerMarksIpc() {
       out.skipped.push('client: ' + String(e))
       return out
     }
-    const docIds = [...new Set(loadAnnotations().map((a) => a.docId))]
+    let docIds: string[]
+    try {
+      docIds = [...new Set(loadAnnotations().map((a) => a.docId))]
+    } catch (e) {
+      // 标注表读不动时连有哪些文献都无法确定：安静跳过，绝不写回。
+      out.skipped.push('annotations: ' + String(e))
+      return out
+    }
     out.docs = docIds.length
     for (const docId of docIds) {
       try {
@@ -142,7 +149,10 @@ export function registerMarksIpc() {
 
 export function registerLocalMarksIpc() {
   ipcMain.handle('annotations:load', () => loadAnnotations())
+  // 整表覆盖。store 的写守卫在文件已存在但读不动时抛错，这里不吞掉它：
+  // IPC 会以失败拒绝，渲染进程才会看到错误而不是一次 `{ok: true}`。
   ipcMain.handle('annotations:save', (_e, list: Annotation[]) => {
+    if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
     saveAnnotations(list)
     return { ok: true }
   })

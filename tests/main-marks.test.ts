@@ -28,6 +28,9 @@ const stub = vi.hoisted(() => {
     created: Record<string, unknown>[]
     failDocs: Set<string>
     clientFail: string | null
+    annotationsReadError: string | null
+    annotationsWriteError: string | null
+    readingReadError: string | null
   } = {
     annotations: [],
     reading: {},
@@ -38,7 +41,10 @@ const stub = vi.hoisted(() => {
     hashByDoc: new Map(),
     created: [],
     failDocs: new Set(),
-    clientFail: null
+    clientFail: null,
+    annotationsReadError: null,
+    annotationsWriteError: null,
+    readingReadError: null
   }
   const client = {
     listAnnotations: async (docId: string) => {
@@ -72,13 +78,20 @@ vi.mock('../electron/main/library', () => ({
 }))
 
 vi.mock('../electron/main/store', () => ({
-  loadAnnotations: () => stub.state.annotations.map((a) => ({ ...a })),
+  loadAnnotations: () => {
+    if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
+    return stub.state.annotations.map((a) => ({ ...a }))
+  },
   saveAnnotations: (list: Annotation[]) => {
+    if (stub.state.annotationsWriteError) throw new Error(stub.state.annotationsWriteError)
     // the real store rewrites the file; a fresh read must see exactly this
     stub.state.annotations = list.map((a) => ({ ...a }))
     stub.state.savedAnnotations.push(list)
   },
-  loadReading: () => ({ ...stub.state.reading }),
+  loadReading: () => {
+    if (stub.state.readingReadError) throw new Error(stub.state.readingReadError)
+    return { ...stub.state.reading }
+  },
   saveReading: (r: Record<string, number>) => {
     stub.state.reading = { ...r }
     stub.state.savedReading.push({ ...r })
@@ -134,6 +147,9 @@ beforeEach(() => {
   stub.state.created = []
   stub.state.failDocs = new Set()
   stub.state.clientFail = null
+  stub.state.annotationsReadError = null
+  stub.state.annotationsWriteError = null
+  stub.state.readingReadError = null
 })
 
 describe('the harness', () => {
@@ -245,6 +261,45 @@ it('笔记 IPC 只传一篇文献，不再接受整表覆盖', async () => {
   await invoke('notes:set', 'paper-a', '甲')
   await invoke('notes:set', 'paper-b', '乙')
   expect(await invoke('notes:load')).toEqual({ 'paper-a': '甲', 'paper-b': '乙' })
+})
+
+describe('损坏文件的写回路径', () => {
+  it('annotations:save 写失败时以失败拒绝，不返回静默的 {ok:true}', async () => {
+    stub.state.annotations = [ann({ id: 'L1' })]
+    stub.state.annotationsWriteError = 'annotations.json 格式不正确'
+    await expect(invoke('annotations:save', [])).rejects.toThrow('annotations.json 格式不正确')
+    expect(stub.state.annotations.map((a) => a.id)).toEqual(['L1'])
+  })
+
+  it('annotations:save 拒绝整表以外的输入', async () => {
+    await expect(invoke('annotations:save', null)).rejects.toThrow()
+    expect(stub.state.savedAnnotations).toEqual([])
+  })
+
+  it('标注表读不动时读取失败、启动同步安静跳过且不写回', async () => {
+    stub.state.annotationsReadError = 'annotations.json 格式不正确'
+    await expect(invoke('annotations:load')).rejects.toThrow('annotations.json 格式不正确')
+    const r = (await invoke('annotations:syncAtStart')) as {
+      docs: number
+      pulled: number
+      pushed: number
+      skipped: string[]
+    }
+    expect(r.docs).toBe(0)
+    expect(r.pulled).toBe(0)
+    expect(r.pushed).toBe(0)
+    expect(r.skipped).toHaveLength(1)
+    expect(r.skipped[0]).toContain('annotations.json 格式不正确')
+    expect(stub.state.savedAnnotations).toEqual([])
+  })
+
+  it('reading:set 读不动时拒绝写入，原阅读位置不变', async () => {
+    stub.state.reading = { d1: 12 }
+    stub.state.readingReadError = 'reading.json 格式不正确'
+    await expect(invoke('reading:set', 'd2', 3)).rejects.toThrow('reading.json 格式不正确')
+    expect(stub.state.savedReading).toEqual([])
+    expect(stub.state.reading).toEqual({ d1: 12 })
+  })
 })
 
 describe('reading position', () => {

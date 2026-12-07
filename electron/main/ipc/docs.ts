@@ -6,7 +6,7 @@ import { lookup, resolveIdentifier } from '../lookup'
 import { attachPdfs, parseName } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
-import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, saveLibrary } from '../store'
+import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, readLibraryForUpdate, saveLibrary } from '../store'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
@@ -48,7 +48,35 @@ export function registerDocsIpc() {
 
   ipcMain.handle('trash:restore', async (_e, id: string) => {
     const c = ensureClient()
-    return c.restoreDocument(id)
+    const restored = await c.restoreDocument(id)
+    // The cloud answer alone leaves the disk behind. A restore that only
+    // changes React state makes the next incremental pull disagree with the
+    // screen: the main process treats library.json as the truth, so the row
+    // the renderer still holds is mistaken for a local addition while the
+    // disk keeps saying it was never put back.
+    // readLibraryForUpdate is the read-only snapshot (never edited in place),
+    // and saveLibrary keeps its syncedAt: a restore is a local edit, not a
+    // completed pull, so the incremental watermark must not move.
+    const prev = readLibraryForUpdate()
+    const docs = prev?.docs ?? []
+    const i = docs.findIndex((d) => d.id === id)
+    let doc = i >= 0 ? { ...docs[i], ...restored } : { ...restored }
+    // Trashing never removes the local PDF, but a bare cloud record has no
+    // localPdf. Match it by title the same way the bin list does, so the
+    // restored paper opens offline on the first click again.
+    if (!doc.localPdf) {
+      const pdfDir = loadConfig().pdfDir
+      if (pdfDir) {
+        const row = { ...doc }
+        attachPdfs([row], pdfDir)
+        doc = row
+      }
+    }
+    saveLibrary(
+      i >= 0 ? docs.map((d, n) => (n === i ? doc : d)) : [...docs, doc],
+      prev?.folders ?? []
+    )
+    return doc
   })
 
   ipcMain.handle('trash:purge', async (_e, id: string) => {

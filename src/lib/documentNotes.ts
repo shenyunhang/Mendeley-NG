@@ -27,8 +27,7 @@ export class DocumentNotes {
     this.listeners.forEach((listener) => listener())
   }
 
-  async load() {
-    if (this.status === 'loading' || this.status === 'ready') return
+  private async fetchSaved() {
     this.status = 'loading'
     this.notify()
     try {
@@ -40,6 +39,22 @@ export class DocumentNotes {
     } finally {
       this.notify()
     }
+  }
+
+  /** 一次性初始化：ready 之后不再重读磁盘。 */
+  async load() {
+    if (this.status === 'loading' || this.status === 'ready') return
+    await this.fetchSaved()
+  }
+
+  /**
+   * 外部写入磁盘后显式失效：只替换已落盘快照，drafts 一律不动。
+   * 因此正在编辑、待写或上一次写失败的草稿都不被覆盖；没有草稿的
+   * 文献通过 text() 自然读到新快照。失败则 status 变 error 并抛出。
+   */
+  async reload() {
+    if (this.status === 'loading') return
+    await this.fetchSaved()
   }
 
   text(id: string) { return this.drafts.get(id)?.text ?? this.saved[id] ?? '' }
@@ -69,8 +84,19 @@ export class DocumentNotes {
           this.onSaveResult(id, true)
         }
       } catch {
-        if (this.drafts.get(id) === draft) {
+        const current = this.drafts.get(id)
+        if (current === draft) {
           draft.failed = true
+          this.onSaveResult(id, false)
+        } else if (current) {
+          // 旧写失败时新草稿已替换：不能删掉或标错它，但错误必须报告，
+          // 否则错误横幅和重试按钮都不出现。新草稿已有自己的写在排队时
+          // 由那个写带来回执；否则由新草稿承接 failed 并报告这次失败。
+          if (!current.pending) {
+            current.failed = true
+            this.onSaveResult(id, false)
+          }
+        } else {
           this.onSaveResult(id, false)
         }
       } finally {

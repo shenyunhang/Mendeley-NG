@@ -45,6 +45,51 @@ it('跨多日休眠只查恢复当天，重复 resume 不影响下次零点检�
   expect(check).toHaveBeenCalledTimes(3)
 })
 
+it('启动延时是相对计时：前两秒的时钟跳变不改变第 4 秒的检查', () => {
+  const check = vi.fn()
+  const schedule = startUpdateSchedule(check)
+  vi.advanceTimersByTime(2000)
+  vi.setSystemTime(new Date(2024, 0, 3, 12))
+  vi.advanceTimersByTime(1999)
+  expect(check).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(check).toHaveBeenCalledTimes(1)
+  schedule.stop()
+})
+
+it('时钟被向前校正两天后，最多一小时内重新计算本地日', () => {
+  const checks: Date[] = []
+  const schedule = startUpdateSchedule(() => checks.push(new Date()))
+  vi.advanceTimersByTime(4000)
+  expect(checks).toHaveLength(1)
+  vi.setSystemTime(new Date(2024, 0, 3, 12))
+  vi.advanceTimersByTime(60 * 60 * 1000)
+  expect(checks).toHaveLength(2)
+  schedule.stop()
+})
+
+it('时钟被向回校正后不会按旧时钟睡上几天', () => {
+  const checks: Date[] = []
+  const schedule = startUpdateSchedule(() => checks.push(new Date()))
+  vi.advanceTimersByTime(4000)
+  vi.setSystemTime(new Date(2023, 11, 20, 12))
+  vi.advanceTimersByTime(60 * 60 * 1000)
+  expect(checks).toHaveLength(2)
+  schedule.stop()
+})
+
+it('注入的时钟决定本地日，定时器本身仍是相对延时', () => {
+  let current = new Date(2024, 0, 1, 12)
+  const check = vi.fn()
+  const schedule = startUpdateSchedule(check, () => current)
+  vi.advanceTimersByTime(4000)
+  expect(check).toHaveBeenCalledTimes(1)
+  current = new Date(2024, 0, 2, 1)
+  schedule.resume()
+  expect(check).toHaveBeenCalledTimes(2)
+  schedule.stop()
+})
+
 it.each([0, 1])('已检查 %i 次时退出会清理定时器，之后 resume 无效', count => {
   const check = vi.fn()
   const schedule = startUpdateSchedule(check)

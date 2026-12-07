@@ -63,16 +63,18 @@ describe('mergeChangedIntoCache', () => {
 })
 
 describe('keepKnownFolderMemberships', () => {
-  it('an empty or missing folder list takes the known value', () => {
+  it('a missing field takes the known value, an explicit empty list does not', () => {
     // Annotate both sides: inference from the first array would make
     // folder_uuids required, which a changed row legitimately may omit.
+    // An explicit [] is a real "moved out of the last folder" answer; only
+    // an omitted field is the API's occasional lapse.
     const previous: Row[] = [
       { id: 'a', folder_uuids: ['f1'] },
       { id: 'b', folder_uuids: ['f2'] }
     ]
     const changed: Row[] = [{ id: 'a', folder_uuids: [] }, { id: 'b' }]
     keepKnownFolderMemberships(previous, changed)
-    expect(changed[0]?.folder_uuids).toEqual(['f1'])
+    expect(changed[0]?.folder_uuids).toEqual([])
     expect(changed[1]?.folder_uuids).toEqual(['f2'])
   })
 
@@ -97,11 +99,43 @@ describe('keepKnownFolderMemberships', () => {
     ])
   })
 
-  it('changes the proposed objects in place, which the pull already holds', () => {
-    const previous = [{ id: 'a', folder_uuids: ['f1'] }]
-    const changed = [{ id: 'a', folder_uuids: [] }]
+  it('changes the proposed objects in place without sharing the cached array', () => {
+    const previous: Row[] = [{ id: 'a', folder_uuids: ['f1'] }]
+    const changed: Row[] = [{ id: 'a' }]
     keepKnownFolderMemberships(previous, changed)
     expect(changed[0]?.folder_uuids).toEqual(['f1'])
+    expect(changed[0]?.folder_uuids).not.toBe(previous[0]?.folder_uuids)
+  })
+
+  it('a real move out of the folder is not undone by later incremental omissions', () => {
+    // Three increments in a row: the first is the actual removal, the next
+    // two are other edits where the API omitted the field again. The final
+    // answer must still be "in no folder", and the watermark advancing in
+    // the pull must not be able to bring the old membership back.
+    let cache: Row[] = [{ id: 'a', folder_uuids: ['f1'] }]
+    const answers: Row[][] = [
+      [{ id: 'a', folder_uuids: [] }],
+      [{ id: 'a', title: 'renamed' }],
+      [{ id: 'a', title: 'renamed again' }]
+    ]
+    for (const changed of answers) {
+      keepKnownFolderMemberships(cache, changed)
+      cache = mergeChangedIntoCache(cache, changed, true)
+      expect(cache[0]?.folder_uuids).toEqual([])
+    }
+    expect(cache[0]).toEqual({ id: 'a', title: 'renamed again', folder_uuids: [] })
+  })
+
+  it('an omission after a move into another folder keeps that folder', () => {
+    let cache: Row[] = [{ id: 'a', folder_uuids: ['f1'] }]
+    for (const changed of [
+      [{ id: 'a', folder_uuids: ['f9'] }],
+      [{ id: 'a', title: 'edited' }]
+    ] as Row[][]) {
+      keepKnownFolderMemberships(cache, changed)
+      cache = mergeChangedIntoCache(cache, changed, true)
+    }
+    expect(cache[0]?.folder_uuids).toEqual(['f9'])
   })
 })
 

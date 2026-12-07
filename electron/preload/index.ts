@@ -201,6 +201,8 @@ const api: Api = {
       error?: string
     }>,
   installUpdate: () => ipcRenderer.invoke('updater:install') as Promise<{ ok: boolean }>,
+  /** 稍后：把答案交给主进程，新窗口回放已暂存的安装包时不会再问一次。 */
+  deferUpdate: () => ipcRenderer.invoke('updater:defer') as Promise<{ ok: boolean }>,
   onUpdateState: (cb: (s: UpdateState) => void) => {
     const h = (_e: unknown, s: UpdateState) => cb(s)
     ipcRenderer.on('updater:state', h)

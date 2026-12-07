@@ -41,7 +41,7 @@ describe('the details pane is not rebuilt by a search keystroke', () => {
     const app = read('src/App.tsx')
     for (const name of [
       'detailsSaved',
-      'loadNotes',
+      'reloadNotes',
       'detailsTrash',
       'detailsToggleFolder'
     ]) {
@@ -50,7 +50,7 @@ describe('the details pane is not rebuilt by a search keystroke', () => {
     }
     expect(app).toContain('onSaved={detailsSaved}')
     expect(app).toContain('onTrash={detailsTrash}')
-    expect(app).toContain('onLoadNotes={loadNotes}')
+    expect(app).toContain('onLoadNotes={reloadNotes}')
     expect(app).toContain('notes={notes}')
     expect(app).toContain('onToggleFolder={detailsToggleFolder}')
     expect(app).not.toContain('onSaved={(d) =>')

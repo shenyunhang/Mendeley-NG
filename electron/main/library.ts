@@ -42,6 +42,30 @@ const SYNC_OVERLAP_MS = 60_000
  */
 export const sync = createSyncQueue(pull)
 
+/**
+ * The watermark a completed pull may write.
+ *
+ * It stays at `pullStartedAt` on purpose: pages can take minutes, and a change
+ * to an already-read page must fall inside the next pull's window. But the
+ * machine clock is not trustworthy. A forward jump (or a jump followed by a
+ * correction while the pull was running) would otherwise stamp the cache with
+ * a time in the future, and `modified_since` would then filter out every real
+ * change until the clock caught up — an incremental sync that silently never
+ * sees anything again.
+ *
+ * So the stamp is clamped: never before the watermark already on disk, never
+ * after the time at the moment of writing, and otherwise the start of the
+ * pull. A watermark that somehow already sits in the future is brought back
+ * to now rather than kept: the upper bound is what restores the sync window.
+ */
+function syncWatermark(pullStartedAt: string, previous: string | undefined, now: number): string {
+  const started = Date.parse(pullStartedAt)
+  const prev = previous === undefined ? NaN : Date.parse(previous)
+  const floor = Number.isFinite(prev) ? Math.min(prev, now) : 0
+  const ms = Math.min(Math.max(Number.isFinite(started) ? started : now, floor), now)
+  return new Date(ms).toISOString()
+}
+
 async function pull(full: boolean) {
   // Pages can take minutes to arrive. A change to an already-read page must
   // fall inside the next pull's window, however long this pull takes.
@@ -126,7 +150,14 @@ async function pull(full: boolean) {
     current: current?.folders ?? null,
     trashedIds: new Set<string>()
   })
-  saveLibraryFromSync(finalDocs, finalFolders, pullStartedAt)
+  // `current` is the file about to be overwritten; its stamp is the one a
+  // "never go backwards" rule must protect (a local edit during the pull
+  // keeps the old stamp, but a queued pull may have advanced it).
+  saveLibraryFromSync(
+    finalDocs,
+    finalFolders,
+    syncWatermark(pullStartedAt, current?.syncedAt ?? prev?.syncedAt, Date.now())
+  )
   // Read again rather than carrying the `cfg` from the top of the function:
   // a sync runs for seconds, and everything the reader changed while it ran —
   // a column pressed, a pane dragged, a sort chosen — would be written back
@@ -141,7 +172,11 @@ async function pull(full: boolean) {
       ? `增量同步：改动 ${changed.length} 条，回收站对账 ${trashedIds.size} 条，共 ${finalDocs.length} 条文献`
       : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${trashedIds.size} 条`
   })
-  return { docs: finalDocs, folders: finalFolders }
+  // The renderer runs the same three-way rule over its in-memory copy, and
+  // used to have no deletion channel at all. Hand it the very set the main
+  // reconcile used, so a row the cloud trash removed cannot be appended
+  // again as a "local addition" on the other side of the IPC boundary.
+  return { docs: finalDocs, folders: finalFolders, trashedIds: [...trashedIds] }
 }
 
 /**

@@ -1,6 +1,6 @@
 {
   "name": "mendeley-ng",
-  "version": "0.1.135",
+  "version": "0.1.136",
   "description": "A high-DPI-native replacement for Mendeley Desktop 1.19.8",
   "main": "out/main/index.js",
   "author": "shenyunhang",
@@ -16,13 +16,16 @@
     "prebuild": "node scripts/copy-pdf-assets.mjs",
     "build": "electron-vite build && node scripts/copy-worker.mjs",
     "verify:build": "node scripts/verify-build.mjs",
+    "verify:release-tag": "node scripts/verify-release-tag.mjs",
+    "verify:release-assets": "node scripts/verify-release-assets.mjs",
+    "smoke:update-schedule": "node scripts/smoke-update-schedule.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dist": "npm run build && electron-builder",
-    "dist:windows": "npm run build && electron-builder --win --x64",
-    "dist:macos": "npm run build && electron-builder --mac --x64",
-    "dist:linux": "npm run build && electron-builder --linux --x64",
+    "dist": "npm run build && node scripts/package-installer.mjs",
+    "dist:windows": "npm run build && node scripts/package-installer.mjs windows",
+    "dist:macos": "npm run build && node scripts/package-installer.mjs macos",
+    "dist:linux": "npm run build && node scripts/package-installer.mjs linux",
     "signcheck": "node scripts/signcheck.mjs",
     "icon": "node scripts/make-icon.mjs",
     "starfield": "node scripts/make-starfield.mjs"
@@ -58,8 +61,8 @@
         "signingHashAlgorithms": [
           "sha256"
         ],
-        "rfc3161TimeStampServer": "http://timestamp.digicert.com",
-        "timeStampServer": "http://timestamp.digicert.com"
+        "rfc3161TimeStampServer": "https://timestamp.digicert.com",
+        "timeStampServer": "https://timestamp.digicert.com"
       }
     },
     "mac": {
@@ -70,7 +73,7 @@
       ],
       "artifactName": "Mendeley-NG-${version}-macOS.${ext}",
       "category": "public.app-category.productivity",
-      "notarize": false
+      "notarize": true
     },
     "linux": {
       "icon": "build/icons",
@@ -94,7 +97,9 @@
     "publish": {
       "provider": "github",
       "owner": "shenyunhang",
-      "repo": "Mendeley-NG"
+      "repo": "Mendeley-NG",
+      "releaseType": "release",
+      "vPrefixedTagName": true
     }
   }
 }

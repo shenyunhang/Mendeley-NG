@@ -24,7 +24,7 @@ import {
   isFullTextAllPages,
   restoredPageBudget
 } from '../shared/fullTextPages'
-import { mergeDocFields, reconcileSyncWrite } from '../shared/libraryReconcile'
+import { mergeDocFields, reconcileSyncWrite, reconcileTrashIds } from '../shared/libraryReconcile'
 import { collectPaged } from '../shared/paged'
 import { shortDate } from '../shared/shortDate'
 import { createSyncQueue } from '../shared/syncQueue'
@@ -624,11 +624,33 @@ describe('mergeDocFields', () => {
     expect(mergeDocFields(base, ours, theirs).localPdf).toBe('p.pdf')
   })
 
-  it('compares object fields structurally through JSON.stringify', () => {
+  it('compares object fields structurally', () => {
     const base: TestDoc = { id: '1', tags: ['a'] }
     const ours: TestDoc = { id: '1', tags: ['a', 'b'] }
     expect(mergeDocFields(base, ours, { id: '1', tags: ['a'] }).tags).toEqual(['a', 'b'])
     expect(mergeDocFields(base, ours, { id: '1', tags: ['a', 'c'] }).tags).toEqual(['a', 'c'])
+  })
+
+  it('does not let a different key order decide the three-way winner', () => {
+    type WithMeta = { id: string; meta?: { a: number; b: number } }
+    const base: WithMeta = { id: '1', meta: { a: 1, b: 2 } }
+    // The local side only re-serialised the same object with its keys in
+    // another order; the cloud side really changed `a`. With a key-order
+    // sensitive comparison the local row would be mistaken for an edit and
+    // would win, dropping the cloud answer.
+    const ours: WithMeta = { id: '1', meta: { b: 2, a: 1 } }
+    const theirs: WithMeta = { id: '1', meta: { a: 9, b: 2 } }
+    expect(mergeDocFields(base, ours, theirs).meta).toEqual({ a: 9, b: 2 })
+  })
+
+  it('treats nested objects with the same values but different key order as unchanged', () => {
+    type WithMeta = { id: string; star?: boolean; meta?: { doi: string; arxiv?: string } }
+    const base: WithMeta = { id: '1', meta: { doi: '10.1', arxiv: 'a' } }
+    const ours: WithMeta = { id: '1', star: true, meta: { doi: '10.1', arxiv: 'a' } }
+    const theirs: WithMeta = { id: '1', meta: { arxiv: 'a', doi: '10.1' } }
+    const out = mergeDocFields(base, ours, theirs)
+    expect(out.star).toBe(true)
+    expect(out.meta).toEqual({ arxiv: 'a', doi: '10.1' })
   })
 
   it('treats NaN as equal to itself via Object.is', () => {
@@ -645,6 +667,37 @@ describe('mergeDocFields', () => {
     const result = mergeDocFields(base, ours, theirs)
     expect(result).not.toBe(theirs)
     expect(theirs.star).toBe(false)
+  })
+})
+
+describe('reconcileTrashIds', () => {
+  it('joins the cloud trash with ids the pull dropped from the starting snapshot', () => {
+    const ids = reconcileTrashIds(
+      [{ id: 'kept' }, { id: 'fresh' }],
+      [{ id: 'kept' }, { id: 'gone' }, { id: 'local-deleted' }],
+      ['cloud-trash']
+    )
+    expect([...ids].sort()).toEqual(['cloud-trash', 'gone', 'local-deleted'])
+  })
+
+  it('does not mistake a row that was never in the snapshot for a deletion', () => {
+    expect([...reconcileTrashIds([{ id: 'kept' }], [], [])]).toEqual([])
+  })
+
+  it('keeps a real local addition while dropping the stale in-memory row', () => {
+    // The renderer's version of the main-process reconcile: a row only in
+    // React state must not be appended back as a "local addition", but a
+    // genuinely new local row must survive.
+    const started: TestDoc[] = [{ id: 'gone' }, { id: 'kept' }]
+    const proposed: TestDoc[] = [{ id: 'kept' }]
+    const current: TestDoc[] = [{ id: 'kept' }, { id: 'gone' }, { id: 'new' }]
+    const result = reconcileSyncWrite({
+      started,
+      proposed,
+      current,
+      trashedIds: reconcileTrashIds(proposed, started, ['gone'])
+    })
+    expect(result.map((d) => d.id)).toEqual(['kept', 'new'])
   })
 })
 

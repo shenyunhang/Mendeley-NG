@@ -356,15 +356,20 @@ shared/                    三端共享：类型、规则常量、原子写、�
   titleBarTheme.ts         标题条高度、两套主题色与 resolveTheme，与 CSS 变量逐值对齐
 tests/                     Vitest 单测：shared 规则 / 渲染层纯函数 / 安全边界 / 重构差分
 scripts/
-  _shared.mjs              脚本共用：仓库根、Electron 路径、环境清理、UA
+  _shared.mjs              脚本共用：仓库根、Electron 路径、打包版可执行文件路径、环境清理、UA
   verify-build.mjs         产物校验（ci.yml 与 release.yml 共用这一份）
+  package-installer.mjs    唯一打包入口，dist* 与 release.yml 共用，强制 --publish never
+  verify-release-tag.mjs / semver.mjs  gate：版本单调性与 tag→commit 绑定
+  release-assets.mjs / verify-release-assets.mjs     应上传文件清单 / 附件点名校验
+  verify-update-manifest.mjs          安装包 SHA-512 与伴随 .blockmap 字节校验
+  packaged-exe.mjs / smoke-update-schedule.mjs  打包版路径 / 更新调度离线验收
   make-icon.mjs            形状表生成 SVG / ICO / PNG；make-starfield.mjs 生成八份星图
   ...                      启动器、token、假库与截图、worker 与字体资源拷贝、签名自查、钩子
 docs/screenshots/           README 用的四张图，由 `npm run demo` 生成
 analysis/                  三份分析报告（架构实现 / 演化 / 第一性原理与巧思，各含 md + 自包含 html）
 .github/workflows/
   ci.yml                   每次 push / PR 在三个 runner 跑 typecheck + test + build + verify:build
-  release.yml              推 v* tag 时先验 typecheck + test，三个平台分别打包，产物合并挂到同一 Release
+  release.yml              gate（类型/单测/版本单调性/tag→commit）+ 三平台打包与离线验收，产物合并发布
 vitest.config.ts           单测只收 tests/**/*.test.ts，环境为 node
 electron.vite.config.ts    main / preload / renderer 三段构建配置
 ```
@@ -413,9 +418,18 @@ git tag -a vX.Y.Z -m "Release vX.Y.Z"   # 必须是 annotated tag
 git push origin vX.Y.Z
 ```
 
-**tag 必须是 annotated（`-a`）**：轻量 tag 不会触发 workflow，结果会是
-「Release commit 有了、Release 页面是空的」。`post-commit` 钩子会自动推 `main`，
-所以上面最后一句只需推 tag。
+**tag 必须是 annotated（`-a`）**：轻量 tag 同样会触发 workflow，只是会被
+`release.yml` 的 gate 拒绝（`git cat-file -t` 对轻量 tag 返回 `commit` 而不是
+`tag`），结果一样是「Release commit 有了、Release 页面是空的」。
+`scripts/verify-release-tag.mjs` 还要求 tag 版本数值上高于线上 latest release，
+所以不能拿同一个版本号打第二次 tag、指向另一份代码。`post-commit` 钩子会自动推
+`main`，所以上面最后一句只需推 tag。
+
+gate 会把附注 tag 对象的 sha、它指向的 commit sha、checkout 的 HEAD sha 和线上
+latest release 打进日志与 job summary，并把 commit sha 作为 `gate` 的 output 传给
+三个 `package` job，各自断言 `git rev-parse HEAD` 等于它；最后 `publish` 用
+`gh release create --verify-tag` 把 Release 绑到 tag。手动运行（`workflow_dispatch`）
+没有 tag，不做这一步绑定；tag 是谁打的、commit 是否经过评审仍不在门禁范围内。
 
 公开仓库的标准 runner 免费、不限分钟，产物存储也免费。
 
@@ -425,13 +439,29 @@ commit，最后再打 tag**，三者需一致——安装包文件名和三份�
 
 Release 附件必须同时包含**三份安装包和三份更新清单**：`electron-updater` 按运行平台
 分别读 `latest.yml` / `latest-mac.yml` / `latest-linux.yml`，少一份那个平台点了更新
-也找不到东西。每个平台上传前会逐一核对更新清单与安装包的版本、文件名、字节数和 SHA-512；发布时还会附上 `SHA256SUMS.txt`，便于核对下载文件。校验和不代替代码签名。
+也找不到东西。Windows 安装包与 macOS 的 `zip`/`dmg` 各有一份伴随的
+`.blockmap`，`electron-updater` 靠它做差量下载；缺了不会报错，只是每次更新都退化成
+整包下载。Linux AppImage 把块图内嵌在文件里，由 `latest-linux.yml` 的
+`blockMapSize` 证明。
+
+每个平台上传前会逐一核对更新清单与安装包的版本、文件名、字节数和 SHA-512，并解压
+伴随的 `.blockmap` 确认它的 `sizes` 之和恰好等于安装包大小（防止拿到旧构建的块图）；
+`node scripts/verify-release-assets.mjs <平台>` 再按名字点齐应上传的全部文件，因为
+`upload-artifact` 的 `if-no-files-found` 只判断「有没有任意 glob 命中」。
+`publish` 会再跑一次 `all` 模式并确认恰好 3 份伴随 `.blockmap`。发布时附上
+`SHA256SUMS.txt`，便于核对下载文件。校验和不代替代码签名。
 
 ### 手动
 
 不想配 CI 的话，在各自系统上分别跑 `npm run dist:windows` / `dist:macos` / `dist:linux`，
-然后到仓库页 Releases → Create a new release，把三份安装包与三份 `latest*.yml`
-一起拖进去发布。
+然后到仓库页 Releases → Create a new release，把三份安装包、三份 `latest*.yml` 与三份
+伴随 `.blockmap` 一起拖进去发布。
+
+四条 `dist*` 与 `release.yml` 的 Package 步骤都只调
+`node scripts/package-installer.mjs <平台>`：它统一加 `--publish never`、清除空的
+证书环境变量与 `GH_TOKEN`，并在没有 `APPLE_*` 凭证时替 fork 关掉公证。
+`release.yml` 已先跑 `npm run build` 与 `node scripts/verify-build.mjs`，不会在打包时
+重复构建、覆盖已校验的字节；本地 `dist*` 仍各自带一次 `npm run build`。
 
 ### 在 GitHub 上只编译，不发布
 
@@ -444,6 +474,32 @@ git push origin "refs/tags/$tag"
 ```
 
 打开本次运行的 **Artifacts**，按系统下载 `Mendeley-NG-windows`、`Mendeley-NG-macos` 或 `Mendeley-NG-linux`，解压后即是上表的安装包。产物保留 30 天。`build-*` 标签和手动运行均不创建 Release，也不向已安装的客户端推送更新。若同一提交已有构建标签，在原运行页面点 **Re-run all jobs**，无需覆盖标签。
+
+### 打包版更新验收入口
+
+`release.yml` 的 Windows `package` job 在 `npm run demo` 之外再跑一次
+`node scripts/smoke-update-schedule.mjs windows`：用 `dist/win-unpacked/Mendeley NG.exe`
+传 `--smoke-update-schedule --smoke-update-out <临时 JSON>`，并断言退出码 0 与结果文件。
+主进程侧负责在打包应用启动后创建隐藏窗口，验证 `startUpdateSchedule` 的 4 秒启动触发、
+`resume` 与 `will-quit` 清理，不访问网络、不碰真实库。约定结果 JSON：
+
+```json
+{ "ok": true, "startupDelayMs": 4000, "startupTriggered": true,
+  "resumeTriggered": true, "cleanupOnWillQuit": true }
+```
+
+本地复现（脚本会准备独占的 `--user-data-dir` 与 allowlist 环境，拒绝复用过期的
+结果文件）：
+
+```bash
+npm run dist:windows
+npm run smoke:update-schedule -- windows
+node scripts/smoke-update-schedule.mjs --executable "dist/win-unpacked/Mendeley NG.exe" --out /tmp/update-smoke.json
+```
+
+macOS / Linux 的打包版运行时验收走 `npm run demo -- --executable <路径> --out <目录>`，
+可执行文件路径由 `node scripts/packaged-exe.mjs <平台>` 给出；Ubuntu runner 无显示，
+用 `xvfb-run -a` 包一层。
 
 ### 代码签名与公证
 
@@ -470,15 +526,28 @@ macOS 用的是另一张证书（Apple Developer ID Application），另建五�
 `MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、
 `APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。前两个用于签名，后三个用于公证。
 
-`package.json` 的 `build.mac.notarize` 默认是 `false`：没有 Apple 开发者账号时打开公证
-会让 CI 在公证步骤直接失败。有账号后把它改成
-`"notarize": { "teamId": "<APPLE_TEAM_ID>" }`，上面三个 Apple secret 才会被用到。
+`package.json` 的 `build.mac.notarize` 是 `true`，上面三个 Apple secret 由 `release.yml`
+注入到 macOS job 后才会真正走公证；fork 没有这些凭证时，`scripts/package-installer.mjs`
+会临时传 `-c.mac.notarize=false`，构建照常成功。Windows 的
+`build.win.signtoolOptions.{rfc3161TimeStampServer,timeStampServer}` 用 HTTPS
+(`https://timestamp.digicert.com`)：没有 RFC3161 时间戳，证书一过期签名就失效。
 
 `electron-builder` 读到证书环境变量就会自动签名，读不到就**静默跳过**——
 安装包照样能编出来、照样能跑，看不出区别。所以每个打包 job 之后都跑
-`npm run signcheck`：Windows 问 `Get-AuthenticodeSignature`，macOS 问 `spctl` 的
-Gatekeeper 判定，Linux AppImage 没有系统级签名可查、只确认产物存在。没有证书时只警告，
-有证书却没签上则直接判失败。本地也能跑 `npm run signcheck` 自查。
+`npm run signcheck`：Windows 问 `Get-AuthenticodeSignature`（状态、签名者、时间戳
+都参与判定），macOS 问 `spctl` 的 Gatekeeper 判定，Linux AppImage 没有系统级签名可查、
+只确认产物存在。三种仓库情形分得很清楚：
+
+- **没有证书**：`REQUIRE_SIGNATURE=0`、`EXPECT_SIGNING_SECRETS=0`，未签名只警告；
+  打包脚本也不传 `-c.forceCodeSigning=true`。
+- **配了证书**：`REQUIRE_SIGNATURE=1`，未签名或缺时间戳直接判失败。
+- **设置仓库变量 `RELEASE_SIGNING_REQUIRED=true`**：不论 secret 在不在都强制签名，且
+  `EXPECT_SIGNING_SECRETS=1` 会先检查证书/公证 secret 是否齐备。证书过期或 secret
+  被删掉时明确报缺少哪些 secret，而不是静默降级成未签名的发布。该变量默认不设置，
+  需要签名保障的仓库要自己去 Settings → Secrets and variables → Actions 里打开。
+
+本地自查：`npm run signcheck`（缺证书时是警告），或显式
+`REQUIRE_SIGNATURE=1 EXPECT_SIGNING_SECRETS=1 CSC_LINK=… CSC_KEY_PASSWORD=… npm run signcheck`。
 
 新证书的声誉要下载量积累一段时间才会完全消失提示，这是 SmartScreen 的机制，不是配置问题。
 
@@ -498,10 +567,20 @@ cp scripts/hooks/post-commit .git/hooks/post-commit && chmod +x .git/hooks/post-
 npm run typecheck          # 双侧类型检查
 npm test                   # 纯 Node 单元测试：shared 规则、渲染层纯函数、安全边界
 npm run build              # 先构建：smoke 不替你构建，跑的是 out/ 里那一版
-npm run verify:build       # 校验 out/：chunk 可解析、worker 在、index.js 引用的 chunk 在
+npm run verify:build       # 校验 out/：主进程/preload/渲染层 chunk、worker、字体、打包接线
+node scripts/verify-build.mjs --outDir /path/to/out  # 验一份全新产物，不碰旧 out/
 npm run smoke              # 真实库 + 真实 PDF 的端到端自检
 npm run smoke -- --no-sync # 用本地缓存，跳过同步
 npm run perf               # 真实库上的按键、滚动与主进程 IPC 耗时，只测不判
+
+# 发布链新增的校验，均可本地复现
+GH_TOKEN=<只读 token> npm run verify:release-tag -- --tag v0.1.136
+node scripts/verify-update-manifest.mjs windows        # 安装包 SHA-512 与伴随 .blockmap
+node scripts/verify-update-manifest.mjs macos dist
+npm run verify:release-assets -- all                   # 发布前的完整附件清单
+PACKAGE_INSTALLER_DRY_RUN=1 node scripts/package-installer.mjs windows
+node scripts/packaged-exe.mjs windows                 # 打印 windows 未打包目录里的可执行文件
+npm run smoke:update-schedule -- windows              # 打包版更新调度离线验收
 ```
 
 `npm test` 跑的是 `tests/` 下的 Vitest 用例：不开窗口、不碰真实库、不需要 Electron，
@@ -510,12 +589,24 @@ npm run perf               # 真实库上的按键、滚动与主进程 IPC 耗�
 `references`，`npx tsc --noEmit` 等于跑空。`.github/workflows/ci.yml` 会在每次
 push / PR 于 Windows / macOS / Linux 三个 runner 各跑一遍 `typecheck`、`test`、
 `build` 和 `verify:build`；`release.yml` 的 `gate` job 在打包前自己再跑一遍
-`typecheck`、`test`，三个 `package` job 各自跑 `build` 与同一道产物校验，然后调
-`dist:windows` / `dist:macos` / `dist:linux`。
+`typecheck`、`test` 和 `scripts/verify-release-tag.mjs`（版本单调性 + tag→commit 绑定），
+三个 `package` job 各自跑 `build` 与同一道产物校验，然后调
+`node scripts/package-installer.mjs <平台>`（与本地 `dist:*` 同一个脚本，含
+`--publish never`），再用 `npm run demo` / `npm run smoke:update-schedule` 做打包版离线验收。
 tag 可以指向任意提交，不能假定它走过 CI。产物校验是
-`scripts/verify-build.mjs` 一份脚本，两个 workflow 都只调它；本地 `npm run verify:build`
-跑的是同一段逻辑。**冒烟仍不放进 CI**——它要开真实窗口读真实库和 PDF，还量按键那一帧
-的主线程耗时，托管 runner 给不出诚实的答案。
+`scripts/verify-build.mjs` 一份脚本，两个 workflow 都只调它；它除了 `node --check`
+主进程与 smoke chunk，还按 `index.html` 的引用校验渲染层 JS/CSS 存在且 ESM 语法可解析，
+并断言两个 workflow 与 `package.json` 的打包入口、`--publish never`、
+`build.publish.releaseType`、HTTPS 时间戳与 `mac.notarize` 没有漂移。本地
+`npm run verify:build` 跑的是同一段逻辑。**真实库冒烟仍不放进 CI**——它要开真实窗口读
+真实库和 PDF，还量按键那一帧的主线程耗时，托管 runner 给不出诚实的答案；打包版离线验收
+用的是合成 profile，不碰真实库也不联网。
+
+官方 action 已升到声明 `runs.using: node24` 的主版本（checkout v6、setup-node v6、
+upload-artifact v7、download-artifact v8），消除「Node.js 20 is deprecated … forced to
+run on Node.js 24」annotation；`node-version` 取 22 而不是 24，因为 22 是本地与 CI
+共同验证过的 LTS，`npm ci` / electron-builder 25 / vite 5 不动工具链，action 自身的
+runtime 与 `node-version` 是两回事。
 
 `npm run perf` 同时量两侧：渲染进程的 longtask 与帧间隔，以及主进程每个 IPC 通道
 在交回结果前占用事件循环的时间。全文检索是在主进程扫本地语料的，渲染进程的

@@ -114,3 +114,81 @@ describe('带 UTF-8 BOM 的其他本地存储', () => {
     expect(store.loadReading()).toEqual({ first: 4 })
   })
 })
+
+describe('损坏的本地表不能被写路径当成空值覆盖', () => {
+  const corruptedAnnotations = ['', '{', '{}', 'null', '"x"', '3']
+  const corruptedObjects = ['', '{', '[]', 'null', '"x"', '3']
+
+  it.each(corruptedAnnotations)('annotations.json 损坏后读与写都失败，原文件逐字节保留：%j', (raw) => {
+    const file = path.join(store.dataDir(), 'annotations.json')
+    fs.writeFileSync(file, raw)
+    expect(() => store.loadAnnotations()).toThrow()
+    // annotations:save 传的是整表；删除一条标注同样会走这里。
+    expect(() => store.saveAnnotations([])).toThrow()
+    expect(fs.readFileSync(file)).toEqual(Buffer.from(raw))
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it('annotations.json 含非法 UTF-8 时不写回替代字符', () => {
+    const file = path.join(store.dataDir(), 'annotations.json')
+    const bytes = Buffer.concat([Buffer.from('[{"text":"'), Buffer.from([0xff]), Buffer.from('"}]')])
+    fs.writeFileSync(file, bytes)
+    expect(() => store.saveAnnotations([])).toThrow()
+    expect(fs.readFileSync(file)).toEqual(bytes)
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it.each(corruptedObjects)('reading.json 损坏后读与写都失败，原文件逐字节保留：%j', (raw) => {
+    const file = path.join(store.dataDir(), 'reading.json')
+    fs.writeFileSync(file, raw)
+    expect(() => store.loadReading()).toThrow()
+    // reading:set 会先 loadReading() 再合并再整表写回。
+    expect(() => store.saveReading({ first: 3 })).toThrow()
+    expect(fs.readFileSync(file)).toEqual(Buffer.from(raw))
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it('reading.json 含非法 UTF-8 时不写回替代字符', () => {
+    const file = path.join(store.dataDir(), 'reading.json')
+    const bytes = Buffer.concat([Buffer.from('{"a":'), Buffer.from([0xff]), Buffer.from('}')])
+    fs.writeFileSync(file, bytes)
+    expect(() => store.saveReading({ a: 1 })).toThrow()
+    expect(fs.readFileSync(file)).toEqual(bytes)
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it.each(corruptedObjects)('config.json 损坏后 loadConfig 仍宽容，saveConfig 拒绝覆盖：%j', (raw) => {
+    const file = path.join(store.dataDir(), 'config.json')
+    fs.writeFileSync(file, raw)
+    expect(store.loadConfig()).toMatchObject({ pdfDir: store.DEFAULT_PDF_DIR, fontSize: 15 })
+    expect(() => store.saveConfig({ ...store.loadConfig(), fontSize: 18 })).toThrow()
+    expect(fs.readFileSync(file)).toEqual(Buffer.from(raw))
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it('config.json 含非法 UTF-8 时写回路径也拒绝', () => {
+    const file = path.join(store.dataDir(), 'config.json')
+    const bytes = Buffer.concat([Buffer.from('{"pdfDir":"'), Buffer.from([0xff]), Buffer.from('"}')])
+    fs.writeFileSync(file, bytes)
+    expect(() => store.saveConfig({ ...store.loadConfig(), fontSize: 18 })).toThrow()
+    expect(fs.readFileSync(file)).toEqual(bytes)
+  })
+
+  it('字段类型错误的合法 config 仍按宽容读取的语义写回', () => {
+    const file = seed('config.json', { pdfDir: 123, fontSize: 'big', theme: 'dark' })
+    store.saveConfig({ ...store.loadConfig(), fontSize: 18 })
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({
+      pdfDir: store.DEFAULT_PDF_DIR, fontSize: 18, theme: 'dark'
+    })
+  })
+
+  it('磁盘读取失败不能当作空表覆盖', () => {
+    const file = seed('annotations.json', [{ id: 'mark-1', docId: 'paper-1' }])
+    const original = fs.readFileSync(file)
+    vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('拒绝读取'), { code: 'EACCES' })
+    })
+    expect(() => store.saveAnnotations([])).toThrow('拒绝读取')
+    expect(fs.readFileSync(file)).toEqual(original)
+  })
+})

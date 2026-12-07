@@ -9,9 +9,13 @@
 // has no OS-level signature to check, so that step only proves the artifact
 // exists and passes.
 //
-// Set REQUIRE_SIGNATURE=1 to make an unsigned installer a failure. CI does
-// that only for a platform it was handed a certificate for, so a fork without
-// one still builds on every runner.
+// Set REQUIRE_SIGNATURE=1 to make an unsigned (or untimestamped) installer a
+// failure. CI does that whenever the platform was handed a certificate, or
+// when the repository variable RELEASE_SIGNING_REQUIRED=true opts in. A build
+// with no certificate still works on every runner.
+// EXPECT_SIGNING_SECRETS=1 comes from that same opt-in variable: an expired
+// or deleted certificate secret must then fail loudly instead of silently
+// degrading to an unsigned build.
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -23,6 +27,24 @@ import { root } from './_shared.mjs'
 // used to look in the wrong directory and report "no dist/ directory".
 const dist = path.join(root, 'dist')
 const required = process.env.REQUIRE_SIGNATURE === '1'
+const expectSecrets = process.env.EXPECT_SIGNING_SECRETS === '1'
+
+// A build with no certificate is expected to skip signing; one that opted in
+// is not. Check the configuration before looking at artifacts so the failure
+// says "secret is gone" rather than "installer is unsigned".
+const expectedSecrets = {
+  win32: ['CSC_LINK', 'CSC_KEY_PASSWORD'],
+  darwin: ['MAC_CSC_LINK', 'MAC_CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']
+}
+if (expectSecrets && expectedSecrets[process.platform]) {
+  const missing = expectedSecrets[process.platform].filter((name) => !process.env[name])
+  if (missing.length) {
+    console.error('required signing/notarization secrets are missing: ' + missing.join(', ') +
+      '. Restore them in Settings -> Secrets and variables -> Actions, or clear vars.RELEASE_SIGNING_REQUIRED.')
+    process.exit(1)
+  }
+  console.log('signing/notarization secrets present: ' + expectedSecrets[process.platform].join(', '))
+}
 
 const listDist = () => {
   try {
@@ -42,10 +64,9 @@ const needArtifacts = (names, ext, script) => {
   return found
 }
 
-const finish = (unsigned, total, hint) => {
-  if (!unsigned) return
-  const msg =
-    `${unsigned} of ${total} installer(s) are not signed. ${hint}`
+const finish = (bad, total, hint, label = 'are not signed') => {
+  if (!bad) return
+  const msg = `${bad} of ${total} installer(s) ${label}. ${hint}`
   if (required) {
     console.error('\n' + msg)
     process.exit(1)
@@ -96,8 +117,10 @@ function checkWindows(names) {
   }
 
   let unsigned = 0
+  let unstamped = 0
   for (const entry of report) {
     if (entry.status !== 'Valid') unsigned++
+    else if (!entry.stamp) unstamped++
     console.log(
       `${entry.name}\n  status    ${entry.status}\n  signer    ${entry.signer || '(none)'}` +
         `\n  timestamp ${entry.stamp || '(none)'}`
@@ -108,6 +131,16 @@ function checkWindows(names) {
     installers.length,
     'Windows will show a SmartScreen warning. Provide CSC_LINK and ' +
       'CSC_KEY_PASSWORD in the environment to sign; see the README.'
+  )
+  // Without an RFC3161 counter-signature the Authenticode signature stops
+  // being valid when the certificate expires. Printing it was never enough:
+  // a valid-but-untimestamped installer used to pass this gate.
+  finish(
+    unstamped,
+    installers.length,
+    'The signature will expire with the certificate. Set ' +
+      'build.win.signtoolOptions.rfc3161TimeStampServer / timeStampServer to an HTTPS RFC3161 server.',
+    'have no RFC3161 timestamp'
   )
 }
 

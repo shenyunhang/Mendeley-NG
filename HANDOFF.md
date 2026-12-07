@@ -111,6 +111,7 @@ DPI 靠 Chromium 按系统 scale factor 缩放 CSS 像素，不加任何 DPI 补
 npm install
 npm run build              # 产出 out/；不替 smoke 构建
 npm run verify:build       # 校验 out/ 产物；CI 与 release 共用这一份脚本
+node scripts/verify-build.mjs --outDir /path/to/out   # 校验另一份全新产物
 npm start                  # 启动，走 scripts/start.mjs
 npm run dev                # 热重载
 npm run typecheck          # main/preload 与 renderer 双侧检查
@@ -124,6 +125,13 @@ npm run smoke              # 真实库 + 真实 PDF 的端到端自检
 npm run smoke -- --no-sync # 用本地缓存，跳过同步
 npm run perf               # 真实库上的按键 / 滚动测量
 npm run demo               # 造虚构库，重生成 README 的四张截图
+npm run smoke:update-schedule -- windows   # 打包版更新调度离线验收
+
+# 发布链校验（均可本地复现）
+GH_TOKEN=<只读 token> npm run verify:release-tag -- --tag v0.1.136
+node scripts/verify-update-manifest.mjs windows dist
+npm run verify:release-assets -- all
+PACKAGE_INSTALLER_DRY_RUN=1 node scripts/package-installer.mjs windows
 ```
 
 **首次云端同步需要 token**，阅读已缓存的本地库不需要。项目没有内置 client credential，接入云端时每人都要注册自己的应用。
@@ -145,10 +153,15 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
    channel 回答什么（含失败形态），不是源码里有没有那一行。
 3. `npm run build` 产出 `out/`。`scripts/start.mjs` 只检查 `out/main/index.js` 在不在，
    然后直接起 Electron，所以忘了构建跑的是上一版，而且会**安静地全绿**。
-4. `npm run verify:build` 逐个 `node --check` 主进程与 smoke chunk、确认 worker 在且
-   大于 100 KB、确认 `out/renderer/` 下的 cMap 与标准字体资源齐全、确认 `index.js`
-   引用的 chunk 真实存在，并核对 `build` / `dist` / `prebuild` / `asarUnpack` 的接线。
-   同一份 `scripts/verify-build.mjs` 被 `ci.yml` 与 `release.yml` 调用，两处门禁不会漂移。
+4. `npm run verify:build` 逐个 `node --check` 主进程、preload 与 smoke chunk、确认 worker
+   在且大于 100 KB、确认 `out/renderer/` 下的 cMap 与标准字体资源齐全、确认 `index.js`
+   引用的 chunk 真实存在；渲染层还按 `index.html` 的 `src`/`href` 逐个确认
+   `assets/*.js|css` 存在、非空，JS 以 `--input-type=module --check` 解析；最后核对
+   `build` / `dist*` / `prebuild` / `asarUnpack`、单一打包入口（`--publish never`）、
+   `build.publish.releaseType`、HTTPS 时间戳与 `mac.notarize` 的接线。可用
+   `--outDir` 指向另一份全新产物。同一份 `scripts/verify-build.mjs` 被 `ci.yml` 与
+   `release.yml` 调用，两处门禁不会漂移。它查的是产物与源码串，**不启动 Electron、
+   不验签名、不查发布附件**，这些分别在下面的签名自查、更新清单校验和打包版验收里。
 5. `npm run smoke` 用真实库和真实 PDF，开隐藏窗口逐条断言，日志以
    `[smoke] PASS` / `[smoke] FAIL` 打点，最后出现 `all checks passed` 才算过。
    断言数会变；只数 `smoke.ts` 的 `expect(` 会漏掉 `smoke-*.ts` 里的 `ctx.expect(`，
@@ -156,25 +169,50 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
 
 ### CI 与发布门禁
 
-- **`actions/checkout` 在 release.yml 必须 `fetch-depth: 0` + `fetch-tags: true`**。
-  版本门禁用 `git cat-file -t <tag>` 判 annotated，而默认的浅检出可能只取到
+- **`actions/checkout` 在 release.yml 的 gate 必须 `fetch-depth: 0` + `fetch-tags: true`**。
+  tag 门禁用 `git cat-file -t <tag>` 判 annotated，而默认的浅检出可能只取到
   commit、本地根本没有 tag ref，于是正确的 annotated tag 也会被判失败、整个
   release 被 skip（`v0.1.112` 首次 run 42789647855 就是这样）。门禁里还显式
   `git fetch origin refs/tags/<tag>:refs/tags/<tag>` 作第二道保险，失败时打印
-  `show-ref --tags`，别让日志只剩一个 exit 1。
+  `show-ref --tags`，别让日志只剩一个 exit 1。三个 `package` job 用
+  `ref: ${{ github.ref }}` 显式检出同一个 ref。
+- **官方 action 全是 node24 主版本**：checkout v6、setup-node v6、upload-artifact v7、
+  download-artifact v8 的 `runs.using` 都是 `node24`，用来消掉 #140 的
+  「Node.js 20 is deprecated … forced to run on Node.js 24」annotation。
+  `node-version: 22` 是给 `run` 步骤用的 LTS，和 action 自身 runtime 无关；22 与本地
+  Node 22 / `npm ci` / electron-builder 25 / vite 5 的已验证组合一致，不额外跳到 24。
 - `.github/workflows/ci.yml` 在 Windows / macOS / Linux 三个 runner 上各跑一遍
-  `typecheck`、`npm test`、`build`，再调 `node scripts/verify-build.mjs` 验一遍 `out/`：
-  逐个 `node --check` 主进程与全部 smoke chunk、确认 `out/preload/index.js` 与
-  `out/renderer/index.html` 在、确认 `pdf.worker.mjs` 大于 100 KB、确认 `index.js`
-  里 require 的 chunk 文件真实存在、`out/renderer/cmaps/` 与 `standard_fonts/` 都齐，
+  `typecheck`、`npm test`、`build`，再调 `node scripts/verify-build.mjs` 验一遍 `out/`。
+  它逐个 `node --check` 主进程、preload 与全部 smoke chunk、按 `index.html` 引用校验
+  渲染层 `assets/*.js|css` 并以 ESM 解析 JS、确认 `pdf.worker.mjs` 大于 100 KB、
+  确认 `index.js` 里 require 的 chunk 真实存在、`cmaps/` 与 `standard_fonts/` 都齐，
   并核对 `build` 仍含 `copy-worker`、`prebuild` / `predev` 仍调 `copy-pdf-assets`、
-  四条 `dist*` 仍委托 `npm run build`、`asarUnpack` 仍覆盖两个资源目录，以及三个平台的
-  target、icon 与图标文件齐全。
-- `.github/workflows/release.yml` 可由 `build-*` 标签、手动运行或 `v*` 标签触发。三种入口均先跑
-  `npm run typecheck && npm test`。三个 `package` job 在各自 runner 上构建一次，直接打包已校验的产物；上传前逐一核对安装包的文件名、大小和更新清单中的 SHA-512。
-  `build-*` 与手动运行仅保留 30 天的 Actions 产物；只有推送 `v*` 才校验附注标签及版本是否与两个包清单一致，
-  并允许 `publish` job 在三份更新清单齐全时创建 Release。构建 job 本身只有仓库内容读取权限。
-  tag 可以指向任意提交，不能假定它走过 CI。
+  四条 `dist*` 仍委托 `npm run build` 且都走 `scripts/package-installer.mjs`、
+  `asarUnpack` 仍覆盖两个资源目录、三个平台的 target / icon / 图标文件齐全，以及
+  `--publish never`、`build.publish.releaseType`、HTTPS 时间戳、`mac.notarize` 未回退。
+  **它是产物与源码串守卫，不是运行时验收，也不验签名、公证、更新清单或发布附件。**
+- `.github/workflows/release.yml` 可由 `build-*` 标签、手动运行或 `v*` 标签触发，
+  三种入口均先跑 `npm run typecheck && npm test`；gate 的
+  `node scripts/verify-release-tag.mjs` 只在 tag push 时跑，判附注标签、
+  比对 `package.json` / `package-lock.json`、用 `gh api repos/<repo>/releases/latest`
+  做 semver 数值单调比较（公开仓库 + `contents: read` 的 `GITHUB_TOKEN` 即可，404 视为
+  首次发布），并把 tag 对象 sha、tag→commit sha、HEAD sha 与线上 latest 写进日志和
+  job summary，commit sha 作为 `gate` output 传给三个 `package` job 断言
+  `git rev-parse HEAD`。`publish` 再用 `--verify-tag` 把 Release 绑到 tag；手动运行没有
+  tag，这一层绑定不适用于它，也不能证明 tag 是谁打的或 commit 经过评审。
+- 三个 `package` job 在各自 runner 上构建一次、验一次产物，然后调
+  `node scripts/package-installer.mjs <平台>`（与本地 `dist:*` 同一脚本，统一
+  `--publish never`，不重复 `npm run build`）。打包版验收：Windows 跑 `npm run demo`
+  与 `npm run smoke:update-schedule -- windows`（后者依赖主进程的
+  `--smoke-update-schedule` / `--smoke-update-out`），macOS / Linux 用
+  `node scripts/packaged-exe.mjs <平台>` 解析可执行文件后跑同一份 `npm run demo`，
+  Ubuntu 用 `xvfb-run -a`。上传前 `node scripts/verify-update-manifest.mjs <平台>`
+  核对文件名、大小、SHA-512 与伴随 `.blockmap` 的 `sizes` 之和；
+  `node scripts/verify-release-assets.mjs <平台>` 按名字点齐全部应上传文件
+  （`if-no-files-found` 只判断任意 glob 命中，不够）。
+- `publish` job 先跑 `node scripts/verify-release-assets.mjs all` 并确认恰好 3 份伴随
+  `.blockmap` 才 `gh release create`；`build-*` 与手动运行仅保留 30 天 Actions 产物，
+  构建 job 本身只有仓库内容读取权限。tag 可以指向任意提交，不能假定它走过 CI。
 - Linux CI 还使用本机 Chrome 和合成 IPC 运行首次使用、重新授权、离线重读三条交互测试；本地用 `CHROMIUM_BIN` 指定 Chromium 可执行文件可复现。
 - **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个本地桌面会话，还要量按键那一帧
   的主线程耗时，托管 runner 给不出诚实的答案。
@@ -254,8 +292,14 @@ tests/                   Vitest 单测：shared / renderer-pure / security / ref
                          pure-modules（export / importText / updateText / doctypes 的纯 Node 用例）
                          refactor-2026-11-16（页数与归一化的逐值差分 + 源码串护栏）
 scripts/
-  _shared.mjs           脚本共用：仓库根、Electron 路径、环境清理、UA
+  _shared.mjs           脚本共用：仓库根、Electron 路径、打包版可执行文件路径、环境清理、UA
   verify-build.mjs      产物校验，ci.yml 与 release.yml 只调这一份
+  package-installer.mjs 唯一的打包入口，dist* 与 release.yml 共用，强制 --publish never
+  verify-release-tag.mjs gate：版本单调性 + tag→commit 绑定
+  semver.mjs            无依赖的数值 semver 比较
+  release-assets.mjs    每个平台应上传的文件清单（含伴随 .blockmap）
+  verify-release-assets.mjs / verify-update-manifest.mjs  发布附件清单 / 安装包与块图字节校验
+  packaged-exe.mjs / smoke-update-schedule.mjs  打包版可执行文件路径 / 更新调度离线验收
   copy-pdf-assets.mjs   prebuild / predev 填 Vite publicDir 的 cMap 与标准字体
   ...                   启动器、token、假库与截图、图标与星图、worker 拷贝、签名自查、钩子
 docs/screenshots/        README 的四张图，由 npm run demo 生成
@@ -346,9 +390,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   并 `chmod +x`；`.git/hooks` 不进版本库。临时不推用 `GIT_AUTO_PUSH=0 git commit`。
 - 安装包不进 git，走 GitHub Release 分发；版本 bump 单独一个 commit，
   `package.json` 与 `package-lock.json` 的 `version` 必须与 tag 一致。
-  tag 必须是 annotated（`-a`），轻量 tag 不会触发 release workflow。
+  tag 必须是 annotated（`-a`）：轻量 tag **会**触发 workflow，但会被 `release.yml` 的
+  gate 拒绝；gate 还要求版本号数值上高于线上 latest release。
 - `scripts/_shared.mjs` 是所有脚本的公共底座：仓库根（从 `import.meta.url` 算，不看 cwd）、
-  Electron 二进制、`cleanEnv()`（剔除 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS`）、`UA`。
+  Electron 二进制、打包版可执行文件路径、`cleanEnv()`（剔除
+  `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS`）、`UA`。
   新增脚本不要再抄这四样。`UA` 在 `shared/userAgent.ts` 里还有一份 TS 字面量（CJS 主进程
   不能直接 import `.mjs`），`tests/refactor-2026-11-16.test.ts` 逐字比对两份，改一边忘
   另一边会红。`scripts/verify-build.mjs` 是产物校验的唯一实现，两个 workflow 只调它。
@@ -529,20 +575,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `scripts/make-icon.mjs` 描述。
 - 打包 `files` 是 `out/**/*`、`package.json`、`assets/icon.png`；`build/` 是
   buildResources 目录，不会打进 app，窗口图标用 `assets/icon.png` 那份副本。
-- 四条 `dist*` 都委托给 `build`，不再抄一遍构建链：`build` 是
-  `electron-vite build && node scripts/copy-worker.mjs`，`dist` 是
-  `npm run build && electron-builder`，另有 `dist:windows` / `dist:macos` /
-  `dist:linux` 分别带 `--win --x64` / `--mac --x64` / `--linux --x64`。
+- 四条 `dist*` 都委托给 `build` 与 `scripts/package-installer.mjs`，不再抄一遍构建链：
+  `build` 是 `electron-vite build && node scripts/copy-worker.mjs`，四条命令都是
+  `npm run build && node scripts/package-installer.mjs [windows|macos|linux]`，
+  由后者统一加平台 flag、`--x64` 与 `--publish never`。`release.yml` 已经先跑
+  `build` + `verify:build`，只调后半段，不会重复构建覆盖已校验字节。
   从前两条命令各写一份 copy-worker，改一处忘另一处就会装出没有 worker 的包，
   每篇 PDF 都抛 `No "GlobalWorkerOptions.workerSrc" specified`。
   **往 `build` 里加东西时不必再问 `dist`，但要确认四条 `dist*` 仍然只走
-  `npm run build`。** `scripts/verify-build.mjs` 还会核对三个平台的 target、
-  icon 与图标文件，改打包配置时不要绕过它。
+  `npm run build`。** `scripts/verify-build.mjs` 会断言两处都引用同一个打包脚本且
+  脚本仍含 `--publish never`，并核对三个平台的 target、icon 与图标文件，
+  改打包配置时不要绕过它。
 - 主进程用 pdf.js 必须自带 worker。冒烟读 PDF 测不出打包缺件：要查
   `out/main/pdf.worker.mjs` 存在且大于 100 KB、`build` 脚本仍含
-  `copy-worker`、`dist` 脚本仍委托 `npm run build` 并调 electron-builder；
-  CI 与 release 另有一道产物门禁，逐个 `node --check` 主进程与 smoke chunk、
-  核对 `index.js` 里 require 的 chunk 文件真实存在。复现打包缺件去看装好的包
+  `copy-worker`、四条 `dist*` 仍委托 `npm run build` 与 `package-installer.mjs`；
+  CI 与 release 另有一道产物门禁，逐个 `node --check` 主进程、preload 与 smoke chunk，
+  按 `index.html` 引用校验渲染层 ESM 产物，核对 `index.js` 里 require 的 chunk
+  文件真实存在。复现打包缺件去看装好的包
   （`npx asar list …/resources/app.asar`），不是看源码目录。
 - pdf.js 的字体资源是运行时按 URL 拼文件名取的，不是 JS 模块，Vite 发现不了
   漏拷：`prebuild` / `predev` 调 `scripts/copy-pdf-assets.mjs` 把
@@ -561,14 +610,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   面板把 pdf.js 的原话原样显示。
 - `electron-builder` 没有证书时静默跳过签名，安装包照常能跑；`npm run signcheck`
   按平台问 OS 拿真实状态（Windows `Get-AuthenticodeSignature`、macOS `spctl`、
-  Linux 只验 AppImage 存在），别只看构建成功。`release.yml` 里「有证书却没签上」
-  判失败，「没有证书」只警告；Windows 与 macOS 的证书 secret 按平台隔离，不能共用。
+  Linux 只验 AppImage 存在），别只看构建成功。Windows 的状态、签名者与 RFC3161
+  时间戳都参与判定：有效签名但缺时间戳在要求签名时同样判失败（证书过期即失效），
+  时间戳服务器只走 HTTPS。三档口径：无证书 → `REQUIRE_SIGNATURE=0` 只警告；
+  配了证书、或设置仓库变量 `RELEASE_SIGNING_REQUIRED=true` → `REQUIRE_SIGNATURE=1`
+  且打包脚本传 `-c.forceCodeSigning=true`；该变量还带出
+  `EXPECT_SIGNING_SECRETS=1`，证书/公证 secret 缺失时明确报出缺哪些，不会静默降级。
+  变量默认不设置，官方仓库也不会因为硬编码仓库名被强制签名。
+  Windows 与 macOS 的证书 secret 按平台隔离，不能共用。
 - `build.mac.target` 必须含 `zip`：Squirrel.Mac 靠它写 `latest-mac.yml`，只打 dmg
-  不会报错但自动更新会静默失效。`mac.notarize` 默认 `false`，没有 Apple 账号时
-  打开会让 CI 在公证步骤失败。
-- Release 附件必须同时包含三份安装包和 `latest.yml` / `latest-mac.yml` /
-  `latest-linux.yml`：`electron-updater` 按运行平台挑清单，漏一份那个平台点了更新
-  也找不到东西。`publish` job 先校验三份齐全再发。
+  不会报错但自动更新会静默失效。`mac.notarize` 是 `true`，三个 `APPLE_*` secret
+  由 macOS job 注入后才会公证；fork 没凭证时 `package-installer.mjs` 临时传
+  `-c.mac.notarize=false`，构建不会因此变红。
+- Release 附件必须同时包含三份安装包、`latest.yml` / `latest-mac.yml` /
+  `latest-linux.yml`，以及 Windows 与两份 macOS 归档的伴随 `.blockmap`：
+  `electron-updater` 按运行平台挑清单，漏一份那个平台点了更新也找不到东西；缺块图
+  不报错，但差量更新退化成整包下载。Linux AppImage 把块图内嵌，由
+  `latest-linux.yml` 的 `blockMapSize` 证明。`verify-update-manifest.mjs` 解压块图并
+  比对 `sizes` 之和与安装包字节数，`verify-release-assets.mjs all` 按名字点齐全套，
+  `publish` 还确认恰好 3 份伴随块图。
 - 从 PDF 抽文本只能用 pdf.js；纯 zlib + 正则取 `Tj`/`TJ` 在真实论文上召回率近零
   （subset 字体存的是字形索引）。
 
@@ -1156,9 +1216,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - `store.ts` 里五个 JSON 没有 schema 版本与迁移：结构校验失败一律当成「无缓存」，
   随后一次写入会覆盖它。改动存储结构时要自己补迁移或损坏保留。
 - 三平台都打包，但 macOS 只有 x64（Apple Silicon 走 Rosetta 2），Linux 只有
-  AppImage；`mac.notarize` 默认关闭，需要 Apple 开发者账号才能闭环公证。
+  AppImage；`mac.notarize` 已打开，只有 Apple 开发者账号的三个 `APPLE_*` secret 齐备
+  才能闭环公证，fork 由打包脚本显式关掉它。
 - macOS / Linux 上 Mendeley Desktop 的默认 PDF 目录未在真实安装上核对：
   `store.ts` 的候选路径只在存在时采用，都找不到就退到自己的文档目录。
 - `net.fetch('file://')` 在 POSIX 路径、macOS 大小写不敏感文件系统与
-  `pathPolicy.fold` 的组合都尚未实测；三平台 CI 只覆盖纯 Node 的类型、单测、构建
-  与产物校验，不启动窗口，也不跑 smoke。
+  `pathPolicy.fold` 的组合都尚未实测；`ci.yml` 只覆盖纯 Node 的类型、单测、构建
+  与产物校验，不启动窗口，也不跑 smoke。`release.yml` 的三个 package job 会启动
+  打包版窗口做离线验收（Windows 另有更新调度验收），但都不碰真实库与网络；
+  真实库冒烟仍只在本地跑。

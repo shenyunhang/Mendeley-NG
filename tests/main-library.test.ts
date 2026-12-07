@@ -179,6 +179,13 @@ describe('full pull', () => {
     expect(r.docs.find((d) => d.id === 'd2')?.file_attached).toBe(true)
   })
 
+  it('answers with the same trash ids the renderer reconcile needs', async () => {
+    stub.state.changed = [{ id: 'd1' }]
+    stub.state.trash = [{ id: 'gone' }, { id: 'also-gone' }]
+    const r = await sync(true)
+    expect(r.trashedIds).toEqual(['gone', 'also-gone'])
+  })
+
   it('cross-checks the cloud trash on every pull, not only a full one', async () => {
     stub.state.library = {
       docs: [{ id: 'gone' }],
@@ -221,7 +228,20 @@ describe('incremental pull', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('keeps a folder membership the API answered blank', async () => {
+  it('keeps a folder membership the API omitted', async () => {
+    stub.state.library = {
+      docs: [{ id: 'd1', folder_uuids: ['f1'] }],
+      folders: [],
+      syncedAt: WATERMARK
+    }
+    // The field is missing entirely, not an explicit empty list: that is the
+    // occasional API lapse, so the known value is restored.
+    stub.state.changed = [{ id: 'd1', title: 'renamed' }]
+    const r = await sync(false)
+    expect(r.docs[0]?.folder_uuids).toEqual(['f1'])
+  })
+
+  it('lets an explicit empty folder list stand for a real move out', async () => {
     stub.state.library = {
       docs: [{ id: 'd1', folder_uuids: ['f1'] }],
       folders: [],
@@ -229,7 +249,31 @@ describe('incremental pull', () => {
     }
     stub.state.changed = [{ id: 'd1', folder_uuids: [] }]
     const r = await sync(false)
-    expect(r.docs[0]?.folder_uuids).toEqual(['f1'])
+    expect(r.docs[0]?.folder_uuids).toEqual([])
+    expect(stub.state.library?.docs[0]?.folder_uuids).toEqual([])
+  })
+
+  it('does not bring a removed membership back over several increments', async () => {
+    stub.state.library = {
+      docs: [{ id: 'd1', folder_uuids: ['f1'] }],
+      folders: [],
+      syncedAt: WATERMARK
+    }
+    const answers: Doc[][] = [
+      [{ id: 'd1', folder_uuids: [] }],
+      [{ id: 'd1', title: 'renamed' }],
+      [{ id: 'd1', title: 'renamed again' }]
+    ]
+    for (const changed of answers) {
+      stub.state.changed = changed
+      const r = await sync(false)
+      expect(r.docs[0]?.folder_uuids).toEqual([])
+      expect(stub.state.library?.docs[0]?.folder_uuids).toEqual([])
+    }
+    expect(stub.state.library?.docs[0]?.title).toBe('renamed again')
+    // The watermark advanced past every answer; the deletion intent still
+    // has to be the final state, not an artefact of the merge rule.
+    expect(Date.parse(stub.state.library?.syncedAt ?? '')).toBeGreaterThan(Date.parse(WATERMARK))
   })
 
   it('does not alter cached rows while reconciling new attachment flags', async () => {
@@ -290,6 +334,54 @@ describe('incremental pull', () => {
     }
     const r = await sync(false)
     expect(r.docs.map((d) => d.id)).toEqual(['d1'])
+  })
+})
+
+describe('the incremental watermark', () => {
+  it('keeps the start of a long pull without going backwards', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:05:00.000Z'))
+      stub.state.library = {
+        docs: [{ id: 'd1' }],
+        folders: [],
+        syncedAt: '2026-01-01T00:00:00.000Z'
+      }
+      stub.state.onPull = () => vi.setSystemTime(new Date('2026-01-01T00:10:00.000Z'))
+      await sync(false)
+      expect(stub.state.library?.syncedAt).toBe('2026-01-01T00:05:00.000Z')
+      expect(stub.state.config.lastSync).toBe('2026-01-01T00:10:00.000Z')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('does not write a future watermark when a forward clock jump is corrected', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // The clock had jumped a month ahead when the pull began.
+      vi.setSystemTime(new Date('2026-02-01T00:00:00.000Z'))
+      stub.state.onPull = () => vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+      await sync(true)
+      expect(stub.state.library?.syncedAt).toBe('2026-01-01T00:00:00.000Z')
+      // The next default incremental pull starts from a real window, not
+      // from a modified_since in the future that filters out every change.
+      await sync(false)
+      expect(stub.state.sinceCalls[1]).toBe('2025-12-31T23:59:00.000Z')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('pulls an already-future watermark back to the current time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+      stub.state.library = {
+        docs: [{ id: 'd1' }],
+        folders: [],
+        syncedAt: '2026-02-01T00:00:00.000Z'
+      }
+      await sync(false)
+      expect(stub.state.library?.syncedAt).toBe('2026-01-01T00:00:00.000Z')
+      expect(stub.state.sinceCalls[0]).toBe('2026-01-31T23:59:00.000Z')
+    } finally { vi.useRealTimers() }
   })
 })
 

@@ -1,7 +1,7 @@
 import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
-import { reconcileSyncWrite } from '../../../shared/libraryReconcile'
+import { reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
 
 /**
@@ -51,20 +51,28 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
   ))
 
   const applyPull = useCallback(
-    (r: { docs: Doc[]; folders: Folder[] }, started: Doc[]) => {
+    (r: { docs: Doc[]; folders: Folder[]; trashedIds?: string[] }, started: Doc[]) => {
       // The answer from a pull is the cloud's view of the disk. Anything the
       // reader did in this window while it ran — a star, a restored paper, a
       // downloaded PDF — is only in React state, so replacing the state with
       // r.docs threw it away. The same three-way rule the main process uses
-      // protects those local edits here too; it has no trash ids to check.
+      // protects those local edits here too.
+      //
+      // That rule needs the same deletion inputs, not an empty trash set: the
+      // main process answers with the GET /trash id set its own reconcile
+      // used, and an id that was in our starting snapshot but is absent from
+      // its answer was dropped there too (a deletion on either side). Without
+      // them reconcileSyncWrite appends the stale in-memory row as a "local
+      // addition" and the screen disagrees with library.json forever.
       // 同步结果优先，即使磁盘读取在同一次 React 提交之前才返回。
       localReader.cancel()
+      const trashedIds = reconcileTrashIds(r.docs, started, r.trashedIds)
       setLib((l) => ({
         docs: reconcileSyncWrite({
           started,
           proposed: r.docs,
           current: l?.docs ?? null,
-          trashedIds: new Set<string>()
+          trashedIds
         }),
         folders: r.folders,
         syncedAt: new Date().toISOString()

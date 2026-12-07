@@ -27,10 +27,15 @@ export function mergeChangedIntoCache<T extends Identified>(
 }
 
 /**
- * Mendeley occasionally answers an incremental change with an empty
- * folder_uuids. Losing a folder membership is far worse than redundantly
- * keeping one, so a known non-empty value wins over a blank fresh one. Only
- * ever called on an incremental pull: a full pull is authoritative.
+ * Mendeley occasionally omits `folder_uuids` from an incremental change.
+ * Losing a folder membership is far worse than redundantly keeping one, so a
+ * known value restores that **omitted** field.
+ *
+ * An explicit empty array means the opposite: the paper really was moved out
+ * of its last folder. Restoring it there used to make mergeDocFields see
+ * "the cloud did not change this field", and the pull advanced its watermark
+ * anyway — the deletion intent was lost for good. Only ever called on an
+ * incremental pull: a full pull is authoritative.
  *
  * The incoming rows are updated before the proposed working list is built;
  * any copies used for PDF matching must include these restored memberships.
@@ -40,8 +45,12 @@ export function keepKnownFolderMemberships<
 >(previous: T[], changed: T[]): void {
   const known = new Map(previous.map((d) => [d.id, d.folder_uuids]))
   for (const d of changed) {
-    if (!d.folder_uuids?.length && known.get(d.id)?.length) {
-      d.folder_uuids = known.get(d.id)
+    if (d.folder_uuids === undefined) {
+      const value = known.get(d.id)
+      // A known empty list is restored too: the whole point is that an
+      // omission says nothing, so the shape of the row must not change
+      // between increments. The explicit [] is left alone.
+      if (value !== undefined) d.folder_uuids = [...value]
     }
   }
 }

@@ -103,23 +103,45 @@ function install(): unknown {
   return stub.handlers.get('updater:install')!(null)
 }
 
+function defer(): unknown {
+  return stub.handlers.get('updater:defer')!(null)
+}
+
+function subscribe(): Record<string, unknown> | undefined {
+  const reply = vi.fn()
+  stub.listeners.get('updater:subscribed')!({ reply })
+  return reply.mock.calls[0]?.[1] as Record<string, unknown> | undefined
+}
+
 describe('updater:check in-flight ownership', () => {
-  it('starts only one check and attributes a quiet error to it', async () => {
+  it('starts only one check, and a manual press adopts it loudly', async () => {
     const a = check(true) // quiet start-up check, still in flight
     const b = check(false) // a manual check arrives while it is running
     expect(stub.state.checks).toBe(1)
+    // Adopting the promise must not mean adopting its silence: the reader
+    // pressed a button and has to see that something is happening.
+    expect(stub.state.states.at(-1)?.phase).toBe('checking')
 
-    // An error event belongs to the quiet check, so it must go to 'idle',
-    // never to the loud 'error' phase the reader would see on a button press.
+    // The same cycle now owns the outcome, so its error is reported.
     emitter().emit('error', new Error('offline'))
-    expect(stub.state.states.some((s) => s.phase === 'error')).toBe(false)
-    expect(stub.state.states.some((s) => s.phase === 'idle')).toBe(true)
+    expect(stub.state.states.some((s) => s.phase === 'error')).toBe(true)
+    expect(stub.state.states.some((s) => s.phase === 'idle')).toBe(false)
 
     stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
     const [ra, rb] = await Promise.all([a, b])
     expect(ra).toEqual({ version: '2.0.0', available: true })
     expect(rb).toEqual({ version: '2.0.0', available: true })
     expect(stub.state.checks).toBe(1)
+  })
+
+  it('a scheduled check that adopts a manual press does not make it quiet again', async () => {
+    const a = check(false)
+    const adopted = check(true)
+    emitter().emit('update-not-available')
+    expect(stub.state.states.at(-1)?.phase).toBe('not-available')
+    stub.state.resolveCheck!({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } })
+    await expect(adopted).resolves.toEqual({ version: '1.0.0', available: false })
+    await a
   })
 
   it('a not-available event from a quiet check stays quiet', async () => {
@@ -224,6 +246,31 @@ describe('the download nobody asked for', () => {
     // A press of the retry button owns the outcome: the next error is shown.
     emitter().emit('error', new Error('offline again'))
     expect(stub.state.states.some((s) => s.phase === 'error')).toBe(true)
+  })
+})
+
+describe('the answer to 稍后 survives a new window', () => {
+  it('replays the staged installer as deferred, then asks again for a newer one', () => {
+    expect(defer()).toEqual({ ok: false })
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    expect(subscribe()).toEqual({ phase: 'downloaded', version: '2.0.0', current: '1.0.0' })
+    expect(defer()).toEqual({ ok: true })
+    expect(subscribe()).toEqual({
+      phase: 'downloaded', version: '2.0.0', current: '1.0.0', deferred: true
+    })
+    emitter().emit('update-downloaded', { version: '2.1.0' })
+    expect(subscribe()).toEqual({ phase: 'downloaded', version: '2.1.0', current: '1.0.0' })
+  })
+
+  it('a manual check on a staged installer replays the deferral instead of re-asking', async () => {
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    expect(defer()).toEqual({ ok: true })
+    stub.state.states.length = 0
+    expect(await check(false)).toEqual({ available: true, version: '2.0.0' })
+    expect(stub.state.states).toEqual([
+      { phase: 'downloaded', version: '2.0.0', deferred: true, current: '1.0.0' }
+    ])
+    expect(stub.state.checks).toBe(0)
   })
 })
 

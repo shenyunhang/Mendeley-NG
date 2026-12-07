@@ -29,6 +29,25 @@ function readStoreJson(file: string): unknown {
 }
 
 /**
+ * 严格读取一份本地 JSON 表。文件不存在返回 undefined（JSON.parse 不会
+ * 产生这个值）；只要目录项存在，读失败、非法 UTF-8 或语法错误一律抛错，
+ * 调用方不能把它当成空表。fatal 解码避免把非法字节悄悄改写成替代字符；
+ * TextDecoder 默认剥离文件开头的 BOM，正文里的 U+FEFF 保留。
+ */
+function readTableJson(file: string): unknown {
+  let bytes: Buffer
+  try {
+    bytes = fs.readFileSync(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    // 悬空链接也是已有的目录项，不能把它当作首次运行时的空文件替换。
+    if (fs.lstatSync(file, { throwIfNoEntry: false })) throw error
+    return undefined
+  }
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+}
+
+/**
  * Mendeley Desktop's own download folder, derived rather than hard-coded so
  * the tree carries no machine-specific paths.
  *
@@ -104,8 +123,15 @@ export function loadConfig(): Config {
 
 /** Atomic, like every other write in this file: a process killed mid-write
  *  used to leave half a JSON behind and silently lose every setting.  Kept
- *  inline because the smoke run asserts this exact tmp-then-rename shape. */
+ *  inline because the smoke run asserts this exact tmp-then-rename shape.
+ *
+ *  loadConfig stays deliberately tolerant — it is called all over the main
+ *  process — so the write path is where a corrupt config is stopped. */
 export function saveConfig(c: Config) {
+  const raw = readTableJson(cfgFile())
+  if (raw !== undefined && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
+    throw new Error('config.json 格式不正确，原设置未被替换。')
+  }
   const tmp = cfgFile() + '.tmp'
   fs.writeFileSync(tmp, JSON.stringify(c, null, 2), 'utf-8')
   fs.renameSync(tmp, cfgFile())
@@ -268,30 +294,17 @@ export function saveLibraryFromSync(docs: Doc[], folders: Folder[], pullStartedA
 }
 
 export function loadAnnotations(): Annotation[] {
-  try {
-    const raw = readStoreJson(annFile())
-    if (!Array.isArray(raw)) return []
-    return raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
-  } catch {
-    return []
-  }
+  const raw = readTableJson(annFile())
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
+  return raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
 }
 
 /** Document-level notes.  Mendeley has no /notes endpoint — it answers 404
  *  "No service found" — so these can only ever live here, and the UI says so. */
 export function loadNotes(): Record<string, string> {
-  const file = notesFile()
-  let bytes: Buffer
-  try {
-    bytes = fs.readFileSync(file)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    // 悬空链接也是已有的目录项，不能把它当作首次运行时的空文件替换。
-    if (fs.lstatSync(file, { throwIfNoEntry: false })) throw error
-    return Object.create(null)
-  }
-  // 严格解码（兼容 BOM）：非法字节不能被悄悄改写为替代字符。
-  const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  const raw = readTableJson(notesFile())
+  if (raw === undefined) return Object.create(null)
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
       Object.values(raw).some((v) => typeof v !== 'string')) {
     throw new Error('notes.json 格式不正确，原笔记未被替换。')
@@ -321,23 +334,28 @@ export function setNote(docId: string, text: string) {
  * stale one would open a document on a page that does not exist.
  */
 export function loadReading(): Record<string, number> {
-  try {
-    const raw = readStoreJson(readFile()) as Record<string, unknown>
-    const out: Record<string, number> = {}
-    for (const [k, v] of Object.entries(raw)) {
-      const n = Number(v)
-      if (Number.isFinite(n) && n >= 1) out[k] = Math.floor(n)
-    }
-    return out
-  } catch {
-    return {}
+  const raw = readTableJson(readFile())
+  if (raw === undefined) return {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
   }
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    const n = Number(v)
+    if (Number.isFinite(n) && n >= 1) out[k] = Math.floor(n)
+  }
+  return out
 }
 
 export function saveReading(m: Record<string, number>) {
+  // 整表覆盖：已有但读不动的文件不能被当成空表写回。
+  loadReading()
   atomicWriteJson(readFile(), m)
 }
 
 export function saveAnnotations(list: Annotation[]) {
+  // 整表覆盖：已有但读不动的文件不能被当成空表写回。
+  loadAnnotations()
+  if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
   atomicWriteJson(annFile(), list, 1)
 }

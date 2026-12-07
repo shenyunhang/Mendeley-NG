@@ -9,12 +9,13 @@ import type { BrowserWindow } from 'electron'
  * which one they are looking at.  What the second copy should do is not open
  * a window at all but hand the click to the copy already running.
  *
- * `--smoke` and `--demo` do not take the lock.  Both are development aids
- * that get run while the real app is open, and being answered with "already
- * running" would make them impossible to run at all.
+ * `--smoke`, `--demo`, `--perf` and `--smoke-update-schedule` do not take the
+ * lock.  These are development and acceptance aids that get run while the
+ * real app is open, and being answered with "already running" would make them
+ * impossible to run at all.
  */
 export const wantsSingleInstance = (argv: string[]) =>
-  !argv.includes('--smoke') && !argv.includes('--demo') && !argv.includes('--perf')
+  !['--smoke', '--demo', '--perf', '--smoke-update-schedule'].some((flag) => argv.includes(flag))
 
 /** What a second launch does to the window that is already there: bring it
  *  back.  Only minimised needs handling — there is no tray to hide to, so a
