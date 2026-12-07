@@ -1,4 +1,5 @@
 import type { UpdateState } from '../../shared/types'
+import { classifyActionFailure } from './actionFailure'
 import { UPDATE_NOT_AVAILABLE_VISIBLE_MS } from './timing'
 
 /**
@@ -32,6 +33,14 @@ interface UpdateLine {
 }
 
 type LineFn = (upd: UpdateState, current: string) => UpdateLine | null
+
+/** One actionable sentence per cause, shared by the status row and settings. */
+const UPDATE_ERROR_LINE: Record<ReturnType<typeof classifyActionFailure>, string> = {
+  auth: '更新失败：账号授权已失效，请重新授权后再试。',
+  network: '更新失败：连不上网络，请检查连接后重试。',
+  file: '更新失败：文件读写失败，请检查磁盘空间或权限后重试。',
+  other: '更新失败，请稍后重试。'
+}
 
 /** Wording for every phase, once.  `idle` says nothing, which both views
  *  honour by rendering no update line at all. */
@@ -75,16 +84,16 @@ const UPDATE_LINE: Record<UpdatePhase, LineFn> = {
       : upd.version
         ? { key: '{version} 已就绪，重启安装', vars: { version: upd.version } }
         : { key: '安装并重启…' },
-  error: (upd) => ({
-    key: '更新失败：{message}',
-    vars: { message: upd.message ?? '未知错误' }
-  }),
-  // The raw message is the whole line here, so it is the key itself; a
-  // runtime string has no dictionary entry and falls back to itself.
-  unsupported: (upd) =>
-    upd.message
-      ? { key: '{message}', vars: { message: upd.message } }
-      : { key: '当前环境不支持更新' }
+  // An updater exception is a Node/electron-updater string: `ENOTFOUND`, a
+  // stack fragment, a path into the app bundle. Printing it used to make the
+  // one line a reader acts on unreadable (and impossible to translate). The
+  // cause is classified instead, so the line names one thing to try; the raw
+  // message stays in `title` for whoever needs it.
+  error: (upd) => ({ key: UPDATE_ERROR_LINE[classifyActionFailure(upd.message)] }),
+  // The main-process explanation carries a version and the reason, both of
+  // which are worth keeping in the tooltip. The line itself is one short
+  // answer in the interface language.
+  unsupported: () => ({ key: '当前版本不支持自动更新' })
 }
 
 /** The line to show, or null when the phase has nothing to say. */

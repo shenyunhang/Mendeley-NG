@@ -1,4 +1,5 @@
 import { useDragX } from '../lib/useDragX'
+import { useI18n } from '../lib/i18nContext'
 
 interface Props {
   /** Called with the pointer's viewport x on every move of the drag. */
@@ -19,11 +20,12 @@ interface Props {
  */
 export default function Splitter({ onMove, onReset, title, onNudge }: Props) {
   const { on, start } = useDragX(onMove)
+  const t = useI18n()
 
   return (
     <div
       className={'splitter' + (on ? ' on' : '')}
-      title={title ?? '拖动改变宽度，双击复位'}
+      title={title ?? t('拖动改变宽度，双击复位')}
       role="separator"
       aria-orientation="vertical"
       tabIndex={onNudge ? 0 : -1}

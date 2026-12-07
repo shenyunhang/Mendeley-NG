@@ -59,15 +59,15 @@ const cases: { s: UpdateState; current: string; chinese: string }[] = [
   {
     s: state('error', { message: 'network down' }),
     current: '1.0.0',
-    chinese: '更新失败：network down'
+    chinese: '更新失败：连不上网络，请检查连接后重试。'
   },
-  { s: state('error'), current: '1.0.0', chinese: '更新失败：未知错误' },
+  { s: state('error'), current: '1.0.0', chinese: '更新失败，请稍后重试。' },
   {
     s: state('unsupported', { message: 'portable build' }),
     current: '1.0.0',
-    chinese: 'portable build'
+    chinese: '当前版本不支持自动更新'
   },
-  { s: state('unsupported'), current: '1.0.0', chinese: '当前环境不支持更新' }
+  { s: state('unsupported'), current: '1.0.0', chinese: '当前版本不支持自动更新' }
 ]
 
 describe('updateLine keys survive translation', () => {
@@ -91,23 +91,23 @@ describe('updateLine keys survive translation', () => {
     const keys = new Set(translatedKeys())
     for (const { s, current } of cases) {
       const line = updateLine(s, current)!
-      // '{message}' is the runtime string itself, not a translation key.
-      if (line.key === '{message}') continue
       expect(keys.has(line.key), line.key).toBe(true)
     }
   })
 
-  it('English mode no longer leaks the Chinese sentence for fixed templates', () => {
+  it('English mode never leaks a Chinese sentence, including the failures', () => {
     for (const { s, current } of cases) {
       const line = updateLine(s, current)!
-      if (line.key === '{message}') continue
-      // A runtime value (an error message, the fallback 未知错误) is allowed
-      // to fall back to its original Chinese; only the template is translated.
-      const runtimeChinese = Object.values(line.vars ?? {}).some((v) =>
-        /[\u4e00-\u9fff]/.test(String(v))
-      )
-      if (runtimeChinese) continue
       expect(en(line.key, line.vars), line.key).not.toMatch(/[\u4e00-\u9fff]/)
+    }
+  })
+
+  it('a failed update names one thing to try, not the raw exception', () => {
+    for (const raw of ['network down', 'ENOENT: no such file', 'boom']) {
+      const line = updateLine(state('error', { message: raw }), '1.0.0')!
+      expect(zh(line.key, line.vars)).toContain('更新失败')
+      expect(zh(line.key, line.vars)).not.toContain(raw)
+      expect(line.vars).toBeUndefined()
     }
   })
 })

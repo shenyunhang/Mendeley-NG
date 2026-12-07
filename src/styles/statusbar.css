@@ -31,6 +31,16 @@
 
 .status-line.err {
   color: var(--err);
+  /* the same edge as the update line, so the two states read as siblings */
+  box-shadow: inset 2px 0 0 var(--err);
+  padding-left: 8px;
+}
+
+/* A finished sync is an answer, not an alert: the neutral edge keeps it in
+   the same family as the two coloured lines without competing with them. */
+.status-line.sync {
+  box-shadow: inset 2px 0 0 var(--border);
+  padding-left: 8px;
 }
 
 /* After 稍后 the installer is still staged, and the status line is the one
@@ -41,12 +51,6 @@
   padding: 1px 8px;
   font-size: var(--fs-sm);
   vertical-align: baseline;
-}
-/* The error line uses the same edge as the update line, so the two states
-   read as siblings rather than as two unrelated decorations. */
-.status-line.err {
-  box-shadow: inset 2px 0 0 var(--err);
-  padding-left: 8px;
 }
 /* a cool hairline closes the chrome block above the paper panes */
 .status-bar {

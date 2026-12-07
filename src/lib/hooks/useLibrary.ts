@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
 import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
+import { syncIdleDelayMs } from '../syncLine'
 
 /**
  * The library, and the two ways it arrives.
@@ -33,6 +34,10 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
    *  the library that is actually on screen rather than a closure from mount. */
   const libRef = useRef<Library | null>(null)
   libRef.current = lib
+  /** A finished sync has been read after a few seconds. Without this the
+   *  summary of the start-up pull sat below the toolbar for the whole
+   *  session, pushing the panes down for a line nobody was reading. */
+  const syncIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Two pulls can overlap (start-up plus a manual click). A single boolean
    *  used to go false as soon as the first one finished, leaving the button
    *  showing "idle" while the second was still writing. */
@@ -128,7 +133,25 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
     window.api.appVersion().then(setVersion).catch((e) => ignoreFailure(FAILURE.appVersionCosmetic, e))
     window.api.hasToken().catch(() => false).then((found) => setHasToken((known) => known ?? found))
     // 手动失败有可操作的提示，启动失败保持安静，不在状态栏另留一条原始错误。
-    return window.api.onSyncStatus((s) => setStatus(s.phase === 'error' ? null : s))
+    const offSync = window.api.onSyncStatus((s) => {
+      if (syncIdleTimer.current !== null) {
+        clearTimeout(syncIdleTimer.current)
+        syncIdleTimer.current = null
+      }
+      setStatus(s.phase === 'error' ? null : s)
+      const delay = syncIdleDelayMs(s.phase)
+      if (delay !== null) {
+        syncIdleTimer.current = setTimeout(() => {
+          syncIdleTimer.current = null
+          setStatus((shown) => (shown?.phase === 'done' ? null : shown))
+        }, delay)
+      }
+    })
+    return () => {
+      if (syncIdleTimer.current !== null) clearTimeout(syncIdleTimer.current)
+      syncIdleTimer.current = null
+      offSync()
+    }
   }, [])
 
   /** `full` re-pulls the whole library.  Incremental is the default because a

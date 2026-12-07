@@ -1,0 +1,46 @@
+/**
+ * A window over a long result list, as a pure rule.
+ *
+ * The full-text panel renders one row per paper plus up to four hit rows per
+ * paper. A one-character query over a large library can match thousands of
+ * papers, and mapping the whole answer in one commit put tens of thousands of
+ * DOM nodes on the main thread; the catalogue itself is virtualised for the
+ * same reason. This draws the first page and offers one press for the next.
+ *
+ * Resetting on a query change happens during render by comparing the key the
+ * stored page was opened for: an effect would draw the whole old window once
+ * before clearing it, which is precisely the stall this is meant to avoid.
+ */
+
+/** Rows of the answer drawn per press. Small enough for a fast first paint,
+ *  large enough that the common answer needs no second click. */
+export const RESULT_PAGE_SIZE = 40
+
+export interface ResultPage {
+  /** The query this window answers. A different key means a fresh first page. */
+  key: string
+  limit: number
+}
+
+export function firstPage(key: string): ResultPage {
+  return { key, limit: RESULT_PAGE_SIZE }
+}
+
+/** How many rows belong on screen, clamped to the answer that arrived. */
+export function shownLimit(page: ResultPage, key: string, total: number): number {
+  const limit = page.key === key ? page.limit : RESULT_PAGE_SIZE
+  return Math.max(0, Math.min(limit, Math.max(0, total)))
+}
+
+/** The next window, or null when the reader can already see everything. */
+export function nextPage(page: ResultPage, key: string, total: number): ResultPage | null {
+  const shown = shownLimit(page, key, total)
+  if (shown >= total) return null
+  return { key, limit: Math.min(total, shown + RESULT_PAGE_SIZE) }
+}
+
+/** What the "show more" press has to promise, without recomputing it at the
+ *  call site (where it is easy to get off by one). */
+export function remainingCount(page: ResultPage, key: string, total: number): number {
+  return Math.max(0, total - shownLimit(page, key, total))
+}

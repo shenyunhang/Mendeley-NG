@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
 import { updateLine } from '../lib/updateText'
+import { syncLine } from '../lib/syncLine'
 import { useI18n } from '../lib/i18nContext'
 
 /**
@@ -26,7 +27,12 @@ export default function StatusBar({
   const t = useI18n()
   const update = updateLine(upd, upd?.current ?? '')
   const updateText = update ? t(update.key, update.vars) : null
-  const sync = status?.message ?? ''
+  // The main process writes `message` for the smoke run and the log. The
+  // reader sees the structured answer through the dictionary instead, so an
+  // English interface does not get a Chinese sentence and a raw `401` never
+  // reaches this row.
+  const sync = syncLine(status)
+  const syncText = sync ? t(sync.key, sync.vars) : null
 
   // `.pdf-link.own` is rendered by PdfViewer, which this pass must not touch,
   // so its hover label cannot be a span added in that component.  The text is
@@ -49,12 +55,16 @@ export default function StatusBar({
     return () => document.removeEventListener('pointerover', onOver, true)
   }, [t])
 
-  if (!updateText && !sync) return null
+  if (!updateText && !syncText) return null
 
   // The line itself is fully visible now; a tooltip is only worth having for
   // the release notes (or the raw error) that are not part of it. Compare
   // against the rendered text, not the key/vars object.
   const detail = upd?.message && upd.message !== updateText ? upd.message : null
+  // Same rule for the sync row: the main-process sentence is a diagnostic,
+  // not a second copy of the line. It is only offered when it says more.
+  const syncDetail =
+    status?.message && status.message !== syncText ? status.message : null
 
   return (
     <div className="status-bar" role="status" aria-live="polite">
@@ -72,7 +82,11 @@ export default function StatusBar({
           )}
         </div>
       )}
-      {sync && <div className="status-line">{sync}</div>}
+      {syncText && (
+        <div className="status-line sync" title={syncDetail ?? undefined}>
+          {syncText}
+        </div>
+      )}
     </div>
   )
 }

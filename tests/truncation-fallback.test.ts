@@ -32,6 +32,7 @@ describe('every clipped string still has a way to be read', () => {
     ['src/components/SearchResults.tsx', 'partsToPlainText(m.authors)'],
     ['src/components/SearchResults.tsx', 'title={`${f.label} ${partsToPlainText(f.parts)}`}'],
     ['src/components/FullTextView.tsx', 'className="ft-snip" title={h.snippet}'],
+    ['src/components/FullTextView.tsx', 'className="pane-head-stat" title={indexStat}'],
     ['src/components/RefsView.tsx', 'className="ft-snip" title={h.snippet}'],
     ['src/components/FullTextView.tsx', 'title={status.skipped.map((s) => s.name).join'],
     ['src/components/NotesView.tsx', 'className="notes-text" title={tr(label(a))}'],

@@ -178,9 +178,21 @@ async function pull(full: boolean) {
     phase: 'done',
     done: finalDocs.length,
     total: finalDocs.length,
+    // The sentence stays for the main-process smoke run and the log. The
+    // renderer does not display it: `summary` is what lets the same answer
+    // be written in the interface language.
     message: since
       ? `增量同步：改动 ${changed.length} 条，回收站对账 ${reconcileTrash.size} 条，共 ${finalDocs.length} 条文献`
-      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${reconcileTrash.size} 条`
+      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${reconcileTrash.size} 条`,
+    summary: {
+      kind: since ? 'incremental' : 'full',
+      changed: changed.length,
+      docs: finalDocs.length,
+      folders: finalFolders.length,
+      pdfMatched: pdf.matched,
+      pdfTotal: pdf.total,
+      trash: reconcileTrash.size
+    }
   })
   // The renderer runs the same three-way rule over its in-memory copy, and
   // used to have no deletion channel at all. Hand it the very set the main

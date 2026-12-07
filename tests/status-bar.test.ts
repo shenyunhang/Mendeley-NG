@@ -43,6 +43,13 @@ describe('status prose has a row of its own', () => {
     expect(toolbar).not.toContain('updateLine')
   })
 
+  it('the sync row is translated and retires instead of printing IPC prose', () => {
+    expect(read('src/components/StatusBar.tsx')).toContain('syncLine(status)')
+    expect(read('src/components/StatusBar.tsx')).toContain('className="status-line sync"')
+    expect(read('src/lib/hooks/useLibrary.ts')).toContain('syncIdleDelayMs(s.phase)')
+    expect(read('src/lib/timing.ts')).toContain('SYNC_DONE_VISIBLE_MS')
+  })
+
   it('no rule can put the ellipsis back', () => {
     const css = read('src/styles/statusbar.css')
     expect(css).toContain('overflow-wrap: anywhere')

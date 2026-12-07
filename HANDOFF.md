@@ -1140,6 +1140,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   的 `updateIdleDelayMs()` 只对 `not-available` 返回
   `UPDATE_NOT_AVAILABLE_VISIBLE_MS`，`App.tsx` 据此起定时器并在卸载或下一次
   状态推送时清掉；下载中/已就绪/报错必须留着等人处理。
+- **状态栏不打印主进程写的中文句子**。`shared/types.ts` 的 `SyncSummary` 把一次
+  完成的同步的计数当数据发过来，`syncLine.ts` 把阶段与计数映射成字典 key + vars，
+  `StatusBar` 用 `t()` 渲染；`message` 只留给冒烟与日志，需要时在 `title` 里看。
+  更新失败也走 `actionFailure.ts` 的分类，一句话说能做什么，原始异常只在 `title`。
+  完成行由 `useLibrary.ts` 按 `SYNC_DONE_VISIBLE_MS` 退场，定时器在下一次推送与
+  卸载时清掉，别让启动同步的总结占一整场。
+- **全文命中列表不是虚拟表，但不能一次画完**：`resultPaging.ts` 的窗口规则每次
+  画 `RESULT_PAGE_SIZE` 篇，查询变了在渲染期复位，末尾一个「再显示 {n} 篇…」继续。
+  头部小按钮与空态动作统一走 `.pane-head-btn` / `.ft-empty-action`，不要再写内联
+  `padding` / `fontSize` / `marginTop`。全文面板的散文全部过 `t()`，不留 `pdf.js`
+  worker 线程、`npm start`、字节锚点这类安装内部说法。
 - **省略号只决定版式，不决定读者能读到多少**。全站 19 条 `text-overflow: ellipsis`
   的元素都带全文 `title`：结果卡的标题/作者/命中字段用
   `match.ts` 的 `partsToPlainText()` 把带 `<mark>` 的分段拼回整句，全文/参考文献

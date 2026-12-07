@@ -300,8 +300,6 @@ const EN: Record<string, string> = {
     '{version} is ready (current {current}); restart to install',
   '{version} 已就绪，重启安装': '{version} is ready; restart to install',
   '安装并重启…': 'Installing and restarting…',
-  '更新失败：{message}': 'Update failed: {message}',
-  '当前环境不支持更新': 'Updates are not supported in this environment',
   // ---- the foreground restart question ----
   '新版本 {version} 已就绪': 'Version {version} is ready',
   '新版本已就绪': 'A new version is ready',
@@ -704,6 +702,71 @@ const EN: Record<string, string> = {
     'Open the setup guide again: authorize and connect, choose an existing authorization file, or stay offline',
   '更新日志 ↗': 'What changed ↗',
   '在默认浏览器里看这次更新改了什么': 'See what this update changed in your browser',
+  // ---- structured sync status: syncLine returns a key + vars ----
+  '正在读取文件夹…': 'Reading folders…',
+  '正在拉取文献…': 'Fetching papers…',
+  '已拉取 {n} 条文献…': 'Fetched {n} papers…',
+  '正在核对 PDF 挂载…': 'Checking PDF attachments…',
+  '正在匹配本地 PDF…': 'Matching local PDFs…',
+  '同步完成': 'Sync complete',
+  '演示模式': 'Demo mode',
+  '增量同步：改动 {changed} 条，回收站对账 {trash} 条，共 {docs} 条文献':
+    'Incremental sync: {changed} changed, {trash} trash entries reconciled, {docs} papers in total',
+  '同步完成：{docs} 条文献，{folders} 个文件夹，本地 PDF 匹配 {matched}/{total}，回收站对账 {trash} 条':
+    'Sync complete: {docs} papers, {folders} folders, local PDFs matched {matched}/{total}, {trash} trash entries reconciled',
+  // ---- updater failures answer with one thing to try, never the raw error ----
+  '更新失败：账号授权已失效，请重新授权后再试。':
+    'Update failed: your authorization expired. Re-authorize and try again.',
+  '更新失败：连不上网络，请检查连接后重试。':
+    'Update failed: no network connection. Check the connection and try again.',
+  '更新失败：文件读写失败，请检查磁盘空间或权限后重试。':
+    'Update failed: files could not be written. Check disk space or permissions and try again.',
+  '更新失败，请稍后重试。': 'Update failed. Please try again later.',
+  '当前版本不支持自动更新': 'This version does not support automatic updates',
+  // ---- full-text panel: header, empty states and the pager ----
+  '前 {budget} 页': 'first {budget} pages',
+  '已索引 {indexed} / {total} 篇 · 每篇{budget}':
+    'Indexed {indexed} / {total} papers · {budget} per paper',
+  '「每篇索引页数」从「{from}」改成了「{to}」：按旧范围读出来的索引对不上新的范围，所以作废了。不是更新弄丢的，是你刚改的——把设置改回去，或者重建一遍。':
+    '"Pages indexed per paper" changed from "{from}" to "{to}": the index built for the old range no longer matches, so it was discarded. An update did not lose it — the setting was just changed. Restore the old value or rebuild once.',
+  '这次更新改进了索引的存放方式，中途停下半次还能接着建，不用从头再来。旧索引读不了，重建一遍就好。':
+    'This update stores the index differently, so a stopped build can resume instead of starting over. The old index cannot be read; rebuild it once.',
+  '建索引会读一遍本地 PDF 的正文，几千篇要几分钟——中途可以停，下次会接着读。':
+    'Building the index reads the text of every local PDF. Several thousand papers take a few minutes; you can stop partway and resume later.',
+  '默认读完整篇 PDF，正文、参考文献和附录都在搜索范围内。':
+    'By default every page is read, so the body, references and appendices are all searchable.',
+  '当前只取每篇的{budget}：标题、作者、摘要和引言开头，正文后面的部分还读不到。要搜整篇，去「设置 ▸ 全文检索」把「每篇索引页数」填「全部」。':
+    'Only the {budget} of each paper are indexed: title, authors, abstract and the start of the introduction. Later pages are not searchable yet. To search the whole paper, open Settings ▸ Full text and set "Pages indexed per paper" to "All".',
+  '读不出正文，不是这些 PDF 的问题。': 'The text could not be read; the PDFs are not the problem.',
+  '阅读器报的是：': 'The reader reported: ',
+  '通常是安装缺少读取 PDF 正文所需的组件，这种情况下每一篇都会以同一句话失败，跟文件本身无关。重装或升级到修复后的版本即可。':
+    'This usually means the installation is missing a component needed to read PDF text. Every paper then fails with the same message, regardless of the file. Reinstall or upgrade to a fixed version.',
+  '下面是最前面几篇失败的原因。如果条条都是「文件不在原处」，是 PDF 目录变了、或者文件被挪走了——去设置里重新指一次目录再同步；如果条条都是「PDF 打不开」或「读超时」，多半是安装本身的问题，重跑一遍通常没用。扫描件没有文本层是正常的，不是故障。':
+    'Here are the reasons for the first few papers. If every one says the file is missing, the PDF folder changed or the files were moved: point Settings at the folder again and sync. If every one says the PDF cannot be opened or the read timed out, the installation is at fault and rerunning rarely helps. Scans with no text layer are expected, not a fault.',
+  '还有 {n} 篇没有索引，它们不在这次的搜索范围内——找不到的词可能就在其中。':
+    '{n} papers are not indexed yet and were left out of this search — the word you cannot find may be in one of them.',
+  '索引读的是每篇的全部页，所以「这里没找到」不是因为只读了开头。它仍然':
+    'Every page of each paper was indexed, so "not found here" is not because only the opening was read. It still ',
+  '不等于': 'does not mean',
+  '「库里没有」：没有文本层的扫描件读不出正文，还没建进索引的文献也不在搜索范围内。':
+    '"not in your library": scans without a text layer yield no body text, and papers not yet indexed are outside the search.',
+  '只索引了每篇的{budget}——也就是标题、摘要和引言开头。所以「这里没找到」':
+    'Only the {budget} of each paper were indexed — title, abstract and the start of the introduction. So "not found here" ',
+  '「这篇里没有」：正文后面的部分还没读过。要搜整篇，去「设置 ▸ 全文检索」把「每篇索引页数」填「全部」，改完重建一次（共 {total} 篇，需要几分钟）。':
+    '"not in this paper": the later pages were never read. To search whole papers, open Settings ▸ Full text, set "Pages indexed per paper" to "All", then rebuild once ({total} papers, a few minutes).',
+  '再显示 {n} 篇…': 'Show {n} more papers…',
+  // ---- the remaining App tooltips and the splitter fallback ----
+  '这些本地都已经有 PDF 了': 'These already have local PDFs',
+  '拖动改变文件夹栏宽度，双击复位': 'Drag to resize the folder pane, double-click to reset',
+  '拖动改变阅读栏宽度，双击复位': 'Drag to resize the reader pane, double-click to reset',
+  '拖动改变宽度，双击复位': 'Drag to resize, double-click to reset',
+  '设置下载与重命名 PDF 用的文件名模板': 'Set the name template used to download and rename PDFs',
+  '把选中的文献加入文件夹': 'Add the selected papers to a folder',
+  '把选中的这些写成 BibTeX / RIS / EndNote XML': 'Write the selection as BibTeX / RIS / EndNote XML',
+  '给选中的每一条统一加标签、改类型、设星标或已读':
+    'Set tags, type, star or read state for every selected paper',
+  '停下。已经下载下来的会留着': 'Stop. Downloads that already landed are kept',
+  '关闭这篇文献': 'Close this paper',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

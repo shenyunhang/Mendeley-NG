@@ -1,9 +1,16 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtHit, type FtStatus } from '../../shared/types'
 import { isFullTextAllPages } from '../../shared/fullTextPages'
 import { compareDocs, type SortKey } from '../lib/columns'
 import { markAllTerms } from '../lib/match'
 import { useI18n } from '../lib/i18nContext'
+import {
+  firstPage,
+  nextPage,
+  remainingCount,
+  shownLimit,
+  type ResultPage
+} from '../lib/resultPaging'
 
 /** A near hit marks the words that really occur, not the mistyped query. */
 function Marked({ text, terms }: { text: string; terms: string[] }) {
@@ -17,9 +24,10 @@ function Marked({ text, terms }: { text: string; terms: string[] }) {
 }
 
 /** How far the index read, as a phrase that follows 每篇: the all-pages
- *  default has to read as an answer, not as a zero. */
-function budgetWords(budget: number): string {
-  return isFullTextAllPages(budget) ? '全文' : `前 ${budget} 页`
+ *  default has to read as an answer, not as a zero. Translated like any other
+ *  label, so the head and the prose agree in either language. */
+function budgetWords(budget: number, t: ReturnType<typeof useI18n>): string {
+  return isFullTextAllPages(budget) ? t('全文') : t('前 {budget} 页', { budget })
 }
 
 interface Props {
@@ -96,6 +104,14 @@ export default function FullTextView({
     return withDoc
   }, [hits, byId, sort])
 
+  // A broad word can match thousands of papers, each with four snippet rows.
+  // Drawing all of them in one commit stalled the main thread; the catalogue
+  // is virtualised for exactly this reason. The window resets as soon as the
+  // query changes, during render, so no stale full-size list is ever painted.
+  const [page, setPage] = useState<ResultPage>(() => firstPage(query))
+  const limit = shownLimit(page, query, groups.length)
+  const more = nextPage(page, query, groups.length)
+
   const building = status?.building
   const pct =
     status && status.total
@@ -130,18 +146,43 @@ export default function FullTextView({
     </div>
   ) : null
 
+  /** The explanation for an index that is missing or cannot be read. One
+   *  answer per cause, in the interface language. */
+  const indexReason = status?.voided === 'budget'
+    ? t('「每篇索引页数」从「{from}」改成了「{to}」：按旧范围读出来的索引对不上新的范围，所以作废了。不是更新弄丢的，是你刚改的——把设置改回去，或者重建一遍。', {
+      from: budgetWords(status.voidedPages ?? FULL_TEXT_ALL_PAGES, t),
+      to: budgetWords(status.pages, t)
+    })
+    : status?.legacy
+      ? t('这次更新改进了索引的存放方式，中途停下半次还能接着建，不用从头再来。旧索引读不了，重建一遍就好。')
+      : t('建索引会读一遍本地 PDF 的正文，几千篇要几分钟——中途可以停，下次会接着读。')
+
+  // The head is the one line that can be clipped on a narrow pane. Its
+  // tooltip is the whole string, not a shorter paraphrase.
+  const indexStat = status
+    ? t('已索引 {indexed} / {total} 篇 · 每篇{budget}', {
+      indexed: status.indexed,
+      total: status.total,
+      budget: budgetWords(status.pages, t)
+    })
+    : '…'
+
+  const budgetReason = everyPage
+    ? t('默认读完整篇 PDF，正文、参考文献和附录都在搜索范围内。')
+    : t('当前只取每篇的{budget}：标题、作者、摘要和引言开头，正文后面的部分还读不到。要搜整篇，去「设置 ▸ 全文检索」把「每篇索引页数」填「全部」。', {
+      budget: budgetWords(status?.pages ?? 3, t)
+    })
+
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
         <span>{t('全文检索')}</span>
         <span className="grow" />
-        <span style={{ fontSize: '0.733rem', color: 'var(--fg-dim)' }}>
-          {status
-            ? `已索引 ${status.indexed} / ${status.total} 篇 · 每篇${budgetWords(status.pages)}`
-            : '…'}
+        <span className="pane-head-stat" title={indexStat}>
+          {indexStat}
         </span>
         <button
-          style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+          className="pane-head-btn"
           disabled={building}
           title={t('把还没索引的本地 PDF 补进索引')}
           onClick={() => onBuild(false)}
@@ -149,7 +190,7 @@ export default function FullTextView({
           {building ? t('索引中 {pct}%', { pct }) : t('建索引')}
         </button>
         <button
-          style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+          className="pane-head-btn"
           disabled={building}
           title={t('清空并从头重建（已删文献留下的空洞只有重建能回收）')}
           onClick={() => onBuild(true)}
@@ -157,20 +198,20 @@ export default function FullTextView({
           {t('重建')}
         </button>
         <button
-          style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+          className="pane-head-btn"
           disabled={building}
           title={t('删除索引')}
           onClick={() => onClear()}
         >
           {t('清空')}
         </button>
-        <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={onClose}>
+        <button className="pane-head-btn" onClick={onClose}>
           {t('返回列表')}
         </button>
       </div>
 
       {building && (
-        <div className="batch-bar">
+        <div className="batch-bar" role="status" aria-live="polite">
           <span>
             {t('正在读取 PDF 正文 {done} / {total}（{pct}%）', {
               done: status?.done ?? 0,
@@ -185,8 +226,7 @@ export default function FullTextView({
           </span>
           <span style={{ flex: 1 }} />
           <button
-            className="danger"
-            style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+            className="danger pane-head-btn"
             title={t('停下。已经读进去的会留着，下次接着读')}
             onClick={onCancel}
           >
@@ -215,8 +255,7 @@ export default function FullTextView({
         <div className="empty">
           <p>{t('没有可索引的 PDF。')}</p>
           <p className="sub">
-            库里还没有带本地 PDF 的文献。设好 PDF 目录、把文件同步或下载下来之后，
-            正文才有东西可读。
+            {t('库里还没有带本地 PDF 的文献。设好 PDF 目录、把文件同步或下载下来之后，正文才有东西可读。')}
           </p>
         </div>
       ) : !building && status?.reader ? (
@@ -226,27 +265,22 @@ export default function FullTextView({
               fails the same way, so the only honest thing to show is what the
               reader said and that it is not the papers' fault — anything else
               sends somebody off to "fix" files that were never broken. */}
-          <p>{t('pdf.js 起不来，不是这些 PDF 的问题。')}</p>
+          <p>{t('读不出正文，不是这些 PDF 的问题。')}</p>
           <p className="sub">
-            {t('读的时候 pdf.js 报的是：')}<code className="ft-err">{status.reader}</code>
+            {t('阅读器报的是：')}<code className="ft-err" title={status.reader}>{status.reader}</code>
           </p>
           <p className="sub">
-            最常见的成因是包里少了 pdf.js 的 worker 线程文件——那样<strong>每一篇</strong>
-            都会以同样一句话失败，跟 PDF 本身无关。重装或升级到修复后的版本即可；
-            同一台机器上从源码跑（<code>npm start</code>）能读到正文，就说明是装的这个包缺文件。
+            {t('通常是安装缺少读取 PDF 正文所需的组件，这种情况下每一篇都会以同一句话失败，跟文件本身无关。重装或升级到修复后的版本即可。')}
           </p>
         </div>
       ) : !building && status && !status.indexed && status.done > 0 && status.skipped.length ? (
         <div className="empty">
           <p>{t('读完了，但一篇正文都没读出来。')}</p>
           <p className="sub">
-            下面是最前面几篇失败的原因。如果条条都是「文件不在原处」，
-            是 PDF 目录变了、或者文件被挪走了——去设置里重新指一次目录再同步；
-            如果条条都是「PDF 打不开」或「读超时」，那是 pdf.js 在这台机器上起不来，
-            重跑一遍通常没用。扫描件没有文本层是正常的，不是故障。
+            {t('下面是最前面几篇失败的原因。如果条条都是「文件不在原处」，是 PDF 目录变了、或者文件被挪走了——去设置里重新指一次目录再同步；如果条条都是「PDF 打不开」或「读超时」，多半是安装本身的问题，重跑一遍通常没用。扫描件没有文本层是正常的，不是故障。')}
           </p>
           {skipNote}
-          <button style={{ marginTop: 10 }} onClick={() => onBuild(true)}>
+          <button className="ft-empty-action" onClick={() => onBuild(true)}>
             {t('重建索引')}
           </button>
         </div>
@@ -261,23 +295,10 @@ export default function FullTextView({
               put back. */}
           <p>{t(status?.legacy ? '索引要重建一次。' : '还没有索引。')}</p>
           <p className="sub">
-            {status?.voided === 'budget'
-              ? `「每篇索引页数」从「${budgetWords(status.voidedPages ?? FULL_TEXT_ALL_PAGES)}」改成了「${budgetWords(status.pages)}」：`
-                + '按旧范围读出来的索引对不上新的范围，所以作废了。'
-                + '不是更新弄丢的，是你刚改的——把设置改回去，或者重建一遍。'
-              : status?.legacy
-                ? '这次更新换了索引的存法：偏移量现在带一个字节锚点，建索引中途退出后下次才能接着建，'
-                  + '而不用从头再来。旧索引读不了，重建一遍就好。'
-                : '建索引会读一遍本地 PDF 的正文，大约每篇 90 毫秒，几千篇要几分钟——中途'
-                  + '可以停，下次会接着读。'}
-            {everyPage
-              ? ' 默认读完整篇 PDF，正文、参考文献和附录都在搜索范围内。'
-              : ` 当前只取每篇的${budgetWords(status?.pages ?? 3)}：标题、作者、摘要和引言开头，
-            正文后面的部分还读不到。要搜整篇，去「设置 ▸ 全文检索」填「全部」。`
-            }
+            {indexReason}{' '}{budgetReason}
           </p>
           {status?.total ? (
-            <button style={{ marginTop: 10 }} onClick={() => onBuild(false)}>
+            <button className="ft-empty-action" onClick={() => onBuild(false)}>
               {t('建索引（{n} 篇）', { n: status.total })}
             </button>
           ) : null}
@@ -287,8 +308,9 @@ export default function FullTextView({
       ) : status && status.indexed < status.total && !building ? (
         <div className="setup-hint">
           <span>
-            还有 {status.total - status.indexed} 篇没有索引，它们不在这次的搜索范围内——
-            找不到的词可能就在其中。
+            {t('还有 {n} 篇没有索引，它们不在这次的搜索范围内——找不到的词可能就在其中。', {
+              n: status.total - status.indexed
+            })}
           </span>
           <button onClick={() => onBuild(false)}>{t('继续索引')}</button>
         </div>
@@ -313,87 +335,96 @@ export default function FullTextView({
               <p className="sub">
                 {everyPage ? (
                   <>
-                    索引读的是每篇的全部页，所以「这里没找到」不是因为只读了开头。
-                    它仍然<strong>不等于</strong>「库里没有」：没有文本层的扫描件读不出正文，
-                    还没建进索引的文献也不在搜索范围内。
+                    {t('索引读的是每篇的全部页，所以「这里没找到」不是因为只读了开头。它仍然')}
+                    <strong>{t('不等于')}</strong>
+                    {t('「库里没有」：没有文本层的扫描件读不出正文，还没建进索引的文献也不在搜索范围内。')}
                   </>
                 ) : (
                   <>
-                    只索引了每篇的{budgetWords(status.pages)}——也就是标题、摘要和引言开头。
-                    所以「这里没找到」<strong>不等于</strong>「这篇里没有」：正文后面的部分还没读过。
-                    要搜整篇，去「设置 ▸ 全文检索」填「全部」，改完重建一次
-                    （{status.total} 篇，大约每篇 90 毫秒）。
+                    {t('只索引了每篇的{budget}——也就是标题、摘要和引言开头。所以「这里没找到」', {
+                      budget: budgetWords(status.pages, t)
+                    })}
+                    <strong>{t('不等于')}</strong>
+                    {t('「这篇里没有」：正文后面的部分还没读过。要搜整篇，去「设置 ▸ 全文检索」把「每篇索引页数」填「全部」，改完重建一次（共 {total} 篇，需要几分钟）。', {
+                      total: status.total
+                    })}
                   </>
                 )}
               </p>
-              <button
-                style={{ marginTop: 10 }}
-                onClick={everyPage ? () => onBuild(true) : onOpenSettings}
-              >
+              <button className="ft-empty-action" onClick={everyPage ? () => onBuild(true) : onOpenSettings}>
                 {t(everyPage ? '重建索引' : '打开设置')}
               </button>
             </div>
           ) : (
-            groups.map(({ id, hs: list, d }) => {
-              return (
-                <div key={id} data-id={id} className="ft-row">
-                  <div
-                    className="ft-title"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => d && onOpen(d, list[0].page)}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget) return
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        if (d) onOpen(d, list[0].page)
-                      }
-                    }}
-                    title={d?.title}
-                  >
-                    {d?.title || t('(无标题)')}
-                    <span className="ft-meta">
-                      {d?.year ? ` ${d.year}` : ''}
-                      {d?.source ? ` · ${d.source}` : ''}
-                    </span>
-                    {list.some((h) => h.near) ? (
-                      <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
-                        {t('相近')}
-                      </span>
-                    ) : null}
-                  </div>
-                  {list.slice(0, 4).map((h, i) => (
+            <>
+              {groups.slice(0, limit).map(({ id, hs: list, d }) => {
+                return (
+                  <div key={id} data-id={id} className="ft-row">
                     <div
-                      key={i}
-                      className="ft-hit"
+                      className="ft-title"
                       role="button"
                       tabIndex={0}
-                      onClick={() => d && onOpen(d, h.page)}
+                      onClick={() => d && onOpen(d, list[0].page)}
                       onKeyDown={(e) => {
                         if (e.target !== e.currentTarget) return
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault()
-                          if (d) onOpen(d, h.page)
+                          if (d) onOpen(d, list[0].page)
                         }
                       }}
-                      title={t('打开这一页')}
+                      title={d?.title}
                     >
-                      <span className="pg">p{h.page}</span>
-                      <span className="ft-snip" title={h.snippet}>
-                        {h.near && h.terms?.length ? (
-                          <Marked text={h.snippet} terms={h.terms} />
-                        ) : (
-                          h.snippet
-                        )}
+                      {d?.title || t('(无标题)')}
+                      <span className="ft-meta">
+                        {d?.year ? ` ${d.year}` : ''}
+                        {d?.source ? ` · ${d.source}` : ''}
                       </span>
+                      {list.some((h) => h.near) ? (
+                        <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
+                          {t('相近')}
+                        </span>
+                      ) : null}
                     </div>
-                  ))}
-                  {list.length > 4 && (
-                    <div className="ft-more">{t('还有 {n} 处…', { n: list.length - 4 })}</div>
-                  )}
+                    {list.slice(0, 4).map((h, i) => (
+                      <div
+                        key={i}
+                        className="ft-hit"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => d && onOpen(d, h.page)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            if (d) onOpen(d, h.page)
+                          }
+                        }}
+                        title={t('打开这一页')}
+                      >
+                        <span className="pg">p{h.page}</span>
+                        <span className="ft-snip" title={h.snippet}>
+                          {h.near && h.terms?.length ? (
+                            <Marked text={h.snippet} terms={h.terms} />
+                          ) : (
+                            h.snippet
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                    {list.length > 4 && (
+                      <div className="ft-more">{t('还有 {n} 处…', { n: list.length - 4 })}</div>
+                    )}
+                  </div>
+                )
+              })}
+              {more && (
+                <div className="ft-more-pager">
+                  <button className="ft-empty-action" onClick={() => setPage(more)}>
+                    {t('再显示 {n} 篇…', { n: remainingCount(page, query, groups.length) })}
+                  </button>
                 </div>
-              )
-            })
+              )}
+            </>
           )}
         </div>
       ) : null}

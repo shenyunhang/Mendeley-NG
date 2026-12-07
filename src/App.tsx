@@ -1956,7 +1956,7 @@ export default function App() {
     try {
       const need = needsPdf(list)
       if (!need.length) {
-        flashBatch('这些本地都已经有 PDF 了', ALL_HAVE_PDF_MESSAGE_VISIBLE_MS)
+        flashBatch(translator('这些本地都已经有 PDF 了'), ALL_HAVE_PDF_MESSAGE_VISIBLE_MS)
         return
       }
       dlStop.current = false
@@ -2784,7 +2784,7 @@ export default function App() {
           onMove={dragLeft}
           onReset={() => setLeft(DEFAULT_LEFT_W)}
           onNudge={(d) => setLeft(leftW + d)}
-          title="拖动改变文件夹栏宽度，双击复位"
+          title={translator('拖动改变文件夹栏宽度，双击复位')}
         />
 
         {view.kind === 'add' ? (
@@ -3007,7 +3007,7 @@ export default function App() {
             </button>
             <button
               style={{ padding: '2px 6px', fontSize: '0.733rem' }}
-              title="设置下载与重命名 PDF 用的文件名模板"
+              title={translator('设置下载与重命名 PDF 用的文件名模板')}
               onClick={askNameTemplate}
             >
               {translator('命名')}
@@ -3039,7 +3039,7 @@ export default function App() {
                   e.currentTarget.value = ''
                   if (fid) batchFolder(fid)
                 }}
-                title="把选中的文献加入文件夹"
+                title={translator('把选中的文献加入文件夹')}
               >
                 <option value="">{translator('＋ 加入文件夹…')}</option>
                 {[...folders].sort(byName).map((f) => (
@@ -3061,7 +3061,7 @@ export default function App() {
               </button>
               <MenuButton
                 label={translator('导出')}
-                title="把选中的这些写成 BibTeX / RIS / EndNote XML"
+                title={translator('把选中的这些写成 BibTeX / RIS / EndNote XML')}
                 items={[
                   { label: 'BibTeX', run: exportBib },
                   { label: 'RIS', run: exportRis },
@@ -3089,7 +3089,7 @@ export default function App() {
               })()}
               <button
                 onClick={() => setBatchEdit(true)}
-                title="给选中的每一条统一加标签、改类型、设星标或已读"
+                title={translator('给选中的每一条统一加标签、改类型、设星标或已读')}
               >
                 {translator('改字段…')}
               </button>
@@ -3110,7 +3110,7 @@ export default function App() {
               <button
                 className="danger"
                 style={{ padding: '2px 6px' }}
-                title="停下。已经下载下来的会留着"
+                title={translator('停下。已经下载下来的会留着')}
                 onClick={() => {
                   dlStop.current = true
                 }}
@@ -3204,7 +3204,7 @@ export default function App() {
           onMove={dragRight}
           onReset={() => setRight(DEFAULT_RIGHT_PCT)}
           onNudge={(d) => setRight(rightPct - d / 10)}
-          title="拖动改变阅读栏宽度，双击复位"
+          title={translator('拖动改变阅读栏宽度，双击复位')}
         />
 
         <div className="pane pane-right" style={{ flexBasis: `${rightPct}%` }}>
@@ -3230,7 +3230,7 @@ export default function App() {
                   </button>
                   <button
                     className="paper-tab-close"
-                    title="关闭这篇文献"
+                    title={translator('关闭这篇文献')}
                     onClick={() => closePaper(p.id)}
                   >
                     ×

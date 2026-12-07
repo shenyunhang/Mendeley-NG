@@ -241,10 +241,10 @@ describe('updateText.ts: one wording for every updater phase', () => {
       vars: { version: '2.0.0', current: '1.0.0' }
     })
     expect(updateLine(state('error', { message: 'network down' }), '1.0.0')).toEqual({
-      key: '更新失败：{message}', vars: { message: 'network down' }
+      key: '更新失败：连不上网络，请检查连接后重试。'
     })
     expect(updateLine(state('unsupported', { message: 'portable build' }), '1.0.0')).toEqual({
-      key: '{message}', vars: { message: 'portable build' }
+      key: '当前版本不支持自动更新'
     })
   })
 

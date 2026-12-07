@@ -134,6 +134,22 @@
   color: var(--fg-dim);
 }
 
+/* An empty-state action is the one press that moves the reader forward, so
+   it gets the same spacing as the other dialog actions rather than a bare
+   marginTop literal at each call site. */
+.ft-empty-action {
+  margin-top: 10px;
+}
+
+/* The "show more" press sits at the end of the drawn window, outside the
+   rows, so a long answer never looks like it ended in a truncated paper. */
+.ft-more-pager {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--sep);
+}
+
 /* papers the last run could not index: a short row under the header, because
    "5237 / 5245" without names is the difference between knowing the word is
    not there and knowing it is in a scan nobody can read */

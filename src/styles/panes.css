@@ -161,6 +161,28 @@ body.resizing {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+/* Small actions and counts in a pane head used to carry their own inline
+   padding/font-size, copied five times in the full-text panel alone. One
+   rule keeps them on the same 8px rhythm as the rest of the chrome and gives
+   the pointer a wider target than the old 2px padding did. */
+.pane-head-btn {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  min-height: 26px;
+  font-size: var(--fs-sm);
+}
+
+.pane-head-stat {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Papers opened from a hit or a link each keep a tab. The row is fixed-height
    and scrolls sideways, so a long list cannot steal height from the reader
    or widen the pane past the splitter. */

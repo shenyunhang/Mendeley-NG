@@ -49,6 +49,12 @@ export const STARTUP_UPDATE_CHECK_DELAY_MS = 4000
  *  status row for the rest of the session after being read. */
 export const UPDATE_NOT_AVAILABLE_VISIBLE_MS = 6000
 
+/** The summary of a finished sync has the same problem: it answers a pull
+ *  and then occupies the row for the rest of the session. Longer than the
+ *  updater answer because it carries more numbers, and long enough for the
+ *  real-window smoke run to poll the row before it retires. */
+export const SYNC_DONE_VISIBLE_MS = 12000
+
 /** A clean batch result: long enough to read, short enough not to nag. */
 export const BATCH_CLEAN_MESSAGE_VISIBLE_MS = 2500
 

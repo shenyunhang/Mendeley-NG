@@ -143,11 +143,32 @@ export interface MetaCandidate {
   patch: Partial<Doc>
 }
 
+/**
+ * The counts behind a finished pull, sent as data rather than a sentence.
+ *
+ * `message` is kept for the main-process smoke run and for logs, but the
+ * renderer builds its line from `summary` through the interface dictionary:
+ * a Chinese sentence pushed over IPC cannot be translated, and a reader in
+ * English mode used to see the whole sync row stay Chinese.
+ */
+export interface SyncSummary {
+  kind: 'incremental' | 'full' | 'demo'
+  /** Rows the cloud said had changed; only meaningful for an incremental pull. */
+  changed?: number
+  docs: number
+  folders: number
+  pdfMatched?: number
+  pdfTotal?: number
+  trash: number
+}
+
 export interface SyncStatus {
   phase: 'idle' | 'folders' | 'documents' | 'files' | 'pdf' | 'done' | 'error'
   done: number
   total: number
   message?: string
+  /** Only present on the final `done` push of a real or demo pull. */
+  summary?: SyncSummary
 }
 
 /** Progress of the one export that takes the whole library somewhere else.

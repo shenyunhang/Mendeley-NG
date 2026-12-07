@@ -24,7 +24,15 @@ export function registerLibraryIpc(demoMode: boolean) {
       const lib = readLibraryForUpdate()
       const docs = lib?.docs ?? []
       const folders = lib?.folders ?? []
-      status({ phase: 'done', done: docs.length, total: docs.length, message: '演示模式' })
+      status({
+        phase: 'done',
+        done: docs.length,
+        total: docs.length,
+        message: '演示模式',
+        summary: {
+          kind: 'demo', docs: docs.length, folders: folders.length, trash: 0
+        }
+      })
       return { docs, folders }
     }
     try {
