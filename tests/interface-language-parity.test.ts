@@ -333,7 +333,10 @@ describe('the last Chinese feedback lines go through the dictionary', () => {
     expect(hook).toContain("friendlyError(r.error, t('导出失败'), t)")
     expect(hook).toContain("t('已导出 {n} 条到 {path}'")
     expect(hook).toContain("t('已放到 {dir}：{bits}'")
-    expect(hook).toContain("t('复制 PDF {done}/{total}…'")
+    expect(hook).toContain("t('正在写入导出文件…'")
+    // The copy counter is state now, so its sentence lives where the batch
+    // bar is rendered; the hook only carries the numbers.
+    expect(app()).toContain("translator('复制 PDF {done}/{total}…'")
     expect(hook).not.toContain('flashBatch(`')
     expect(hook).not.toContain('showBatch(`')
     expect(app()).toContain('t: translator')

@@ -1721,7 +1721,12 @@ export default function App() {
   }, [docs.length, startView, retryLocalRead, hasToken, translator, query, folderId, folders, filters,
     view.kind, ftStat, clearFilters, scope])
 
-  const { message: batchMsg, flash: flashBatch, show: showBatch } = useFlashMessage()
+  const {
+    message: batchMsg,
+    flash: flashBatch,
+    show: showBatch,
+    clear: clearBatch
+  } = useFlashMessage()
 
   const { undo, pushUndo, doUndo, undoRef } = useUndo((e) =>
     setErr(friendlyError(e, translator('撤销失败'), translator))
@@ -2428,6 +2433,9 @@ export default function App() {
     exportNotes,
     exportAnnotations,
     leaveLibrary,
+    leaveRun,
+    leaveStopping,
+    cancelLeave,
     canExportNotes,
     canExportAnnotations
   } = useExport({
@@ -2438,6 +2446,7 @@ export default function App() {
     setErr,
     flashBatch,
     showBatch,
+    clearBatch,
     askConfirm,
     t: translator
   })
@@ -3244,7 +3253,7 @@ export default function App() {
           )}
           {dlRun && (
             <div className="batch-bar">
-              <span>
+              <span role="status">
                 {translator('正在下载 PDF {done} / {total}…', {
                   done: dlRun.done, total: dlRun.total
                 })}
@@ -3265,7 +3274,25 @@ export default function App() {
               </button>
             </div>
           )}
-          {batchMsg && <div className="pdf-msg">{batchMsg}</div>}
+          {leaveRun && (
+            <div className="batch-bar">
+              <span role="status">
+                {translator('复制 PDF {done}/{total}…', {
+                  done: leaveRun.done, total: leaveRun.total
+                })}
+              </span>
+              <span style={{ flex: 1 }} />
+              <button
+                className="danger mini-btn"
+                disabled={leaveStopping}
+                title={translator('停下。已经复制的 PDF 会留着')}
+                onClick={() => void cancelLeave()}
+              >
+                {leaveStopping ? translator('正在停止…') : translator('停止')}
+              </button>
+            </div>
+          )}
+          {batchMsg && <div className="pdf-msg" role="status">{batchMsg}</div>}
           {/*
             While there is something in the search box, the middle pane answers
             why each paper is on the list rather than just that it is.  A table

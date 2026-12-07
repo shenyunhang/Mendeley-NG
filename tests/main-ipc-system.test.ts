@@ -107,6 +107,17 @@ vi.mock('../electron/main/store', () => ({
   dataDir: () => '/tmp/mendeley-ng-ipc-test/library'
 }))
 
+function repoRoot(): string {
+  let dir = process.cwd()
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return dir
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return process.cwd()
+}
+
 type Handler = (...args: unknown[]) => unknown
 
 /** Call a captured channel the way ipcRenderer.invoke would. */
@@ -354,6 +365,99 @@ describe('export:leave', () => {
       expect(String(r.error)).toContain('不安全的 PDF 源')
       expect(r.files).toBeUndefined()
       expect(fs.existsSync(path.join(out, 'pdf', 'stolen.json'))).toBe(false)
+    })
+  })
+})
+
+describe('a library-sized export stays answerable', () => {
+  it('the file IPC has no synchronous read, copy or write loop left', () => {
+    const src = fs.readFileSync(path.join(repoRoot(), 'electron/main/ipc/system.ts'), 'utf-8')
+    expect(src).not.toContain('fs.readFileSync(')
+    expect(src).not.toContain('fs.copyFileSync(')
+    expect(src).not.toContain('fs.statSync(')
+    expect(src).not.toContain('fs.writeFileSync(')
+    expect(src).toContain('LEAVE_YIELD_EVERY')
+    expect(src).toContain('setImmediate(r)')
+    // A stop press has a channel on both sides of the IPC boundary.
+    expect(src).toContain("ipcMain.handle('export:leaveCancel'")
+    expect(fs.readFileSync(path.join(repoRoot(), 'electron/preload/index.ts'), 'utf-8'))
+      .toContain("ipcRenderer.invoke('export:leaveCancel')")
+  })
+
+  /** A batch bigger than one yield interval, all registered as attachments. */
+  async function manyCopies(dir: string, count: number) {
+    const out = path.join(dir, 'out')
+    const known: string[] = []
+    const copies: { from: string; to: string }[] = []
+    for (let i = 0; i < count; i++) {
+      const from = path.join(dir, `p${i}.pdf`)
+      fs.writeFileSync(from, 'x')
+      known.push(from)
+      copies.push({ from, to: `pdf/p${i}.pdf` })
+    }
+    stub.store.knownPdfs = known
+    return { out, copies }
+  }
+
+  it('gives the event loop a turn instead of resolving in one synchronous block', async () => {
+    await withTmpDir(async (dir) => {
+      const { out, copies } = await manyCopies(dir, 64)
+      const order: string[] = []
+      const run = (invoke('export:leave', out, [], copies) as Promise<unknown>).then(() =>
+        order.push('export')
+      )
+      await new Promise<void>((r) => setImmediate(() => {
+        order.push('tick')
+        r()
+      }))
+      await run
+      // A synchronous copy loop resolves in a microtask, ahead of this tick.
+      expect(order[0]).toBe('tick')
+      expect(fs.readdirSync(path.join(out, 'pdf'))).toHaveLength(copies.length)
+    })
+  })
+
+  it('a stop press ends the run and keeps the PDFs that already landed', async () => {
+    await withTmpDir(async (dir) => {
+      const { out, copies } = await manyCopies(dir, 200)
+      const run = invoke('export:leave', out, [], copies)
+      // The handler has started by the first event-loop turn. A cancel before
+      // that would be reset when the run begins and would stop nothing.
+      await new Promise<void>((r) => setImmediate(r))
+      await invoke('export:leaveCancel')
+      const r = (await run) as { cancelled?: boolean; copied?: number; error?: string }
+      expect(r.error).toBeUndefined()
+      expect(r.cancelled).toBe(true)
+      expect(r.copied ?? 0).toBeLessThan(copies.length)
+      expect(fs.readdirSync(path.join(out, 'pdf'))).toHaveLength(r.copied ?? 0)
+    })
+  })
+
+  it('the next run after a stop is not stopped with the old one', async () => {
+    await withTmpDir(async (dir) => {
+      const { out, copies } = await manyCopies(dir, 200)
+      const first = invoke('export:leave', out, [], copies)
+      await new Promise<void>((r) => setImmediate(r))
+      await invoke('export:leaveCancel')
+      await first
+      const r = (await invoke('export:leave', out, [], copies.slice(0, 2))) as {
+        cancelled?: boolean
+        copied?: number
+      }
+      expect(r.cancelled).toBe(false)
+      expect(r.copied).toBe(2)
+    })
+  })
+
+  it('a plan over many files keeps their input order and their sizes', async () => {
+    await withTmpDir(async (dir) => {
+      const { copies } = await manyCopies(dir, 40)
+      const r = (await invoke('export:pdfPlan', copies.map((c) => c.from))) as {
+        copies: { from: string; to: string }[]
+        bytes: number
+      }
+      expect(r.copies.map((c) => c.from)).toEqual(copies.map((c) => c.from))
+      expect(r.bytes).toBe(40)
     })
   })
 })

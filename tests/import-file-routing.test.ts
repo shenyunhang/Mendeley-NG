@@ -94,8 +94,9 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
     const source = read('electron/main/ipc/system.ts')
     expect(source).toContain("{ name: '参考文献与 PDF', extensions: [...referenceFormats, 'pdf'] }")
     expect(source).toContain('isPdfImportFileName(name)')
-    expect(source).toContain('const raw = fs.readFileSync(p)')
-    expect(source).toContain("return { name, text: fs.readFileSync(p, 'utf-8') }")
+    expect(source).toContain('const raw = await fsp.readFile(p)')
+    expect(source).toContain("return { name, text: await fsp.readFile(p, 'utf-8') }")
+    expect(source).toContain('PICKED_FILE_LANES,')
   })
 
   it('one dialog in the app serves both the toolbar item and the empty-library button', () => {

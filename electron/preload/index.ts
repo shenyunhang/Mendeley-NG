@@ -77,7 +77,11 @@ const api: Api = {
       failed?: { from: string; error: string }[]
       bytes?: number
       error?: string
+      cancelled?: boolean
     }>,
+  /** Stop a running whole-library export; what already landed stays. */
+  cancelLeaveLibrary: () =>
+    ipcRenderer.invoke('export:leaveCancel') as Promise<{ ok: boolean }>,
   onLeaveProgress: (cb: (s: LeaveProgress) => void) => {
     const h = (_e: unknown, s: LeaveProgress) => cb(s)
     ipcRenderer.on('leave:progress', h)

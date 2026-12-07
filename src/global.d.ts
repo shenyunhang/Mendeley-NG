@@ -65,7 +65,9 @@ export interface Api {
     failed?: { from: string; error: string }[]
     bytes?: number
     error?: string
+    cancelled?: boolean
   }>
+  cancelLeaveLibrary: () => Promise<{ ok: boolean }>
   onLeaveProgress: (cb: (s: LeaveProgress) => void) => () => void
   patchDoc: (id: string, body: Record<string, unknown>) => Promise<Doc>
   trashDoc: (id: string) => Promise<{ ok: boolean }>

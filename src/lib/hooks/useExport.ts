@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { Annotation, Doc } from '../../../shared/types'
 import {
   humanBytes,
@@ -44,6 +44,7 @@ export function useExport({
   setErr,
   flashBatch,
   showBatch,
+  clearBatch,
   askConfirm,
   t
 }: {
@@ -54,6 +55,7 @@ export function useExport({
   setErr: (m: string | null) => void
   flashBatch: (m: string, ms: number) => void
   showBatch: (m: string) => void
+  clearBatch: () => void
   /** Whole dictionary sentences, not finished prose: ConfirmDialog renders
    *  them through the interface translator itself. */
   askConfirm: (req: ConfirmRequest) => Promise<boolean>
@@ -62,6 +64,21 @@ export function useExport({
    *  of its export feedback in Chinese and none of it could be looked up. */
   t: Translator
 }) {
+  /**
+   * A whole-library export is the longest thing this app does: thousands of
+   * PDFs. Its progress and its stop button belong in state rather than in a
+   * text banner, because a long run that cannot be stopped reads as a hang.
+   */
+  const [leaveRun, setLeaveRun] = useState<{ done: number; total: number } | null>(null)
+  const [leaveStopping, setLeaveStopping] = useState(false)
+  const cancelLeave = async () => {
+    setLeaveStopping(true)
+    try {
+      await window.api.cancelLeaveLibrary()
+    } catch (e) {
+      setErr(friendlyError(e, t('导出失败'), t))
+    }
+  }
   /**
    * Exports ask where the file should go instead of dropping it in the
    * downloads folder, where a second export would quietly arrive as
@@ -231,22 +248,30 @@ export function useExport({
       files.push({ name: 'annotations.md', text: toAnnotationsMarkdown(target, annsOut, docs) })
     }
     const off = window.api.onLeaveProgress((p) => {
-      if (p.phase === 'pdf') showBatch(t('复制 PDF {done}/{total}…', { done: p.done, total: p.total }))
+      if (p.phase === 'files') showBatch(t('正在写入导出文件…'))
+      else setLeaveRun(p.phase === 'pdf' ? { done: p.done, total: p.total } : null)
     })
     try {
       const r = await window.api.leaveLibrary(dir, files, copies)
-      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
-      else {
-        const bits = [t('{n} 篇', { n: target.length }), t('{n} 个文件', { n: files.length })]
-        if (copies.length) bits.push(t('{n} 份 PDF', { n: r.copied ?? 0 }))
-        if (r.failed?.length) bits.push(t('{n} 份失败', { n: r.failed.length }))
-        flashBatch(
-          t('已放到 {dir}：{bits}', { dir, bits: bits.join(' · ') }),
-          EXPORT_LIBRARY_MESSAGE_VISIBLE_MS
-        )
+      if (r.error) {
+        clearBatch()
+        setErr(friendlyError(r.error, t('导出失败'), t))
+      } else {
+        // One flash call, whichever way the run ended. The duration is a
+        // named budget with exactly one call site in this file.
+        let line = t('已停止，复制了 {n} 份 PDF', { n: r.copied ?? 0 })
+        if (!r.cancelled) {
+          const bits = [t('{n} 篇', { n: target.length }), t('{n} 个文件', { n: files.length })]
+          if (copies.length) bits.push(t('{n} 份 PDF', { n: r.copied ?? 0 }))
+          if (r.failed?.length) bits.push(t('{n} 份失败', { n: r.failed.length }))
+          line = t('已放到 {dir}：{bits}', { dir, bits: bits.join(' · ') })
+        }
+        flashBatch(line, EXPORT_LIBRARY_MESSAGE_VISIBLE_MS)
       }
     } finally {
       off()
+      setLeaveRun(null)
+      setLeaveStopping(false)
     }
   }
 
@@ -257,6 +282,7 @@ export function useExport({
     try {
       await leaveLibraryInner()
     } catch (e) {
+      clearBatch()
       setErr(friendlyError(e, t('导出失败'), t))
     }
   }
@@ -277,6 +303,9 @@ export function useExport({
     exportNotes,
     exportAnnotations,
     leaveLibrary,
+    leaveRun,
+    leaveStopping,
+    cancelLeave,
     canExportNotes,
     canExportAnnotations
   }

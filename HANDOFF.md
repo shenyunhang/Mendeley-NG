@@ -1088,6 +1088,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   documents 一起发，status 相位仍按原顺序推；`Mendeley.refresh()` 已有
   `refreshPromise` 去重，并发 401 不会重复刷新。`fileDocumentIds()` 依赖
   `changed.length` 的短路优化，不要并进这一批。导出的两次本地读同样并发。
+- **主进程里库级别的文件批处理一律用有界池并让出事件循环**：`ipc/system.ts` 的
+  `export:pdfPlan`（8 lanes 的 `fsp.stat`）、`export:leave`（4 lanes 写文本、逐份
+  异步 `COPYFILE_EXCL` 复制）、`dialog:openFiles`（3 lanes 读字节或文本）都走
+  `parallelInOrder` 保序，不再让几千次 `statSync` / `readFileSync` / `copyFileSync`
+  把主进程钉死在一个同步 for 里。复制循环每 16 份 `await setImmediate`，这一步
+  不能省：一串已 resolve 的 Promise 同样会饿死事件循环，进度发不出去、窗口
+  控制与 `export:leaveCancel` 也递不进来。停止只置标志，已落盘的 PDF 保留，
+  回执多一个 `cancelled`；`useExport` 把 `pdf` 相位写成 `leaveRun` 状态，App
+  用带「停止」的 `.batch-bar` 呈现，`tests/main-ipc-system.test.ts` 锁住让位、
+  停止与下一轮不受上一轮标志影响。
 - **会回答 `{ok:false}` 的动作统一过 `runAcknowledgedAction`**：行菜单的复制 /
   显示 / 外部打开、引文复制、更新安装与稍后安装、阅读器里的外链、更新卡片的
   重启与更新日志都走这一道门，原文只进 console。`TitleBar` 的窗口控制没有

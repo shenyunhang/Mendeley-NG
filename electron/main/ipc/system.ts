@@ -8,7 +8,31 @@ import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, saveConfig } from '..
 import { getWin } from '../window'
 import { canServePdf, isSafeExternalUrl, resolveInside } from '../../../shared/pathPolicy'
 import { isPdfImportFileName, type PickedImportFile } from '../../../shared/importFileRules'
+import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { LeaveProgress } from '../../../shared/types'
+
+const fsp = fs.promises
+
+/**
+ * Bounded pools for every library-sized batch in this file.
+ *
+ * `stat`, `readFile` and `copyFile` used to be called synchronously in a
+ * `for` loop on the Electron main process: one window's worth of PDFs is
+ * thousands of files, so the main thread sat inside that loop for seconds at
+ * a time (or minutes for the copies). Nothing else could answer in that time —
+ * not the window controls, not another IPC, not even the progress messages
+ * the loop was sending. The `setImmediate` turn in the copy loop is the other
+ * half: async file IO alone frees the thread pool, but a long chain of
+ * resolved promises still starves the event loop's own callback queue.
+ */
+const PDF_PLAN_LANES = 8
+const PICKED_FILE_LANES = 3
+const LEAVE_WRITE_LANES = 4
+/** Yield every this many copies, so a stop press reaches the handler. */
+const LEAVE_YIELD_EVERY = 16
+
+/** One export owns this flag at a time; it is reset when a run begins. */
+let leaveStopped = false
 
 /**
  * The PDF sources an export may copy.
@@ -16,7 +40,7 @@ import type { LeaveProgress } from '../../../shared/types'
  * `c.from` in export:leave and the `files` handed to export:pdfPlan are
  * renderer-supplied absolute paths. Without a check, a crafted caller could
  * name token.json, a browser profile or any other file on the machine and
- * have fs.copyFileSync copy it into the chosen export folder. A normal export
+ * have the copy loop put it into the chosen export folder. A normal export
  * supplies doc.localPdf paths, so a registered attachment (or a file inside
  * pdfDir) is exactly what has to pass. The same canServePdf rule that gates
  * the mendeley:// scheme and pdf:openExternal is reused, so the trust boundary
@@ -115,19 +139,29 @@ export function registerSystemIpc(demoMode = false) {
    */
   ipcMain.handle('export:pdfPlan', async (_e, files: string[]) => {
     const allowed = libraryPdfGuard()
+    // Statting is read-only and can run a few at a time, but the answers are
+    // put back in input order: the target names are handed out in that order,
+    // and two papers with the same basename must keep their -2/-3 suffixes
+    // stable whether the disk happened to answer fast or slowly.
+    const sizes = await parallelInOrder(files, PDF_PLAN_LANES, async (f) => {
+      // Only library PDFs may be planned: a source that is not a registered
+      // attachment (or inside pdfDir) is dropped rather than copied.
+      if (!allowed(f)) return null
+      try {
+        return (await fsp.stat(f)).size
+      } catch {
+        return null
+      }
+    })
     const taken = new Map<string, number>()
     const copies: { from: string; to: string }[] = []
     let bytes = 0
-    for (const f of files) {
-      // Only library PDFs may be planned: a source that is not a registered
-      // attachment (or inside pdfDir) is dropped rather than copied.
-      if (!allowed(f)) continue
-      let size = 0
-      try {
-        size = fs.statSync(f).size
-      } catch {
-        continue
-      }
+    for (let i = 0; i < files.length; i++) {
+      const size = sizes[i]
+      // Zero is a valid size for an empty file; only the explicit null
+      // marker drops a row.
+      if (size === null || size === undefined) continue
+      const f = files[i]!
       const base = path.basename(f)
       const dot = base.lastIndexOf('.')
       const stem = dot > 0 ? base.slice(0, dot) : base
@@ -138,6 +172,15 @@ export function registerSystemIpc(demoMode = false) {
       bytes += size
     }
     return { copies, bytes }
+  })
+
+  /** A run of thousands of copies is long enough that stopping it is a real
+   *  need. It is a flag, not an AbortController: the loop already gives the
+   *  event loop a turn every few copies, which is exactly when this invoke
+   *  gets delivered. Everything already copied stays in the folder. */
+  ipcMain.handle('export:leaveCancel', () => {
+    leaveStopped = true
+    return { ok: true }
   })
 
   /**
@@ -158,7 +201,14 @@ export function registerSystemIpc(demoMode = false) {
       files: { name: string; text: string }[],
       copies: { from: string; to: string }[]
     ) => {
-      const say = (p: LeaveProgress) => getWin()?.webContents.send('leave:progress', p)
+      const say = (p: LeaveProgress) => {
+        try {
+          getWin()?.webContents.send('leave:progress', p)
+        } catch {
+          /* the window went away; what is on disk is still the truth */
+        }
+      }
+      leaveStopped = false
       try {
         // Every name below is renderer-supplied.  Joining one straight onto
         // the chosen folder lets `../` or an absolute path write outside it,
@@ -180,56 +230,74 @@ export function registerSystemIpc(demoMode = false) {
           if (!allowed(c.from)) throw new Error(`不安全的 PDF 源: ${String(c.from)}`)
           return { from: c.from, to: c.to, abs }
         })
-        fs.mkdirSync(root, { recursive: true })
+        await fsp.mkdir(root, { recursive: true })
         say({ phase: 'files', done: 0, total: safeFiles.length, bytes: 0 })
-        for (const f of safeFiles) {
-          fs.writeFileSync(f.abs, f.text, 'utf8')
-        }
+        await parallelInOrder(safeFiles, LEAVE_WRITE_LANES, (f) =>
+          fsp.writeFile(f.abs, f.text, 'utf8')
+        )
         say({ phase: 'files', done: safeFiles.length, total: safeFiles.length, bytes: 0 })
 
         const failed: { from: string; error: string }[] = []
         let bytes = 0
         let done = 0
         if (safeCopies.length) {
-          fs.mkdirSync(path.join(root, 'pdf'), { recursive: true })
-          for (const c of safeCopies) {
-            try {
-              // A second export to the same folder must not silently replace
-              // the PDFs the first one put there.  COPYFILE_EXCL makes the
-              // check atomic; on a clash take the next free suffix and use
-              // that one path for both the copy and the size that follows.
-              const ext = path.extname(c.abs)
-              const stem = c.abs.slice(0, c.abs.length - ext.length)
-              let to = c.abs
-              let suffix = 1
-              for (;;) {
-                try {
-                  fs.copyFileSync(c.from, to, fs.constants.COPYFILE_EXCL)
-                  break
-                } catch (err) {
-                  if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
-                  suffix++
-                  to = `${stem}-${suffix}${ext}`
-                }
-              }
+          await fsp.mkdir(path.join(root, 'pdf'), { recursive: true })
+          // The bar and its stop button must appear for a short run too:
+          // forty large PDFs can take longer than five hundred small ones,
+          // and the next progress ping is not until the fiftieth copy.
+          say({ phase: 'pdf', done: 0, total: safeCopies.length, bytes: 0 })
+        }
+        for (const c of safeCopies) {
+          if (leaveStopped) break
+          try {
+            // A second export to the same folder must not silently replace
+            // the PDFs the first one put there.  COPYFILE_EXCL makes the
+            // check atomic; on a clash take the next free suffix and use
+            // that one path for both the copy and the size that follows.
+            const ext = path.extname(c.abs)
+            const stem = c.abs.slice(0, c.abs.length - ext.length)
+            let to = c.abs
+            let suffix = 1
+            for (;;) {
               try {
-                bytes += fs.statSync(to).size
-              } catch {
-                /* the size is only for the progress line */
+                await fsp.copyFile(c.from, to, fs.constants.COPYFILE_EXCL)
+                break
+              } catch (err) {
+                if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+                suffix++
+                to = `${stem}-${suffix}${ext}`
               }
-            } catch (e) {
-              failed.push({ from: c.from, error: String(e) })
             }
-            done++
-            // every fiftieth, plus the last: five thousand sends would cost
-            // more than the copying, and nothing in between is worth seeing
-            if (done % 50 === 0 || done === safeCopies.length) {
-              say({ phase: 'pdf', done, total: safeCopies.length, bytes })
+            try {
+              bytes += (await fsp.stat(to)).size
+            } catch {
+              /* the size is only for the progress line */
             }
+          } catch (e) {
+            failed.push({ from: c.from, error: String(e) })
+          }
+          done++
+          // every fiftieth, plus the last: five thousand sends would cost
+          // more than the copying, and nothing in between is worth seeing
+          if (done % 50 === 0 || done === safeCopies.length) {
+            say({ phase: 'pdf', done, total: safeCopies.length, bytes })
+          }
+          // The event loop's turn is what delivers the presses and the
+          // progress above. A chain of resolved copy promises without it
+          // still runs to completion before any other callback gets a turn.
+          if (done % LEAVE_YIELD_EVERY === 0) {
+            await new Promise((r) => setImmediate(r))
           }
         }
         say({ phase: 'done', done, total: safeCopies.length, bytes })
-        return { dir, files: safeFiles.map((f) => f.name), copied: done - failed.length, failed, bytes }
+        return {
+          dir,
+          files: safeFiles.map((f) => f.name),
+          copied: done - failed.length,
+          failed,
+          bytes,
+          cancelled: leaveStopped && done < safeCopies.length
+        }
       } catch (e) {
         return { error: String(e) }
       }
@@ -295,7 +363,9 @@ export function registerSystemIpc(demoMode = false) {
       })
       if (r.canceled || !r.filePath) return { canceled: true }
       try {
-        fs.writeFileSync(r.filePath, text, 'utf8')
+        // A whole-library BibTeX can be several megabytes; a synchronous
+        // write here froze the main process right after the dialog closed.
+        await fsp.writeFile(r.filePath, text, 'utf8')
         saveConfig({ ...loadConfig(), exportDir: path.dirname(r.filePath) })
         return { path: r.filePath }
       } catch (e) {
@@ -318,30 +388,38 @@ export function registerSystemIpc(demoMode = false) {
       ]
     })
     if (r.canceled || !r.filePaths.length) return []
-    return r.filePaths
-      .map((p): PickedImportFile | null => {
+    // A picked folder of PDFs can be tens of megabytes in one dialog. Reading
+    // them all with readFileSync froze the main process and the window behind
+    // it before the first file even reached the renderer; a bare Promise.all
+    // would instead hold every buffer in memory at once. Three lanes keep the
+    // reads ordered for the import queue without either failure.
+    const picked = await parallelInOrder(
+      r.filePaths,
+      PICKED_FILE_LANES,
+      async (p): Promise<PickedImportFile | null> => {
         const name = path.basename(p)
         try {
           if (isPdfImportFileName(name)) {
             // A PDF's bytes are the upload. Reading it as UTF-8 would replace
             // every binary stream with replacement characters and the server
             // would receive a corrupt file.
-            const raw = fs.readFileSync(p)
+            const raw = await fsp.readFile(p)
             const bytes = raw.buffer.slice(
               raw.byteOffset,
               raw.byteOffset + raw.byteLength
             ) as ArrayBuffer
             return { name, bytes }
           }
-          return { name, text: fs.readFileSync(p, 'utf-8') }
+          return { name, text: await fsp.readFile(p, 'utf-8') }
         } catch {
           // A file that vanished or cannot be read while the dialog was open
           // must not reject the whole handler: the rest of the picked files
           // still import.
           return null
         }
-      })
-      .filter((f): f is PickedImportFile => f !== null)
+      }
+    )
+    return picked.filter((f): f is PickedImportFile => f !== null)
   })
 
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {
