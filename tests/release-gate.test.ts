@@ -30,3 +30,28 @@ it('compares release versions numerically and handles prereleases', () => {
   expect(result.stdout).toContain('ok')
   expect(result.status).toBe(0)
 })
+
+/**
+ * The Linux runtime acceptance step asks scripts/packaged-exe.mjs for the
+ * unpacked executable. electron-builder's LinuxPackager names it after the
+ * package name, not productName, so a path built out of "Mendeley NG" made
+ * the whole release fail at that step even though the installer was fine.
+ */
+it('names the Linux packaged executable the way electron-builder does', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { linuxExecutableName } from './scripts/_shared.mjs'
+    const pkg = JSON.parse(await (await import('node:fs/promises')).readFile('package.json', 'utf8'))
+    const want = 'mendeley-ng'
+    if (linuxExecutableName(pkg) !== want) throw new Error('default: ' + linuxExecutableName(pkg))
+    if (linuxExecutableName({ name: 'Mendeley NG', build: { executableName: 'Custom App' } }) !== 'Custom App') {
+      throw new Error('explicit executableName was not used')
+    }
+    if (linuxExecutableName({ name: 'Some-App', build: { linux: { executableName: 'Linux App' } } }) !== 'Linux App') {
+      throw new Error('linux.executableName did not take precedence')
+    }
+    console.log('ok')
+  `], { encoding: 'utf8' })
+  expect(result.stderr).toBe('')
+  expect(result.stdout).toContain('ok')
+  expect(result.status).toBe(0)
+})

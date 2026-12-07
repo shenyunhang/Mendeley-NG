@@ -11,7 +11,11 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const sanitizeFileName = require('sanitize-filename')
 
 /** Absolute path to the repository root, independent of the caller's cwd. */
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -41,19 +45,30 @@ export const electronBin = () => {
 /** The unpacked executable electron-builder leaves in dist/ for each host.
  *
  *  productName is "Mendeley NG" and sanitize-filename keeps spaces, so the
- *  three paths are dist/win-unpacked/Mendeley NG.exe,
- *  dist/mac/Mendeley NG.app/Contents/MacOS/Mendeley NG and
- *  dist/linux-unpacked/Mendeley NG. The installers (dmg, zip, AppImage, nsis)
+ *  Windows and macOS paths are dist/win-unpacked/Mendeley NG.exe and
+ *  dist/mac/Mendeley NG.app/Contents/MacOS/Mendeley NG. Linux does not use
+ *  productFilename: LinuxPackager names the binary after executableName, or
+ *  after the sanitized, lowercased package name, so it is
+ *  dist/linux-unpacked/mendeley-ng. The installers (dmg, zip, AppImage, nsis)
  *  are built from these directories; launching them is what proves the
  *  packaged app, not the repository's out/, actually starts.
  */
+/** Mirror electron-builder's LinuxPackager executableName rule. */
+export function linuxExecutableName(pkg) {
+  const explicit = pkg.build?.linux?.executableName ?? pkg.build?.executableName
+  return explicit
+    ? sanitizeFileName(explicit)
+    : sanitizeFileName(pkg.name ?? '').toLowerCase()
+}
+
 export function packagedExecutable(platform) {
-  const product = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).build?.productName
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  const product = pkg.build?.productName
   if (!product) throw new Error('build.productName is missing from package.json')
   const candidates = {
     win32: path.join(root, 'dist', 'win-unpacked', product + '.exe'),
     darwin: path.join(root, 'dist', 'mac', product + '.app', 'Contents', 'MacOS', product),
-    linux: path.join(root, 'dist', 'linux-unpacked', product)
+    linux: path.join(root, 'dist', 'linux-unpacked', linuxExecutableName(pkg))
   }
   const exe = candidates[platform]
   if (!exe) throw new Error(`no packaged executable is defined for ${platform}`)
