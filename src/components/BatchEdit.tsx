@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { useI18n } from '../lib/i18nContext'
+import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 
 export type BatchOp = 'tag-add' | 'tag-del' | 'type' | 'starred' | 'read'
 
@@ -75,7 +76,9 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   const [op, setOp] = useState<BatchOp>('tag-add')
   const [val, setVal] = useState('')
   const [busy, setBusy] = useState(false)
+  const dialog = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLInputElement>(null)
+  useDialogFocus(dialog, ref)
 
   useEffect(() => {
     ref.current?.focus()
@@ -113,7 +116,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
 
   return (
     <div className="modal-veil" onMouseDown={onClose}>
-      <div className="modal batch-edit" role="dialog" aria-modal="true" aria-labelledby="batch-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal batch-edit" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="batch-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="batch-dialog-title">
           {t('批量修改 {n} 条的字段', { n: count })}
         </div>

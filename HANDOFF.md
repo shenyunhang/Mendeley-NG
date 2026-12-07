@@ -508,6 +508,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 面向用户的失败文案只写一类原因和一件可做的事：`src/lib/actionFailure.ts`
   把 auth / network / file / other 分类成短句，原始异常只进 console、title 或日志，
   不回显 `ENOENT`、`fetch failed` 之类的开发术语。
+- 由点击发起的短异步动作统一走 `src/lib/actionGuard.ts` 的 `run`（带并发闸门）或
+  `attempt`（不带闸门）：动作自己报名字，失败显示一行可操作文案并在 `finally` 释放闸门，
+  二次点击明确回答「还在进行中」。不要再写没有 `catch` 的 `async` 事件回调，
+  那样只会在窗口里留一个没有反应的按钮和一条 unhandled rejection。
 
 ---
 
@@ -805,6 +809,15 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （下放不下往上翻、右出界往左收、resize 重算）。
 - 浮层断言用 `elementFromPoint`（卡片中心点最上面那个元素是不是它），
   不用 `getBoundingClientRect`（被裁掉的卡片照样报完整矩形）。
+- 声明了 `role="menu"` 就要能走键盘：`src/lib/menuNav.ts` 决定按键含义与落点，
+  分隔线 / disabled / 计数说明都不是落点，方向键首尾环绕，Esc 归还焦点给开菜单的按钮，
+  Tab 不拦但会收起菜单。计数这类信息用 `.menu-note` 文本，别用 disabled 的按钮。
+- `aria-modal="true"` 的对话框配 `src/lib/hooks/useDialogFocus.ts`：Tab 在框内环绕、
+  关闭后把焦点还给打开它的控件；`ConfirmDialog` 指定「取消」，`AskDialog` 与
+  `BatchEdit` 指定输入框。焦点规则挂在对话框本身，不要挂到 window 抢别层的快捷键。
+- 搜索框的值与列表用的值允许差一个字符（`useDeferredValue`），大库打字不卡；
+  两者不等时工具条徽标显示「正在筛选…」，`computeLibrarySearch` 只吃 deferred 值，
+  其余吃 `query` 的逻辑（参考文献 IPC、引文高亮、空态文案）保持不变。
 
 ### 8.5 图标与视觉
 
@@ -915,6 +928,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 三种空态区分清楚：`docs.length === 0`（库空）、
   `filtered.length === 0 && docs.length > 0`（筛掉了）、搜索词本身；
   判断顺序写反会把「库空」说成「没搜到」。
+- 空态必须给下一步，而不只是解释：书目字段搜不到时「用这个词搜 PDF 正文」直接带着词
+  进全文面板，筛选把列表清空时「只清空筛选」保留搜索词与文件夹，
+  「清空这些条件」才是全清。
 
 ### 8.8 文件夹
 

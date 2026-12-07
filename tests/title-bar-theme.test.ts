@@ -171,7 +171,10 @@ describe('the custom chrome stays wired end to end', () => {
     expect(settings).toContain('disabled={syncBusy}')
     expect(settings).toContain("t('重新全量同步')")
     expect(app).toContain('syncBusy={busy}')
-    expect(app).toContain('void syncAndFetchPdfs(true)')
+    // The pull is now started through the guarded action, so a rejected call
+    // reports a line instead of leaving an unhandled rejection.
+    expect(app).toContain("actionGuard.run('全量同步'")
+    expect(app).toContain('syncAndFetchPdfs(true)')
     expect(read('src/lib/i18n.ts')).toContain("'重新全量同步'")
   })
 })

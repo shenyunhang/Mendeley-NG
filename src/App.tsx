@@ -2,7 +2,7 @@ import { clampToRange } from '../shared/clamp'
 import { isPdfImportFileName, splitPickedImportFiles, type PickedImportPdf } from '../shared/importFileRules'
 import { parseAny, type Entry } from './lib/import'
 import { ignoreFailure, reportFailure, setFailureSink, FAILURE } from '../shared/failures'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { DocumentNotes } from './lib/documentNotes'
 import type {
   Annotation,
@@ -112,6 +112,7 @@ import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
 import { createConfirmQueue, type ConfirmRequest, type Queued as QueuedConfirm } from './lib/confirmQueue'
+import { createActionGuard } from './lib/actionGuard'
 import { useSelection } from './lib/hooks/useSelection'
 import { usePaneWidths } from './lib/hooks/usePaneWidths'
 import { usePersistAfterMount } from './lib/hooks/usePersistAfterMount'
@@ -597,6 +598,22 @@ export default function App() {
    *  can translate its own labels without sitting below its own provider;
    *  children receive the same one through context. */
   const translator = useMemo(() => makeTranslator(language), [language])
+  /** The guard is created once, but its wording has to follow the language
+   *  that is current when the failure happens, not the one at mount. */
+  const translatorRef = useRef(translator)
+  translatorRef.current = translator
+  const actionGuard = useRef(
+    createActionGuard<string>({
+      report: (message) => setErr(message),
+      describe: (e, what) =>
+        friendlyError(e, translatorRef.current(what), translatorRef.current),
+      busy: (what) =>
+        translatorRef.current('「{what}」还在进行中，请等它完成后再试。', {
+          what: translatorRef.current(what)
+        }),
+      log: (what, e) => console.warn('[mendeley-ng]', what, failureDetail(e))
+    })
+  ).current
   const changeLanguage = (next: Language) => {
     setLanguage(next)
     void writeConfig({ language: next })
@@ -762,6 +779,18 @@ export default function App() {
   const docs = lib?.docs ?? EMPTY_LIBRARY_DOCS
 
   /**
+   * What the box says and what the library is filtered by are allowed to be
+   * one keystroke apart. Matching a word against several thousand haystacks,
+   * sorting the whole library and laying out a virtualised table used to be
+   * one synchronous render per key, so a fast typist watched the box stutter.
+   * The deferred render is interruptible: the character lands immediately,
+   * and the list catches up. `deferredQuery !== query` is also the honest
+   * signal for the 正在筛选 badge, so the brief lag is stated rather than
+   * looking like the wrong answer.
+   */
+  const deferredQuery = useDeferredValue(query)
+
+  /**
    * One pre-built haystack per document.  Building them on every keystroke
    * over 5600 documents, several of which have a full abstract, is what
    * turns typing into a stutter; they only change when a document or a note
@@ -848,7 +877,7 @@ export default function App() {
     () =>
       computeLibrarySearch({
         docs,
-        query,
+        query: deferredQuery,
         filters,
         folderIds: folderId
           ? new Set(tree.subtree.get(folderId) ?? [folderId])
@@ -862,7 +891,7 @@ export default function App() {
     [
       docs,
       folderId,
-      query,
+      deferredQuery,
       filters,
       tree,
       haystack,
@@ -1496,6 +1525,22 @@ export default function App() {
     }
   }
 
+  /** From "nothing matched in the metadata" to actually asking the PDFs.
+   *  The empty state used to describe the 全文 button in a sentence and leave
+   *  the reader to find it on the bar; carrying the word over makes the way
+   *  out one press. The index status is a best-effort read: the panel has its
+   *  own 建索引 button for the reader to press if it is needed. */
+  const searchInFullText = (q: string) => {
+    setFtQuery(q)
+    setScope('body')
+    setActiveSearch(null)
+    setView({ kind: 'fulltext' })
+    void window.api
+      .ftStatus()
+      .then(setFtStat)
+      .catch((e) => console.warn('[ft] status unavailable', String(e)))
+  }
+
   /**
    * What the empty table says.  "没有匹配的文献" covered an empty library, a
    * filter that excluded everything and a search that hit nothing, which are
@@ -1556,11 +1601,24 @@ export default function App() {
           so is worth more than the count of what did not match.
         */}
         {query.trim() && view.kind !== 'fulltext' && isMetadataScope(scope) ? (
-          <p className="sub">
-            {translator('搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。要搜 PDF 正文，点工具栏的「全文」{hint}。', {
-              hint: ftStat && ftStat.indexed === 0 ? translator('（要先建一次索引）') : ''
-            })}
-          </p>
+          <>
+            <p className="sub">
+              {translator('搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。PDF 正文里的内容要用「全文」搜索{hint}。', {
+                hint: ftStat && ftStat.indexed === 0 ? translator('（要先建一次索引）') : ''
+              })}
+            </p>
+            <button style={{ marginTop: 10 }} onClick={() => searchInFullText(query.trim())}>
+              {translator('用这个词搜 PDF 正文')}
+            </button>
+          </>
+        ) : null}
+        {/* Keep the reader's word and folder when only the switches made the
+            list empty: throwing away the whole context to remove one switch is
+            the kind of reset that has to be set up again afterwards. */}
+        {filters.length ? (
+          <button style={{ marginTop: 10 }} onClick={() => setFilters([])}>
+            {translator('只清空筛选')}
+          </button>
         ) : null}
         {bits.length ? (
           <button style={{ marginTop: 10 }} onClick={clearFilters}>
@@ -1636,7 +1694,7 @@ export default function App() {
    */
   /** Pick where PDFs live.  Changing it resyncs, because the whole point of
    *  the directory is which of the documents have a file on disk. */
-  const pickDir = async () => {
+  const pickDir = () => actionGuard.run('选择 PDF 目录', async () => {
     const p = await window.api.pickPdfDir()
     if (!p) return
     setPdfDir(p)
@@ -1645,12 +1703,12 @@ export default function App() {
     // against the new directory instead of leaving stale paths on screen.
     const reattached = await window.api.reattachPdfs()
     if (reattached.length) setLib((l) => (l ? { ...l, docs: reattached } : l))
-  }
+  })
 
   /** The full-text page budget.  Written straight away: dropping the index is
    *  the point, and a setting that only takes effect after a restart reads as
    *  a setting that did nothing. */
-  const changeFtPages = async (n: number) => {
+  const changeFtPages = (n: number) => actionGuard.run('修改全文检索页数', async () => {
     const next = clampFullTextPages(n)
     setFtPages(next)
     await writeConfig({ ftPages: next })
@@ -1663,7 +1721,7 @@ export default function App() {
         return null
       })
     if (stat) setFtStat(stat)
-  }
+  })
 
   const { bodyRef, dragLeft, dragRight, setLeft, setRight } = usePaneWidths({
     leftW,
@@ -1681,27 +1739,38 @@ export default function App() {
         setAsk(null)
         const next = v.trim() || DEFAULT_PDF_TEMPLATE
         setNameTemplate(next)
-        writeConfig({ pdfNameTemplate: next })
-        const plan = await window.api.renamePdfs(next, false)
-        if (!plan.total) return
+        void writeConfig({ pdfNameTemplate: next })
+        // Two guarded steps rather than one long action. The confirmation
+        // between them is the reader's decision and may take as long as it
+        // takes, so no gate is held while the box is on screen; the step that
+        // moves real files is gated on its own, which is the one that must
+        // never run twice.
+        const outcome: { plan: Awaited<ReturnType<typeof window.api.renamePdfs>> | null } = { plan: null }
+        const planned = await actionGuard.run('检查 PDF 文件名', async () => {
+          outcome.plan = await window.api.renamePdfs(next, false)
+        })
+        const preview = outcome.plan
+        if (!planned || !preview || !preview.total) return
         const go = await askConfirm({
-          title: `按新模板要改名 ${plan.total} 个本地 PDF`,
+          title: `按新模板要改名 ${preview.total} 个本地 PDF`,
           body:
-            plan.sample.join('\n') +
-            (plan.total > plan.sample.length ? `\n…还有 ${plan.total - plan.sample.length} 个` : '') +
+            preview.sample.join('\n') +
+            (preview.total > preview.sample.length ? `\n…还有 ${preview.total - preview.sample.length} 个` : '') +
             '\n\n同名的会跳过，不会覆盖。',
           ok: '改名'
         })
         if (!go) return
-        const r = await window.api.renamePdfs(next, true)
-        await window.api.loadLibrary().then((res) => {
-          if (res && !('error' in res) && res.docs) setLib(res)
+        void actionGuard.run('重命名本地 PDF', async () => {
+          const r = await window.api.renamePdfs(next, true)
+          await window.api.loadLibrary().then((res) => {
+            if (res && !('error' in res) && res.docs) setLib(res)
+          })
+          // a count of renamed files is not an error, and the red banner was
+          // the only place it had to go, so it landed there reading as one
+          if (r.renamed) {
+            flashBatch(`已重命名 ${r.renamed} 个文件${r.skipped ? `，跳过 ${r.skipped} 个` : ''}`, RENAME_RESULT_MESSAGE_VISIBLE_MS)
+          }
         })
-        // a count of renamed files is not an error, and the red banner was
-        // the only place it had to go, so it landed there reading as one
-        if (r.renamed) {
-          flashBatch(`已重命名 ${r.renamed} 个文件${r.skipped ? `，跳过 ${r.skipped} 个` : ''}`, RENAME_RESULT_MESSAGE_VISIBLE_MS)
-        }
       }
     })
   }
@@ -1714,7 +1783,7 @@ export default function App() {
    * so that all of them report what happened and can be undone.  Doing it
    * three times is how one of them ends up silent.
    */
-  const folderBatch = async (list: Doc[], folderId: string, op: 'add' | 'remove') => {
+  const applyFolderBatch = async (list: Doc[], folderId: string, op: 'add' | 'remove') => {
     const inside = (d: Doc) => (d.folder_uuids ?? []).includes(folderId)
     const todo = list.filter((d) => (op === 'add' ? !inside(d) : inside(d)))
     if (!todo.length) {
@@ -1780,6 +1849,15 @@ export default function App() {
       })
     }
   }
+
+  /** The same gesture can be repeated while a hundred papers are still being
+   *  filed, and dropping a selection onto a folder is easy to do twice. One
+   *  gate for all three entry points, with the same visible line as every
+   *  other action that refuses a second press. */
+  const folderBatch = (list: Doc[], folderId: string, op: 'add' | 'remove') =>
+    actionGuard.run(op === 'add' ? '加入文件夹' : '移出文件夹', () =>
+      applyFolderBatch(list, folderId, op)
+    )
 
   const batchFolder = (folderId: string) =>
     folderBatch(
@@ -2449,6 +2527,7 @@ export default function App() {
         scope={scope}
         onScope={onScope}
         query={query}
+        searching={deferredQuery !== query}
         onQuery={onQuery}
         ftQuery={ftQuery}
         onFtQuery={setFtQuery}
@@ -2577,8 +2656,10 @@ export default function App() {
                   onOk: async (n) => {
                     setAsk(null)
                     if (!n) return
-                    const f = await window.api.createFolder(n)
-                    setFolders((fs) => [...fs, f])
+                    void actionGuard.run('新建文件夹', async () => {
+                      const f = await window.api.createFolder(n)
+                      setFolders((fs) => [...fs, f])
+                    })
                   }
                 })
               }
@@ -2601,12 +2682,15 @@ export default function App() {
               setFolderId(id)
               setActiveSearch(null)
             }}
-            onDrop={(fid, ids) => folderBatch(docs.filter((d) => ids.includes(d.id)), fid, 'add')}
-            onRename={async (fid, name) => {
+            onDrop={(fid, ids) => void folderBatch(docs.filter((d) => ids.includes(d.id)), fid, 'add')}
+            // Every one of these used to be an async prop with no catch: a
+            // rejected IPC call left an unhandled rejection and a window that
+            // looked as though the click had never happened.
+            onRename={(fid, name) => void actionGuard.run('重命名文件夹', async () => {
               const f = await window.api.patchFolder(fid, { name })
               setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
               setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
-            }}
+            })}
             renameRequest={renameReq}
             onDelete={async (fid) => {
               const f = folders.find((x) => x.id === fid)
@@ -2619,17 +2703,19 @@ export default function App() {
                 ok: '删除文件夹'
               })
               if (!go) return
-              await window.api.deleteFolder(fid)
-              const gone = new Set(tree.subtree.get(fid) ?? [fid])
-              setFolders((fs) => fs.filter((x) => !gone.has(x.id)))
-              setLib((l) => (l ? { ...l, folders: l.folders.filter((x) => !gone.has(x.id)) } : l))
-              if (folderId && gone.has(folderId)) setFolderId(null)
+              void actionGuard.run('删除文件夹', async () => {
+                await window.api.deleteFolder(fid)
+                const gone = new Set(tree.subtree.get(fid) ?? [fid])
+                setFolders((fs) => fs.filter((x) => !gone.has(x.id)))
+                setLib((l) => (l ? { ...l, folders: l.folders.filter((x) => !gone.has(x.id)) } : l))
+                if (folderId && gone.has(folderId)) setFolderId(null)
+              })
             }}
-            onMove={async (fid, parentId) => {
+            onMove={(fid, parentId) => void actionGuard.run('移动文件夹', async () => {
               const f = await window.api.patchFolder(fid, { parent_id: parentId })
               setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
               setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
-            }}
+            })}
           />
         </div>
 
@@ -2669,7 +2755,12 @@ export default function App() {
             docs={docs}
             sort={sort}
             status={ftStat}
-            onClose={() => setView(LIBRARY)}
+            onClose={() => {
+              setView(LIBRARY)
+              // Leaving the body search must not leave the selector saying
+              // 正文 over a library table that is matching catalogue fields.
+              setScope((s) => (s === 'body' ? 'all' : s))
+            }}
             onBuild={async (rebuild) => {
               if (rebuild) {
                 const go = await askConfirm({
@@ -3145,9 +3236,9 @@ export default function App() {
           version={version}
           focus={setSec}
           upd={upd}
-          onCheckUpdate={() => void window.api.checkUpdate()}
-          onDownloadUpdate={() => void window.api.downloadUpdate()}
-          onInstallUpdate={() => void window.api.installUpdate()}
+          onCheckUpdate={() => void actionGuard.attempt('检查更新', async () => { await window.api.checkUpdate() })}
+          onDownloadUpdate={() => void actionGuard.attempt('下载更新', async () => { await window.api.downloadUpdate() })}
+          onInstallUpdate={() => void actionGuard.attempt('安装更新', async () => { await window.api.installUpdate() })}
           onClose={() => {
             setSettings(false)
             setSetSec(null)
@@ -3185,7 +3276,7 @@ export default function App() {
             // would cover it: leave the sheet before the full pull starts.
             setSettings(false)
             setSetSec(null)
-            void syncAndFetchPdfs(true)
+            void actionGuard.run('全量同步', async () => { await syncAndFetchPdfs(true) })
           }}
           onFtPages={(n) => void changeFtPages(n)}
         />

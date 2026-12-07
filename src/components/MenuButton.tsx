@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usePopSpot } from '../lib/popspot'
+import { menuKeyAction, nextMenuIndex } from '../lib/menuNav'
 
 export interface MenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -10,6 +11,10 @@ export interface MenuItem {
   /** A rule rather than an action, for the item that is a different kind of
    *  thing from the ones above it. */
   sep?: boolean
+  /** A line of information, e.g. the filtered/total count. Rendered as text,
+   *  not as a disabled button: a disabled menu item looks like a command the
+   *  reader has somehow failed to enable. */
+  note?: boolean
   run?: () => void
 }
 
@@ -43,15 +48,33 @@ interface Props {
  * but theirs is on the card itself, so moving towards the card never leaves
  * anything.  A dropdown whose items are the whole point of opening it is not
  * the same gesture.
+ *
+ * Arrow keys, Home/End, Enter/Space and Escape work here too. Opening the
+ * menu from the keyboard lands on the first live item, and Escape gives the
+ * focus back to the button that opened it rather than dropping it on the
+ * body — a keyboard reader should end up where they started.
  */
 export default function MenuButton({ label, title, disabled, primary, items }: Props) {
   const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
   const btn = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const spot = usePopSpot(btn, pop, open)
+
+  const close = () => {
+    setOpen(false)
+    setActive(-1)
+    btn.current?.focus()
+  }
 
   useEffect(() => {
     if (!open) return
+    const first = nextMenuIndex(items, -1, 'first')
+    setActive(first)
+    // The items have rendered by the time this runs; give the first choice
+    // the focus even when the menu was opened with a key rather than a click.
+    itemRefs.current[first]?.focus()
     // A press outside is the way out, not a pointer movement.  Capture, so a
     // press on another toolbar button dismisses this menu before that button
     // opens its own; the button and the card are both "inside".
@@ -59,6 +82,7 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
       const t = e.target as Node | null
       if (btn.current?.contains(t) || pop.current?.contains(t)) return
       setOpen(false)
+      setActive(-1)
     }
     // Esc is taken while the event is still travelling down, so that the
     // handler the app keeps on window — which dismisses the settings sheet,
@@ -68,7 +92,7 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      setOpen(false)
+      close()
     }
     window.addEventListener('pointerdown', outside, true)
     window.addEventListener('keydown', h, true)
@@ -76,7 +100,36 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
       window.removeEventListener('pointerdown', outside, true)
       window.removeEventListener('keydown', h, true)
     }
+  // `close` and `items` are stable enough for the lifetime of one open menu:
+  // re-running this on every parent render would steal the focus back to the
+  // first item while the reader was walking down the list.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+
+  const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Tab is left to the browser: it moves on to the next control, and a menu
+    // left floating behind that focus is a menu that answers the wrong click.
+    if (e.key === 'Tab') {
+      setOpen(false)
+      setActive(-1)
+      return
+    }
+    const action = menuKeyAction(e.key)
+    if (!action) return
+    // These keys are ours: the window-level shortcuts must not also move the
+    // library list, open a paper or close the sheet under the menu.
+    e.preventDefault()
+    e.stopPropagation()
+    if (action === 'close') return close()
+    if (action === 'activate') {
+      itemRefs.current[active]?.click()
+      return
+    }
+    const next = nextMenuIndex(items, active, action)
+    if (next < 0) return
+    setActive(next)
+    itemRefs.current[next]?.focus()
+  }
 
   return (
     <div className="menu-btn">
@@ -88,23 +141,40 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter' && e.key !== ' ') return
+          // Enter and Space on a button are already a click; only the arrows
+          // need to open it on their own, and the effect focuses the item.
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            e.stopPropagation()
+            setOpen(true)
+          }
+        }}
       >
         {label} ▾
       </button>
       {open && (
-        <div className="menu-pop" role="menu" ref={pop} style={spot ?? undefined}>
+        <div className="menu-pop" role="menu" ref={pop} style={spot ?? undefined} onKeyDown={onMenuKey}>
           {items.map((it, i) =>
             it.sep ? (
               <div key={'s' + i} className="menu-sep" />
+            ) : it.note ? (
+              <div key={it.label} className="menu-note" title={it.title}>
+                {it.label}
+              </div>
             ) : (
               <button
                 key={it.label}
+                ref={(el) => { itemRefs.current[i] = el }}
                 className={'menu-item' + (it.danger ? ' danger' : '')}
                 role="menuitem"
                 disabled={it.disabled}
                 title={it.title}
+                onFocus={() => setActive(i)}
                 onClick={() => {
                   setOpen(false)
+                  setActive(-1)
                   it.run?.()
                 }}
               >

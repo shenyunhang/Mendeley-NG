@@ -175,6 +175,15 @@ html.custom-title-bar .toolbar {
   margin: 4px 0;
   background: var(--border);
 }
+/* A count is information, not a command. It sits inside the menu without a
+   button shape, a hover wash or a disabled colour that reads as "blocked". */
+.menu-note {
+  padding: 4px 10px 5px;
+  font-size: var(--fs-sm);
+  color: var(--fg-dim);
+  white-space: nowrap;
+  cursor: default;
+}
 .toolbar .grow {
   flex: 1;
 }

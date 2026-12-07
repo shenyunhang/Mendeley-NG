@@ -6,6 +6,7 @@ import { commitPageBudget } from '../lib/pageBudgetCommit'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateLine } from '../lib/updateText'
 import { useI18n } from '../lib/i18nContext'
+import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import logoUrl from '../../assets/logo.svg'
 
 interface Props {
@@ -105,6 +106,7 @@ export default function Settings({
     formatFullTextPageBudget(ftPages, t('全部'))
   )
   const sheet = useRef<HTMLDivElement>(null)
+  useDialogFocus(sheet)
 
   // Scrolls to the section that was asked for.  It cannot be done by id: the
   // sections are headings in a scrolling box and there is nowhere to put an

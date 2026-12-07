@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../lib/i18nContext'
+import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 
 interface Props {
   title: string
@@ -23,11 +24,12 @@ export default function AskDialog({
   onCancel
 }: Props) {
   const [v, setV] = useState(initial)
+  const dialog = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLInputElement>(null)
   const t = useI18n()
+  useDialogFocus(dialog, ref)
 
   useEffect(() => {
-    ref.current?.focus()
     ref.current?.select()
   }, [])
 
@@ -47,7 +49,7 @@ export default function AskDialog({
 
   return (
     <div className="modal-veil" onMouseDown={onCancel}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="ask-dialog-title">{t(title)}</div>
         <input
           ref={ref}

@@ -276,3 +276,10 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
+/* The count answers the deferred list, not the box. While the two differ the
+   badge says so instead of showing a number for a word that is not on screen
+   yet; the same dot as the sync button keeps it from looking like an error. */
+.badge-busy {
+  color: var(--fg-dim);
+  background: var(--bg-3);
+}

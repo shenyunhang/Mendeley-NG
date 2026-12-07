@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useI18n } from '../lib/i18nContext'
+import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 
 interface Props {
   /** What is about to happen, named: "删除文件夹「综述」" */
@@ -41,10 +42,11 @@ export default function ConfirmDialog({
   onCancel
 }: Props) {
   const t = useI18n()
+  const dialog = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
+  useDialogFocus(dialog, cancelRef)
 
   useEffect(() => {
-    cancelRef.current?.focus()
     const h = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
@@ -57,7 +59,7 @@ export default function ConfirmDialog({
 
   return (
     <div className="modal-veil" onMouseDown={onCancel}>
-      <div className="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby={body ? "confirm-dialog-body" : undefined} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal confirm-modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby={body ? "confirm-dialog-body" : undefined} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="confirm-dialog-title">{t(title)}</div>
         {body ? <div className="confirm-body" id="confirm-dialog-body">{t(body)}</div> : null}
         <div className="modal-acts">

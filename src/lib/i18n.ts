@@ -517,8 +517,10 @@ const EN: Record<string, string> = {
   '导入 PDF…': 'Import PDFs…',
   '清空这些条件': 'Clear these conditions',
   '{bits} 之下没有文献': 'No papers under {bits}',
-  '搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。要搜 PDF 正文，点工具栏的「全文」{hint}。':
-    'This searches record fields: title, authors, journal, abstract, tags and your notes. To search inside PDFs, use Full text in the toolbar{hint}.',
+  '搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。PDF 正文里的内容要用「全文」搜索{hint}。':
+    'This searches record fields: title, authors, journal, abstract, tags and your notes. Words inside the PDFs need Full text search{hint}.',
+  '用这个词搜 PDF 正文': 'Search PDFs for this word',
+  '只清空筛选': 'Clear only the filters',
   '（要先建一次索引）': ' (build the index first)',
   '云端操作未生效：{reason}，本地改动仍在。':
     'The cloud change did not take effect: {reason}. Your local change is still here.',
@@ -592,6 +594,26 @@ const EN: Record<string, string> = {
   '关闭当前面板或回到列表': 'Close the top panel or return to the list',
   '双击一条文献': 'Double-click a paper',
   '打开阅读视图': 'Open the reading view',
+  // The library list catching up with a fast typist.
+  '正在按新关键词筛选…': 'Filtering by the new search term…',
+  '正在筛选…': 'Filtering…',
+  // Names of the small asynchronous actions, used when one of them fails or
+  // is asked for twice. They are passed to the translator through a variable,
+  // so the call-site scan cannot see them; they belong in the dictionary too.
+  '「{what}」还在进行中，请等它完成后再试。':
+    '"{what}" is still running. Wait for it to finish and try again.',
+  '新建文件夹': 'Create folder',
+  '重命名文件夹': 'Rename folder',
+  '移动文件夹': 'Move folder',
+  '加入文件夹': 'Add to folder',
+  '移出文件夹': 'Remove from folder',
+  '选择 PDF 目录': 'Choose PDF folder',
+  '修改全文检索页数': 'Change full-text page budget',
+  '检查 PDF 文件名': 'Check PDF file names',
+  '重命名本地 PDF': 'Rename local PDFs',
+  '全量同步': 'Full resync',
+  '下载更新': 'Download update',
+  '安装更新': 'Install update',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

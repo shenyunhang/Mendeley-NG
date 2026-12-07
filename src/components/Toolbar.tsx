@@ -73,6 +73,9 @@ interface Props {
   view: View
   onView: (v: View) => void
   query: string
+  /** The list is one keystroke behind the box while a big library is being
+   *  matched. Saying so keeps the short wait from reading as a wrong count. */
+  searching?: boolean
   onQuery: (q: string) => void
   /** Which fields this search is limited to. A native select, not a card:
    *  it adds no second input to the bar and no layer to the Esc stack. */
@@ -212,9 +215,8 @@ export default function Toolbar(p: Props) {
         filtered: p.filtered.length,
         total: p.docs.length
       }),
-      disabled: true,
-      title: t('当前筛选结果 / 库内总数'),
-      run: () => {}
+      note: true,
+      title: t('当前筛选结果 / 库内总数')
     }
   ]
 
@@ -536,8 +538,15 @@ export default function Toolbar(p: Props) {
           sheet; the count stays here because it is read at a glance, not
           behind a menu. */}
       <span className="grow" />
-      <span className="badge">
-        {p.filtered.length} / {p.docs.length}
+      <span
+        className={'badge' + (p.searching ? ' badge-busy' : '')}
+        aria-busy={p.searching || undefined}
+        role="status"
+        title={p.searching ? t('正在按新关键词筛选…') : t('当前筛选结果 / 库内总数')}
+      >
+        {p.searching
+          ? <><span className="busy-dot" />{t('正在筛选…')}</>
+          : <>{p.filtered.length} / {p.docs.length}</>}
       </span>
       <TitleBarControls />
     </div>

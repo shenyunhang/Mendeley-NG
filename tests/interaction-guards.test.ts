@@ -86,3 +86,47 @@ describe('a slow or failing action cannot leave the window stuck', () => {
     expect(read('src/components/SearchResults.tsx')).toContain('{...READ_ON_DOUBLE_CLICK_PROPS}')
   })
 })
+
+describe('a click names itself and a key has somewhere to go', () => {
+  it('folder and file actions go through the guarded runner', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('createActionGuard<string>')
+    for (const what of ['重命名文件夹', '删除文件夹', '移动文件夹', '重命名本地 PDF']) {
+      expect(app).toContain(`actionGuard.run('${what}'`)
+    }
+    expect(app).toContain('const folderBatch = (list: Doc[], folderId: string')
+    expect(app).toContain("actionGuard.attempt('检查更新'")
+  })
+
+  it('the deferred list says when it is catching up with the box', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('useDeferredValue(query)')
+    expect(app).toContain('query: deferredQuery')
+    expect(app).toContain('searching={deferredQuery !== query}')
+    const toolbar = read('src/components/Toolbar.tsx')
+    expect(toolbar).toContain("t('正在筛选…')")
+    expect(toolbar).toContain('aria-busy={p.searching || undefined}')
+  })
+
+  it('dropdowns own their keys and dialogs keep Tab inside', () => {
+    const menu = read('src/components/MenuButton.tsx')
+    expect(menu).toContain('menuKeyAction(e.key)')
+    expect(menu).toContain('nextMenuIndex(items, active, action)')
+    expect(menu).toContain('className="menu-note"')
+    for (const p of [
+      'src/components/ConfirmDialog.tsx',
+      'src/components/AskDialog.tsx',
+      'src/components/Settings.tsx',
+      'src/components/BatchEdit.tsx'
+    ]) {
+      expect(read(p)).toContain('useDialogFocus(')
+    }
+  })
+
+  it('an empty metadata search offers the shorter way into the PDFs', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('const searchInFullText = (q: string)')
+    expect(app).toContain("translator('用这个词搜 PDF 正文')")
+    expect(app).toContain("translator('只清空筛选')")
+  })
+})
