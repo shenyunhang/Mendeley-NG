@@ -15,8 +15,8 @@ html.custom-title-bar .title-bar-identity {
   flex: 0 0 auto;
   height: 100%;
   padding-right: 2px;
-  /* only these two spans and the empty middle are drag handles; the buttons
-     and inputs must stay clickable, so .toolbar itself is not a drag region */
+  /* the row itself is the drag region (layout.css); the identity belongs to
+     it, while buttons, inputs and the fixed corner controls opt out */
   -webkit-app-region: drag;
   user-select: none;
 }

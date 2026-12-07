@@ -35,11 +35,21 @@
 .toolbar > .grow {
   flex: 1 1 auto;
 }
-/* The empty middle of the single chrome row is where the window is dragged.
-   Nothing else in the bar is a drag region: menus, inputs and buttons have
-   to keep their clicks. */
+/* The whole chrome row is a drag region, so its padding, gaps and the space
+   left for the corner controls all move the window.  Dragging only .grow used
+   to fail twice: an empty inline span has no height, and a bar whose fixed-
+   width children already fill the row gives it no width either, so the one
+   declared handle was 0x0.  Interactive children opt out below instead. */
+html.custom-title-bar .toolbar {
+  -webkit-app-region: drag;
+}
+html.custom-title-bar .toolbar :is(button, input, select, a,
+    [role="button"], [role="menuitem"], .menu-pop) {
+  -webkit-app-region: no-drag;
+}
 html.custom-title-bar .toolbar > .grow {
   -webkit-app-region: drag;
+  align-self: stretch;
 }
 /* The controls are fixed to the window corner rather than a flex child, so
    the bar has to leave their 138px plus a gap free of clickable content. */
