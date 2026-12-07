@@ -10,6 +10,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { makeTranslator, translatedKeys } from '../src/lib/i18n'
+import { matchDoc } from '../src/lib/match'
 
 function repoRoot(): string {
   let dir = process.cwd()
@@ -389,5 +390,40 @@ describe('the last Chinese feedback lines go through the dictionary', () => {
     // A highlight that happens to say 设置 is the reader's words, not the
     // label of the settings sheet.
     expect(makeTranslator('en')('设置')).toBe('Settings')
+  })
+})
+
+describe('a search result says which field matched in the interface language', () => {
+  const en = makeTranslator('en')
+  const zh = makeTranslator('zh')
+
+  it('the field labels and the untitled fallback are dictionary keys', () => {
+    for (const key of ['出处', '引用键', '摘要', '关键词', '标签', '笔记', '类型', '(无标题)']) {
+      expect(keys.has(key), key).toBe(true)
+    }
+    expect(en('出处')).toBe('Source')
+    expect(en('关键词')).toBe('Keywords')
+    expect(en('(无标题)')).toBe('(Untitled)')
+    expect(zh('出处')).toBe('出处')
+  })
+
+  it('matchDoc translates labels without changing the Chinese answer', () => {
+    const doc = {
+      id: 'x', title: '', source: 'nature', abstract: 'nature',
+      keywords: ['nature'], tags: [], type: ''
+    } as unknown as import('../shared/types').Doc
+    const chinese = matchDoc(doc, 'nature')
+    const english = matchDoc(doc, 'nature', undefined, undefined, en)
+    expect(chinese.fields.map((f) => f.label)).toEqual(['出处', '摘要', '关键词'])
+    expect(english.fields.map((f) => f.label)).toEqual(['Source', 'Abstract', 'Keywords'])
+    expect(chinese.title[0]?.t).toBe('(无标题)')
+    expect(english.title[0]?.t).toBe('(Untitled)')
+  })
+
+  it('the card hands its translator to the match cache and rebuilds it on a language switch', () => {
+    const src = read('src/components/SearchResults.tsx')
+    expect(src).toContain('matchDoc(d, q, noteMap[d.id], nearTerms?.get(d.id), t)')
+    expect(src).toContain('[docs, q, noteMap, nearTerms, t]')
+    expect(read('src/lib/match.ts')).toContain("add(t('出处'), d.source)")
   })
 })

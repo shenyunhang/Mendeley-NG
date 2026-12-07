@@ -60,9 +60,13 @@ describe('status prose has a row of its own', () => {
     expect(read('src/styles.css')).toContain("@import './styles/statusbar.css';")
   })
 
-  it('the real-window smoke suite looks for the new row', () => {
+  it('the real-window smoke suite looks for the row in any language', () => {
     const smoke = read('electron/main/smoke.ts')
-    expect(smoke).toContain('querySelectorAll(".status-line")')
+    expect(smoke).toContain('querySelector(".status-line.sync")')
     expect(smoke).not.toContain('querySelector(".toolbar .status")')
+    expect(smoke).not.toMatch(/\^\(增量同步\|同步完成\)/)
+    // The poll must outlast the row's life, and the life has one source.
+    expect(smoke).toContain('SYNC_DONE_VISIBLE_MS * 2')
+    expect(smoke).toContain('SYNC_LINE_POLL_LIMIT')
   })
 })

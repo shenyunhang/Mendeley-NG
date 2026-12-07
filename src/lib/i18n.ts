@@ -260,6 +260,8 @@ const EN: Record<string, string> = {
   '第一作者': 'First author',
   '年份': 'Year',
   '发表处': 'Source',
+  '出处': 'Source',
+  '关键词': 'Keywords',
   '引用键': 'Citation key',
   '添加时间': 'Date added',
   '作者': 'Authors',

@@ -65,6 +65,7 @@
     "src/lib/offline.ts",
     "src/lib/overlayStack.ts",
     "src/lib/pageBudgetCommit.ts",
+    "src/lib/pageWindow.ts",
     "src/lib/parallelInOrder.ts",
     "src/lib/pageWalk.ts",
     "src/lib/pdfTaskCleanup.ts",

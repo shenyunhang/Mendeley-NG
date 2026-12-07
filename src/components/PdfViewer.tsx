@@ -38,6 +38,7 @@ import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import type { LinkBox } from '../lib/pdflinks'
 import { useContinuousPages } from '../lib/hooks/useContinuousPages'
+import { pageInWindow } from '../lib/pageWindow'
 import { usePdfFind } from '../lib/hooks/usePdfFind'
 import { usePdfLinks } from '../lib/hooks/usePdfLinks'
 import { usePdfRefs } from '../lib/hooks/usePdfRefs'
@@ -209,19 +210,67 @@ export default memo(function PdfViewer({
     })
   }
 
+  /** A page already asked for, even if React has not committed its size yet.
+   *  The batch loop awaits its own `setSizes`, and a microtask can overtake
+   *  that commit; without this the same page would be measured twice. */
+  const measuredRef = useRef(new Set<number>())
+
+  /** Page size in PDF points, without any state of its own. */
+  const measurePage = useCallback(
+    async (n: number): Promise<Size | null> => {
+      if (!pdf) return null
+      const pg = await pdf.getPage(n)
+      const vp = pg.getViewport({ scale: 1 })
+      return { w: vp.width, h: vp.height }
+    },
+    [pdf]
+  )
+
   /** Page size in PDF points, fetched on demand and cached. */
   const sizeOf = useCallback(
     async (n: number): Promise<Size | null> => {
       const hit = sizesRef.current[n]
       if (hit) return hit
-      if (!pdf) return null
-      const pg = await pdf.getPage(n)
-      const vp = pg.getViewport({ scale: 1 })
-      const s = { w: vp.width, h: vp.height }
-      setSizes((prev) => ({ ...prev, [n]: s }))
+      const s = await measurePage(n)
+      if (s) {
+        measuredRef.current.add(n)
+        setSizes((prev) => (prev[n] ? prev : { ...prev, [n]: s }))
+      }
       return s
     },
-    [pdf]
+    [measurePage]
+  )
+
+  /** Measure a whole stretch of the paper in one React commit. Opening a
+   *  long paper used to issue one `setSizes` per page, which meant one render
+   *  of the entire reader per page before the reader could scroll anywhere. */
+  const sizeOfBatch = useCallback(
+    async (pages: number[]): Promise<void> => {
+      const missing = pages.filter((n) => !measuredRef.current.has(n))
+      if (!missing.length) return
+      for (const n of missing) measuredRef.current.add(n)
+      const got = await Promise.all(
+        missing.map(async (n) => {
+          try {
+            return [n, await measurePage(n)] as const
+          } catch {
+            // one unreadable page must not stop the rest of the column from
+            // getting its heights
+            return [n, null] as const
+          }
+        })
+      )
+      setSizes((prev) => {
+        let next = prev
+        for (const [n, s] of got) {
+          if (!s || next[n]) continue
+          if (next === prev) next = { ...prev }
+          next[n] = s
+        }
+        return next
+      })
+    },
+    [measurePage]
   )
 
   const {
@@ -229,6 +278,7 @@ export default memo(function PdfViewer({
     contLayer,
     contRef,
     visible,
+    pageWindow,
     scrollToPage,
     onScroll: onContScroll
   } = useContinuousPages({
@@ -241,7 +291,7 @@ export default memo(function PdfViewer({
     sizesRef,
     pageRef,
     onPage: setPage,
-    sizeOf
+    sizeOfBatch
   })
 
   const {
@@ -282,6 +332,7 @@ export default memo(function PdfViewer({
     // would look like a re-render rather than an opening
     setOpenedAt('')
     setSizes({})
+    measuredRef.current.clear()
     setMsg(null)
     setOutline(null)
     if (!doc.localPdf) return
@@ -1636,12 +1687,16 @@ export default memo(function PdfViewer({
             ref={contRef}
             onScroll={onContScroll}
           >
-            {/* one box per page: the sum of their heights is the scroll range,
-                and only the ones in view get a canvas painted into them */}
+            {/* One wrapper per page: the sum of their heights is the scroll
+                range, and the observer watches them to know where the reader
+                is. Only a window around that place mounts a canvas, a text
+                layer and the overlays -- an unpainted canvas is not free, and
+                a long paper does not need hundreds of them at once. */}
             {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => {
               const s = sizes[n]
               const h = s ? s.h * scale : 0
               const w = s ? s.w * scale : 0
+              const mounted = pageInWindow(n, pageWindow)
               return (
                 <div
                   key={n}
@@ -1656,27 +1711,31 @@ export default memo(function PdfViewer({
                     className="pg-box"
                     style={{ width: w || undefined, height: h || undefined }}
                   >
-                    <canvas
-                      ref={(el) => {
-                        if (el) contCanvas.current.set(n, el)
-                        else contCanvas.current.delete(n)
-                      }}
-                      style={{ display: 'block' }}
-                    />
-                    {(annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map((a) =>
-                      rectsFor(a, n).map((r, i) => overlay(a, r, `${a.id}-${i}`))
+                    {mounted && (
+                      <>
+                        <canvas
+                          ref={(el) => {
+                            if (el) contCanvas.current.set(n, el)
+                            else contCanvas.current.delete(n)
+                          }}
+                          style={{ display: 'block' }}
+                        />
+                        {(annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map((a) =>
+                          rectsFor(a, n).map((r, i) => overlay(a, r, `${a.id}-${i}`))
+                        )}
+                        {findMarks(n)}
+                        {drag && dragPage.current === n && rubberBand(drag)}
+                        <div
+                          className="tx-layer"
+                          ref={(el) => {
+                            if (el) contLayer.current.set(n, el)
+                            else contLayer.current.delete(n)
+                          }}
+                        />
+                        {linkMarks(n)}
+                        {citeMarks(n)}
+                      </>
                     )}
-                    {findMarks(n)}
-                    {drag && dragPage.current === n && rubberBand(drag)}
-                    <div
-                      className="tx-layer"
-                      ref={(el) => {
-                        if (el) contLayer.current.set(n, el)
-                        else contLayer.current.delete(n)
-                      }}
-                    />
-                    {linkMarks(n)}
-                    {citeMarks(n)}
                   </div>
                 </div>
               )

@@ -5,6 +5,7 @@ import type { CloudAnnotation, Doc, Folder } from '../../shared/types'
 import { collectFileDocumentIds, type FilePageRow } from '../../shared/filePages'
 import { collectPaged } from '../../shared/paged'
 import { UA } from '../../shared/userAgent'
+import { CLOUD_DOWNLOAD_TIMEOUT_MS, CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 
 const BASE = 'https://api.mendeley.com'
 const TOKEN_URL = BASE + '/oauth/token'
@@ -98,7 +99,8 @@ export class Mendeley {
     const res = await fetch(TOKEN_URL, {
       method: 'POST',
       headers,
-      body: body.toString()
+      body: body.toString(),
+      signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)
     })
     if (!res.ok) {
       throw new Error(`token refresh failed: ${res.status} ${await res.text()}`)
@@ -130,13 +132,19 @@ export class Mendeley {
    *  drift in both their error format and their retry behaviour. */
   private async send(
     url: string,
-    build: (headers: Record<string, string>) => RequestInit
+    build: (headers: Record<string, string>) => RequestInit,
+    timeoutMs = CLOUD_REQUEST_TIMEOUT_MS
   ): Promise<Response> {
     await this.ensureFresh()
-    let res = await fetch(url, build(this.authHeaders()))
+    // A connection that never answers is the one failure that leaves the sync
+    // button busy forever and says nothing. Each attempt gets its own clock:
+    // the retry after a 401 is a new request, not an extension of the old one.
+    const once = (headers: Record<string, string>) =>
+      fetch(url, { ...build(headers), signal: AbortSignal.timeout(timeoutMs) })
+    let res = await once(this.authHeaders())
     if (res.status === 401) {
       await this.refresh()
-      res = await fetch(url, build(this.authHeaders()))
+      res = await once(this.authHeaders())
     }
     return res
   }
@@ -237,15 +245,20 @@ export class Mendeley {
    * the PDF as JSON.
    */
   async downloadFile(fileId: string): Promise<Buffer> {
-    let res = await this.send(`${BASE}/files/${fileId}`, (headers) => ({
-      headers,
-      redirect: 'manual'
-    }))
+    let res = await this.send(
+      `${BASE}/files/${fileId}`,
+      (headers) => ({ headers, redirect: 'manual' }),
+      CLOUD_DOWNLOAD_TIMEOUT_MS
+    )
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location')
       if (!loc) throw new Error(`download ${fileId}: ${res.status} without location`)
-      // the signed URL is self-contained, so no auth header goes with it
-      res = await fetch(loc, { headers: { 'User-Agent': UA } })
+      // the signed URL is self-contained, so no auth header goes with it, but
+      // it still needs a clock of its own
+      res = await fetch(loc, {
+        headers: { 'User-Agent': UA },
+        signal: AbortSignal.timeout(CLOUD_DOWNLOAD_TIMEOUT_MS)
+      })
     }
     if (!res.ok) throw new Error(`download ${fileId} -> ${res.status}`)
     return Buffer.from(await res.arrayBuffer())
@@ -274,7 +287,7 @@ export class Mendeley {
         'Content-Disposition': `attachment; filename="${fileName.replace(/["\r\n]/g, '')}"`
       },
       body: data
-    }))
+    }), CLOUD_DOWNLOAD_TIMEOUT_MS)
     if (!res.ok) {
       throw new Error(`create from file -> ${res.status} ${(await res.text()).slice(0, 200)}`)
     }
@@ -460,7 +473,8 @@ export async function exchangeCode(
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectUri
-    }).toString()
+    }).toString(),
+    signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)
   })
   const text = await res.text()
   if (!res.ok) {

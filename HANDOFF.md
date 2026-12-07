@@ -1098,6 +1098,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `e.target === e.currentTarget` 的按压生效，内部控件不受影响。
 - **确认框的整句 key 规则也适用于 hook**：`usePdfAnnotations` 的删除问题改成
   字典 key + `vars`，笔记正文不再插进句子；`ConfirmRequest.vars` 的接线没变。
+- **连续滚动只给窗口内的页挂 canvas**：`.pg-wrap` 仍然每页一个，它们是滚动高度
+  与 IntersectionObserver 的度量对象，冒烟也按它数页；`pageWindowFor` 由观察器的
+  `visible` 集合加减 `PAGE_WINDOW_CUSHION=3` 页算出 `pageWindow`，只有这一段挂
+  canvas、文本层与覆盖层。未画的 canvas 同样占 300×150 的位图内存，所以长论文省下
+  的是几十 MB 与上千 DOM 节点。窗口变化时 `useContinuousPages` 删掉离场页的
+  `painted` 记录、重画可见页；`paintPage` 画完再核对 canvas 仍是原来那个，防止
+  离场竞态留下「以为画过」的黑页。缩放后由 `pagesNearViewport` 重算窗口，不能只靠
+  观察器，因为缩放会改所有页高。冒烟的 `continuous lays out every page` 认
+  `.pg-wrap` 数，`continuous paints …` 认 `canvas.width>0` 的张数，两者不能混。
+- **开档拿页尺寸是分批而不是逐页**：`sizeOfBatch` 每 16 页一次 `Promise.all` 加一次
+  `setSizes`，`measuredRef` 防止 React 提交落后于下一批造成重复测量；单页路径
+  `sizeOf` 仍保留给 fit / 标注 / 跳转。逐页 `await sizeOf(n)` 会让长论文开档时渲染
+  几百次整个阅读器。
+- **云端请求都有具名寿命**：`CLOUD_REQUEST_TIMEOUT_MS`（30 秒）用于目录、token 与
+  元数据，`CLOUD_DOWNLOAD_TIMEOUT_MS`（5 分钟）用于签名下载与整份 PDF 上传；
+  `send()` 给每次尝试（含 401 后的重试）新建 `AbortSignal.timeout`，签名 URL 那次
+  自带时钟。`actionFailure.ts` 把 timeout / aborted 归到 network，超时因此得到
+  「检查网络」而不是「稍后重试」的文案。改网络层时别把裸 `fetch` 留在 `send` 外面。
+- **冒烟等状态行认类不认中文**：`smoke.ts` 找 `.status-line.sync`，轮询上限由
+  `SYNC_DONE_VISIBLE_MS * 2 / SYNC_LINE_POLL_MS` 推出；英文 config 下不再空转，
+  状态行寿命也只有一个来源。结果卡片的字段标签是界面词不是文献数据，
+  `matchDoc` 接 translator，缓存依赖带 `t`，中文逐字不变；缺的 `出处` / `关键词`
+  英文词条已补进字典。
 
 ### 8.10 通用
 

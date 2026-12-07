@@ -117,11 +117,12 @@ export default function SearchResults({
       const d = docs[i]
       const hit = cache.get(d.id)
       if (hit) return hit
-      const made = matchDoc(d, q, noteMap[d.id], nearTerms?.get(d.id))
+      const made = matchDoc(d, q, noteMap[d.id], nearTerms?.get(d.id), t)
       cache.set(d.id, made)
       return made
     }
-  }, [docs, q, noteMap, nearTerms])
+    // The cache holds rendered labels, so a language switch has to rebuild it.
+  }, [docs, q, noteMap, nearTerms, t])
 
   return (
     <div

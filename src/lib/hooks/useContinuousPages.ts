@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
 import { PGAP, bitmapKey, type Size } from '../pdfgeom'
@@ -7,8 +7,14 @@ import {
   continuousPageTop,
   pagesNearViewport
 } from '../continuousScroll'
+import { pageWindowFor, type PageWindow } from '../pageWindow'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../bitmapPixelSize'
 import { drawTextLayer } from '../pdftext'
+
+/** How many page sizes are measured before the column gets one update. The
+ *  column used to `await` one measurement and one React render per page, so
+ *  opening a long paper produced hundreds of renders before the first scroll. */
+export const SIZE_MEASURE_BATCH = 16
 
 /**
  * The continuous column: which of its pages are painted, and at what.
@@ -35,8 +41,8 @@ export function useContinuousPages(o: {
   pageRef: MutableRefObject<number>
   /** The page the scroll has arrived at, so the page box follows it. */
   onPage: (n: number) => void
-  /** Page size in PDF points, fetched on demand and cached by the caller. */
-  sizeOf: (n: number) => Promise<Size | null>
+  /** Page sizes in PDF points, fetched in one batch per React commit. */
+  sizeOfBatch: (pages: number[]) => Promise<void>
 }) {
   const { pdf, scale, numPages, continuous, sizes, sizesRef, pageRef } = o
 
@@ -51,6 +57,15 @@ export function useContinuousPages(o: {
   )
   /** Pages currently inside the observer's margin. */
   const visible = useRef(new Set<number>())
+  /** The only pages whose canvas, text layer and overlays are mounted. The
+   *  wrappers still exist for all of them: they are the scroll geometry. */
+  const [pageWindow, setPageWindow] = useState<PageWindow>(() =>
+    pageWindowFor([], numPages)
+  )
+  const pageWindowRef = useRef(pageWindow)
+  pageWindowRef.current = pageWindow
+  const numPagesRef = useRef(numPages)
+  numPagesRef.current = numPages
   const contRef = useRef<HTMLDivElement>(null)
   /** The observer callback must see the current zoom without re-subscribing.
    *  Scale changes are already handled by the repaint effect below. */
@@ -84,7 +99,16 @@ export function useContinuousPages(o: {
     forgetPaints()
     gen.current += 1
     jump.current = null
+    setPageWindow(pageWindowFor([], numPagesRef.current, undefined, undefined))
   }, [o.docKey])
+
+  /** Move the mounted window to where the observer says the reader is. */
+  const advanceWindow = useCallback((pages: Iterable<number>) => {
+    const next = pageWindowFor(pages, numPagesRef.current, undefined, pageWindowRef.current)
+    setPageWindow((prev) =>
+      prev.start === next.start && prev.end === next.end ? prev : next
+    )
+  }, [])
 
   // A document change cancels the render tasks, but closing the reader while
   // a page is still being painted does not: `paintPage` would go on drawing
@@ -127,6 +151,10 @@ export function useContinuousPages(o: {
         contBusy.current.delete(n)
         contPending.current.delete(n)
       }
+      // The page may have left the mounted window while pdf.js was drawing.
+      // Its canvas is gone, so recording the paint would make the next visit
+      // return before touching the fresh canvas and show a blank page.
+      if (contCanvas.current.get(n) !== canvas) return
       painted.current.set(n, k)
       await drawTextLayer(pg, viewport, contLayer.current.get(n))
     },
@@ -146,20 +174,27 @@ export function useContinuousPages(o: {
   )
 
   // every page has to have a known size before the column can be laid out,
-  // because the scroll height is the sum of them
+  // because the scroll height is the sum of them. Measure a batch at a time:
+  // one React commit per batch instead of one per page, and page lookups in
+  // parallel inside it. The order of the batches still walks from the top, so
+  // a jump to an early page is answerable before the far end is measured.
   useEffect(() => {
     if (!pdf || !continuous) return
     let dead = false
     ;(async () => {
-      for (let n = 1; n <= numPages; n++) {
+      for (let first = 1; first <= numPages; first += SIZE_MEASURE_BATCH) {
         if (dead) return
-        await o.sizeOf(n)
+        const batch: number[] = []
+        for (let n = first; n <= Math.min(numPages, first + SIZE_MEASURE_BATCH - 1); n++) {
+          batch.push(n)
+        }
+        await o.sizeOfBatch(batch)
       }
     })()
     return () => {
       dead = true
     }
-  }, [pdf, continuous, numPages])
+  }, [pdf, continuous, numPages, o.sizeOfBatch])
 
   // paint pages as they come into view, with a margin so a flick of the wheel
   // lands on something already drawn
@@ -174,6 +209,7 @@ export function useContinuousPages(o: {
           if (e.isIntersecting) visible.current.add(n)
           else visible.current.delete(n)
         }
+        advanceWindow(visible.current)
         repaintVisible(scaleRef.current)
       },
       { root, rootMargin: `${REPAINT_MARGIN_PX}px 0px` }
@@ -184,7 +220,18 @@ export function useContinuousPages(o: {
     // `sizes` only changes their heights. Depending on it used to disconnect
     // and re-observe the whole column once per measured page. `scale` is read
     // from a ref because the repaint effect below already owns zoom changes.
-  }, [continuous, numPages, repaintVisible])
+  }, [continuous, numPages, repaintVisible, advanceWindow])
+
+  // A canvas that left the DOM cannot be painted into, and a paint record
+  // for it would make the next visit return before touching the new canvas.
+  // The window effect owns both: forget the departed pages, then repaint the
+  // visible ones whose canvases were just mounted.
+  useEffect(() => {
+    for (const n of [...painted.current.keys()]) {
+      if (n < pageWindow.start || n > pageWindow.end) painted.current.delete(n)
+    }
+    repaintVisible(scaleRef.current)
+  }, [pageWindow, repaintVisible])
 
   // a new scale invalidates every bitmap, and the observer will not fire again
   // for pages that are already on screen, so they are repainted by hand
@@ -217,6 +264,9 @@ export function useContinuousPages(o: {
       )) {
         visible.current.add(n)
       }
+      // A zoom changes every page height, so the observer's old set says
+      // nothing about which canvases belong on screen now.
+      advanceWindow(visible.current)
       repaintVisible(scale)
     })
     // A second scale change, or an unmount, must not let a frame from the
@@ -280,5 +330,5 @@ export function useContinuousPages(o: {
     }
   }
 
-  return { contCanvas, contLayer, contRef, visible, scrollToPage, onScroll }
+  return { contCanvas, contLayer, contRef, visible, pageWindow, scrollToPage, onScroll }
 }

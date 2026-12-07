@@ -1,4 +1,9 @@
 import type { Doc } from '../../shared/types'
+import type { Translator } from './i18n'
+
+/** Chinese mode returns its key unchanged, so a caller with no translator
+ *  still gets exactly the labels the rest of the interface uses. */
+const identity: Translator = (text) => text
 
 /**
  * Turning a search hit into something the reader can judge.
@@ -233,8 +238,14 @@ export interface DocMatch {
  * the query is in it — which is the difference between "here is why this
  * paper came back" and "here is the paper again".
  */
-export function matchDoc(d: Doc, q: string, note?: string, terms?: string[]): DocMatch {
-  const titleText = (d.title ?? '').trim() || '(无标题)'
+export function matchDoc(
+  d: Doc,
+  q: string,
+  note?: string,
+  terms?: string[],
+  t: Translator = identity
+): DocMatch {
+  const titleText = (d.title ?? '').trim() || t('(无标题)')
   // A near match supplies the words that actually occur in the paper; without
   // them the card would match and then decline to say where.
   const needles = terms && terms.length ? terms : [q]
@@ -246,17 +257,20 @@ export function matchDoc(d: Doc, q: string, note?: string, terms?: string[]): Do
   }
   // in the order a reader reads them: who published it, what it is called in
   // their own library, then the text itself, then what they wrote about it
-  add('出处', d.source)
-  add('引用键', d.citation_key)
-  add('摘要', d.abstract)
-  add('关键词', (d.keywords ?? []).join(' · '))
-  add('标签', (d.tags ?? []).join(' · '))
-  add('笔记', note)
-  add('DOI', d.doi ?? d.identifiers?.doi)
-  add('arXiv', d.arxiv ?? d.identifiers?.arxiv)
+  // The labels are interface words, not paper data, so they go through the
+  // dictionary like every other label on the card. Chinese mode returns each
+  // key byte-for-byte.
+  add(t('出处'), d.source)
+  add(t('引用键'), d.citation_key)
+  add(t('摘要'), d.abstract)
+  add(t('关键词'), (d.keywords ?? []).join(' · '))
+  add(t('标签'), (d.tags ?? []).join(' · '))
+  add(t('笔记'), note)
+  add(t('DOI'), d.doi ?? d.identifiers?.doi)
+  add(t('arXiv'), d.arxiv ?? d.identifiers?.arxiv)
   // in last, and only because it is searched: "类型" is rarely what somebody
   // meant, but a card that matched and shows no mark at all looks broken
-  add('类型', d.type)
+  add(t('类型'), d.type)
   return {
     title: markAllTerms(titleText, needles),
     authors: authorPartsFor(d, needles),

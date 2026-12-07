@@ -26,6 +26,10 @@ import {
   type UpdateState
 } from '../../shared/types'
 import { updateLine } from '../../src/lib/updateText'
+// The summary row retires on SYNC_DONE_VISIBLE_MS after the last status push.
+// The poll that waits for it has to outlast that life, so both come from the
+// same named decision instead of a bare `60` here and a bare `12000` there.
+import { SYNC_DONE_VISIBLE_MS } from '../../src/lib/timing'
 // A start-up pass over the marks must merge without an open PDF and without
 // losing a mark drawn while the network was in flight. Its rules are pure,
 // so the ordering is checked here with fixed inputs (176).
@@ -279,6 +283,13 @@ import type { SmokeCtx } from './smoke-ctx'
  */
 let cfgSnapshot: Record<string, unknown> | null = null
 
+/** The row's own lifetime is the unit: poll at a fixed cadence for twice as
+ *  long as the row can stay on screen, so a slower start cannot outwait it. */
+const SYNC_LINE_POLL_MS = 500
+const SYNC_LINE_POLL_LIMIT = Math.ceil(
+  (SYNC_DONE_VISIBLE_MS * 2) / SYNC_LINE_POLL_MS
+)
+
 /**
  * Put the reader's config back, whether the run finished or not.  Safe to
  * call twice: a run that got to its own last line already did this, and the
@@ -492,13 +503,13 @@ export async function runSmoke() {
     await w.webContents.executeJavaScript(
       '(async()=>{const wait=(m)=>new Promise(r=>setTimeout(r,m));'
       + 'let msg=null;'
-      + 'for(let i=0;i<60;i++){'
-      // Status prose lives on its own row now; the updater may occupy the
-      // first .status-line, so find the sync line rather than taking the first.
-      + 'const s=[...document.querySelectorAll(".status-line")]'
-      + '.find(e=>/^(增量同步|同步完成)/.test(e.textContent||""));'
-      + 'if(s){msg=s.textContent;break}'
-      + 'await wait(500)}'
+      + `for(let i=0;i<${SYNC_LINE_POLL_LIMIT};i++){`
+      // Status prose lives on its own row. Ask for that row by class instead
+      // of matching Chinese words: an English config used to make this poll
+      // spin for its whole window and then fail a check that had passed.
+      + 'const s=document.querySelector(".status-line.sync");'
+      + 'if(s&&(s.textContent||"").trim()){msg=s.textContent;break}'
+      + `await wait(${SYNC_LINE_POLL_MS})}`
       + 'return JSON.stringify({msg:msg,err:!!document.querySelector(".err"),'
       + 'token:await window.api.hasToken(),'
       + 'cfg:(await window.api.getConfig()).syncOnStart})})()'
@@ -507,7 +518,7 @@ export async function runSmoke() {
   log('start-up sync', startSync)
   expect(
     'the app pulls the library once by itself on start-up',
-    typeof startSync.msg === 'string' && /^(增量同步|同步完成)/.test(startSync.msg),
+    typeof startSync.msg === 'string' && startSync.msg.trim().length > 0,
     startSync
   )
   expect('and shows no banner while doing it', startSync.err === false, startSync)

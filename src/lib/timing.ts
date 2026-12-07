@@ -97,3 +97,13 @@ export const EXPORT_LIBRARY_MESSAGE_VISIBLE_MS = 12000
 /** Quiet window before a references lookup goes over IPC. Not a message
  *  duration, but the bare-duration smoke gate also owns setTimeout literals. */
 export const REFERENCE_SEARCH_DEBOUNCE_MS = 250
+
+/** A cloud call that has not answered by now is a failure the reader can act
+ *  on, not a sync button that stays busy for the rest of the session. Applies
+ *  to JSON, token and metadata requests; the bytes of a PDF have their own,
+ *  longer life below. */
+export const CLOUD_REQUEST_TIMEOUT_MS = 30000
+
+/** A signed download can carry a large PDF over a slow link, so it gets more
+ *  room than a catalogue call without being allowed to hang forever. */
+export const CLOUD_DOWNLOAD_TIMEOUT_MS = 300000

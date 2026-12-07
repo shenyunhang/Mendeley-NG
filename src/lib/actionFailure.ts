@@ -34,7 +34,13 @@ const NETWORK = [
   'enetunreach',
   'network',
   'socket',
-  'offline'
+  'offline',
+  // AbortSignal.timeout rejects with a TimeoutError; a request the cloud
+  // never answered is a network failure, so it has to get the "check your
+  // connection" advice rather than the generic "try again later".
+  'timeout',
+  'timed out',
+  'aborted'
 ]
 
 const AUTH = /\b(?:no_token|401|403|invalid_grant|invalid_client|re-authorisation|unauthori[sz]ed)\b/i
