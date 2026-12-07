@@ -3,7 +3,7 @@ import { Mendeley, findToken, type Token } from './mendeley'
 import { attachPdfs } from './pdfindex'
 import { loadConfig, readLibraryForUpdate, saveConfig, saveLibraryFromSync } from './store'
 import { status } from './window'
-import { reconcileSyncWrite } from '../../shared/libraryReconcile'
+import { protectLocalAdditions, reconcileSyncWrite } from '../../shared/libraryReconcile'
 import {
   keepKnownFolderMemberships,
   keepLocalPdfPaths,
@@ -130,11 +130,17 @@ async function pull(full: boolean) {
   // must not be resurrected, a paper imported locally must not be dropped,
   // and anything in the cloud trash must not come back at all.
   const current = readLibraryForUpdate()
+  // `trashedIds` was read before the network calls. A paper restored (or
+  // created) locally meanwhile is in `current` but not in `started`, so the
+  // stale trash answer must not filter it out as a local addition. The same
+  // protected set goes back to the renderer, which runs the same rule over
+  // its in-memory copy.
+  const reconcileTrash = protectLocalAdditions(trashedIds, prev?.docs ?? [], current?.docs ?? null)
   const finalDocs = reconcileSyncWrite({
     started: prev?.docs ?? [],
     proposed: docs,
     current: current?.docs ?? null,
-    trashedIds
+    trashedIds: reconcileTrash
   })
   // Folders are a cloud-wide answer fetched at the top, but the same pull ran
   // for seconds while the reader may have created, renamed or deleted a folder
@@ -150,6 +156,16 @@ async function pull(full: boolean) {
     current: current?.folders ?? null,
     trashedIds: new Set<string>()
   })
+  // Read again rather than carrying the `cfg` from the top of the function:
+  // a sync runs for seconds, and everything the reader changed while it ran —
+  // a column pressed, a pane dragged, a sort chosen — would be written back
+  // to the value it had when the sync started.  The watermark is the only
+  // thing this function has to add.
+  //
+  // Persist config *before* the library: a corrupt config makes saveConfig
+  // throw, and that must abort the pull before library.json is overwritten,
+  // otherwise a partially committed pull leaves no `done` status behind.
+  saveConfig({ ...loadConfig(), lastSync: new Date().toISOString() })
   // `current` is the file about to be overwritten; its stamp is the one a
   // "never go backwards" rule must protect (a local edit during the pull
   // keeps the old stamp, but a queued pull may have advanced it).
@@ -158,25 +174,19 @@ async function pull(full: boolean) {
     finalFolders,
     syncWatermark(pullStartedAt, current?.syncedAt ?? prev?.syncedAt, Date.now())
   )
-  // Read again rather than carrying the `cfg` from the top of the function:
-  // a sync runs for seconds, and everything the reader changed while it ran —
-  // a column pressed, a pane dragged, a sort chosen — would be written back
-  // to the value it had when the sync started.  The watermark is the only
-  // thing this function has to add.
-  saveConfig({ ...loadConfig(), lastSync: new Date().toISOString() })
   status({
     phase: 'done',
     done: finalDocs.length,
     total: finalDocs.length,
     message: since
-      ? `增量同步：改动 ${changed.length} 条，回收站对账 ${trashedIds.size} 条，共 ${finalDocs.length} 条文献`
-      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${trashedIds.size} 条`
+      ? `增量同步：改动 ${changed.length} 条，回收站对账 ${reconcileTrash.size} 条，共 ${finalDocs.length} 条文献`
+      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${reconcileTrash.size} 条`
   })
   // The renderer runs the same three-way rule over its in-memory copy, and
   // used to have no deletion channel at all. Hand it the very set the main
   // reconcile used, so a row the cloud trash removed cannot be appended
   // again as a "local addition" on the other side of the IPC boundary.
-  return { docs: finalDocs, folders: finalFolders, trashedIds: [...trashedIds] }
+  return { docs: finalDocs, folders: finalFolders, trashedIds: [...reconcileTrash] }
 }
 
 /**

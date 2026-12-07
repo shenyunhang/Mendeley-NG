@@ -107,6 +107,24 @@ describe('stamp-checked library cache', () => {
     fs.rmSync(file)
     expect(mod.loadLibrary()).toBeNull()
   })
+
+  it('a library with an invalid UTF-8 byte inside a JSON string is never a valid snapshot', () => {
+    expect(mod.loadLibrarySnapshot()?.docs).toHaveLength(40)
+    const bytes = Buffer.concat([
+      Buffer.from('{"docs":[{"id":"d1","title":"'),
+      Buffer.from([0xff]),
+      Buffer.from('"}],"folders":[],"syncedAt":"2026-01-01T00:00:00.000Z"}')
+    ])
+    fs.writeFileSync(file, bytes)
+    const future = new Date(Date.now() + 5000)
+    fs.utimesSync(file, future, future)
+    // Non-fatal decoding would answer a library whose title is U+FFFD here.
+    expect(mod.loadLibrarySnapshot()).toBeNull()
+    expect(mod.loadLibrary()).toBeNull()
+    expect(() => mod.readLibraryForUpdate()).toThrow('library.json')
+    expect(() => mod.saveLibrary([], [])).toThrow('library.json')
+    expect(fs.readFileSync(file)).toEqual(bytes)
+  })
 })
 
 describe('read-only library snapshots', () => {

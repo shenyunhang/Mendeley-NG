@@ -8,6 +8,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
  * and add the automatic download: update-available must start exactly one
  * transfer, a quiet cycle must stay quiet until an installer is staged, and
  * quitting still needs a press (or the next app quit) rather than a timer.
+ * Later cases cover the whole-state replay, one terminal answer per cycle,
+ * the full cycle reset and a push that throws on the way to the window.
  * Every stub is on the input side.
  */
 const stub = vi.hoisted(() => {
@@ -18,6 +20,8 @@ const stub = vi.hoisted(() => {
     downloads: 0,
     installs: 0,
     downloadError: null as unknown,
+    checkError: null as unknown,
+    throwOnEmit: false,
     transfer: null as Promise<string[]> | null,
     resolveCheck: null as null | ((r: unknown) => void),
     emitter: null as null | import('node:events').EventEmitter
@@ -45,9 +49,11 @@ vi.mock('electron-updater', async () => {
     autoInstallOnAppQuit: false,
     checkForUpdates: () => {
       stub.state.checks++
-      return new Promise((res) => {
-        stub.state.resolveCheck = res
-      })
+      return stub.state.checkError
+        ? Promise.reject(stub.state.checkError)
+        : new Promise((res) => {
+          stub.state.resolveCheck = res
+        })
     },
     downloadUpdate: () => {
       stub.state.downloads++
@@ -70,19 +76,25 @@ const emitter = () =>
 
 beforeAll(async () => {
   const { initUpdater } = await import('../electron/main/updater')
-  initUpdater((s) => stub.state.states.push(s as unknown as Record<string, unknown>))
+  initUpdater((s) => {
+    if (stub.state.throwOnEmit) throw new Error('webContents.send on a destroyed window')
+    stub.state.states.push(s as unknown as Record<string, unknown>)
+  })
 })
 
 beforeEach(async () => {
   // The updater keeps module-level flags. A tick lets a fire-and-forget
-  // download from the previous case settle, and checking-for-update clears
-  // the staged-installer flag so install cannot borrow it from another case.
+  // download from the previous case settle, and checking-for-update runs the
+  // full cycle reset so install, deferral and replay cannot borrow state from
+  // another case.
   await new Promise((r) => setTimeout(r, 0))
   stub.state.states.length = 0
   stub.state.checks = 0
   stub.state.downloads = 0
   stub.state.installs = 0
   stub.state.downloadError = null
+  stub.state.checkError = null
+  stub.state.throwOnEmit = false
   stub.state.transfer = null
   stub.state.resolveCheck = null
   emitter().emit('checking-for-update')
@@ -274,6 +286,121 @@ describe('the answer to 稍后 survives a new window', () => {
   })
 })
 
+describe('a new window replays the whole answer', () => {
+  it('replays an error state with its message and current version', async () => {
+    const a = check(false)
+    emitter().emit('error', new Error('offline'))
+    expect(subscribe()).toEqual({ phase: 'error', message: 'offline', current: '1.0.0' })
+    stub.state.resolveCheck!({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } })
+    await a
+  })
+
+  it('replays a downloaded state as deferred after 稍后', () => {
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    expect(defer()).toEqual({ ok: true })
+    expect(subscribe()).toEqual({
+      phase: 'downloaded', version: '2.0.0', current: '1.0.0', deferred: true
+    })
+  })
+})
+
+describe('one failure is reported once per cycle', () => {
+  it('the error event and the rejected download describe the same failure', async () => {
+    stub.state.downloadError = new Error('download failed')
+    const a = check(false)
+    emitter().emit('update-available', { version: '2.0.0' })
+    emitter().emit('error', new Error('event failed'))
+    await new Promise((r) => setTimeout(r, 0))
+    const errors = stub.state.states.filter((s) => s.phase === 'error')
+    expect(errors).toHaveLength(1)
+    expect(errors[0].message).toBe('event failed')
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await a
+  })
+
+  it('a rejected check cannot add a second answer to its error event', async () => {
+    stub.state.checkError = new Error('offline')
+    const a = check(false)
+    emitter().emit('error', new Error('offline'))
+    await expect(a).resolves.toEqual({ error: 'Error: offline' })
+    expect(stub.state.states.filter((s) => s.phase === 'error')).toHaveLength(1)
+  })
+
+  it('a quiet no-update is answered once, by its event and not by the check', async () => {
+    const a = check(true)
+    emitter().emit('update-not-available')
+    stub.state.resolveCheck!({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } })
+    await a
+    expect(stub.state.states.filter((s) => s.phase === 'idle')).toHaveLength(1)
+  })
+})
+
+describe('a real check starts a fresh cycle', () => {
+  it('reset clears the deferred answer and the staged installer', async () => {
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    expect(defer()).toEqual({ ok: true })
+    expect(subscribe()).toEqual({
+      phase: 'downloaded', version: '2.0.0', current: '1.0.0', deferred: true
+    })
+
+    emitter().emit('checking-for-update')
+    expect(subscribe()).toBeUndefined()
+    expect(install()).toEqual({ ok: false })
+    expect(await download()).toEqual({ noUpdate: true })
+
+    const a = check(false)
+    expect(stub.state.checks).toBe(1)
+    emitter().emit('update-downloaded', { version: '2.0.0' })
+    expect(subscribe()).toEqual({ phase: 'downloaded', version: '2.0.0', current: '1.0.0' })
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await a
+  })
+})
+
+describe('the push to a window cannot break the update cycle', () => {
+  it('a throwing emit is swallowed and the snapshot is still taken', async () => {
+    stub.state.throwOnEmit = true
+    stub.state.downloadError = new Error('offline')
+    const a = check(true)
+    emitter().emit('update-available', { version: '2.0.0' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(stub.state.states).toEqual([])
+    expect(subscribe()).toEqual({ phase: 'idle', current: '1.0.0' })
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await expect(a).resolves.toEqual({ version: '2.0.0', available: true })
+  })
+
+  it('array release notes reach the status row as one string', async () => {
+    const a = check(false)
+    emitter().emit('update-available', {
+      version: '2.0.0',
+      releaseNotes: [
+        { version: '2.0.0', note: '新功能' },
+        { version: '1.9.0', note: null },
+        { version: '1.8.0', note: '修复' }
+      ]
+    })
+    const available = stub.state.states.find((s) => s.phase === 'available')
+    expect(typeof available?.message).toBe('string')
+    expect(available?.message).toBe('新功能\n修复')
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await a
+  })
+})
+
+describe('init is idempotent', () => {
+  it('a second call registers no handlers or autoUpdater listeners', async () => {
+    const listeners = emitter().listenerCount('error')
+    const handles = stub.handlers.size
+    const ons = stub.listeners.size
+    const { initUpdater } = await import('../electron/main/updater')
+    initUpdater(vi.fn())
+    expect(emitter().listenerCount('error')).toBe(listeners)
+    expect(stub.handlers.size).toBe(handles)
+    expect(stub.listeners.size).toBe(ons)
+  })
+})
+
 describe('the restart is never automatic', () => {
   it('install refuses to quit without a staged installer', () => {
     expect(install()).toEqual({ ok: false })
@@ -286,5 +413,27 @@ describe('the restart is never automatic', () => {
   it('leaves the install on quit to electron-updater, not to autoDownload', () => {
     expect(emitter().autoDownload).toBe(false)
     expect(emitter().autoInstallOnAppQuit).toBe(true)
+  })
+})
+
+// Last: this case needs a fresh module instance, which also replaces the
+// mocked autoUpdater emitter the cases above are wired to.
+describe('a packaged demo answers 检查更新', () => {
+  it('pushes unsupported once, owns subscribed, and still returns {unsupported:true}', async () => {
+    vi.resetModules()
+    const emitted: Record<string, unknown>[] = []
+    const { initUpdater } = await import('../electron/main/updater')
+    initUpdater((s) => { emitted.push(s as unknown as Record<string, unknown>) }, true)
+    expect(emitted).toEqual([
+      { phase: 'unsupported', message: '演示模式不支持更新', current: '1.0.0' }
+    ])
+    const reply = vi.fn()
+    stub.listeners.get('updater:subscribed')!({ reply })
+    // init happens before any window exists, so the subscription is the
+    // first and only moment a demo window can hear the answer.
+    expect(reply).toHaveBeenCalledWith('updater:state', {
+      phase: 'unsupported', message: '演示模式不支持更新', current: '1.0.0'
+    })
+    expect(await check()).toEqual({ unsupported: true })
   })
 })

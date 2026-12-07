@@ -206,6 +206,9 @@ describe('batch runner moved out of the component', () => {
     )
     expect(result.ok).toBe(2)
     expect(result.failed).toEqual(['paper-b', 'paper-d'])
+    // Names are for the message; callers need the items to know exactly which
+    // rows succeeded when two papers share a title.
+    expect(result.failedItems).toEqual(['b', 'd'])
     expect(progress[progress.length - 1]).toEqual([4, 4])
   })
 
@@ -222,7 +225,7 @@ describe('batch runner moved out of the component', () => {
   it('an empty batch reports nothing and succeeds trivially', async () => {
     let progress = 0
     const result = await runBatch<number>([], String, async () => {}, () => progress++)
-    expect(result).toEqual({ ok: 0, failed: [] })
+    expect(result).toEqual({ ok: 0, failed: [], failedItems: [] })
     expect(progress).toBe(0)
   })
 })

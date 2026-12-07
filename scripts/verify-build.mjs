@@ -199,7 +199,19 @@ if (!/install -y libfuse2 xvfb/.test(releaseYml)) {
 if (!/chmod 4755 dist\/linux-unpacked\/chrome-sandbox/.test(releaseYml)) {
   fail('release.yml no longer fixes the unpacked chrome-sandbox mode')
 }
+if (!/xvfb-run -a/.test(releaseYml)) {
+  fail('release.yml no longer runs the Linux runtime demo under xvfb-run -a')
+}
 console.log('Linux runtime acceptance wiring OK')
+
+// The packaged-app update schedule is wired in the main entry point, not in
+// the build config. Guard that exact callback so a refactor cannot silently
+// stop checking for updates on launch / on a new day in installed builds.
+const mainIndex = fs.readFileSync(path.join(root, 'electron', 'main', 'index.ts'), 'utf8')
+if (!/if \(app\.isPackaged\) \{\s*installUpdateSchedule\(\(\) => \{ void checkForUpdate\(true\) \}\)/.test(mainIndex)) {
+  fail('electron/main/index.ts no longer wires installUpdateSchedule(() => { void checkForUpdate(true) }) under app.isPackaged')
+}
+console.log('packaged update schedule wiring OK')
 
 // The font resources have two more links in that chain: a prebuild/predev
 // step that fills Vite's publicDir, and an asarUnpack rule so Chromium can

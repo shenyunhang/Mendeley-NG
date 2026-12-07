@@ -277,8 +277,10 @@ export default function Toolbar(p: Props) {
         p.upd?.phase === 'downloaded'
           ? t('重启并安装 {version}', { version: p.upd.version ?? '' })
           : t('检查更新'),
+      // Same gate as the settings sheet: an `available` answer still offers
+      // 重试下载 there, so the menu must not disable only this copy of it.
       disabled:
-        !!p.upd && ['checking', 'available', 'downloading'].includes(p.upd.phase),
+        !!p.upd && ['checking', 'downloading'].includes(p.upd.phase),
       title: p.upd?.current
         ? t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', {
             version: p.upd.current

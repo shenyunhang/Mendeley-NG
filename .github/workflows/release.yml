@@ -7,8 +7,9 @@
 # Each platform is packaged on its own runner: electron-builder needs the host
 # toolchain for its target, and its GitHub publisher would otherwise try to
 # create three separate releases. scripts/package-installer.mjs forces
-# --publish never; the publish job below is the only place that talks to the
-# Releases API. The same wrapper backs the local dist:* scripts.
+# --publish never; the publish job below is the only place that writes to the
+# Releases API (the gate only reads repos/.../releases/latest with a read-only
+# token). The same wrapper backs the local dist:* scripts.
 #
 # The official action majors below (checkout v6, setup-node v6,
 # upload-artifact v7, download-artifact v8) declare runs.using: node24, so
@@ -163,6 +164,13 @@ jobs:
         shell: bash
         run: node scripts/smoke-update-schedule.mjs windows
 
+      # The deferral replay and the resume wiring exist for macOS's window
+      # lifecycle, so the same offline schedule acceptance runs there too.
+      - name: Exercise the packaged update schedule offline (macOS)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: node scripts/smoke-update-schedule.mjs macos
+
       # macOS and Linux used to have no runtime acceptance at all. Run the
       # same offline demo against their unpacked executable; Ubuntu runners
       # have no display, so Xvfb supplies one there.
@@ -236,7 +244,7 @@ jobs:
           retention-days: 30
 
   publish:
-    needs: package
+    needs: [gate, package]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -249,7 +257,32 @@ jobs:
       # into dist/, which is gitignored, so the checkout cannot shadow them.
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
+
+      # The gate's annotated tag -> commit sha must also pin this checkout:
+      # `--verify-tag` only checks that the remote tag exists, and gh would
+      # otherwise create the Release against the default branch's HEAD.
+      - name: Assert the publishing checkout is the tag's commit
+        shell: bash
+        run: |
+          head=$(git rev-parse HEAD)
+          expected='${{ needs.gate.outputs.tag_commit }}'
+          echo "publish checkout HEAD: $head"
+          echo "tag -> commit (gate):  $expected"
+          if [ -z "$expected" ] || [ "$head" != "$expected" ]; then
+            echo "refusing to publish: checkout HEAD differs from the tag's commit"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      # verify-update-manifest.mjs uses the declared js-yaml devDependency;
+      # this job has a fresh checkout, so install it before reading artifacts.
+      - run: npm ci
 
       - name: Download all three platform artifacts
         uses: actions/download-artifact@v8
@@ -257,6 +290,15 @@ jobs:
           pattern: Mendeley-NG-*
           path: dist
           merge-multiple: true
+
+      # Artifacts are only as trustworthy as the upload step; re-hash every
+      # downloaded installer against its manifest before anything is attached.
+      - name: Verify the downloaded installer bytes
+        shell: bash
+        run: |
+          node scripts/verify-update-manifest.mjs windows
+          node scripts/verify-update-manifest.mjs macos
+          node scripts/verify-update-manifest.mjs linux
 
       - name: List the release files
         shell: bash
@@ -281,14 +323,26 @@ jobs:
               exit 1
             fi
           done
-          version=$(node -p "require('./package.json').version")
-          mapfile -t blockmaps < <(find dist -maxdepth 1 -type f -name "Mendeley-NG-${version}-*.blockmap" -print | sort)
+          # --list prints exactly the files verify-release-assets.mjs all
+          # asserted (manifest + installers + companion blockmaps), one per
+          # line. A find/glob could attach a stray installer or hash a file
+          # that is not on the Release; both the file list and SHA256SUMS.txt
+          # come from the same verified list instead.
+          file_list=$(node scripts/verify-release-assets.mjs all --list)
+          mapfile -t files <<< "$file_list"
+          printf '%s\n' "${files[@]}"
+          blockmaps=()
+          for file in "${files[@]}"; do
+            if [[ "$file" == *.blockmap ]]; then blockmaps+=("$file"); fi
+          done
           if [ "${#blockmaps[@]}" -ne 3 ]; then
-            echo "expected 3 companion .blockmap files for ${version}, found ${#blockmaps[@]}"
+            echo "expected 3 companion .blockmap files, found ${#blockmaps[@]}"
             printf '%s\n' "${blockmaps[@]}"
             exit 1
           fi
-          mapfile -t files < <(find dist -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.blockmap' -o -name 'latest*.yml' \) -print | sort)
-          echo "${files[@]}"
-          (cd dist && sha256sum -- Mendeley-NG-* latest*.yml > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" "${files[@]}" dist/SHA256SUMS.txt --verify-tag --notes "$(git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME")" --generate-notes
+          (cd dist && sha256sum -- "${files[@]#dist/}" > SHA256SUMS.txt)
+          # --target binds the Release to the gate's commit; --verify-tag only
+          # checks that the remote tag exists.
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" dist/SHA256SUMS.txt \
+            --target '${{ needs.gate.outputs.tag_commit }}' --verify-tag \
+            --notes "$(git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME")" --generate-notes

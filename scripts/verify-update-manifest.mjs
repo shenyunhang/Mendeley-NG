@@ -2,8 +2,8 @@
 // differential-update block maps before uploading a platform to Actions.
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { lstat, readFile } from 'node:fs/promises'
-import { gunzipSync } from 'node:zlib'
+import { lstat, open, readFile } from 'node:fs/promises'
+import { gunzipSync, inflateRawSync } from 'node:zlib'
 import path from 'node:path'
 import yaml from 'js-yaml'
 import { root } from './_shared.mjs'
@@ -40,12 +40,50 @@ for (const entry of data.files) {
   console.log(`Verified ${entry.url} (${stat.size} bytes)`)
 
   if (embeddedBlockMap) {
-    // AppImage embeds its block map; the manifest's blockMapSize is the only
-    // proof that it was built. A full-redownload update needs no companion.
-    if (!Number.isInteger(entry.blockMapSize) || entry.blockMapSize <= 0 || entry.blockMapSize >= stat.size) {
+    // electron-updater's FileWithEmbeddedBlockMapDifferentialDownloader reads
+    // the last blockMapSize+4 bytes: a raw-deflated JSON block map followed
+    // by a UInt32BE trailer with that deflated length. Check the real bytes,
+    // not just the number in the manifest, or a stale/forged size passes and
+    // every differential update silently falls back to a full download.
+    if (!Number.isInteger(entry.blockMapSize) || entry.blockMapSize <= 0 ||
+        entry.blockMapSize >= stat.size - 4) {
       throw new Error(`${entry.url}: missing or invalid embedded blockMapSize`)
     }
-    console.log(`Verified embedded block map (${entry.blockMapSize} bytes)`)
+    const mapSize = entry.blockMapSize
+    const fd = await open(file, 'r')
+    try {
+      const trailer = Buffer.alloc(4)
+      await fd.read(trailer, 0, 4, stat.size - 4)
+      if (trailer.readUInt32BE(0) !== mapSize) {
+        throw new Error(`${entry.url}: embedded block map trailer disagrees with blockMapSize`)
+      }
+      const deflated = Buffer.alloc(mapSize)
+      await fd.read(deflated, 0, mapSize, stat.size - 4 - mapSize)
+      let blockmap
+      try {
+        blockmap = JSON.parse(inflateRawSync(deflated).toString('utf8'))
+      } catch (e) {
+        throw new Error(`${entry.url}: invalid embedded block map: ${e.message}`)
+      }
+      if (!Array.isArray(blockmap.files) || blockmap.files.length === 0) {
+        throw new Error(`${entry.url}: embedded block map has no files`)
+      }
+      let covered = 0
+      for (const part of blockmap.files) {
+        if (!Array.isArray(part.checksums) || !Array.isArray(part.sizes) ||
+            part.checksums.length === 0 || part.checksums.length !== part.sizes.length) {
+          throw new Error(`${entry.url}: embedded block map checksum/size arrays disagree`)
+        }
+        covered += part.sizes.reduce((sum, size) => sum + size, 0)
+      }
+      const appBytes = stat.size - 4 - mapSize
+      if (covered !== appBytes) {
+        throw new Error(`${entry.url}: embedded block map covers ${covered} bytes, AppImage payload is ${appBytes}`)
+      }
+    } finally {
+      await fd.close()
+    }
+    console.log(`Verified embedded block map (${mapSize} bytes, ${stat.size - 4 - mapSize} bytes covered)`)
     continue
   }
   const mapName = entry.url + '.blockmap'

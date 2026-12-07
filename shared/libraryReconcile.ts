@@ -85,6 +85,15 @@ export function mergeDocFields<T extends { id: string }>(
   // No local field can win in that case: skip copying and walking the row.
   if (!base || !ours || base === ours) return theirs
   const out = { ...theirs } as Record<string, unknown>
+  // `out` starts from the cloud answer, which also carries every key the
+  // local side deleted relative to base. A deletion is a local change like
+  // any other: when the cloud left that key alone it must stay absent. When
+  // the cloud changed the same key its answer wins, as it does for a field
+  // both sides edited.
+  for (const key of Object.keys(base)) {
+    if (Object.prototype.hasOwnProperty.call(ours, key)) continue
+    if (same(theirs[key as keyof T], base[key as keyof T])) delete out[key]
+  }
   for (const key of Object.keys(ours) as string[]) {
     const ov = ours[key as keyof T]
     const bv = base[key as keyof T]
@@ -92,6 +101,30 @@ export function mergeDocFields<T extends { id: string }>(
     if (!same(ov, bv) && same(tv, bv)) out[key] = ov
   }
   return out as T
+}
+
+/**
+ * A GET /trash answer taken before the network calls can name a paper that
+ * was restored (or created) locally while the pull ran: `current` has it and
+ * `started` does not. For that id the answer is stale, and filtering local
+ * additions by it would drop the paper again. Remove exactly those ids from
+ * the deletion set, and use the result for both the main reconcile and the
+ * answer handed to the renderer, so the two sides cannot disagree.
+ *
+ * Returns a new set; the caller's set is never mutated.
+ */
+export function protectLocalAdditions<T extends { id: string }>(
+  trashedIds: ReadonlySet<string>,
+  started: readonly T[],
+  current: readonly T[] | null
+): Set<string> {
+  const protectedIds = new Set(trashedIds)
+  if (current === null) return protectedIds
+  const startedIds = new Set(started.map((d) => d.id))
+  for (const d of current) {
+    if (!startedIds.has(d.id)) protectedIds.delete(d.id)
+  }
+  return protectedIds
 }
 
 /**

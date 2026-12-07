@@ -8,14 +8,20 @@
  *  2. Which source commit does the annotated tag object point at? The sha is
  *     printed, recorded in the job summary and exported as `commit` so every
  *     package job can assert its checkout is exactly that commit.
- *  3. Does the local package version agree with both manifests?
+ *  3. Does the local package version agree with package.json and
+ *     package-lock.json?
  *
  * `gh api` with the workflow's read-only GITHUB_TOKEN works on a public repo;
  * no npm dependency and no write permission is needed. A missing `latest`
- * release (HTTP 404) means this is the first release and is allowed.
+ * release (an exact HTTP 404 Not Found response) means this is the first
+ * release and is allowed.
  *
  *   GH_TOKEN=<read-only token> node scripts/verify-release-tag.mjs
  *   GH_TOKEN=<read-only token> node scripts/verify-release-tag.mjs --tag v0.1.136
+ *
+ * `--tag` is the documented local reproduction: it checks a named tag in a
+ * developer's checkout, so only the CI tag-push path binds HEAD to the tag's
+ * commit and exports it to the package jobs.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,7 +35,8 @@ const fail = (msg) => {
 }
 const args = process.argv.slice(2)
 const tagIndex = args.indexOf('--tag')
-const tag = tagIndex >= 0 ? (args[tagIndex + 1] || '') : (process.env.GITHUB_REF_NAME || '')
+const explicitTag = tagIndex >= 0
+const tag = explicitTag ? (args[tagIndex + 1] || '') : (process.env.GITHUB_REF_NAME || '')
 if (!tag) fail('GITHUB_REF_NAME is empty (or pass --tag <name>); this gate runs on a tag push')
 const isRelease = tag.startsWith('v')
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -59,11 +66,19 @@ if (isRelease && type !== 'tag') {
 // --- tag -> commit binding -------------------------------------------------
 const tagObject = git('rev-parse', '--verify', `refs/tags/${tag}`)
 const commit = git('rev-parse', '--verify', `${tag}^{commit}`)
-const head = git('rev-parse', 'HEAD')
 console.log('tag object sha:  ' + tagObject)
 console.log('tag -> commit:   ' + commit)
-console.log('checkout HEAD:   ' + head)
-if (head !== commit) fail(`checkout HEAD ${head} is not the tag's commit ${commit}`)
+// A local `--tag` run is not the tag-push checkout, so HEAD is unrelated to
+// the named tag. Only the CI path binds HEAD and exports the commit to the
+// package jobs (and from there to `gh release create --target`).
+let head = ''
+if (explicitTag) {
+  console.log(`checkout HEAD:   not checked (explicit --tag ${tag}); HEAD binding applies only to the CI tag-push gate`)
+} else {
+  head = git('rev-parse', 'HEAD')
+  console.log('checkout HEAD:   ' + head)
+  if (head !== commit) fail(`checkout HEAD ${head} is not the tag's commit ${commit}`)
+}
 
 // --- version text ----------------------------------------------------------
 const version = isRelease ? tag.slice(1) : ''
@@ -91,7 +106,11 @@ if (isRelease) {
     }).trim()
   } catch (e) {
     const detail = String(e.stderr || e.message)
-    if (/404|Not Found/i.test(detail)) {
+    // Only gh's own "no latest release" answer skips monotonicity. Matching
+    // `404` or `Not Found` anywhere in any gh error (auth, TLS, rate limit,
+    // a proxy's HTML page, ...) used to let any failure look like the first
+    // release and let a stale version through.
+    if (/^gh:\s*(?:Not Found \(HTTP 404\)|HTTP 404: Not Found)\s*$/m.test(detail)) {
       console.log('no latest release yet; this is the first one')
     } else {
       fail(`could not query the latest release of ${repo} (needs only contents: read): ${detail.trim()}`)
@@ -123,11 +142,11 @@ if (summary) {
     `| tag | \`${tag}\` |`,
     `| annotated tag object | \`${tagObject}\` |`,
     `| tag -> commit | \`${commit}\` |`,
-    `| gate checkout HEAD | \`${head}\` |`,
+    `| gate checkout HEAD | \`${head || '(not checked: local --tag run)'}\` |`,
     `| package version | \`${pkg}\` |`,
     `| online latest release | \`${latest || '(none)'}\` |`,
     '',
-    'Each package job asserts `git rev-parse HEAD` equals this commit; `gh release create --verify-tag` binds the Release to the tag itself.',
+    'Each package job and `publish` assert `git rev-parse HEAD` equals this commit; `gh release create --target <commit>` binds the Release to it (`--verify-tag` only checks that the remote tag exists).',
     ''
   ].join('\n'))
 }

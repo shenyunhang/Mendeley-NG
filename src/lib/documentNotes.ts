@@ -27,9 +27,15 @@ export class DocumentNotes {
     this.listeners.forEach((listener) => listener())
   }
 
-  private async fetchSaved() {
-    this.status = 'loading'
-    this.notify()
+  /** `showLoading` belongs to the first read only. A window-focus reload
+   * replaces the saved snapshot while `status` stays `ready`, so `edit()`
+   * keeps accepting keystrokes; drafts, pending and failed state are never
+   * touched. A failed read still reports `error` and throws. */
+  private async fetchSaved(showLoading: boolean) {
+    if (showLoading) {
+      this.status = 'loading'
+      this.notify()
+    }
     try {
       this.saved = Object.assign(Object.create(null), await this.api.loadNotes())
       this.status = 'ready'
@@ -44,17 +50,18 @@ export class DocumentNotes {
   /** 一次性初始化：ready 之后不再重读磁盘。 */
   async load() {
     if (this.status === 'loading' || this.status === 'ready') return
-    await this.fetchSaved()
+    await this.fetchSaved(true)
   }
 
   /**
-   * 外部写入磁盘后显式失效：只替换已落盘快照，drafts 一律不动。
+   * 外部写入磁盘后显式失效（窗口聚焦也会调用）：只替换已落盘快照，drafts
+   * 一律不动，且 status 保持 ready，否则 reload 期间 edit() 会丢按键。
    * 因此正在编辑、待写或上一次写失败的草稿都不被覆盖；没有草稿的
    * 文献通过 text() 自然读到新快照。失败则 status 变 error 并抛出。
    */
   async reload() {
     if (this.status === 'loading') return
-    await this.fetchSaved()
+    await this.fetchSaved(false)
   }
 
   text(id: string) { return this.drafts.get(id)?.text ?? this.saved[id] ?? '' }

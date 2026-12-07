@@ -1,7 +1,7 @@
 import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
-import { reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
+import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
 
 /**
@@ -38,20 +38,39 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
    *  showing "idle" while the second was still writing. */
   const busyCount = useRef(0)
   const [cachePhase, setCachePhase] = useState<LocalLibraryRead['phase']>('loading')
+  /** The promise of the read currently in flight, so the start-up pull can
+   *  take its `started` snapshot only after the local cache has settled. */
+  const localRead = useRef<Promise<void>>(Promise.resolve())
+  const localLibRef = useRef<Library | null>(null)
   const [localReader] = useState(() => createLocalLibraryReader(
     () => window.api.loadLibrary(),
     (result) => {
       if (libRef.current !== null) return
       setCachePhase(result.phase)
       if (result.phase === 'ready') {
+        // React may not have committed this state when the read promise
+        // settles; the start-up pull needs the snapshot either way.
+        localLibRef.current = result.library
         setLib(result.library)
         setFolders(result.library.folders)
       }
     }
   ))
+  /** Every read is recorded, including a manual retry, and `cancel()` still
+   *  belongs to the reader: a pull calls it so no late answer overwrites a
+   *  sync result. */
+  const readLocal = useCallback(() => {
+    const pending = localReader.read()
+    localRead.current = pending
+    return pending
+  }, [localReader])
 
   const applyPull = useCallback(
-    (r: { docs: Doc[]; folders: Folder[]; trashedIds?: string[] }, started: Doc[]) => {
+    (
+      r: { docs: Doc[]; folders: Folder[]; trashedIds?: string[] },
+      started: Doc[],
+      startedFolders: Folder[]
+    ) => {
       // The answer from a pull is the cloud's view of the disk. Anything the
       // reader did in this window while it ran — a star, a restored paper, a
       // downloaded PDF — is only in React state, so replacing the state with
@@ -66,26 +85,44 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
       // addition" and the screen disagrees with library.json forever.
       // 同步结果优先，即使磁盘读取在同一次 React 提交之前才返回。
       localReader.cancel()
-      const trashedIds = reconcileTrashIds(r.docs, started, r.trashedIds)
-      setLib((l) => ({
-        docs: reconcileSyncWrite({
-          started,
-          proposed: r.docs,
-          current: l?.docs ?? null,
-          trashedIds
-        }),
-        folders: r.folders,
-        syncedAt: new Date().toISOString()
-      }))
-      setFolders(r.folders)
+      // `libRef.current` is the library actually on screen. The cache read is
+      // cancelled above, so nothing else replaces it while this answer is
+      // applied; the ref is updated too, so two answers in one React commit
+      // reconcile in order.
+      const l = libRef.current
+      const currentDocs = l?.docs ?? null
+      const trashedIds = protectLocalAdditions(
+        reconcileTrashIds(r.docs, started, r.trashedIds),
+        started,
+        currentDocs
+      )
+      const docs = reconcileSyncWrite({
+        started,
+        proposed: r.docs,
+        current: currentDocs,
+        trashedIds
+      })
+      // The folder table is edited in place as well (create, rename, delete,
+      // move). The main process reconciles it with the same three-way rule;
+      // taking r.folders verbatim here dropped those in-flight local edits.
+      const folders = reconcileSyncWrite({
+        started: startedFolders,
+        proposed: r.folders,
+        current: l?.folders ?? null,
+        trashedIds: new Set<string>()
+      })
+      const next: Library = { docs, folders, syncedAt: new Date().toISOString() }
+      libRef.current = next
+      setLib(next)
+      setFolders(folders)
     },
     [localReader]
   )
 
   useEffect(() => {
-    void localReader.read()
+    void readLocal()
     return localReader.cancel
-  }, [localReader])
+  }, [localReader, readLocal])
 
   useEffect(() => {
     window.api.appVersion().then(setVersion).catch((e) => ignoreFailure(FAILURE.appVersionCosmetic, e))
@@ -99,7 +136,9 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
    *  only visible to a full one, which is why that stays one click away. */
   const sync = useCallback(
     async (full = false) => {
-      const started = libRef.current?.docs ?? []
+      const startedLib = libRef.current
+      const started = startedLib?.docs ?? []
+      const startedFolders = startedLib?.folders ?? []
       busyCount.current++
       setBusy(true)
       onError(null)
@@ -108,7 +147,7 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
         if ('error' in r) {
           onError({ reason: r.error, full })
         } else {
-          applyPull(r, started)
+          applyPull(r, started, startedFolders)
         }
         // handed back so a caller that wants to do something *after* a
         // successful pull (bring down missing PDFs) can tell success from a
@@ -143,25 +182,30 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
   useEffect(() => {
     if (!syncOnStart || hasToken !== true || startedSync.current) return
     startedSync.current = true
-    const started = libRef.current?.docs ?? []
-    window.api
-      .sync(false)
-      .then((r) => {
-        if (r && !('error' in r)) {
-          applyPull(r, started)
-          // The papers are not the only thing with a cloud copy. A highlight
-          // made on another machine, or one drawn here but not uploaded yet,
-          // used to wait until somebody opened that PDF and pressed the button.
-          // Same switch, same silence, and nothing here waits for the answer.
-          void window.api
-            .syncAnnotationsAtStart()
-            .catch((e) => ignoreFailure(FAILURE.startupAnnotationSync, e))
-        }
-      })
-      .catch(() => {
-        /* a start-up pull that failed is not news: the cached library is
-           still on screen, and the button says when it last worked */
-      })
+    // The local cache read is async. Capturing `started` before it settled
+    // used to tell the three-way reconcile that the cached library was empty,
+    // so an in-flight local edit looked like a local addition to an empty
+    // snapshot. `cancel()` is untouched: a pull that won before the read
+    // settled still stops it from publishing a stale answer.
+    void localRead.current.then(async () => {
+      const startedLib = libRef.current ?? localLibRef.current
+      const started = startedLib?.docs ?? []
+      const startedFolders = startedLib?.folders ?? []
+      const r = await window.api.sync(false)
+      if (r && !('error' in r)) {
+        applyPull(r, started, startedFolders)
+        // The papers are not the only thing with a cloud copy. A highlight
+        // made on another machine, or one drawn here but not uploaded yet,
+        // used to wait until somebody opened that PDF and pressed the button.
+        // Same switch, same silence, and nothing here waits for the answer.
+        void window.api
+          .syncAnnotationsAtStart()
+          .catch((e) => ignoreFailure(FAILURE.startupAnnotationSync, e))
+      }
+    }).catch(() => {
+      /* a start-up pull that failed is not news: the cached library is
+         still on screen, and the button says when it last worked */
+    })
   }, [syncOnStart, hasToken, applyPull])
 
   /** A token has just been imported.  The answer is asserted rather than
@@ -176,6 +220,6 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
   const localPhase: LocalLibraryRead['phase'] = lib === null ? cachePhase : 'ready'
   return {
     lib, setLib, folders, setFolders, status, busy, hasToken, version, sync, markToken,
-    cachePhase: localPhase, retryLocalRead: localReader.read
+    cachePhase: localPhase, retryLocalRead: readLocal
   }
 }

@@ -5,9 +5,10 @@
 // electron-builder skips it silently when no certificate is in the
 // environment, and the installer still builds and still runs. So the build
 // asks the OS what it thinks instead of trusting that signing happened.
-// macOS answers through Gatekeeper's assessment of the dmg; a Linux AppImage
-// has no OS-level signature to check, so that step only proves the artifact
-// exists and passes.
+// macOS answers through Gatekeeper's assessment of the dmg, and (when signing
+// is required) of the .app inside the update zip that electron-updater really
+// downloads; a Linux AppImage has no OS-level signature to check, so that
+// step only proves the artifact exists and passes.
 //
 // Set REQUIRE_SIGNATURE=1 to make an unsigned (or untimestamped) installer a
 // failure. CI does that whenever the platform was handed a certificate, or
@@ -19,6 +20,7 @@
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { root } from './_shared.mjs'
 
@@ -159,6 +161,19 @@ const gatekeeperVerdict = (full) => {
   return /\baccepted\b/.test(output) ? 'accepted' : 'rejected'
 }
 
+/** Collect the .app bundles unzip left in the temp dir, without descending
+ *  into one (spctl assesses the bundle as a unit). */
+const findApps = (dir) => {
+  const apps = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const full = path.join(dir, entry.name)
+    if (entry.name.endsWith('.app')) apps.push(full)
+    else apps.push(...findApps(full))
+  }
+  return apps
+}
+
 function checkMacos(names) {
   const installers = needArtifacts(names, '.dmg', 'dist:macos')
   let unsigned = 0
@@ -173,6 +188,36 @@ function checkMacos(names) {
     'macOS Gatekeeper will refuse the download. Provide MAC_CSC_LINK and ' +
       'MAC_CSC_KEY_PASSWORD for signing, and APPLE_ID / ' +
       'APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID for notarization; see the README.'
+  )
+  if (!required) return
+  // electron-updater downloads the .zip, not the .dmg. A signed dmg says
+  // nothing about the archive users actually get, so assess the .app inside
+  // it with the same Gatekeeper verdict when signing is required.
+  let rejected = 0
+  let total = 0
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mendeley-ng-signcheck-'))
+  try {
+    for (const zip of needArtifacts(names, '.zip', 'dist:macos')) {
+      const dest = path.join(tmp, zip)
+      fs.mkdirSync(dest)
+      execFileSync('unzip', ['-q', path.join(dist, zip), '-d', dest], { stdio: 'pipe' })
+      const apps = findApps(dest)
+      if (!apps.length) throw new Error(`no .app bundle in ${zip}`)
+      for (const app of apps) {
+        total++
+        const status = gatekeeperVerdict(app)
+        if (status !== 'accepted') rejected++
+        console.log(`${zip}: ${path.basename(app)}\n  gatekeeper ${status}`)
+      }
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+  finish(
+    rejected,
+    total,
+    'macOS Gatekeeper will refuse the .app inside the update zip. Provide ' +
+      'MAC_CSC_LINK / MAC_CSC_KEY_PASSWORD and the APPLE_* notarization secrets.'
   )
 }
 

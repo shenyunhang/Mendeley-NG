@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { gzipSync } from 'node:zlib'
+import { deflateRawSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { version } from '../package.json'
 
@@ -14,6 +14,8 @@ const check = (platform: string) => spawnSync(process.execPath,
   ['scripts/verify-update-manifest.mjs', platform, dir], { encoding: 'utf8' })
 const checkAssets = (platform: string) => spawnSync(process.execPath,
   ['scripts/verify-release-assets.mjs', platform, dir], { encoding: 'utf8' })
+const listAssets = () => spawnSync(process.execPath,
+  ['scripts/verify-release-assets.mjs', 'all', '--list', dir], { encoding: 'utf8' })
 
 const manifestName = (manifestPlatform: string) =>
   manifestPlatform === 'windows' ? 'latest.yml' : `latest-${manifestPlatform}.yml`
@@ -24,13 +26,27 @@ const manifestName = (manifestPlatform: string) =>
 const seed = (manifestPlatform: string, names: string[]) => {
   const files = names.map(s => {
     const url = `Mendeley-NG-${version}-${s}`
-    const bytes = Buffer.from(s)
-    writeFileSync(path.join(dir, url), bytes)
+    let bytes = Buffer.from(s)
     const entry: { url: string, size: number, sha512: string, blockMapSize?: number } = {
-      url, size: bytes.length, sha512: createHash('sha512').update(bytes).digest('base64')
+      url, size: 0, sha512: ''
     }
-    if (s.endsWith('.AppImage')) entry.blockMapSize = 8
-    else writeFileSync(path.join(dir, url + '.blockmap'), gzipSync(Buffer.from(JSON.stringify({
+    if (s.endsWith('.AppImage')) {
+      // Match electron-builder's layout: AppImage payload, raw-deflated JSON
+      // block map, then a UInt32BE trailer holding the deflated length.
+      const hash = createHash('sha512').update(bytes).digest('base64')
+      const deflated = deflateRawSync(Buffer.from(JSON.stringify({
+        version: 2,
+        files: [{ name: 'file', offset: 0, checksums: [hash.slice(0, 24)], sizes: [bytes.length] }]
+      })))
+      const trailer = Buffer.alloc(4)
+      trailer.writeUInt32BE(deflated.length)
+      bytes = Buffer.concat([bytes, deflated, trailer])
+      entry.blockMapSize = deflated.length
+    }
+    writeFileSync(path.join(dir, url), bytes)
+    entry.size = bytes.length
+    entry.sha512 = createHash('sha512').update(bytes).digest('base64')
+    if (!s.endsWith('.AppImage')) writeFileSync(path.join(dir, url + '.blockmap'), gzipSync(Buffer.from(JSON.stringify({
       version: 2,
       files: [{ name: 'file', offset: 0, checksums: [entry.sha512.slice(0, 24)], sizes: [bytes.length] }]
     }))))
@@ -83,6 +99,28 @@ it('rejects a missing, corrupt or stale companion blockmap', () => {
   }))))
   expect(check('windows').stderr).toContain('Blockmap size mismatch')
 })
+it('rejects an AppImage whose embedded block map bytes do not match the manifest', () => {
+  const { data, save } = seed('linux', ['linux.AppImage'])
+  const url = path.join(dir, data.files[0]!.url)
+  const bytes = readFileSync(url)
+  // A plausible-looking number in the manifest is not proof that the AppImage
+  // carries a usable block map: the trailer and the covered bytes must agree.
+  data.files[0]!.blockMapSize = (data.files[0]!.blockMapSize ?? 0) + 1
+  save()
+  expect(check('linux').stderr).toContain('trailer disagrees')
+  data.files[0]!.blockMapSize = (data.files[0]!.blockMapSize ?? 0) - 1
+  save()
+  expect(check('linux').status).toBe(0)
+  // Corrupt the deflated payload while leaving the trailer intact.
+  const last = bytes.length - 4
+  bytes[last - 1] ^= 0xff
+  writeFileSync(url, bytes)
+  // Keep the SHA-512 check passing so the failure comes from the block map.
+  data.files[0]!.sha512 = createHash('sha512').update(bytes).digest('base64')
+  data.sha512 = data.files[0]!.sha512
+  save()
+  expect(check('linux').stderr).toContain('invalid embedded block map')
+})
 it('rejects an AppImage whose manifest no longer records the embedded block map', () => {
   const { data, save } = seed('linux', ['linux.AppImage'])
   delete data.files[0]!.blockMapSize
@@ -94,6 +132,44 @@ it('publish needs the full three-platform asset set, not just one matched glob',
   expect(checkAssets('all').stderr).toContain('missing or empty')
   seed('windows', ['Setup.exe'])
   seed('mac', ['macOS.zip', 'macOS.dmg'])
+  // Two platforms are not enough: electron-updater would leave the third one
+  // stuck at its installed version.
+  expect(checkAssets('all').stderr).toContain('missing or empty')
   seed('linux', ['linux.AppImage'])
   expect(checkAssets('all').status).toBe(0)
+  // The exact CI invocation has no directory argument and resolves root/dist.
+  const ci = spawnSync(process.execPath,
+    ['scripts/verify-release-assets.mjs', 'all'], { encoding: 'utf8' })
+  expect(ci.status).not.toBe(null)
+  expect(ci.stdout + ci.stderr).toMatch(/release asset set OK|installer\(s\)|release asset check FAILED:/)
+})
+it('rejects duplicate urls, missing installers and unexpected installers', () => {
+  const { data, save } = seed('mac', ['macOS.zip', 'macOS.dmg'])
+  data.files.push({ ...data.files[0]! }); save()
+  expect(checkAssets('macos').stderr).toContain('lists 3 files')
+  data.files.pop(); save()
+  const duplicate = data.files[1]!.url
+  data.files[1]!.url = data.files[0]!.url; save()
+  expect(checkAssets('macos').stderr).toContain('more than once')
+  data.files[1]!.url = duplicate; save()
+  expect(checkAssets('macos').status).toBe(0)
+  rmSync(path.join(dir, duplicate))
+  expect(checkAssets('macos').stderr).toContain('missing or empty')
+  writeFileSync(path.join(dir, duplicate), 'macOS.dmg')
+  writeFileSync(path.join(dir, `Mendeley-NG-${version}-extra.zip`), 'stale')
+  expect(checkAssets('macos').stderr).toContain('unexpected installer')
+})
+it('--list prints exactly the verified release paths', () => {
+  seed('windows', ['Setup.exe'])
+  seed('mac', ['macOS.zip', 'macOS.dmg'])
+  seed('linux', ['linux.AppImage'])
+  const result = listAssets()
+  expect(result.stderr).toBe('')
+  expect(result.status).toBe(0)
+  expect(result.stdout.trim().split(/\r?\n/)).toEqual([
+    'latest.yml', `Mendeley-NG-${version}-Setup.exe`, `Mendeley-NG-${version}-Setup.exe.blockmap`,
+    'latest-mac.yml', `Mendeley-NG-${version}-macOS.zip`, `Mendeley-NG-${version}-macOS.dmg`,
+    `Mendeley-NG-${version}-macOS.zip.blockmap`, `Mendeley-NG-${version}-macOS.dmg.blockmap`,
+    'latest-linux.yml', `Mendeley-NG-${version}-linux.AppImage`
+  ].map(name => `${dir}/${name}`))
 })

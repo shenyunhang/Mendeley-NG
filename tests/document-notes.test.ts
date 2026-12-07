@@ -130,6 +130,32 @@ describe('文献笔记的读取、失焦和切换', () => {
 })
 
 describe('外部写入后的显式失效', () => {
+  it('reload 期间 status 保持 ready，编辑不会丢按键', async () => {
+    const gate = deferred<Record<string, string>>()
+    const loadNotes = vi.fn()
+      .mockResolvedValueOnce({ a: '旧' })
+      .mockReturnValueOnce(gate.promise)
+    const setNote = vi.fn().mockResolvedValue({ ok: true })
+    const notes = new DocumentNotes({ loadNotes, setNote }, vi.fn())
+    await notes.load()
+    expect(notes.status).toBe('ready')
+
+    const reloading = notes.reload()
+    expect(notes.status).toBe('ready')
+    notes.edit('a', '正在')
+    notes.edit('a', '正在输入')
+    expect(notes.text('a')).toBe('正在输入')
+
+    gate.resolve({ a: '外部写入', b: '另一篇' })
+    await reloading
+    expect(notes.status).toBe('ready')
+    expect(notes.savedNotes()).toEqual({ a: '外部写入', b: '另一篇' })
+    expect(notes.text('a')).toBe('正在输入')
+    expect(notes.text('b')).toBe('另一篇')
+    await notes.save('a')
+    expect(setNote).toHaveBeenCalledWith('a', '正在输入')
+  })
+
   it('ready 后外部换新笔记，reload 只换已落盘快照，不覆盖正在编辑的草稿', async () => {
     let disk: Record<string, string> = { a: '甲的旧笔记', b: '乙的旧笔记' }
     const setNote = vi.fn().mockResolvedValue({ ok: true })

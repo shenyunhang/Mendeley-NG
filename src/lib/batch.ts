@@ -21,8 +21,12 @@ export async function runBatch<T>(
   name: (t: T) => string,
   run: (t: T) => Promise<void>,
   onProgress: (done: number, total: number) => void
-): Promise<{ ok: number; failed: string[] }> {
+): Promise<{ ok: number; failed: string[]; failedItems: T[] }> {
   const failed: string[] = []
+  // Names are for the message shown to the reader. They are not identities:
+  // two papers can share a title, so a caller that needs to know exactly
+  // which rows succeeded must use the items themselves.
+  const failedItems: T[] = []
   let ok = 0
   const every = Math.max(1, Math.floor(items.length / BATCH_PROGRESS_STEPS))
   for (let i = 0; i < items.length; i++) {
@@ -32,8 +36,9 @@ export async function runBatch<T>(
     } catch {
       // one failure must not abandon the rest of the batch
       failed.push(name(items[i]!))
+      failedItems.push(items[i]!)
     }
     if (i % every === 0 || i === items.length - 1) onProgress(i + 1, items.length)
   }
-  return { ok, failed }
+  return { ok, failed, failedItems }
 }

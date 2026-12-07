@@ -57,6 +57,63 @@ describe('a finished download asks before it restarts', () => {
   })
 })
 
+describe('the updater IPC surface is one contract', () => {
+  it('main registers exactly the updater channels the preload invokes and sends', () => {
+    const updater = read('electron/main/updater.ts')
+    const preload = read('electron/preload/index.ts')
+    /** Both modes of initUpdater register `handle`; `updater:subscribed` is
+     *  an `on` in main and a `send` in the preload.  The optional-call form
+     *  in demo mode is counted too. */
+    const channels = (src: string, owner: string, method: string): string[] =>
+      [...src.matchAll(new RegExp(`${owner}\\.${method}\\??\\.?\\('([^']+)'`, 'g'))]
+        .map((m) => m[1])
+        .filter((c) => c.startsWith('updater:'))
+    const registered = [
+      ...channels(updater, 'ipcMain', 'handle'),
+      ...channels(updater, 'ipcMain', 'on')
+    ]
+    const used = [
+      ...channels(preload, 'ipcRenderer', 'invoke'),
+      ...channels(preload, 'ipcRenderer', 'send')
+    ]
+    expect(new Set(registered)).toEqual(new Set(used))
+    expect(new Set(used)).toEqual(new Set([
+      'updater:check', 'updater:download', 'updater:install',
+      'updater:defer', 'updater:subscribed'
+    ]))
+    // One registration per channel in each of the two initUpdater branches.
+    for (const channel of new Set(used)) {
+      expect(registered.filter((c) => c === channel), channel).toHaveLength(2)
+    }
+  })
+
+  it('replays a whole state snapshot, deduplicates answers and flattens notes', () => {
+    const src = read('electron/main/updater.ts')
+    expect(src).toContain('let currentState: UpdateState | null = null')
+    expect(src).toContain('if (currentState) event.reply(')
+    expect(src).toContain('function reportTerminal(')
+    expect(src).toContain('function releaseNotesText(')
+    expect(src).not.toContain('info.releaseNotes as string')
+    expect(src).toContain('if (initialized) return')
+  })
+})
+
+describe('the update schedule smoke proves its cleanup', () => {
+  it('clears the poll on guard timeout and asserts no check after quit', () => {
+    const src = read('electron/main/updateScheduleSmoke.ts')
+    const guardPath = src.slice(src.indexOf('const guard = setTimeout'), src.indexOf('}, 50)'))
+    expect(guardPath).toContain('clearInterval(poll)')
+    expect(src).toContain('checks === checksAtQuit')
+    expect(src).toContain('current = new Date(current.getTime() + 26 * 60 * 60 * 1000)')
+    // The JSON contract the launcher asserts, unchanged.
+    const resultAt = src.indexOf('const result: Result')
+    const fields = src.slice(resultAt, src.indexOf('if (!out) {', resultAt))
+    for (const key of ['ok', 'startupDelayMs', 'startupTriggered', 'resumeTriggered', 'cleanupOnWillQuit']) {
+      expect(fields).toContain(key + ':')
+    }
+  })
+})
+
 describe('a metadata edit does not pay for a second full copy', () => {
   it('saveLibrary reads the watermark through the snapshot, not loadLibrary', () => {
     const src = read('electron/main/store.ts')

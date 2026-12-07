@@ -129,6 +129,10 @@ import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
  *  the sort keys and the whole search recompute for no reason. */
 const EMPTY_LIBRARY_DOCS: Doc[] = []
 
+/** IPC rejections carry an Error, but a thrown string is possible too; the
+ *  error banner should show the message, not "Error: <message>". */
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
 export default function App() {
   const [folderId, setFolderId] = useState<string | null>(null)
   /**
@@ -166,6 +170,13 @@ export default function App() {
   const [updateDeferredFor, setUpdateDeferredFor] = useState<string | null>(null)
   const readyVersion = upd?.phase === 'downloaded' ? (upd.version ?? '') : null
   const showUpdatePrompt = readyVersion !== null && updateDeferredFor !== readyVersion
+  /** Escape and 稍后 are the same answer, so they must go through the same
+   *  path: renderer state alone would be lost when macOS closes the window
+   *  while the app and its staged installer stay alive. */
+  const deferUpdatePrompt = useCallback(() => {
+    setUpdateDeferredFor(readyVersion)
+    void window.api.deferUpdate()
+  }, [readyVersion])
   // What the middle of the window is.  Six separate pieces of state used to
   // decide that between them, and the one that was non-null won, which meant
   // every new screen had to be slotted into a chain of ternaries and given a
@@ -482,21 +493,27 @@ export default function App() {
     void window.api.listTrash().then((docs) => {
       if (!viewRef.current.still(from)) return
       setView({ kind: 'trash', docs })
-    })
+    }).catch((e) => setErr(`打开回收站失败：${errorMessage(e)}`))
   }
   /** Both the bin row and the read-only panel can put a paper back or remove
    *  it for good.  One implementation, so the two cannot drift into asking
    *  different questions about the same destructive action. */
   const restoreTrashed = async (id: string) => {
-    const back = await window.api.restoreDoc(id)
-    if (back) {
-      setLib((l) => (l ? {
-        ...l,
-        docs: l.docs.some((x) => x.id === back.id)
-          ? l.docs.map((x) => (x.id === back.id ? { ...x, ...back } : x))
-          : [...l.docs, back]
-      } : l))
+    let back: Doc
+    try {
+      back = await window.api.restoreDoc(id)
+    } catch (e) {
+      // The main process only writes library.json after the cloud confirms;
+      // leaving the row in the bin is the truthful outcome on either side.
+      setErr(`恢复失败：${errorMessage(e)}，这条仍在回收站里。`)
+      return
     }
+    setLib((l) => (l ? {
+      ...l,
+      docs: l.docs.some((x) => x.id === back.id)
+        ? l.docs.map((x) => (x.id === back.id ? { ...x, ...back } : x))
+        : [...l.docs, back]
+    } : l))
     setView((v) =>
       v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => d.id !== id) } : v
     )
@@ -510,7 +527,13 @@ export default function App() {
       ok: '彻底删除'
     })
     if (!go) return
-    const r = await window.api.purgeDoc(id)
+    let r: { ok: boolean }
+    try {
+      r = await window.api.purgeDoc(id)
+    } catch (e) {
+      setErr(`彻底删除失败：${errorMessage(e)}，这条还留在回收站里。`)
+      return
+    }
     if (!r.ok) {
       setErr('彻底删除失败：云端没有确认，这条还留在回收站里。')
       return
@@ -588,7 +611,7 @@ export default function App() {
         // the cards, so a press over an open sheet closes that first.
         if (showUpdatePrompt) {
           e.preventDefault()
-          setUpdateDeferredFor(readyVersion)
+          deferUpdatePrompt()
           return
         }
         // out of the reading view and back to the table, which is where the
@@ -725,7 +748,7 @@ export default function App() {
     // once per change, and a closure over the view from the render it was
     // built in would go on answering for a view that has since been left —
     // which is how Esc stopped leaving the reader.
-  }, [bumpFont, closeTopOnEscape, folderId, readyVersion, showUpdatePrompt, view.kind])
+  }, [bumpFont, closeTopOnEscape, deferUpdatePrompt, folderId, showUpdatePrompt, view.kind])
 
   const docs = lib?.docs ?? EMPTY_LIBRARY_DOCS
 
@@ -920,9 +943,14 @@ export default function App() {
       ok: '移入回收站'
     })
     if (!go) return
-    const r = await window.api.trashDoc(id)
-    if (!r.ok) {
-      setErr('移入回收站失败：云端没有确认，这条还在库里。')
+    try {
+      const r = await window.api.trashDoc(id)
+      if (!r.ok) {
+        setErr('移入回收站失败：云端没有确认，这条还在库里。')
+        return
+      }
+    } catch (e) {
+      setErr(`移入回收站失败：${errorMessage(e)}，这条还在库里。`)
       return
     }
     setLib((l) => (l ? { ...l, docs: l.docs.filter((x) => x.id !== id) } : l))
@@ -932,8 +960,13 @@ export default function App() {
     async (fid: string, has: boolean) => {
       if (!selected) return
       const id = selected.id
-      if (has) await window.api.removeFromFolder(fid, id)
-      else await window.api.addToFolder(fid, id)
+      try {
+        if (has) await window.api.removeFromFolder(fid, id)
+        else await window.api.addToFolder(fid, id)
+      } catch (e) {
+        setErr(`修改文件夹归属失败：${errorMessage(e)}`)
+        return
+      }
       setLib((l) =>
         l
           ? {
@@ -952,7 +985,7 @@ export default function App() {
           : l
       )
     },
-    [selected, setLib]
+    [selected, setErr, setLib]
   )
 
   /** A paper in the bin is not an editable library document: the panel has
@@ -1541,19 +1574,24 @@ export default function App() {
 
   /** Bring a trashed document back, locally as well as in the cloud. */
   const readmit = async (d: Doc) => {
-    let back: Doc = d
+    // `trash:restore` only writes library.json after the cloud confirms.
+    // Inserting the cached copy into React state on failure would put a row
+    // on screen that the next pull either deletes as a stale addition or
+    // keeps forever, disagreeing with the disk until a restart.
+    let back: Doc
     try {
-      back = (await window.api.restoreDoc(d.id)) ?? d
-    } catch {
-      /* the cloud call failed; the copy we already have is still the truth */
+      back = await window.api.restoreDoc(d.id)
+    } catch (e) {
+      setErr(`撤销删除失败：${errorMessage(e)}，可到回收站里手动恢复。`)
+      return
     }
     setLib((l) =>
       l
         ? {
             ...l,
             docs: l.docs.some((x) => x.id === d.id)
-              ? l.docs
-              : [...l.docs, { ...d, ...back }]
+              ? l.docs.map((x) => (x.id === d.id ? { ...x, ...back } : x))
+              : [...l.docs, back]
           }
         : l
     )
@@ -2018,7 +2056,7 @@ export default function App() {
       ok: '移入回收站'
     })
     if (!go) return
-    const { ok: n, failed } = await runBatch(
+    const { ok: n, failed, failedItems } = await runBatch(
       list,
       (d) => d.title || d.id,
       async (d) => {
@@ -2027,9 +2065,10 @@ export default function App() {
       },
       (done, total) => showBatch(`正在移入回收站 ${done}/${total}…`)
     )
-    const goneIds = new Set(
-      list.filter((d) => !failed.includes(d.title || d.id)).map((d) => d.id)
-    )
+    // Match by identity, not by title: two papers can share a title, and
+    // deriving the successful ids from the failed names removed both.
+    const failedIds = new Set(failedItems.map((d) => d.id))
+    const goneIds = new Set(list.filter((d) => !failedIds.has(d.id)).map((d) => d.id))
     // only what actually left the library is taken out of it here; the rest
     // stay, which is the truthful outcome and the one that can be retried
     setLib((l) => (l ? { ...l, docs: l.docs.filter((d) => !goneIds.has(d.id)) } : l))
@@ -2377,10 +2416,7 @@ export default function App() {
       {showUpdatePrompt && (
         <UpdatePrompt
           version={upd?.version}
-          onLater={() => {
-            setUpdateDeferredFor(readyVersion)
-            void window.api.deferUpdate()
-          }}
+          onLater={deferUpdatePrompt}
           onRestart={() => void window.api.installUpdate()}
         />
       )}

@@ -19,12 +19,21 @@ it('compares release versions numerically and handles prereleases', () => {
       ['0.1.10', '0.1.9', 1],
       ['0.1.9', '0.1.10', -1],
       ['1.0.0', '1.0.0-rc.1', 1],
-      ['1.0.0-alpha.2', '1.0.0-alpha.10', -1]
+      ['1.0.0-alpha.2', '1.0.0-alpha.10', -1],
+      // semver 11.4.3: numeric identifiers always rank below non-numeric
+      ['1.0.0-alpha.1', '1.0.0-alpha.beta', -1],
+      ['1.0.0-alpha.beta', '1.0.0-alpha.1', 1],
+      ['1.0.0-beta', '1.0.0-beta.2', -1],
+      ['1.0.0-beta.11', '1.0.0-rc.1', -1],
+      ['1.0.0-rc.1', '1.0.0', -1]
     ]
     for (const [a, b, want] of cases) {
       if (cmp(a, b) !== want) throw new Error(a + ' vs ' + b + ' -> ' + cmp(a, b) + ', expected ' + want)
     }
-    if (parseSemver('not-a-version') !== null) throw new Error('invalid version was accepted')
+    for (const bad of ['not-a-version', '0.1.139whatever', '0.1.139-', 'v1.2', '1.2.3.4']) {
+      if (parseSemver(bad) !== null) throw new Error('invalid version was accepted: ' + bad)
+    }
+    if (parseSemver('  v0.1.139-rc.1  ')?.core.join('.') !== '0.1.139') throw new Error('valid version was rejected')
     console.log('ok')
   `], { encoding: 'utf8' })
   expect(result.stderr).toBe('')
@@ -32,12 +41,30 @@ it('compares release versions numerically and handles prereleases', () => {
   expect(result.status).toBe(0)
 })
 
-/** The publish job checks out the repo and downloads artifacts but runs no
- *  `npm ci`, so every script it calls must work without node_modules. */
-it('keeps shared release scripts free of npm dependencies', () => {
-  const shared = fs.readFileSync('scripts/_shared.mjs', 'utf8')
-  expect(shared).not.toMatch(/require\(/)
-  expect(shared).not.toContain('createRequire')
+/** Every script the publish job calls must work with only the declared
+ *  devDependencies: requiring sanitize-filename from _shared.mjs once made
+ *  verify-release-assets fail there after all three package jobs had passed.
+ *  Cover the whole chain, including the byte verifier publish now runs. */
+it('keeps the publish job scripts free of npm dependencies', () => {
+  const files = [
+    'scripts/_shared.mjs',
+    'scripts/release-assets.mjs',
+    'scripts/verify-release-assets.mjs',
+    'scripts/verify-update-manifest.mjs'
+  ]
+  for (const file of files) {
+    const src = fs.readFileSync(file, 'utf8')
+    expect(src, file).not.toMatch(/require\(/)
+    expect(src, file).not.toContain('createRequire')
+    // ESM `import 'sanitize-filename'` / `import x from 'pkg'` style. Only
+    // node: builtins, relative imports and the one declared YAML parser are
+    // allowed; anything else needs a package the checkout may not have.
+    const specs = [...src.matchAll(/^\s*import\s+(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)]
+      .map(m => m[1])
+    for (const spec of specs) {
+      expect(spec, file).toMatch(/^(?:node:|\.{1,2}\/|js-yaml$)/)
+    }
+  }
 })
 
 /**

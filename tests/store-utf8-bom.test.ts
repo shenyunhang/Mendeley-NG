@@ -192,3 +192,34 @@ describe('损坏的本地表不能被写路径当成空值覆盖', () => {
     expect(fs.readFileSync(file)).toEqual(original)
   })
 })
+
+describe('宽容的读取器不能让整表覆盖删掉畸形行', () => {
+  it('annotations.json 含非对象行时读取仍宽容，但保存拒绝覆盖', () => {
+    const file = path.join(store.dataDir(), 'annotations.json')
+    const raw = '[{"id":"keep","docId":"d1"},null,3,"junk"]'
+    fs.writeFileSync(file, raw)
+    expect(store.loadAnnotations()).toEqual([{ id: 'keep', docId: 'd1' }])
+    expect(() => store.saveAnnotations([{ id: 'new' } as Annotation])).toThrow()
+    expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it('reading.json 含无效页码时读取仍归一化，但保存拒绝覆盖', () => {
+    const file = path.join(store.dataDir(), 'reading.json')
+    const raw = '{"a":4.9,"b":-1,"c":"oops"}'
+    fs.writeFileSync(file, raw)
+    expect(store.loadReading()).toEqual({ a: 4 })
+    expect(() => store.saveReading({ a: 4 })).toThrow()
+    expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it('合法表仍按原规则整表写回', () => {
+    seed('annotations.json', [{ id: 'keep' }])
+    expect(() => store.saveAnnotations([{ id: 'next' } as Annotation])).not.toThrow()
+    expect(store.loadAnnotations()).toEqual([{ id: 'next' }])
+    seed('reading.json', { a: 2 })
+    expect(() => store.saveReading({ a: 7 })).not.toThrow()
+    expect(store.loadReading()).toEqual({ a: 7 })
+  })
+})

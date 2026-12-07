@@ -37,6 +37,8 @@ const stub = vi.hoisted(() => {
     savedConfigs: Record<string, unknown>[]
     attachCalls: number
     fail: string | null
+    configFail: string | null
+    calls: string[]
     onPull: (() => void) | null
   } = {
     library: null,
@@ -51,6 +53,8 @@ const stub = vi.hoisted(() => {
     savedConfigs: [],
     attachCalls: 0,
     fail: null,
+    configFail: null,
+    calls: [],
     onPull: null
   }
   const client = {
@@ -93,11 +97,14 @@ vi.mock('../electron/main/store', () => ({
   loadLibrary: () => stub.state.library,
   readLibraryForUpdate: () => stub.state.library,
   saveLibraryFromSync: (docs: Doc[], folders: { id: string }[], syncedAt: string) => {
+    stub.state.calls.push('library')
     stub.state.savedLibraries.push({ docs, folders })
     stub.state.library = { docs, folders, syncedAt }
   },
   loadConfig: () => stub.state.config,
   saveConfig: (c: Record<string, unknown>) => {
+    stub.state.calls.push('config')
+    if (stub.state.configFail) throw new Error(stub.state.configFail)
     stub.state.savedConfigs.push(c)
     stub.state.config = c
   },
@@ -154,6 +161,8 @@ beforeEach(() => {
   stub.state.savedConfigs = []
   stub.state.attachCalls = 0
   stub.state.fail = null
+  stub.state.configFail = null
+  stub.state.calls = []
   stub.state.onPull = null
 })
 
@@ -335,6 +344,43 @@ describe('incremental pull', () => {
     const r = await sync(false)
     expect(r.docs.map((d) => d.id)).toEqual(['d1'])
   })
+
+  it('keeps a paper restored locally during the pull despite the earlier trash answer', async () => {
+    stub.state.library = {
+      docs: [{ id: 'd1' }],
+      folders: [],
+      syncedAt: WATERMARK
+    }
+    // GET /trash ran before allDocuments: by the time the answer comes back
+    // the row is no longer in the cloud trash, but the set still names it.
+    stub.state.trash = [{ id: 'restored' }]
+    stub.state.changed = [{ id: 'd1' }]
+    stub.state.onPull = () => {
+      stub.state.library = {
+        docs: [{ id: 'd1' }, { id: 'restored', title: 'Restored locally' }],
+        folders: [],
+        syncedAt: WATERMARK
+      }
+    }
+    const r = await sync(false)
+    expect(r.docs.map((d) => d.id)).toEqual(['d1', 'restored'])
+    expect(stub.state.savedLibraries.at(-1)?.docs.map((d) => d.id)).toEqual(['d1', 'restored'])
+    // The renderer gets the same protected set the main reconcile used.
+    expect(r.trashedIds).toEqual([])
+  })
+
+  it('still drops a stale cloud trash id that was not restored locally', async () => {
+    stub.state.library = {
+      docs: [{ id: 'd1' }],
+      folders: [],
+      syncedAt: WATERMARK
+    }
+    stub.state.trash = [{ id: 'gone' }]
+    stub.state.changed = [{ id: 'd1' }, { id: 'gone' }]
+    const r = await sync(false)
+    expect(r.docs.map((d) => d.id)).toEqual(['d1'])
+    expect(r.trashedIds).toEqual(['gone'])
+  })
 })
 
 describe('the incremental watermark', () => {
@@ -395,6 +441,21 @@ describe('config and queue', () => {
     const written = stub.state.savedConfigs.at(-1)!
     expect(written.fontSize).toBe(22)
     expect(typeof written.lastSync).toBe('string')
+  })
+
+  it('persists config before the library, so a config failure aborts a whole pull', async () => {
+    stub.state.changed = [{ id: 'd1' }]
+    await sync(true)
+    expect(stub.state.calls).toEqual(['config', 'library'])
+
+    stub.state.calls = []
+    stub.state.library = { docs: [{ id: 'old' }], folders: [], syncedAt: '2026-01-01T00:00:00.000Z' }
+    stub.state.configFail = 'config.json 格式不正确'
+    await expect(sync(true)).rejects.toThrow('config.json 格式不正确')
+    expect(stub.state.calls).toEqual(['config'])
+    expect(stub.state.savedLibraries).toHaveLength(1) // only the successful pull
+    expect(stub.state.library.docs.map((d) => d.id)).toEqual(['old'])
+    expect((stub.state.statuses.at(-1) as { phase: string }).phase).not.toBe('done')
   })
 
   it('two concurrent pulls are serialised and the second sees the first result', async () => {

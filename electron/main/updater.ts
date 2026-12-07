@@ -44,7 +44,30 @@ export type { UpdateState }
  * unpacked dir) there is nothing to replace, so we say so instead of failing.
  */
 
-let send: (s: UpdateState) => void = () => {}
+/** The whole state last pushed to a window, replayed on `updater:subscribed`.
+ *  `null` until the first push, so a window that opens before anything was
+ *  announced is not given an answer nobody gave.  Escape in the renderer only
+ *  puts the card away there; main owns the snapshot so a new window gets the
+ *  same answer, including `deferred` and `current`. */
+let currentState: UpdateState | null = null
+
+let emitState: (s: UpdateState) => void = () => {}
+
+/** The only writer of `currentState`: every push updates the snapshot before
+ *  it goes out, so a live push and a replay cannot disagree.  This is also the
+ *  safe send around `emit`: many callers are fire-and-forget promise chains
+ *  (the `downloadUpdate()` catch, the check path), where a throw from a
+ *  destroyed `webContents.send` would otherwise become an unhandled
+ *  rejection.  A window that cannot receive a state is not an update failure. */
+function send(s: UpdateState): void {
+  try {
+    const state: UpdateState = { ...s, current: app.getVersion() }
+    currentState = state
+    emitState(state)
+  } catch {
+    // Nothing to do: the update cycle goes on with the next event.
+  }
+}
 
 /**
  * electron-updater only records the update internally when one is actually
@@ -99,9 +122,49 @@ let activeCheck: {
 let quietCycle = true
 let loudCycle = false
 const isQuietCycle = () => quietCycle && !loudCycle
+
+/** Each cycle has a token, and a cycle answers its end only once.  One failure
+ *  reaches main through both the `error` event and the rejected
+ *  `downloadUpdate()` promise, a rejected `checkForUpdates()` can add a third,
+ *  and a quiet `not-available` arrives both as an event and as the check's
+ *  answer.  `reportedCycle` is the token of the cycle whose terminal outcome
+ *  was already sent; `beginCycle` and a real `checking-for-update` reset it. */
+let cycle = 0
+let reportedCycle = -1
+
+/** electron-updater emits its events globally, so a `checking-for-update`
+ *  that does not belong to a check this module started can still arrive.  Such
+ *  an event is a reset, but must not announce "checking" for something nobody
+ *  asked for (and leave that progress state to be replayed to a new window). */
+let checkStarted = false
+
 function beginCycle(quiet: boolean) {
+  cycle++
   quietCycle = quiet
   loudCycle = false
+  reportedCycle = -1
+}
+
+/** The single terminal answer of a cycle: error, idle or not-available. */
+function reportTerminal(s: UpdateState): void {
+  if (reportedCycle === cycle) return
+  reportedCycle = cycle
+  send(s)
+}
+
+/** `checking-for-update` is where electron-updater says a real check began.
+ *  Everything the previous cycle offered, staged, deferred, answered or
+ *  pushed is superseded here; otherwise "稍后" for one version suppresses the
+ *  next version's question, or a replay shows an answer from an old cycle. */
+function resetCycleState(): void {
+  updateAvailable = false
+  offered = ''
+  stagedVersion = ''
+  deferredVersion = ''
+  downloaded = false
+  currentState = null
+  reportedCycle = -1
+  checkStarted = false
 }
 
 /** One transfer per update.  A second `update-available`, or a press of the
@@ -135,16 +198,18 @@ function downloadedState(): UpdateState {
 }
 
 /** The single answer to a failure, whether electron-updater reports it
- *  through its `error` event or through a rejected download promise. */
+ *  through its `error` event or through a rejected download promise.  The
+ *  deduplication is in `reportTerminal`, so the two paths cannot report the
+ *  same failure twice with different messages. */
 function reportUpdateError(e: unknown): void {
   if (isQuietCycle()) {
     // A check or a download nobody asked for must not leave "更新失败" on
     // screen for the rest of the session: starting up offline is not a bug
     // report.  The next check, or a press of the button, will say so.
-    send({ phase: 'idle' })
+    reportTerminal({ phase: 'idle' })
     return
   }
-  send({ phase: 'error', message: e instanceof Error ? e.message : String(e) })
+  reportTerminal({ phase: 'error', message: e instanceof Error ? e.message : String(e) })
 }
 
 /**
@@ -176,18 +241,32 @@ function startDownload(): void {
  * when the answer arrives, not captured when the request started, so a press
  * of the button that adopts this check in mid-flight is answered.
  */
-async function runCheck(idle: () => void): Promise<CheckResult> {
+async function runCheck(): Promise<CheckResult> {
   try {
     updateAvailable = false
     const r = await autoUpdater.checkForUpdates()
     const available = r?.isUpdateAvailable ?? false
-    if (isQuietCycle() && !available) idle()
+    if (isQuietCycle() && !available) reportTerminal({ phase: 'idle' })
     return { version: r?.updateInfo?.version ?? null, available }
   } catch (e) {
-    if (isQuietCycle()) idle()
-    else send({ phase: 'error', message: String(e) })
+    reportUpdateError(e)
     return { error: String(e) }
   }
+}
+
+/** `UpdateInfo['releaseNotes']` is a string or a list of {version, note}
+ *  records (when `updater.fullChangelog` is on), while `message` in the status
+ *  row has to be a string.  Flatten the list into one string; an absent,
+ *  null or empty value means no message rather than a non-string one. */
+function releaseNotesText(notes: UpdateInfo['releaseNotes']): string {
+  if (typeof notes === 'string') return notes
+  if (Array.isArray(notes)) {
+    return notes
+      .map((n) => (typeof n?.note === 'string' ? n.note : ''))
+      .filter((note) => note.length > 0)
+      .join('\n')
+  }
+  return ''
 }
 
 function installHandlers() {
@@ -195,8 +274,9 @@ function installHandlers() {
   autoUpdater.autoInstallOnAppQuit = true
 
   autoUpdater.on('checking-for-update', () => {
-    downloaded = false
-    if (!isQuietCycle()) send({ phase: 'checking' })
+    const realCheck = checkStarted
+    resetCycleState()
+    if (realCheck && !isQuietCycle()) send({ phase: 'checking' })
   })
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
@@ -204,7 +284,10 @@ function installHandlers() {
     offered = info.version
     downloaded = false
     if (!isQuietCycle()) {
-      send({ phase: 'available', version: info.version, message: info.releaseNotes as string })
+      const state: UpdateState = { phase: 'available', version: info.version }
+      const message = releaseNotesText(info.releaseNotes)
+      if (message) state.message = message
+      send(state)
     }
     startDownload()
   })
@@ -213,8 +296,8 @@ function installHandlers() {
     updateAvailable = false
     // "已是最新版本" is a fine answer to a press of the button and noise when
     // nobody asked
-    if (isQuietCycle()) send({ phase: 'idle' })
-    else send({ phase: 'not-available' })
+    if (isQuietCycle()) reportTerminal({ phase: 'idle' })
+    else reportTerminal({ phase: 'not-available' })
   })
 
   autoUpdater.on('download-progress', (p: ProgressInfo) => {
@@ -238,6 +321,9 @@ export async function checkForUpdate(quiet = false): Promise<CheckResult> {
   if (activeCheck) {
     if (!quiet && isQuietCycle()) {
       loudCycle = true
+      // The adopted cycle owes the reader an answer even if a quiet one was
+      // already given while the check was in flight.
+      reportedCycle = -1
       send({ phase: 'checking' })
     }
     return activeCheck.result
@@ -256,44 +342,67 @@ export async function checkForUpdate(quiet = false): Promise<CheckResult> {
     return { available: true, version: offered }
   }
   beginCycle(quiet)
-  const idle = () => send({ phase: 'idle' })
   if (!app.isPackaged) {
-    if (quiet) idle()
-    else send({ phase: 'unsupported', message: `当前 ${app.getVersion()}：开发模式不支持更新（需打包安装后的版本）` })
+    if (quiet) reportTerminal({ phase: 'idle' })
+    else reportTerminal({ phase: 'unsupported', message: `当前 ${app.getVersion()}：开发模式不支持更新（需打包安装后的版本）` })
     return { unsupported: true }
   }
   const token = Symbol()
-  const result = runCheck(idle)
+  checkStarted = true
+  const result = runCheck()
   activeCheck = { token, result }
   try {
     return await result
   } finally {
+    checkStarted = false
     if (activeCheck?.token === token) activeCheck = null
   }
 }
 
+/** A second call would register every IPC handler and every autoUpdater
+ *  listener twice, answering one press with two states. */
+let initialized = false
+
 export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
+  if (initialized) return
+  initialized = true
+  emitState = emit
   if (demoMode) {
     // 不初始化更新器或注册退出安装监听器。
+    // A press of 检查更新 in a packaged demo only invokes updater:check;
+    // answer once here so the status row says something even before the
+    // renderer's onUpdateState subscription has sent updater:subscribed.
+    send({ phase: 'unsupported', message: '演示模式不支持更新' })
     ipcMain.handle('updater:check', () => ({ unsupported: true }))
     ipcMain.handle('updater:download', () => ({ noUpdate: true }))
     ipcMain.handle('updater:install', () => ({ ok: false }))
     ipcMain.handle('updater:defer', () => ({ ok: false }))
+    // initUpdater runs while the module loads, before any window exists, so
+    // the push above has no receiver.  The preload sends updater:subscribed
+    // on opening, which is the first moment a demo window can hear it.
+    // `on` is optional-called for hosts whose ipcMain stub only provides
+    // `handle`.
+    ipcMain.on?.('updater:subscribed', (event) => {
+      if (currentState) event.reply('updater:state', currentState)
+    })
     return
   }
-  send = (s: UpdateState) => emit({ ...s, current: app.getVersion() })
   installHandlers()
   ipcMain.handle('updater:check', (_event, quiet?: boolean) => checkForUpdate(quiet))
+  /** Replay the whole snapshot, including `deferred`, rather than rebuilding
+   *  only a downloaded answer that might no longer be the state on screen. */
   ipcMain.on('updater:subscribed', (event) => {
-    if (downloaded) event.reply('updater:state', { ...downloadedState(), current: app.getVersion() })
+    if (currentState) event.reply('updater:state', currentState)
   })
 
   /** 稍后 only puts the card away.  Recording it here means a macOS dock
    *  click that opens a new window replays the staged installer without
-   *  asking the same question again. */
+   *  asking the same question again.  Pushing the deferred state keeps the
+   *  snapshot in step with what the renderer was just told. */
   ipcMain.handle('updater:defer', () => {
     if (!downloaded) return { ok: false }
     deferredVersion = stagedVersion
+    send(downloadedState())
     return { ok: true }
   })
 
@@ -305,7 +414,8 @@ export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
     if (!updateAvailable) {
       // no update means there is nothing to download; saying so beats letting
       // electron-updater throw "Please check update first"
-      send({ phase: 'not-available' })
+      beginCycle(false)
+      reportTerminal({ phase: 'not-available' })
       return { noUpdate: true }
     }
     beginCycle(false)

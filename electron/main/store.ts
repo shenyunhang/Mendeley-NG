@@ -206,7 +206,13 @@ export function loadLibrarySnapshot(): Library | null {
   }
   if (libCache?.stamp === stamp) return libCache.lib
   try {
-    const lib = readStoreJson(libFile()) as Library
+    // readTableJson decodes with fatal UTF-8: readStoreJson's non-fatal read
+    // turned an invalid byte into U+FFFD, JSON.parse still succeeded, and the
+    // next write replaced the whole library with the replaced-character text.
+    // It also strips a leading BOM and answers undefined for a missing file.
+    const raw = readTableJson(libFile())
+    if (raw === undefined) return null
+    const lib = raw as Library
     // `folders: null` used to pass this check and then throw in every
     // handler that calls lib.folders.map/filter; the bad value was even
     // written straight back, so it kept itself alive.
@@ -221,8 +227,8 @@ export function loadLibrarySnapshot(): Library | null {
 }
 
 /** Missing is a valid first run. An existing but unreadable snapshot is not
- * an empty library we can replace. Keep the tolerant low-level reader for
- * optional lookups, but distinguish those states at the UI and write boundary. */
+ * an empty library we can replace. Keep the tolerant reader for config
+ * lookups, but distinguish those states at the UI and write boundary. */
 export function readLibraryForUpdate(): Library | null {
   const snapshot = loadLibrarySnapshot()
   if (snapshot) return snapshot
@@ -347,15 +353,46 @@ export function loadReading(): Record<string, number> {
   return out
 }
 
+/**
+ * 写路径守卫，而不是让 loadAnnotations()/loadReading() 抛错：读取器必须保持
+ * 宽容（过滤非对象标注行、归一化页码），否则一处畸形行会让整篇文献的标注
+ * 和阅读位置都读不出来，reading:set 也拿不到可合并的旧表。但整表覆盖时
+ * 只看它们的返回值，就会把被丢掉的行从磁盘上悄悄删掉。所以写入前用同一份
+ * fatal 解码读原始表检查一遍，发现畸形行就抛错，绝不覆盖原文件。
+ * setNote 不需要这层守卫：loadNotes() 遇到非字符串值本来就会抛错。
+ */
+function assertAnnotationTable(): void {
+  const raw = readTableJson(annFile())
+  if (raw === undefined) return
+  if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
+  if (raw.some((a) => !a || typeof a !== 'object' || Array.isArray(a))) {
+    throw new Error('annotations.json 含无效标注行，原标注未被替换。')
+  }
+}
+
+function assertReadingTable(): void {
+  const raw = readTableJson(readFile())
+  if (raw === undefined) return
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
+  }
+  if (Object.values(raw).some((v) => {
+    const n = Number(v)
+    return !Number.isFinite(n) || n < 1
+  })) {
+    throw new Error('reading.json 含无效阅读位置，原阅读位置未被替换。')
+  }
+}
+
 export function saveReading(m: Record<string, number>) {
-  // 整表覆盖：已有但读不动的文件不能被当成空表写回。
-  loadReading()
+  // 整表覆盖：已有但读不动、或含畸形行的文件不能被当成空表写回。
+  assertReadingTable()
   atomicWriteJson(readFile(), m)
 }
 
 export function saveAnnotations(list: Annotation[]) {
-  // 整表覆盖：已有但读不动的文件不能被当成空表写回。
-  loadAnnotations()
+  // 整表覆盖：已有但读不动、或含畸形行的文件不能被当成空表写回。
+  assertAnnotationTable()
   if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
   atomicWriteJson(annFile(), list, 1)
 }

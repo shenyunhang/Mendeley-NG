@@ -24,7 +24,12 @@ import {
   isFullTextAllPages,
   restoredPageBudget
 } from '../shared/fullTextPages'
-import { mergeDocFields, reconcileSyncWrite, reconcileTrashIds } from '../shared/libraryReconcile'
+import {
+  mergeDocFields,
+  protectLocalAdditions,
+  reconcileSyncWrite,
+  reconcileTrashIds
+} from '../shared/libraryReconcile'
 import { collectPaged } from '../shared/paged'
 import { shortDate } from '../shared/shortDate'
 import { createSyncQueue } from '../shared/syncQueue'
@@ -667,6 +672,58 @@ describe('mergeDocFields', () => {
     const result = mergeDocFields(base, ours, theirs)
     expect(result).not.toBe(theirs)
     expect(theirs.star).toBe(false)
+  })
+
+  it('keeps a key the local side deleted when the cloud left it unchanged', () => {
+    const base: TestDoc = { id: '1', title: 'Old', tags: ['a'] }
+    const ours: TestDoc = { id: '1' }
+    const theirs: TestDoc = { id: '1', title: 'Old', tags: ['a'] }
+    const result = mergeDocFields(base, ours, theirs)
+    expect(result).toEqual({ id: '1' })
+    expect('title' in result).toBe(false)
+    expect(theirs.title).toBe('Old')
+  })
+
+  it('lets the cloud win when it edited a key the local side deleted', () => {
+    const base: TestDoc = { id: '1', title: 'Old' }
+    const ours: TestDoc = { id: '1' }
+    const theirs: TestDoc = { id: '1', title: 'Cloud' }
+    expect(mergeDocFields(base, ours, theirs)).toEqual({ id: '1', title: 'Cloud' })
+  })
+
+  it('does not delete a key only the cloud added', () => {
+    const base: TestDoc = { id: '1' }
+    const ours: TestDoc = { id: '1' }
+    const theirs: TestDoc = { id: '1', title: 'Cloud' }
+    expect(mergeDocFields(base, ours, theirs).title).toBe('Cloud')
+  })
+})
+
+describe('protectLocalAdditions', () => {
+  it('removes ids present in current but absent from started', () => {
+    const trash = new Set(['restored', 'gone', 'added'])
+    const started: TestDoc[] = [{ id: 'a' }, { id: 'gone' }]
+    const current: TestDoc[] = [{ id: 'a' }, { id: 'restored' }, { id: 'added' }]
+    const result = protectLocalAdditions(trash, started, current)
+    expect([...result]).toEqual(['gone'])
+    expect([...trash]).toEqual(['restored', 'gone', 'added'])
+  })
+
+  it('leaves the set alone when there is no current file or nothing was trashed', () => {
+    const trash = new Set(['gone'])
+    expect([...protectLocalAdditions(trash, [{ id: 'a' }], null)]).toEqual(['gone'])
+    expect([...protectLocalAdditions(new Set<string>(), [{ id: 'a' }], [{ id: 'b' }])]).toEqual([])
+  })
+
+  it('keeps local additions that were restored during the pull', () => {
+    const started: TestDoc[] = [{ id: 'a' }]
+    const current: TestDoc[] = [{ id: 'a' }, { id: 'restored' }]
+    const proposed: TestDoc[] = [{ id: 'a' }]
+    const trashedIds = protectLocalAdditions(new Set(['restored']), started, current)
+    expect(
+      reconcileSyncWrite({ started, proposed, current, trashedIds }).map((d) => d.id)
+    ).toEqual(['a', 'restored'])
+    expect([...reconcileTrashIds(proposed, started, [...trashedIds])]).toEqual([])
   })
 })
 

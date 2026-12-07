@@ -427,9 +427,10 @@ git push origin vX.Y.Z
 
 gate 会把附注 tag 对象的 sha、它指向的 commit sha、checkout 的 HEAD sha 和线上
 latest release 打进日志与 job summary，并把 commit sha 作为 `gate` 的 output 传给
-三个 `package` job，各自断言 `git rev-parse HEAD` 等于它；最后 `publish` 用
-`gh release create --verify-tag` 把 Release 绑到 tag。手动运行（`workflow_dispatch`）
-没有 tag，不做这一步绑定；tag 是谁打的、commit 是否经过评审仍不在门禁范围内。
+三个 `package` job 与 `publish`，各自断言 `git rev-parse HEAD` 等于它；最后 `publish`
+用 `gh release create --target <commit>` 把 Release 绑到这个 commit（`--verify-tag`
+只检查远端 tag 存在，不负责绑定）。手动运行（`workflow_dispatch`）没有 tag，不做这一步
+绑定；tag 是谁打的、commit 是否经过评审仍不在门禁范围内。
 
 公开仓库的标准 runner 免费、不限分钟，产物存储也免费。
 
@@ -448,8 +449,11 @@ Release 附件必须同时包含**三份安装包和三份更新清单**：`elec
 伴随的 `.blockmap` 确认它的 `sizes` 之和恰好等于安装包大小（防止拿到旧构建的块图）；
 `node scripts/verify-release-assets.mjs <平台>` 再按名字点齐应上传的全部文件，因为
 `upload-artifact` 的 `if-no-files-found` 只判断「有没有任意 glob 命中」。
-`publish` 会再跑一次 `all` 模式并确认恰好 3 份伴随 `.blockmap`。发布时附上
-`SHA256SUMS.txt`，便于核对下载文件。校验和不代替代码签名。
+`publish` 下载产物后会再跑一次三平台的 `verify-update-manifest.mjs`（核对下载到的字节），
+再跑 `all` 模式点齐文件、拒绝重复 URL 与多余安装包，并确认恰好 3 份伴随 `.blockmap`。
+`node scripts/verify-release-assets.mjs all --list` 打印这份校验过的精确文件清单，
+`gh release create` 的附件列表与 `sha256sum` 的输入都取自它，不再用 `find`/glob；
+另附 `SHA256SUMS.txt`，便于核对下载文件。校验和不代替代码签名。
 
 ### 手动
 
@@ -574,10 +578,11 @@ npm run smoke -- --no-sync # 用本地缓存，跳过同步
 npm run perf               # 真实库上的按键、滚动与主进程 IPC 耗时，只测不判
 
 # 发布链新增的校验，均可本地复现
-GH_TOKEN=<只读 token> npm run verify:release-tag -- --tag v0.1.136
+GH_TOKEN=<只读 token> npm run verify:release-tag -- --tag v0.1.136  # 本地复核指定 tag，不绑定 HEAD
 node scripts/verify-update-manifest.mjs windows        # 安装包 SHA-512 与伴随 .blockmap
 node scripts/verify-update-manifest.mjs macos dist
 npm run verify:release-assets -- all                   # 发布前的完整附件清单
+node scripts/verify-release-assets.mjs all --list      # 打印校验通过后的精确文件路径
 PACKAGE_INSTALLER_DRY_RUN=1 node scripts/package-installer.mjs windows
 node scripts/packaged-exe.mjs windows                 # 打印 windows 未打包目录里的可执行文件
 npm run smoke:update-schedule -- windows              # 打包版更新调度离线验收

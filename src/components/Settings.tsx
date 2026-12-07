@@ -336,6 +336,10 @@ export default function Settings({
                 title={t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', { version })}
                 onClick={() => {
                   if (upd?.phase === 'downloaded') onInstallUpdate?.()
+                  // Only an `available` answer has a recorded updateInfo to
+                  // retry with. An error may be a failed check with nothing
+                  // recorded, so it needs a loud check instead of a download
+                  // channel that would answer "已是最新版本" after a failure.
                   else if (upd?.phase === 'available') onDownloadUpdate?.()
                   else onCheckUpdate?.()
                 }}
