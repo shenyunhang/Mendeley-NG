@@ -64,6 +64,37 @@ function doneLine(s: SyncSummary): SyncLine {
   }
 }
 
+/**
+ * The extra sentence offered on a hover, one dictionary key per main-process
+ * stage label.
+ *
+ * `status.message` is a Chinese sentence written in the main process for the
+ * smoke run and the log. It used to be handed straight to `title`, which is
+ * why an English interface still answered "what is the sync doing?" in
+ * Chinese, and why a raw `401` could reach the tooltip. The status already
+ * carries `phase`, `done` and `summary`, so the interface can say the same
+ * thing properly; an unrecognised sentence is simply not a tooltip.
+ */
+const DETAIL_BY_MESSAGE: Record<string, string> = {
+  '拉取文件夹': '正在读取文件夹…',
+  '核对回收站': '正在核对云端回收站…',
+  '拉取改动': '正在拉取上次同步以来的改动…',
+  '拉取文献': '正在拉取全部文献…',
+  '核对 PDF 挂载': '正在核对哪些文献带有云端 PDF…',
+  '匹配本地 PDF': '正在匹配本地 PDF 目录里的文件…'
+}
+
+/** The hover answer, or null when it would only repeat the visible line. */
+export function syncDetailLine(status: SyncStatus | null | undefined): SyncLine | null {
+  if (!status) return null
+  // A finished pull already prints every count on the row, and a failed one
+  // has its own actionable banner. Neither needs a second copy in a tooltip.
+  if (status.phase === 'done' || status.phase === 'error' || status.phase === 'idle') return null
+  const key = status.message ? DETAIL_BY_MESSAGE[status.message] : undefined
+  if (!key) return null
+  return syncLine(status)?.key === key ? null : { key }
+}
+
 /** The line to show, or null when this phase has nothing to say. */
 export function syncLine(status: SyncStatus | null | undefined): SyncLine | null {
   if (!status) return null

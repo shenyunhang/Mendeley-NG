@@ -105,6 +105,16 @@ export default function Settings({
   const [pages, setPages] = useState(() =>
     formatFullTextPageBudget(ftPages, t('全部'))
   )
+  /** A field the reader is still typing in must not be reset underneath
+   *  them, but a value that arrived late (or a language change) has to. The
+   *  sheet used to initialise once: when the config read finished after the
+   *  sheet opened, it showed the default rather than the saved budget, and
+   *  switching to English left the Chinese word 全部 in the box. */
+  const [pagesDirty, setPagesDirty] = useState(false)
+  useEffect(() => {
+    if (pagesDirty) return
+    setPages(formatFullTextPageBudget(ftPages, t('全部')))
+  }, [ftPages, t, pagesDirty])
   const sheet = useRef<HTMLDivElement>(null)
   useDialogFocus(sheet)
 
@@ -127,6 +137,7 @@ export default function Settings({
   const commit = () => {
     const { shown, applied } = commitPageBudget(pages, t('全部'))
     setPages(shown)
+    setPagesDirty(false)
     // Leaving the field after Enter used to commit a second time. The guard
     // refused it with "still in progress", and a change to the same value
     // drops the index again. Only a value that is actually different is a
@@ -320,7 +331,10 @@ export default function Settings({
             aria-label={t('每篇索引页数')}
             aria-describedby="settings-ft-pages-note"
             value={pages}
-            onChange={(e) => setPages(e.target.value)}
+            onChange={(e) => {
+              setPagesDirty(true)
+              setPages(e.target.value)
+            }}
             onBlur={commit}
             onKeyDown={(e) => {
               // Enter also commits. Blur will fire afterwards if focus leaves

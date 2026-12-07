@@ -1,5 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
+import {
+  firstPage,
+  nextPage,
+  remainingCount,
+  shownLimit,
+  type ResultPage
+} from '../lib/resultPaging'
 import { normaliseQuery } from '../lib/searchScope'
 import { markAllTerms } from '../lib/match'
 import type { Doc, RefHit } from '../../shared/types'
@@ -90,6 +97,20 @@ export default function RefsView({
       .sort((a, b) => (a.d?.title ?? a.id).localeCompare(b.d?.title ?? b.id))
   }, [hits, byId])
 
+  // A surname shared by hundreds of papers puts hundreds of groups here, each
+  // with four snippet rows. Drawing all of them in one commit is the stall the
+  // full-text panel already answers with a window; reuse the same rule so the
+  // two panels that share their CSS also share their cost. The window resets
+  // during render when the query changes, so no stale full-size list is
+  // painted once before an effect can clear it.
+  const [page, setPage] = useState<ResultPage>(() => firstPage(query))
+  const limit = shownLimit(page, query, groups.length)
+  const more = nextPage(page, query, groups.length)
+  const [expanded, setExpanded] = useState<{ key: string; ids: Set<string> }>(() => ({
+    key: query, ids: new Set()
+  }))
+  const openIds = expanded.key === query ? expanded.ids : new Set<string>()
+
   const pct =
     progress && progress.total
       ? Math.round((progress.done / progress.total) * 100)
@@ -100,7 +121,7 @@ export default function RefsView({
       <div className="pane-head">
         <span>{t('参考文献')}</span>
         <span className="grow" />
-        <span style={{ fontSize: '0.733rem', color: 'var(--fg-dim)' }}>
+        <span className="pane-head-stat">
           {status
             ? t('已索引 {indexed} / {total} 篇', {
                 indexed: status.indexed,
@@ -109,14 +130,14 @@ export default function RefsView({
             : '…'}
         </span>
         <button
-          style={{ padding: '2px 6px', fontSize: '0.733rem' }}
+          className="pane-head-btn"
           disabled={building}
           title={t('读取每篇本地 PDF 末尾的参考文献段；已索引且文件未变的会跳过')}
           onClick={onBuild}
         >
           {building ? t('索引中 {pct}%', { pct }) : t('建索引')}
         </button>
-        <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={onClose}>
+        <button className="pane-head-btn" onClick={onClose}>
           {t('返回列表')}
         </button>
       </div>
@@ -143,8 +164,7 @@ export default function RefsView({
           <span>{error}</span>
           <span className="grow" />
           <button
-            className="primary"
-            style={{ padding: '2px 8px', fontSize: '0.733rem' }}
+            className="primary pane-head-btn"
             onClick={onRetry}
           >
             {t('重试')}
@@ -186,66 +206,94 @@ export default function RefsView({
               </p>
             </div>
           ) : (
-            groups.map(({ id, hs, d }) => (
-              // Double clicking a hit reads the paper it belongs to, at the
-              // page the single click already opened.
-              <div key={id} data-id={id} className="ft-row" {...READ_ON_DOUBLE_CLICK_PROPS}>
-                <div
-                  className="ft-title"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => d && onOpen(d, hs[0]!.page)}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget) return
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      if (d) onOpen(d, hs[0]!.page)
-                    }
-                  }}
-                  title={d?.title}
-                >
-                  {d?.title || t('(无标题)')}
-                  <span className="ft-meta">
-                    {d?.year ? ` ${d.year}` : ''}
-                    {d?.source ? ` · ${d.source}` : ''}
-                  </span>
-                  {hs.some((h) => h.near) ? (
-                    <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
-                      {t('相近')}
-                    </span>
-                  ) : null}
-                </div>
-                {hs.slice(0, 4).map((h, i) => (
-                  <div
-                    key={i}
-                    className="ft-hit"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => d && onOpen(d, h.page)}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget) return
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        if (d) onOpen(d, h.page)
-                      }
-                    }}
-                    title={t('打开这一页')}
-                  >
-                    <span className="pg">p{h.page}</span>
-                    <span className="ft-snip" title={h.snippet}>
-                      <Snippet
-                        text={h.snippet}
-                        query={query}
-                        terms={h.near ? h.terms : undefined}
-                      />
-                    </span>
+            <>
+              {groups.slice(0, limit).map(({ id, hs, d }) => {
+                const shownHits = openIds.has(id) ? hs.length : Math.min(4, hs.length)
+                return (
+                  // Double clicking a hit reads the paper it belongs to, at the
+                  // page the single click already opened.
+                  <div key={id} data-id={id} className="ft-row" {...READ_ON_DOUBLE_CLICK_PROPS}>
+                    <div
+                      className="ft-title"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => d && onOpen(d, hs[0]!.page)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          if (d) onOpen(d, hs[0]!.page)
+                        }
+                      }}
+                      title={d?.title}
+                    >
+                      {d?.title || t('(无标题)')}
+                      <span className="ft-meta">
+                        {d?.year ? ` ${d.year}` : ''}
+                        {d?.source ? ` · ${d.source}` : ''}
+                      </span>
+                      {hs.some((h) => h.near) ? (
+                        <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
+                          {t('相近')}
+                        </span>
+                      ) : null}
+                    </div>
+                    {hs.slice(0, shownHits).map((h, i) => (
+                      <div
+                        key={i}
+                        className="ft-hit"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => d && onOpen(d, h.page)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            if (d) onOpen(d, h.page)
+                          }
+                        }}
+                        title={t('打开这一页')}
+                      >
+                        <span className="pg">p{h.page}</span>
+                        <span className="ft-snip" title={h.snippet}>
+                          <Snippet
+                            text={h.snippet}
+                            query={query}
+                            terms={h.near ? h.terms : undefined}
+                          />
+                        </span>
+                      </div>
+                    ))}
+                    {hs.length > shownHits && (
+                      // Hover styling on a plain div promised a press that never
+                      // came. This is the same one-press expander as the full-text
+                      // panel, so the rest of a paper's hits are reachable here
+                      // too.
+                      <button
+                        className="ft-more"
+                        aria-expanded={openIds.has(id)}
+                        onClick={() =>
+                          setExpanded((prev) => {
+                            const ids = new Set(prev.key === query ? prev.ids : [])
+                            ids.add(id)
+                            return { key: query, ids }
+                          })
+                        }
+                      >
+                        {t('还有 {n} 处…', { n: hs.length - shownHits })}
+                      </button>
+                    )}
                   </div>
-                ))}
-                {hs.length > 4 && (
-                  <div className="ft-more">{t('还有 {n} 处…', { n: hs.length - 4 })}</div>
-                )}
-              </div>
-            ))
+                )
+              })}
+              {more && (
+                <div className="ft-more-pager">
+                  <button className="ft-empty-action" onClick={() => setPage(more)}>
+                    {t('再显示 {n} 篇…', { n: remainingCount(page, query, groups.length) })}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

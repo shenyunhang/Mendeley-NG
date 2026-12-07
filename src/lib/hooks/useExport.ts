@@ -10,6 +10,8 @@ import {
   toRis
 } from '../export'
 import { friendlyError } from '../actionFailure'
+import type { Translator } from '../i18n'
+import type { ConfirmRequest } from '../confirmQueue'
 import {
   EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS,
   EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS,
@@ -42,7 +44,8 @@ export function useExport({
   setErr,
   flashBatch,
   showBatch,
-  askConfirm
+  askConfirm,
+  t
 }: {
   target: Doc[]
   docs: Doc[]
@@ -51,12 +54,13 @@ export function useExport({
   setErr: (m: string | null) => void
   flashBatch: (m: string, ms: number) => void
   showBatch: (m: string) => void
-  askConfirm: (req: {
-    title: string
-    body?: string
-    ok?: string
-    cancel?: string
-  }) => Promise<boolean>
+  /** Whole dictionary sentences, not finished prose: ConfirmDialog renders
+   *  them through the interface translator itself. */
+  askConfirm: (req: ConfirmRequest) => Promise<boolean>
+  /** Every success line, progress line and failure prefix this hook writes
+   *  used to be a Chinese template literal, so an English interface got all
+   *  of its export feedback in Chinese and none of it could be looked up. */
+  t: Translator
 }) {
   /**
    * Exports ask where the file should go instead of dropping it in the
@@ -71,12 +75,15 @@ export function useExport({
       const text =
         fmt === 'bib' ? toBibtex(target) : fmt === 'ris' ? toRis(target) : toEndnoteXml(target)
       const r = await window.api.saveText(`library.${fmt}`, text, kind, fmt)
-      if (r.error) setErr(friendlyError(r.error, '导出失败'))
+      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
       else if (r.path) {
-        flashBatch(`已导出 ${target.length} 条到 ${r.path}`, EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS)
+        flashBatch(
+          t('已导出 {n} 条到 {path}', { n: target.length, path: r.path }),
+          EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS
+        )
       }
     } catch (e) {
-      setErr(friendlyError(e, '导出失败'))
+      setErr(friendlyError(e, t('导出失败'), t))
     }
   }
   const exportBib = () => void exportAs('bib')
@@ -99,15 +106,18 @@ export function useExport({
       const r = await window.api.saveText(
         'notes.md',
         toNotesMarkdown(withNotes, noteMap),
-        '笔记（Markdown）',
+        t('笔记（Markdown）'),
         'md'
       )
-      if (r.error) setErr(friendlyError(r.error, '导出失败'))
+      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
       else if (r.path) {
-        flashBatch(`已导出 ${withNotes.length} 条笔记到 ${r.path}`, EXPORT_NOTES_MESSAGE_VISIBLE_MS)
+        flashBatch(
+          t('已导出 {n} 条笔记到 {path}', { n: withNotes.length, path: r.path }),
+          EXPORT_NOTES_MESSAGE_VISIBLE_MS
+        )
       }
     } catch (e) {
-      setErr(friendlyError(e, '导出笔记失败'))
+      setErr(friendlyError(e, t('导出笔记失败'), t))
     }
   }
   /** Whether there is anything to export, so the item can say so rather than
@@ -147,15 +157,18 @@ export function useExport({
       const r = await window.api.saveText(
         'annotations.md',
         toAnnotationsMarkdown(target, picked, docs),
-        '标注（Markdown）',
+        t('标注（Markdown）'),
         'md'
       )
-      if (r.error) setErr(friendlyError(r.error, '导出失败'))
+      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
       else if (r.path) {
-        flashBatch(`已导出 ${picked.length} 条标注到 ${r.path}`, EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS)
+        flashBatch(
+          t('已导出 {n} 条标注到 {path}', { n: picked.length, path: r.path }),
+          EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS
+        )
       }
     } catch (e) {
-      setErr(friendlyError(e, '导出标注失败'))
+      setErr(friendlyError(e, t('导出标注失败'), t))
     }
   }
   /**
@@ -174,7 +187,7 @@ export function useExport({
    */
   const leaveLibraryInner = async () => {
     if (!target.length) return
-    const dir = await window.api.pickDir('把这一库放到哪个文件夹')
+    const dir = await window.api.pickDir(t('把这一库放到哪个文件夹'))
     // choosing nothing is the reader changing their mind, not a failure
     if (!dir) return
     const withPdf = target.filter((d) => d.localPdf).map((d) => d.localPdf!)
@@ -184,9 +197,8 @@ export function useExport({
       const go = await askConfirm({
         title: 'PDF 也复制一份？',
         body:
-          `${plan.copies.length} 个文件，${humanBytes(plan.bytes)}。\n\n` +
-          '复制的是原件，库里那些不受影响。不复制也能走：PDF 本来就在你自己选的目录里，' +
-          '而书目、笔记和标注是只有这里有的东西。',
+          '{n} 个文件，{size}。\n\n复制的是原件，库里那些不受影响。不复制也能走：PDF 本来就在你自己选的目录里，而书目、笔记和标注是只有这里有的东西。',
+        vars: { n: plan.copies.length, size: humanBytes(plan.bytes) },
         ok: '复制',
         cancel: '只导出数据'
       })
@@ -216,16 +228,19 @@ export function useExport({
       files.push({ name: 'annotations.md', text: toAnnotationsMarkdown(target, annsOut, docs) })
     }
     const off = window.api.onLeaveProgress((p) => {
-      if (p.phase === 'pdf') showBatch(`复制 PDF ${p.done}/${p.total}…`)
+      if (p.phase === 'pdf') showBatch(t('复制 PDF {done}/{total}…', { done: p.done, total: p.total }))
     })
     try {
       const r = await window.api.leaveLibrary(dir, files, copies)
-      if (r.error) setErr(friendlyError(r.error, '导出失败'))
+      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
       else {
-        const bits = [`${target.length} 篇`, `${files.length} 个文件`]
-        if (copies.length) bits.push(`${r.copied ?? 0} 份 PDF`)
-        if (r.failed?.length) bits.push(`${r.failed.length} 份失败`)
-        flashBatch(`已放到 ${dir}：${bits.join(' · ')}`, EXPORT_LIBRARY_MESSAGE_VISIBLE_MS)
+        const bits = [t('{n} 篇', { n: target.length }), t('{n} 个文件', { n: files.length })]
+        if (copies.length) bits.push(t('{n} 份 PDF', { n: r.copied ?? 0 }))
+        if (r.failed?.length) bits.push(t('{n} 份失败', { n: r.failed.length }))
+        flashBatch(
+          t('已放到 {dir}：{bits}', { dir, bits: bits.join(' · ') }),
+          EXPORT_LIBRARY_MESSAGE_VISIBLE_MS
+        )
       }
     } finally {
       off()
@@ -239,7 +254,7 @@ export function useExport({
     try {
       await leaveLibraryInner()
     } catch (e) {
-      setErr(friendlyError(e, '导出失败'))
+      setErr(friendlyError(e, t('导出失败'), t))
     }
   }
 

@@ -323,3 +323,71 @@ describe('main-process reads do not pay for writes', () => {
     expect(src).toContain("sortedCache.owner === m && sortedCache.count === count")
   })
 })
+
+describe('the last Chinese feedback lines go through the dictionary', () => {
+  it('the export hook is handed a translator and writes whole sentences', () => {
+    const hook = read('src/lib/hooks/useExport.ts')
+    expect(hook).toContain('t: Translator')
+    expect(hook).toContain('askConfirm: (req: ConfirmRequest)')
+    expect(hook).toContain("friendlyError(r.error, t('导出失败'), t)")
+    expect(hook).toContain("t('已导出 {n} 条到 {path}'")
+    expect(hook).toContain("t('已放到 {dir}：{bits}'")
+    expect(hook).toContain("t('复制 PDF {done}/{total}…'")
+    expect(hook).not.toContain('flashBatch(`')
+    expect(hook).not.toContain('showBatch(`')
+    expect(app()).toContain('t: translator')
+  })
+
+  it('export sentences and the leave question read as English', () => {
+    const en = makeTranslator('en')
+    const zh = makeTranslator('zh')
+    expect(en('已导出 {n} 条笔记到 {path}', { n: 3, path: '/tmp/notes.md' }))
+      .toBe('Exported 3 notes to /tmp/notes.md')
+    expect(en('已放到 {dir}：{bits}', { dir: '/tmp', bits: '2 files' }))
+      .toBe('Saved to /tmp: 2 files')
+    expect(zh('已导入 {n} 条，失败 {m} 条', { n: 3, m: 1 }))
+      .toBe('已导入 3 条，失败 1 条')
+    expect(en('已导入 {n} 条，失败 {m} 条', { n: 3, m: 1 }))
+      .toBe('Imported 3 entries, 1 failed')
+    expect(en('PDF 也复制一份？')).toBe('Copy the PDFs too?')
+    expect(en('只导出数据')).toBe('Export data only')
+    expect(keys.has('{n} 个文件，{size}。\n\n复制的是原件，库里那些不受影响。不复制也能走：PDF 本来就在你自己选的目录里，而书目、笔记和标注是只有这里有的东西。')).toBe(true)
+  })
+
+  it('the reader header, import banner and unsaved-notes banner are keys', () => {
+    const source = app()
+    expect(source).toContain("translator('← 回到列表')")
+    expect(source).toContain("translator('无标题')")
+    expect(source).toContain('NOTES_UNSAVED')
+    expect(source).toContain('notesTranslator.current(NOTES_UNSAVED')
+    expect(source).not.toContain('← 回到列表</button>')
+    const imp = read('src/components/ImportView.tsx')
+    expect(imp).toContain("t('已导入 {n} 条，失败 {m} 条'")
+    expect(imp).toContain("t('{total} 条 · 已选 {picked} 条 · 跳过 {skipped} 条重复'")
+    expect(imp).not.toContain('{entries.length} 条 · 已选')
+    expect(keys.has('文献 {id} 的笔记未保存。草稿仍在本窗口，可在该文献的详情中重试。')).toBe(true)
+  })
+
+  it('indexer reasons and annotation sync lines are translated', () => {
+    const en = makeTranslator('en')
+    expect(en('读超时')).toBe('Reading timed out')
+    expect(en('没有文本层（扫描件）')).toBe('No text layer (scanned)')
+    expect(en('PDF 打不开')).toBe('PDF could not be opened')
+    expect(en('文件不在原处')).toBe('File is no longer there')
+    expect(en('云端 {n} 条 · 新上传 {pushed} 条', { n: 4, pushed: 2 }))
+      .toBe('4 in the cloud · 2 newly uploaded')
+    expect(read('src/components/FullTextView.tsx')).toContain('t(s.why)')
+    expect(read('src/lib/hooks/usePdfAnnotations.ts')).toContain('describeStatus?')
+    expect(read('src/components/PdfViewer.tsx')).toContain('describeStatus: (key, vars) => t(key, vars)')
+  })
+
+  it('reader data never reaches the translator as a key', () => {
+    const notes = read('src/components/NotesView.tsx')
+    expect(notes).toContain('export function annotationLabel')
+    expect(notes).toContain('shownAnnotationLabel(a, tr)')
+    expect(notes).not.toContain('tr(label(a))')
+    // A highlight that happens to say 设置 is the reader's words, not the
+    // label of the settings sheet.
+    expect(makeTranslator('en')('设置')).toBe('Settings')
+  })
+})

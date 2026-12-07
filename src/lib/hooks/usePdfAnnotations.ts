@@ -44,6 +44,9 @@ export function usePdfAnnotations(o: {
   /** Turn a failed sync into one actionable sentence in the current language.
    *  Injected rather than hard-coded so the hook stays language-agnostic. */
   describeFailure?: (error: unknown, what: string) => string
+  /** The same for the progress and result lines of a successful sync: they
+   *  are interface sentences too, and used to be Chinese in English mode. */
+  describeStatus?: (key: string, vars?: Record<string, string | number>) => string
 }) {
   /**
    * Three pieces of state that all belong to one paper. Each carries the id it
@@ -231,7 +234,9 @@ export function usePdfAnnotations(o: {
     if (o.busy) return
     const docId = o.docId
     o.onBusy(true)
-    o.onMsg('正在与云端同步…')
+    const statusLine = (key: string, vars?: Record<string, string | number>) =>
+      o.describeStatus ? o.describeStatus(key, vars) : key
+    o.onMsg(statusLine('正在与云端同步…'))
     let pushed = 0
     let cloudCount = 0
     let hash: string | null = ''
@@ -294,7 +299,9 @@ export function usePdfAnnotations(o: {
         ]
       }, docId)
       o.onMsg(
-        `云端 ${cloudCount} 条${hash ? ` · 新上传 ${pushed} 条` : ' · 云端无 filehash，本地高亮未上传'}`
+        hash
+          ? statusLine('云端 {n} 条 · 新上传 {pushed} 条', { n: cloudCount, pushed })
+          : statusLine('云端 {n} 条 · 云端无 filehash，本地高亮未上传', { n: cloudCount })
       )
     } catch (e) {
       o.onMsg(o.describeFailure

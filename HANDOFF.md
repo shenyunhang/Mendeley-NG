@@ -997,6 +997,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   模块级复用一个 `Intl.Collator`，只为读长度别用 `filter()` 建五个数组。
   列表、筛选计数与近义标记共用一次遍历（`src/lib/librarySearch.ts`），三个
   `useMemo` 各自扫全库会让按键白付两遍。
+- 没人回答的查询只发一个稳定的空数组：`useFullText` 的 `NO_HITS` 是模块级常量，
+  `FullTextView` 里按 `hits` 分组的 `useMemo` 才不会因 App 任意状态变化重算。
+  同理，纯规则给出的字典 key + vars 不要在调用点先插值成整句再交给 `t()`：
+  `useExport` 与 `usePdfAnnotations` 都注入 translator，`ConfirmDialog` 自己也
+  翻译 title/body，构造出的中文句子会既不可译又查不到词典。
+- 面板卸载时把在飞的页面任务作废：`useContinuousPages` 的
+  `forgetPaints()` 与 `useLazyPdfPages` 的 `lazy.current?.invalidate()` 各有
+  一个空依赖的卸载清理 effect，换文档的清理挡不住关闭阅读器这条路径。
 - 虚拟化的收益会被全量预处理吃掉，`matchAt(i)` 按需建并缓存在 `useMemo`；
   别把力气花在没量到问题的动作上。
 - **渲染进程的 longtask 看不见主进程的阻塞**。`perf.ts` 的
@@ -1180,15 +1188,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   状态推送时清掉；下载中/已就绪/报错必须留着等人处理。
 - **状态栏不打印主进程写的中文句子**。`shared/types.ts` 的 `SyncSummary` 把一次
   完成的同步的计数当数据发过来，`syncLine.ts` 把阶段与计数映射成字典 key + vars，
-  `StatusBar` 用 `t()` 渲染；`message` 只留给冒烟与日志，需要时在 `title` 里看。
+  `StatusBar` 用 `t()` 渲染；`message` 只留给冒烟与日志。悬停的补充句由
+  `syncLine.ts` 的 `syncDetailLine()` 把主进程阶段标签映射成字典 key，未知句子
+  （含原始异常）不进 `title`。
   更新失败也走 `actionFailure.ts` 的分类，一句话说能做什么，原始异常只在 `title`。
   完成行由 `useLibrary.ts` 按 `SYNC_DONE_VISIBLE_MS` 退场，定时器在下一次推送与
   卸载时清掉，别让启动同步的总结占一整场。
 - **全文命中列表不是虚拟表，但不能一次画完**：`resultPaging.ts` 的窗口规则每次
   画 `RESULT_PAGE_SIZE` 篇，查询变了在渲染期复位，末尾一个「再显示 {n} 篇…」继续。
-  头部小按钮与空态动作统一走 `.pane-head-btn` / `.ft-empty-action`，不要再写内联
-  `padding` / `fontSize` / `marginTop`。全文面板的散文全部过 `t()`，不留 `pdf.js`
-  worker 线程、`npm start`、字节锚点这类安装内部说法。
+  `RefsView` 复用同一条规则，两处的「还有 {n} 处…」都是真按钮且带 `aria-expanded`。
+  头部小按钮与空态动作统一走 `.pane-head-btn` / `.ft-empty-action`，密集面板里的
+  次级按钮走 `button.mini-btn`（26px 下限），不要再写内联 `padding` / `fontSize` /
+  `marginTop`。全文面板的散文全部过 `t()`，不留 `pdf.js` worker 线程、`npm start`、
+  字节锚点这类安装内部说法；索引失败原因（`skipped[].why`）也是固定短语，要过 `t()`。
+- **按 ID 添加不扫整库**：`candidateDuplicates.ts` 把 DOI / arXiv / 标题折成三个
+  `Set`，`AddByIdView` 用 `useMemo` 按 `docs` 建一次，解析循环与结果行都查表。
+- **文件夹树的渲染遍历自己带环保护**：`buildTree` 的 `seen` 只护住 `subtree`，
+  `FolderTree.tsx` 的 `visit` 另有一份 `seen`，坏 `parent_id` 不能把窗口走挂。
+- **浮层标签由 CSS 继承，不挂全局监听**：`StatusBar` 把 `t('库内')` 写进 `:root`
+  的 `--own-label`，`tree-actions.css` 的 `.pdf-link.own:hover::after` 读
+  `var(--own-label)`；换页重建的链接不需要 `data-own-label`，也不要恢复
+  文档级 `pointerover` 委托。
 - **省略号只决定版式，不决定读者能读到多少**。全站 19 条 `text-overflow: ellipsis`
   的元素都带全文 `title`：结果卡的标题/作者/命中字段用
   `match.ts` 的 `partsToPlainText()` 把带 `<mark>` 的分段拼回整句，全文/参考文献

@@ -158,14 +158,17 @@ describe('source-string guards for the optimisation pass', () => {
       'src/components/TrashView.tsx',
       'src/components/NotesView.tsx',
       'src/components/FolderTree.tsx',
-      'src/components/AddByIdView.tsx',
-      'src/lib/hooks/usePdfFind.ts'
+      'src/lib/hooks/usePdfFind.ts',
+      // AddByIdView now asks a pre-built index, whose normalisation rule is
+      // held here so the lookup and the search UIs cannot drift apart.
+      'src/lib/candidateDuplicates.ts'
     ]
     for (const f of files) {
       const src = read(f)
       expect(src, f).toContain('normaliseQuery')
       expect(src, f).not.toContain('.trim().toLowerCase()')
     }
+    expect(read('src/components/AddByIdView.tsx')).toContain('buildCandidateIndex')
     expect(read('src/components/SearchResults.tsx')).not.toContain('query.trim()')
   })
 

@@ -139,8 +139,12 @@ export default function FullTextView({
         {t('{n} 篇没能进索引，搜不到的词可能就在其中：', { n: status.skipped.length })}
       </span>
       {status.skipped.slice(0, 6).map((s) => (
-        <span key={s.name} className="ft-skip" title={`${s.name} · ${s.why}`}>
-          {s.name} · {s.why}
+        // The reason is a fixed phrase written by the indexer, not reader
+        // data: interface words belong in the dictionary, the file name does
+        // not. Without this the one row that explains why a paper is missing
+        // stayed Chinese in an English interface.
+        <span key={s.name} className="ft-skip" title={`${s.name} · ${t(s.why)}`}>
+          {s.name} · {t(s.why)}
         </span>
       ))}
       {status.skipped.length > 6 ? (

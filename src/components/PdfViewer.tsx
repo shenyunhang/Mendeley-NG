@@ -146,6 +146,9 @@ export default function PdfViewer({
    *  button is offered next, so it must not be inferred from the visible
    *  sentence — that sentence is friendly text, not an error code. */
   const [downloadNeedsToken, setDownloadNeedsToken] = useState(false)
+  /** The file picker stays open until the reader answers it; a second press
+   *  in that window used to open a second picker over the first. */
+  const [importingToken, setImportingToken] = useState(false)
   /** Pressing 重试打开 re-runs the load effect without changing the document. */
   const [openRetry, setOpenRetry] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -246,7 +249,8 @@ export default function PdfViewer({
     busy,
     onBusy: setBusy,
     onMsg: setMsg,
-    describeFailure: (e, what) => friendlyError(e, t(what), t)
+    describeFailure: (e, what) => friendlyError(e, t(what), t),
+    describeStatus: (key, vars) => t(key, vars)
   })
 
   useEffect(() => {
@@ -287,7 +291,7 @@ export default function PdfViewer({
       .catch((e) => {
         if (dead) return
         console.warn('[mendeley-ng] open pdf:', failureDetail(e))
-        setErr(describeActionFailure(e))
+        setErr(describeActionFailure(e, t))
       })
     return () => {
       dead = true
@@ -816,7 +820,7 @@ export default function PdfViewer({
       // cancelling is a normal part of switching zoom, not a failure
       if ((e as { name?: string })?.name === 'RenderingCancelledException') return
       console.warn('[mendeley-ng] render pdf:', failureDetail(e))
-      setErr(describeActionFailure(e))
+      setErr(describeActionFailure(e, t))
     })
   }, [render])
 
@@ -1231,7 +1235,9 @@ export default function PdfViewer({
         {noToken && (
           <button
             style={{ marginTop: 10 }}
+            disabled={importingToken}
             onClick={async () => {
+              setImportingToken(true)
               try {
                 const r = await window.api.importToken()
                 if (r?.ok) {
@@ -1242,10 +1248,12 @@ export default function PdfViewer({
                 }
               } catch (e) {
                 setMsg(friendlyError(e, t('导入授权文件失败'), t))
+              } finally {
+                setImportingToken(false)
               }
             }}
           >
-            {t('导入授权文件后再下载')}
+            {t(importingToken ? '导入中…' : '导入授权文件后再下载')}
           </button>
         )}
         {msg && <div className="pdf-msg">{msg}</div>}
@@ -1401,9 +1409,11 @@ export default function PdfViewer({
             <>
               {t('已高亮')} ·{' '}
               <button
-                style={{ padding: '1px 6px', fontSize: '0.733rem' }}
+                className="mini-btn"
                 title={t('撤销这条高亮')}
-                onClick={() => void undoHighlight(justMade)}
+                onClick={() => void undoHighlight(justMade).catch((e) =>
+                  setMsg(friendlyError(e, t('撤销失败'), t))
+                )}
               >
                 {t('撤销')}
               </button>

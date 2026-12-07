@@ -9,7 +9,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { makeTranslator, translatedKeys } from '../src/lib/i18n'
-import { syncIdleDelayMs, syncLine } from '../src/lib/syncLine'
+import { syncDetailLine, syncIdleDelayMs, syncLine } from '../src/lib/syncLine'
 import { SYNC_DONE_VISIBLE_MS } from '../src/lib/timing'
 import type { SyncStatus, SyncSummary } from '../shared/types'
 
@@ -107,6 +107,55 @@ describe('syncLine: one wording for every phase', () => {
       expect(syncIdleDelayMs(phase), phase).toBeNull()
     }
     expect(syncIdleDelayMs(undefined)).toBeNull()
+  })
+})
+
+describe('syncDetailLine: the hover answer is translated too', () => {
+  it('maps every main-process stage label to a dictionary key', () => {
+    const stages = [
+      ['拉取文件夹', 'Reading folders…'],
+      ['核对回收站', 'Checking the online trash…'],
+      ['拉取改动', 'Fetching changes since the last sync…'],
+      ['拉取文献', 'Fetching the whole library…'],
+      ['核对 PDF 挂载', 'Checking which papers have online PDFs…'],
+      ['匹配本地 PDF', 'Matching files in the local PDF folder…']
+    ] as const
+    for (const [message, english] of stages) {
+      const detail = syncDetailLine(status('documents', { done: 12, message }))!
+      expect(keys.has(detail.key), detail.key).toBe(true)
+      expect(en(detail.key, detail.vars), detail.key).toBe(english)
+      expect(en(detail.key, detail.vars)).not.toMatch(/[\u4e00-\u9fff]/)
+    }
+  })
+
+  it('never repeats the visible line, prints a raw error, or invents a tooltip', () => {
+    expect(syncDetailLine(null)).toBeNull()
+    expect(syncDetailLine(status('done', { summary, message: '同步完成：…' }))).toBeNull()
+    expect(syncDetailLine(status('error', { message: '401' }))).toBeNull()
+    expect(syncDetailLine(status('documents', { message: 'ENOENT' }))).toBeNull()
+    expect(syncDetailLine(status('folders', { message: '拉取文件夹' }))).toBeNull()
+    expect(syncLine(status('folders'))).toEqual({ key: '正在读取文件夹…' })
+    expect(syncDetailLine(status('documents', { message: '拉取文件夹' })))
+      .toEqual({ key: '正在读取文件夹…' })
+  })
+})
+
+describe('the translated hover label needs no document-wide listener', () => {
+  it('the status row sets one CSS custom property and no pointerover handler', () => {
+    const bar = read('src/components/StatusBar.tsx')
+    expect(bar).toContain('syncDetailLine(status)')
+    expect(bar).toContain("root.style.setProperty('--own-label'")
+    expect(bar).toContain('t(syncNote.key, syncNote.vars)')
+    expect(bar).not.toContain('pointerover')
+    expect(bar).not.toContain('addEventListener')
+    expect(bar).not.toContain('data-own-label')
+    expect(bar).not.toContain('status?.message')
+  })
+
+  it('the CSS reads the inherited label instead of an attribute on each link', () => {
+    const css = read('src/styles/tree-actions.css')
+    expect(css).toContain('content: var(--own-label')
+    expect(css).not.toContain('attr(data-own-label)')
   })
 })
 

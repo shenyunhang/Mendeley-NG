@@ -18,7 +18,9 @@ interface Props {
 export default function ImportView({ entries, docs, onClose, onImported }: Props) {
   const t = useI18n()
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<string | null>(null)
+  /** Counts, not a finished sentence: the banner is re-rendered in whatever
+   *  language the reader has chosen by the time they see it. */
+  const [done, setDone] = useState<{ n: number; failed: number } | null>(null)
   const [skip] = useState<number[]>(() =>
     entries.map((e, i) => (isDuplicate(e, docs) ? i : -1)).filter((i) => i >= 0)
   )
@@ -41,7 +43,7 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
       }
     }
     setBusy(false)
-    setDone(`已导入 ${created.length} 条${failed ? `，失败 ${failed} 条` : ''}`)
+    setDone({ n: created.length, failed })
     onImported(created)
   }
 
@@ -50,22 +52,31 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
       <div className="pane-head">
         <span>{t('导入')}</span>
         <span className="grow" />
-        <span style={{ color: 'var(--fg-dim)' }}>
-          {entries.length} 条 · 已选 {picked.length} 条 · 跳过 {skip.length} 条重复
+        <span className="pane-head-stat" title={t('{total} 条 · 已选 {picked} 条 · 跳过 {skipped} 条重复', {
+          total: entries.length, picked: picked.length, skipped: skip.length
+        })}>
+          {t('{total} 条 · 已选 {picked} 条 · 跳过 {skipped} 条重复', {
+            total: entries.length, picked: picked.length, skipped: skip.length
+          })}
         </span>
         <button
-          className="primary"
-          style={{ padding: '2px 8px', fontSize: '0.733rem' }}
+          className="primary pane-head-btn"
           disabled={busy || !picked.length}
           onClick={run}
         >
           {busy ? t('导入中…') : t('导入选中项')}
         </button>
-        <button style={{ padding: '2px 6px', fontSize: '0.733rem' }} onClick={onClose}>
+        <button className="pane-head-btn" onClick={onClose}>
           {t('关闭')}
         </button>
       </div>
-      {done && <div className="pdf-msg">{done}</div>}
+      {done && (
+        <div className="pdf-msg">
+          {done.failed
+            ? t('已导入 {n} 条，失败 {m} 条', { n: done.n, m: done.failed })
+            : t('已导入 {n} 条', { n: done.n })}
+        </div>
+      )}
       <div className="folders">
         {entries.map((e, i) => (
           <div

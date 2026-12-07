@@ -22,7 +22,7 @@ import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
 import { savedSearchMatches } from './lib/savedSearch'
 import { computeLibrarySearch } from './lib/librarySearch'
-import { makeTranslator } from './lib/i18n'
+import { makeTranslator, translate } from './lib/i18n'
 import { I18nProvider } from './lib/i18nContext'
 import type { Language } from '../shared/types'
 import {
@@ -132,6 +132,10 @@ import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
  *  allocates a fresh array every time, which is enough to make the haystacks,
  *  the sort keys and the whole search recompute for no reason. */
 const EMPTY_LIBRARY_DOCS: Doc[] = []
+
+/** Whole sentence for the unsaved-notes banner, so both languages can name
+ *  the same failure and the callback can clear either wording. */
+const NOTES_UNSAVED = '文献 {id} 的笔记未保存。草稿仍在本窗口，可在该文献的详情中重试。'
 
 export default function App() {
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -456,9 +460,20 @@ export default function App() {
   /** The open row menu, positioned where the right click landed. */
   const [menu, setMenu] = useState<{ x: number; y: number; docId: string } | null>(null)
   const [batchEdit, setBatchEdit] = useState(false)
+  /** The notes store is created once, so its failure callback cannot close
+   *  over a translator from the first render: an English interface used to
+   *  get this banner in Chinese, and switching language left the old banner
+   *  behind. A ref answers the current language; clearing recognises both
+   *  wordings so a saved draft cannot leave a stale line on screen. */
+  const notesTranslator = useRef(translator)
+  notesTranslator.current = translator
   const [notes] = useState(() => new DocumentNotes(window.api, (id, saved) => {
-    const message = `文献 ${id} 的笔记未保存。草稿仍在本窗口，可在该文献的详情中重试。`
-    setErr((current) => saved ? (current === message ? null : current) : message)
+    const message = notesTranslator.current(NOTES_UNSAVED, { id })
+    setErr((current) => {
+      if (!saved) return message
+      const shown = [translate('zh', NOTES_UNSAVED, { id }), translate('en', NOTES_UNSAVED, { id })]
+      return typeof current === 'string' && shown.includes(current) ? null : current
+    })
   }))
   const noteMap = useSyncExternalStore(notes.subscribe, notes.savedNotes)
   const loadNotes = useCallback(() => {
@@ -2398,7 +2413,17 @@ export default function App() {
     leaveLibrary,
     canExportNotes,
     canExportAnnotations
-  } = useExport({ target: exportTarget, docs, noteMap, anns, setErr, flashBatch, showBatch, askConfirm })
+  } = useExport({
+    target: exportTarget,
+    docs,
+    noteMap,
+    anns,
+    setErr,
+    flashBatch,
+    showBatch,
+    askConfirm,
+    t: translator
+  })
 
   /**
    * Put a formatted citation on the clipboard.  This is the single most
@@ -2765,12 +2790,12 @@ export default function App() {
       {view.kind === 'reader' && selected ? (
         <div className="body reading">
           <div className="pane-head">
-            <button style={{ padding: '3px 10px' }} onClick={() => setView(LIBRARY)}>
-              ← 回到列表
+            <button className="pane-head-btn" onClick={() => setView(LIBRARY)}>
+              {translator('← 回到列表')}
             </button>
             <span className="grow" />
             <span className="badge" title={selected.title ?? ''}>
-              {(selected.title ?? '无标题').slice(0, 60)}
+              {(selected.title ?? translator('无标题')).slice(0, 60)}
             </span>
           </div>
           {reader}

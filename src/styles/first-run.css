@@ -44,7 +44,7 @@
   padding: 10px 14px;
   border-left: 3px solid var(--accent);
   background: var(--msg-bg);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
   color: var(--fg);
   line-height: 1.7;
   font-size: var(--fs-lg);

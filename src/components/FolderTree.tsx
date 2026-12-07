@@ -93,8 +93,15 @@ export default function FolderTree({
   const rows = useMemo(() => {
     const q = normaliseQuery(filter)
     const out: { folder: Folder; depth: number }[] = []
+    // A cloud answer with a bad parent_id can make two folders each other's
+    // child. buildTree already guards its own walk, but that guard protects
+    // `subtree` and cannot protect this render: without one here a reachable
+    // cycle recurses until the stack is gone and the whole window goes white.
+    const seen = new Set<string>()
 
     const visit = (f: Folder, depth: number) => {
+      if (seen.has(f.id)) return
+      seen.add(f.id)
       if (!q || queryMatches(normaliseQuery(f.name), q, true)) out.push({ folder: f, depth })
       // when filtering, children of a match still need to be reachable, so we
       // always descend even if the parent itself was filtered out

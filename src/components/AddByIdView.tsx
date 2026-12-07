@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Doc, MetaCandidate } from '../../shared/types'
-import { normaliseQuery } from '../lib/searchScope'
+import { alreadyHave, buildCandidateIndex } from '../lib/candidateDuplicates'
 import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 
@@ -30,30 +30,6 @@ function splitQueries(text: string): string[] {
     .filter(Boolean)
 }
 
-function alreadyHave(c: MetaCandidate, docs: Doc[]): boolean {
-  const doi = c.patch.identifiers?.doi
-  const arxiv = c.patch.identifiers?.arxiv
-  // Identifier equality uses the same normalisation as every search term,
-  // so a DOI pasted with a stray tab or a doubled space does not look like a
-  // paper the library does not have.
-  const norm = normaliseQuery
-  if (doi) {
-    const d = norm(doi)
-    if (docs.some((x) => norm(x.identifiers?.doi ?? x.doi ?? '') === d)) return true
-  }
-  if (arxiv) {
-    const a = norm(arxiv)
-    if (docs.some((x) => norm(x.identifiers?.arxiv ?? x.arxiv ?? '') === a)) return true
-  }
-  const t = (c.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '')
-  if (t) {
-    if (docs.some((x) => (x.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '') === t)) {
-      return true
-    }
-  }
-  return false
-}
-
 /**
  * "Add by identifier": paste a DOI or arXiv id and create the entry without
  * ever touching a PDF.  Mendeley Desktop had this behind the magic wand and it
@@ -80,6 +56,10 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     phase: 'resolve' | 'add'
   } | null>(null)
   const stopRef = useRef(false)
+  // One normalised lookup for the whole library. Both the resolve loop and
+  // the result rows ask the same question, and neither should walk every
+  // paper for every candidate.
+  const index = useMemo(() => buildCandidateIndex(docs), [docs])
 
   const key = (qi: number, ci: number) => `${qi}:${ci}`
   const toggle = (k: string) =>
@@ -106,7 +86,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           out.push({ query: qs[i], cands })
           // preselect the best non-duplicate candidate, so a single paste
           // followed by "add" does the obvious thing
-          const first = cands.findIndex((c) => !alreadyHave(c, docs))
+          const first = cands.findIndex((c) => !alreadyHave(c, index))
           if (first >= 0) picks.push(key(i, first))
         } catch (e) {
           console.warn('[mendeley-ng] resolve identifier:', qs[i], failureDetail(e))
@@ -246,7 +226,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
             )}
             {f.cands.map((c, ci) => {
               const k = key(qi, ci)
-              const dup = alreadyHave(c, docs)
+              const dup = alreadyHave(c, index)
               return (
                 <label
                   key={ci}

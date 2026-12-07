@@ -192,6 +192,15 @@ button.primary {
   border-color: var(--accent);
   color: var(--accent);
 }
+/* Secondary presses inside a dense panel used to carry their own 1px
+   padding and 11px font, which put their hit area near 18px — half the size
+   of everything else in the chrome. One shared 26px minimum keeps them on
+   the same rhythm without making them look like primary buttons. */
+button.mini-btn {
+  padding: 4px 8px;
+  min-height: 26px;
+  font-size: var(--fs-sm);
+}
 
 input,
 select,

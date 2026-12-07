@@ -26,10 +26,29 @@ interface Row {
 }
 
 /** Highlights whose text is known are quoted; the rest are described by what
- *  they are, because "高亮" repeated twenty times tells nobody anything. */
-const label = (a: Annotation): string => {
-  const t = (a.note || a.text || '').replace(/\s+/g, ' ').trim()
-  return t || (a.type === 'note' ? '笔记' : '高亮')
+ *  they are, because "高亮" repeated twenty times tells nobody anything.
+ *
+ *  The quoted text is the reader's own writing and must never be looked up
+ *  as a dictionary key: a highlight that happens to say 设置 or 笔记 would
+ *  come back as "Settings" or "Note" in an English interface. Only the
+ *  fallback is an interface word, so it travels as `key` and the two are
+ *  translated separately. */
+interface AnnotationLabel {
+  text: string
+  key?: string
+}
+export function annotationLabel(a: Annotation): AnnotationLabel {
+  const text = (a.note || a.text || '').replace(/\s+/g, ' ').trim()
+  if (text) return { text }
+  const key = a.type === 'note' ? '笔记' : '高亮'
+  return { text: key, key }
+}
+
+/** What the row prints: the fallback in the interface language, the reader's
+ *  own words exactly as written. */
+export function shownAnnotationLabel(a: Annotation, tr: (s: string) => string): string {
+  const l = annotationLabel(a)
+  return l.key ? tr(l.key) : l.text
 }
 
 /**
@@ -69,7 +88,7 @@ export default function NotesView({
       if (onlyNotes && !(a.note || a.text)) continue
       if (s) {
         const hay = normaliseQuery(
-          [label(a), a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
+          [annotationLabel(a).text, a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
         )
         if (!queryMatches(hay, s, true)) continue
       }
@@ -125,7 +144,7 @@ export default function NotesView({
           disabled={!rows.length}
           onClick={() =>
             void window.api.copyText(
-              rows.map((r) => `${label(r.a)}\t${r.doc?.title ?? ''}\tp${r.page}`).join('\n')
+              rows.map((r) => `${annotationLabel(r.a).text}\t${r.doc?.title ?? ''}\tp${r.page}`).join('\n')
             ).then((ok) => {
               if (ok) flashCopied(tr('已复制'), 1800)
               else onErr?.(friendlyError(null, tr('复制列表失败'), tr))
@@ -172,8 +191,8 @@ export default function NotesView({
                 >
                   <span className="ann-dot" style={{ background: a.color }} />
                   <span className="pg">p{page}</span>
-                  <span className="notes-text" title={tr(label(a))}>
-                    {tr(label(a))}
+                  <span className="notes-text" title={shownAnnotationLabel(a, tr)}>
+                    {shownAnnotationLabel(a, tr)}
                   </span>
                   <span className="grow" />
                   <button

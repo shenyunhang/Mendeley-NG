@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
 import { updateLine } from '../lib/updateText'
-import { syncLine } from '../lib/syncLine'
+import { syncDetailLine, syncLine } from '../lib/syncLine'
 import { useI18n } from '../lib/i18nContext'
 
 /**
@@ -35,24 +35,20 @@ export default function StatusBar({
   const syncText = sync ? t(sync.key, sync.vars) : null
 
   // `.pdf-link.own` is rendered by PdfViewer, which this pass must not touch,
-  // so its hover label cannot be a span added in that component.  The text is
-  // still produced by t() here, on the one row that is always mounted, and
-  // handed to CSS through a data attribute (see tree-actions.css).  A single
-  // delegated pointerover covers links rebuilt as pages are turned.
+  // so its hover label cannot be a span added in that component. The text is
+  // produced by t() here, on the one row that is always mounted, and handed
+  // to CSS as one inherited custom property (see tree-actions.css). A
+  // document-wide capturing hover listener used to run `closest()` on every
+  // pointer move in the app just to rewrite an attribute on links
+  // that are rebuilt each time a page turns; CSS inheritance does that work
+  // with no listener and no per-node writes.
   useEffect(() => {
-    const label = t('库内')
-    document
-      .querySelectorAll('a.pdf-link.own[data-own-label]')
-      .forEach((el) => el.setAttribute('data-own-label', label))
-    const onOver = (e: PointerEvent) => {
-      if (!(e.target instanceof Element)) return
-      const el = e.target.closest('a.pdf-link.own')
-      if (el && el.getAttribute('data-own-label') !== label) {
-        el.setAttribute('data-own-label', label)
-      }
+    const root = document.documentElement
+    // A CSS custom property used in `content` has to be a quoted string.
+    root.style.setProperty('--own-label', JSON.stringify(t('库内')))
+    return () => {
+      root.style.removeProperty('--own-label')
     }
-    document.addEventListener('pointerover', onOver, true)
-    return () => document.removeEventListener('pointerover', onOver, true)
   }, [t])
 
   if (!updateText && !syncText) return null
@@ -61,10 +57,12 @@ export default function StatusBar({
   // the release notes (or the raw error) that are not part of it. Compare
   // against the rendered text, not the key/vars object.
   const detail = upd?.message && upd.message !== updateText ? upd.message : null
-  // Same rule for the sync row: the main-process sentence is a diagnostic,
-  // not a second copy of the line. It is only offered when it says more.
-  const syncDetail =
-    status?.message && status.message !== syncText ? status.message : null
+  // Same rule for the sync row, but the answer is structured: the main-process
+  // sentence names a stage, and the dictionary says it in the interface
+  // language. An unrecognised sentence (or a raw error) is a diagnostic for
+  // the log, never a tooltip in a language the reader did not choose.
+  const syncNote = syncDetailLine(status)
+  const syncDetail = syncNote ? t(syncNote.key, syncNote.vars) : null
 
   return (
     <div className="status-bar" role="status" aria-live="polite">

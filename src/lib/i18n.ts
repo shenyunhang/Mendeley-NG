@@ -347,6 +347,7 @@ const EN: Record<string, string> = {
   '在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志':
     'Open the GitHub repo in the default browser: docs, source, changelog',
   '回到列表（Esc 也可以）': 'Back to the list (Esc works too)',
+  '← 回到列表': '← Back to the list',
   '把这篇 PDF 放到整个窗口里读（Esc 回到列表）':
     'Read this PDF in the whole window (Esc returns to the list)',
   '把当前列表写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown；列表为空时导出整库':
@@ -703,6 +704,7 @@ const EN: Record<string, string> = {
   '重试': 'Retry',
   '打开项目主页失败': 'Could not open the project page',
   '复制列表失败': 'Could not copy the list',
+  '复制失败': 'Could not copy',
   // ---- add by identifier: progress, limits and retries ----
   '一次最多查 {n} 条，请分批粘贴': 'Look up at most {n} at a time; paste them in batches',
   '停下，已经查到的结果会留着': 'Stop; results found so far are kept',
@@ -941,6 +943,46 @@ const EN: Record<string, string> = {
   '加入': 'Add',
   '移出': 'Remove',
   '没有匹配的文件夹或保存的搜索': 'No matching folders or saved searches',
+  '已导入 {n} 条': 'Imported {n} entries',
+  '已导入 {n} 条，失败 {m} 条': 'Imported {n} entries, {m} failed',
+  '{total} 条 · 已选 {picked} 条 · 跳过 {skipped} 条重复':
+    '{total} entries · {picked} selected · {skipped} duplicates skipped',
+  '文献 {id} 的笔记未保存。草稿仍在本窗口，可在该文献的详情中重试。':
+    'Notes for paper {id} were not saved. The draft is still in this window; retry from that paper’s details.',
+  // ---- annotation sync progress and result ----
+  '正在与云端同步…': 'Syncing with the cloud…',
+  '云端 {n} 条 · 新上传 {pushed} 条': '{n} in the cloud · {pushed} newly uploaded',
+  '云端 {n} 条 · 云端无 filehash，本地高亮未上传':
+    '{n} in the cloud · no filehash there, so local highlights were not uploaded',
+  // ---- index skip reasons: fixed phrases from the indexer ----
+  '读超时': 'Reading timed out',
+  '没有文本层（扫描件）': 'No text layer (scanned)',
+  'PDF 打不开': 'PDF could not be opened',
+  '文件不在原处': 'File is no longer there',
+  // ---- export feedback: whole sentences, not string fragments ----
+  '导出失败': 'Export failed',
+  '导出笔记失败': 'Could not export notes',
+  '导出标注失败': 'Could not export highlights',
+  '已导出 {n} 条到 {path}': 'Exported {n} entries to {path}',
+  '已导出 {n} 条笔记到 {path}': 'Exported {n} notes to {path}',
+  '已导出 {n} 条标注到 {path}': 'Exported {n} highlights to {path}',
+  '已放到 {dir}：{bits}': 'Saved to {dir}: {bits}',
+  '复制 PDF {done}/{total}…': 'Copying PDFs {done}/{total}…',
+  '{n} 篇': '{n} papers',
+  '{n} 个文件': '{n} files',
+  '{n} 份 PDF': '{n} PDFs',
+  '{n} 份失败': '{n} failed',
+  '把这一库放到哪个文件夹': 'Where should this library go?',
+  'PDF 也复制一份？': 'Copy the PDFs too?',
+  '只导出数据': 'Export data only',
+  '{n} 个文件，{size}。\n\n复制的是原件，库里那些不受影响。不复制也能走：PDF 本来就在你自己选的目录里，而书目、笔记和标注是只有这里有的东西。':
+    '{n} files, {size}.\n\nThese are copies of the originals; the library is untouched. You can leave without them: the PDFs are already in the folder you chose, while the bibliography, notes and highlights exist only here.',
+  // ---- sync stage tooltips: the main-process label is never printed ----
+  '正在核对云端回收站…': 'Checking the online trash…',
+  '正在拉取上次同步以来的改动…': 'Fetching changes since the last sync…',
+  '正在拉取全部文献…': 'Fetching the whole library…',
+  '正在核对哪些文献带有云端 PDF…': 'Checking which papers have online PDFs…',
+  '正在匹配本地 PDF 目录里的文件…': 'Matching files in the local PDF folder…',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

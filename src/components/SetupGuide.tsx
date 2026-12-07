@@ -21,7 +21,7 @@
 import { useEffect, useState } from 'react'
 import { OAUTH_REDIRECT } from '../../shared/types'
 import { COPIED_FEEDBACK_VISIBLE_MS } from '../lib/timing'
-import { describeActionFailure } from '../lib/actionFailure'
+import { describeActionFailure, friendlyError } from '../lib/actionFailure'
 import { useI18n } from '../lib/i18nContext'
 
 interface Props {
@@ -91,8 +91,15 @@ export default function SetupGuide({
                   className="copyable"
                   title={copied ? t('已复制') : t('点击复制')}
                   onClick={() => {
+                    // The URL is the one thing the reader has to carry to a
+                    // browser. A failed clipboard write must not claim 已复制
+                    // and send them to the registration page empty-handed.
                     void window.api.copyText(OAUTH_REDIRECT)
-                    setCopied(true)
+                      .then((ok) => {
+                        if (ok) setCopied(true)
+                        else setErr(friendlyError(null, t('复制失败'), t))
+                      })
+                      .catch((e) => setErr(friendlyError(e, t('复制失败'), t)))
                   }}
                 >
                   {OAUTH_REDIRECT}

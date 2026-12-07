@@ -90,7 +90,7 @@ describe('the full-text panel draws only that window', () => {
     const view = read('src/components/FullTextView.tsx')
     expect(view).toContain('className="ft-snip" title={h.snippet}')
     expect(view).toContain('title={status?.current}')
-    expect(view).toContain('title={`${s.name} · ${s.why}`}')
+    expect(view).toContain('title={`${s.name} · ${t(s.why)}`}')
     expect(view).toContain('title={status.skipped.map((s) => s.name).join')
   })
 

@@ -66,6 +66,11 @@ export function useLazyPdfPages<T>(o: {
     onResetRef.current?.()
   }, [o.docKey])
 
+  // Unmount is a document change too. Without this, a page read that settles
+  // after the reader closes calls setState on an unmounted component and
+  // keeps the old PDF's values referenced for as long as the promise lives.
+  useEffect(() => () => lazy.current?.invalidate(), [])
+
   const ensure = useCallback(
     (n: number) => {
       if (!pdf || !lastPage || n < 1 || n > lastPage) return

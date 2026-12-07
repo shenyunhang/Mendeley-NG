@@ -86,6 +86,12 @@ export function useContinuousPages(o: {
     jump.current = null
   }, [o.docKey])
 
+  // A document change cancels the render tasks, but closing the reader while
+  // a page is still being painted does not: `paintPage` would go on drawing
+  // into a canvas that has left the DOM and then write its text layer into a
+  // detached node. One unmount cleanup covers that path for both view modes.
+  useEffect(() => () => forgetPaints(), [])
+
   /**
    * Paint one page of the column.  Idempotent: a page already painted at the
    * current scale and pixel ratio is left alone.

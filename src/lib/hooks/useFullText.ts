@@ -26,6 +26,11 @@ import {
  * in step with the eight-way ternary that decided what the middle of the
  * window was; now the view says it, and there is one answer.
  */
+/** No answer and an answer to an older word both hand out the same stable
+ *  empty list. A new array on every render would defeat the `useMemo` that
+ *  groups the hits in FullTextView on every unrelated App state change. */
+const NO_HITS: FtHit[] = []
+
 export function useFullText(active: boolean) {
   const [ftQuery, setFtQuery] = useState('')
   /**
@@ -141,7 +146,7 @@ export function useFullText(active: boolean) {
 
   const current = ftQuery.trim()
   const matching = answerFor(answer, current)
-  const ftHits = matching ?? []
+  const ftHits = matching ?? NO_HITS
   /**
    * An answer tagged with an older word is not an answer to this one, and
    * neither is no answer at all. Both mean a lookup is still out, which is

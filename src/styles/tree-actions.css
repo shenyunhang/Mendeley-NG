@@ -228,10 +228,11 @@ button.danger:hover:not(:disabled) {
   line-height: 1;
   color: var(--accent);
 }
-/* The label is translated in TSX and handed over as data-own-label (see
-   StatusBar); CSS must not carry a hard-coded Chinese string. */
+/* The label is translated in TSX and set once on :root as --own-label (see
+   StatusBar); CSS must not carry a hard-coded Chinese string, and every link
+   rebuilt when a page turns inherits it without a listener or a DOM write. */
 .pdf-link.own:hover::after {
-  content: attr(data-own-label);
+  content: var(--own-label, "");
   position: absolute;
   top: -0.55em;
   left: 0;
