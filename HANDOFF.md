@@ -170,11 +170,10 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
   并核对 `build` 仍含 `copy-worker`、`prebuild` / `predev` 仍调 `copy-pdf-assets`、
   四条 `dist*` 仍委托 `npm run build`、`asarUnpack` 仍覆盖两个资源目录，以及三个平台的
   target、icon 与图标文件齐全。
-- `.github/workflows/release.yml` 的 `gate` job 在 `v*` tag（或手动触发）打包前先跑
-  `npm run typecheck && npm test`，并拒绝版本与 `package.json` / `package-lock.json`
-  不一致或不是 annotated 的 tag；手动触发没有 tag，这一步整个跳过。三个 `package`
-  job 各自做同一道产物检查后调 `dist:windows` / `dist:macos` / `dist:linux`，
-  `publish` job 校验三份更新清单齐全才创建 Release。
+- `.github/workflows/release.yml` 可由 `build-*` 标签、手动运行或 `v*` 标签触发。三种入口均先跑
+  `npm run typecheck && npm test`，再由三个 `package` job 在各自 runner 上验产物、打包并上传。
+  `build-*` 与手动运行仅保留 30 天的 Actions 产物；只有推送 `v*` 才校验附注标签及版本是否与两个包清单一致，
+  并允许 `publish` job 在三份更新清单齐全时创建 Release。构建 job 本身只有仓库内容读取权限。
   tag 可以指向任意提交，不能假定它走过 CI。
 - Linux CI 还使用本机 Chrome 和合成 IPC 运行首次使用、重新授权、离线重读三条交互测试；本地用 `CHROMIUM_BIN` 指定 Chromium 可执行文件可复现。
 - **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个本地桌面会话，还要量按键那一帧

@@ -428,8 +428,17 @@ Release 附件必须同时包含**三份安装包和三份更新清单**：`elec
 然后到仓库页 Releases → Create a new release，把三份安装包与三份 `latest*.yml`
 一起拖进去发布。
 
-也可以在 Actions 页面手动触发上面那个 workflow（不推 tag 也行），
-产物会作为 30 天有效期的 artifact 上传，不会创建 Release。
+### 在 GitHub 上只编译，不发布
+
+打开 [Build installers](https://github.com/shenyunhang/Mendeley-NG/actions/workflows/release.yml)，选择 **Run workflow → main → Run workflow**。也可以用已有的 Git 推送权限触发同一构建，无需为命令行额外登录 GitHub：
+
+```bash
+tag="build-$(git rev-parse --short HEAD)"
+git tag -a "$tag" -m "Build desktop installers"
+git push origin "refs/tags/$tag"
+```
+
+打开本次运行的 **Artifacts**，按系统下载 `Mendeley-NG-windows`、`Mendeley-NG-macos` 或 `Mendeley-NG-linux`，解压后即是上表的安装包。产物保留 30 天。`build-*` 标签和手动运行均不创建 Release，也不向已安装的客户端推送更新。若同一提交已有构建标签，在原运行页面点 **Re-run all jobs**，无需覆盖标签。
 
 ### 代码签名与公证
 

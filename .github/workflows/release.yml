@@ -1,8 +1,8 @@
 # Builds the Windows, macOS and Linux installers and attaches them, with all
 # three update manifests, to one Release.
 #
-# Triggered by pushing a v* tag, or by hand from the Actions tab (a manual run
-# uploads the installers as 30-day artifacts instead of publishing).
+# A build-* tag or a manual run produces 30-day artifacts only.
+# Only pushing a v* release tag may publish them to GitHub Releases.
 #
 # Each platform is packaged on its own runner: electron-builder needs the host
 # toolchain for its target, and its GitHub publisher would otherwise try to
@@ -16,11 +16,11 @@ name: Build installers
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'build-*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   gate:
@@ -52,10 +52,9 @@ jobs:
       # A tag can name any version, so refuse to ship an installer whose
       # version disagrees with either manifest. Also insist on an annotated
       # tag: git cat-file -t returns "tag" for those and "commit" for a
-      # lightweight one. workflow_dispatch has no tag at all, so the whole
-      # gate is skipped there (see the if: below) instead of failing.
+      # lightweight one. Build-only runs do not need a release version tag.
       - name: Verify release tag matches the package version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           node -e '
@@ -207,7 +206,9 @@ jobs:
 
   publish:
     needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
 
     steps:

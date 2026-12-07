@@ -1,8 +1,7 @@
 # Checks every push on all three desktop platforms before an installer is
 # built for it.
 #
-# release.yml runs only on v* tags and packages whatever is in the checkout at
-# that moment. A type error that only shows up in one of the two tsconfig
+# release.yml packages a tagged checkout or a manually selected ref. A type error that only shows up in one of the two tsconfig
 # projects used to be invisible until then, and `npm run typecheck` -- not
 # `npx tsc --noEmit`, whose root config is empty -- is the only command that
 # checks both halves.
