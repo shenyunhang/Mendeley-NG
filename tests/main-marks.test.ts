@@ -84,9 +84,7 @@ vi.mock('../electron/main/store', () => ({
     stub.state.savedReading.push({ ...r })
   },
   loadNotes: () => ({ ...stub.state.notes }),
-  saveNotes: (n: Record<string, string>) => {
-    stub.state.notes = { ...n }
-  }
+  setNote: (id: string, text: string) => { stub.state.notes[id] = text }
 }))
 
 function ann(over: Partial<Annotation> = {}): Annotation {
@@ -147,7 +145,7 @@ describe('the harness', () => {
       'reading:load',
       'reading:set',
       'notes:load',
-      'notes:save'
+      'notes:set'
     ]) {
       expect(stub.handlers.has(name), name).toBe(true)
     }
@@ -240,6 +238,13 @@ describe('annotations:syncAtStart', () => {
     expect(r.pushed).toBe(0)
     expect(stub.state.created).toEqual([])
   })
+})
+
+it('笔记 IPC 只传一篇文献，不再接受整表覆盖', async () => {
+  expect(stub.handlers.has('notes:save')).toBe(false)
+  await invoke('notes:set', 'paper-a', '甲')
+  await invoke('notes:set', 'paper-b', '乙')
+  expect(await invoke('notes:load')).toEqual({ 'paper-a': '甲', 'paper-b': '乙' })
 })
 
 describe('reading position', () => {

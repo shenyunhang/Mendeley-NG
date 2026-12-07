@@ -5,7 +5,7 @@ import {
   loadNotes,
   loadReading,
   saveAnnotations,
-  saveNotes,
+  setNote,
   saveReading
 } from '../store'
 import type { Annotation, CloudAnnotation } from '../../../shared/types'
@@ -149,8 +149,8 @@ export function registerLocalMarksIpc() {
 
   // notes are local only: Mendeley's /notes endpoint does not exist
   ipcMain.handle('notes:load', () => loadNotes())
-  ipcMain.handle('notes:save', (_e, notes: Record<string, string>) => {
-    saveNotes(notes)
+  ipcMain.handle('notes:set', (_e, docId: string, text: string) => {
+    setNote(docId, text)
     return { ok: true }
   })
 

@@ -87,6 +87,7 @@ import { bibtexType, hasJournalField, risType } from '../../src/lib/exportTypes'
 import { parseBibtex, parseRis } from '../../src/lib/importText'
 import { continuousPageTop } from '../../src/lib/continuousScroll'
 import { noteForSelection } from '../../src/lib/annotationNote'
+import { DocumentNotes } from '../../src/lib/documentNotes'
 import { createBatchGate } from '../../src/lib/batchGate'
 import { createViewGeneration } from '../../src/lib/viewGeneration'
 import { savedSearchMatches } from '../../src/lib/savedSearch'
@@ -412,6 +413,16 @@ export async function runSmoke() {
       _invokeHandlers?: Map<string, (...args: unknown[]) => unknown>
     }
   )._invokeHandlers
+  // 冒烟会编辑并清空选中的笔记，全程使用内存样本，不读写用户的 notes.json。
+  const smokeNotes: Record<string, string> = { 'smoke-untouched': '保留' }
+  ipcMain.removeHandler('notes:load')
+  ipcMain.removeHandler('notes:set')
+  ipcMain.handle('notes:load', () => ({ ...smokeNotes }))
+  ipcMain.handle('notes:set', (_event, id: string, text: string) => {
+    if (text) smokeNotes[id] = text
+    else delete smokeNotes[id]
+    return { ok: true }
+  })
   const savedMarksSync = startupHandlers?.get('annotations:syncAtStart')
   let startSyncCalls = 0
   if (savedMarksSync) {
@@ -4192,17 +4203,16 @@ export async function runSmoke() {
       'utf8'
     )
     const guardCount = (t: string) => (t.match(/scope\.current\.isCurrent\(/g) ?? []).length
-    const oldNoteLine =
-      'if (n && typeof n[doc.id] === "string" && !noteDirty.current) setNote(n[doc.id])'
+    const oldLookupLine = 'setCands(list)'
     const oneGuard = 'if (!scope.current.isCurrent(id)) return'
     expect(
       'the guard detector can really tell an unguarded read from a guarded one',
-      guardCount(oldNoteLine) === 0 && guardCount(oneGuard) === 1,
-      { old: guardCount(oldNoteLine), guarded: guardCount(oneGuard) }
+      guardCount(oldLookupLine) === 0 && guardCount(oneGuard) === 1,
+      { old: guardCount(oldLookupLine), guarded: guardCount(oneGuard) }
     )
     expect(
-      'every async exit in the panel re-asks which paper is on screen',
-      guardCount(panelSrc) === 15 &&
+      '异步元数据响应只更新当前文献',
+      guardCount(panelSrc) === 12 &&
         (panelSrc.match(/scope\.current\.switchTo\(/g) ?? []).length === 1 &&
         (panelSrc.match(/createDocumentScope\(/g) ?? []).length === 1,
       { guards: guardCount(panelSrc) }
@@ -4212,23 +4222,31 @@ export async function runSmoke() {
       (panelSrc.match(/valueForDocument\(/g) ?? []).length === 1 &&
         panelSrc.includes('setCands({ docId: id, value: list })') &&
         panelSrc.includes('patchDoc(ownerId, c.patch)') &&
-        (panelSrc.match(/const id = doc\.id/g) ?? []).length === 4,
+        (panelSrc.match(/const id = doc\.id/g) ?? []).length === 3,
       {
         valueCalls: (panelSrc.match(/valueForDocument\(/g) ?? []).length,
         capturedIds: (panelSrc.match(/const id = doc\.id/g) ?? []).length
       }
     )
     expect(
-      'switching papers resets the spinner, the save flag and the dirty note',
+      '切换文献后重置元数据的查询和保存状态',
       (panelSrc.match(/setLooking\(false\)/g) ?? []).length === 2 &&
-        (panelSrc.match(/setSaving\(false\)/g) ?? []).length === 3 &&
-        (panelSrc.match(/noteDirty\.current = false/g) ?? []).length === 2,
-      {
-        looking: (panelSrc.match(/setLooking\(false\)/g) ?? []).length,
-        saving: (panelSrc.match(/setSaving\(false\)/g) ?? []).length,
-        dirty: (panelSrc.match(/noteDirty\.current = false/g) ?? []).length
-      }
+        (panelSrc.match(/setSaving\(false\)/g) ?? []).length === 3,
+      { guards: guardCount(panelSrc) }
     )
+    const written: Record<string, string> = {}
+    const notes = new DocumentNotes({
+      loadNotes: async () => ({ b: '乙的旧笔记' }),
+      setNote: async (id, text) => { written[id] = text; return { ok: true } }
+    }, () => {})
+    await notes.load()
+    notes.edit('a', '甲的笔记')
+    const leaving = notes.save('a')
+    notes.edit('b', '乙的草稿')
+    await leaving
+    expect('离开甲后仍按甲的 ID 写入，乙的草稿和已存快照互不覆盖',
+      written.a === '甲的笔记' && !('b' in written) && notes.text('b') === '乙的草稿' &&
+        notes.savedNotes().a === written.a && notes.savedNotes().b === '乙的旧笔记', written)
   }
 
   // A \cite{...} pasted into a manuscript and the key of a BibTeX entry
@@ -8267,8 +8285,7 @@ export async function runSmoke() {
     '(async()=>await window.api.saveAnnotations(window.__before))()'
   )
 
-  // document notes are local only, so a write / read / clear round trip here
-  // touches nothing but notes.json and leaves it empty again
+  // 用合成笔记验证详情输入、失焦写入、搜索和单条删除。
   await w.webContents.executeJavaScript(
     '(()=>{const b=[...document.querySelectorAll(".pane-right button")]'
     + '.find(x=>x.textContent.trim()==="详情");if(b)b.click();return 1})()'
@@ -8519,15 +8536,13 @@ export async function runSmoke() {
       + `set.call(t,${JSON.stringify(v)});t.dispatchEvent(new Event("input",{bubbles:true}));`
       + `t.dispatchEvent(new FocusEvent("focusout",{bubbles:true}));return "ok"})()`
     )
+  const noteOwner = await w.webContents.executeJavaScript('document.querySelector("div.row.sel")?.dataset.id')
   log('notes write', await setNote('smoke test note'))
-  await new Promise((r) => setTimeout(r, 400))
-  log(
-    'notes read back',
-    await w.webContents.executeJavaScript(
-      '(async()=>{const n=await window.api.loadNotes();'
-      + 'return JSON.stringify({keys:Object.keys(n).length,sample:Object.values(n)[0]||null})})()'
-    )
-  )
+  const readSmokeNotes = () => w.webContents.executeJavaScript('window.api.loadNotes()')
+  const writtenNotes = await readSmokeNotes()
+  expect('详情失焦写入选中的文献，其他笔记不变',
+    !!noteOwner && writtenNotes[noteOwner] === 'smoke test note' && writtenNotes['smoke-untouched'] === '保留',
+    writtenNotes)
   // The list search has to reach a note the moment it is written, or the
   // thing the user typed about a paper is the one thing they cannot find
   // the paper by.  The filter is cleared afterwards.
@@ -8549,14 +8564,9 @@ export async function runSmoke() {
   expect('a note makes its document findable', noteSearch.rows > 0, noteSearch)
 
   await setNote('')
-  await new Promise((r) => setTimeout(r, 400))
-  log(
-    'notes cleared',
-    await w.webContents.executeJavaScript(
-      '(async()=>{const n=await window.api.loadNotes();'
-      + 'return JSON.stringify({keys:Object.keys(n).length})})()'
-    )
-  )
+  const clearedNotes = await readSmokeNotes()
+  expect('清空正文只删除选中文献的笔记',
+    !!noteOwner && !(noteOwner in clearedNotes) && clearedNotes['smoke-untouched'] === '保留', clearedNotes)
   // A paper with no file on disk used to be a single line saying so.  There
   // is always something to do about it — download it, or bring your own —
   // and which one applies depends on whether the cloud has a copy.

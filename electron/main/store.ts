@@ -280,20 +280,34 @@ export function loadAnnotations(): Annotation[] {
 /** Document-level notes.  Mendeley has no /notes endpoint — it answers 404
  *  "No service found" — so these can only ever live here, and the UI says so. */
 export function loadNotes(): Record<string, string> {
+  const file = notesFile()
+  let bytes: Buffer
   try {
-    const raw = readStoreJson(notesFile())
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-    const out: Record<string, string> = {}
-    for (const [k, v] of Object.entries(raw)) {
-      if (typeof v === 'string') out[k] = v
-    }
-    return out
-  } catch {
-    return {}
+    bytes = fs.readFileSync(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    // 悬空链接也是已有的目录项，不能把它当作首次运行时的空文件替换。
+    if (fs.lstatSync(file, { throwIfNoEntry: false })) throw error
+    return Object.create(null)
   }
+  // 严格解码（兼容 BOM）：非法字节不能被悄悄改写为替代字符。
+  const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
+      Object.values(raw).some((v) => typeof v !== 'string')) {
+    throw new Error('notes.json 格式不正确，原笔记未被替换。')
+  }
+  return Object.assign(Object.create(null), raw)
 }
 
-export function saveNotes(notes: Record<string, string>) {
+export function setNote(docId: string, text: string) {
+  if (typeof docId !== 'string' || !docId.trim() || typeof text !== 'string') {
+    throw new Error('笔记需要有效的文献 ID 和文本。')
+  }
+  // 同一主进程内同步读、改、替换，中途不会穿插另一篇文献的 IPC 写入。
+  const notes = loadNotes()
+  const value = text.trim()
+  if (value) notes[docId] = value
+  else delete notes[docId]
   atomicWriteJson(notesFile(), notes, 1)
 }
 

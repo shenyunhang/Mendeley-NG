@@ -31,6 +31,7 @@
     "src/lib/columns.ts",
     "src/lib/budgets.ts",
     "src/lib/continuousScroll.ts",
+    "src/lib/documentNotes.ts",
     "src/lib/documentScope.ts",
     "src/lib/documentSourceLinks.ts",
     "src/lib/doctypes.ts",

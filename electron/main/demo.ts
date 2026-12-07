@@ -147,6 +147,17 @@ export async function runDemo() {
   await run(`document.documentElement.dataset.theme = 'light';`)
   await shot('04-library-light')
 
+  // Switch immediately after typing, before any save acknowledgement. Read
+  // back through IPC so an in-memory draft alone cannot make this check pass.
+  await run(`const input = $('.pane-right .details textarea.note-box');
+    if (!input || input.disabled) throw new Error('笔记编辑器不可用');
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'Offline acceptance note');
+    input.dispatchEvent(new Event('input', { bubbles: true }));`)
+  await click('离开编辑中的文献', '.table-wrap .row[data-id="demo-001"]')
+  await waitFor('快速切换后笔记没有写入原文献', `return window.api.loadNotes().then(notes =>
+    notes['demo-002'] === 'Offline acceptance note' && notes['demo-001'] !== 'Offline acceptance note');`)
+  log('verified note persistence across document switch')
   log('done')
   app.quit()
 }

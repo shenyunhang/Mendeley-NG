@@ -29,16 +29,60 @@ function seed(name: string, value: unknown) {
   return file
 }
 
-describe('带 UTF-8 BOM 的本地存储', () => {
+describe('本地文献笔记的安全写入', () => {
   it('编辑一篇文献后，其他文献的笔记及正文中的 U+FEFF 仍在磁盘上', () => {
     const old = { first: '第一段\uFEFF第二段', second: '旧笔记' }
     const file = seed('notes.json', old)
-    const notes = store.loadNotes()
-    notes.second = '新笔记'
-    store.saveNotes(notes)
+    store.setNote('second', '新笔记')
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ ...old, second: '新笔记' })
   })
 
+  it('新增、修改和清空都基于磁盘最新版本，只改目标文献', () => {
+    expect(store.loadNotes()).toEqual({})
+    store.setNote('a', ' 甲 ')
+    const file = path.join(store.dataDir(), 'notes.json')
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ a: '甲' })
+    seed('notes.json', { a: '甲', other: '另一个写入者' })
+    store.setNote('__proto__', '保留此键')
+    store.setNote('a', '改')
+    store.setNote('a', '  ')
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ other: '另一个写入者', ['__proto__']: '保留此键' })
+  })
+
+  it.each(['', '{', '[]', 'null', '{"a":"仍可恢复","b":3}'])('损坏或结构异常的原文件逐字节保留：%j', (raw) => {
+    const file = path.join(store.dataDir(), 'notes.json')
+    fs.writeFileSync(file, raw)
+    expect(() => store.loadNotes()).toThrow()
+    expect(() => store.setNote('a', '')).toThrow()
+    expect(fs.readFileSync(file)).toEqual(Buffer.from(raw))
+  })
+
+  it('JSON 字符串内有非法 UTF-8 时不写回替代字符', () => {
+    const file = path.join(store.dataDir(), 'notes.json')
+    const bytes = Buffer.concat([Buffer.from('{"a":"'), Buffer.from([0xff]), Buffer.from('"}')])
+    fs.writeFileSync(file, bytes)
+    expect(() => store.setNote('b', '新')).toThrow()
+    expect(fs.readFileSync(file)).toEqual(bytes)
+  })
+
+  it('磁盘读取失败不能作为首次运行；失败后原笔记仍可读取', () => {
+    seed('notes.json', { a: '旧笔记' })
+    vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('拒绝读取'), { code: 'EACCES' })
+    })
+    expect(() => store.setNote('b', '新')).toThrow('拒绝读取')
+    expect(store.loadNotes()).toEqual({ a: '旧笔记' })
+  })
+
+  it('拒绝整表或缺少正文的输入，不将其解释为删除', () => {
+    seed('notes.json', { a: '原文' })
+    expect(() => store.setNote({ a: '改' } as unknown as string, '')).toThrow()
+    expect(() => store.setNote('a', undefined as unknown as string)).toThrow()
+    expect(store.loadNotes()).toEqual({ a: '原文' })
+  })
+})
+
+describe('带 UTF-8 BOM 的其他本地存储', () => {
   it('新增高亮不覆盖另一篇文献已有的离线高亮', () => {
     const old: Annotation = {
       id: 'mark-1', docId: 'paper-1', page: 1, type: 'highlight', color: '#ffff00',

@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { DocumentNotes } from '../lib/documentNotes'
 import type { Doc, Folder, MetaCandidate } from '../../shared/types'
 import { shortDate } from '../../shared/shortDate'
 import {
@@ -17,9 +18,8 @@ interface Props {
   onSaved: (d: Doc) => void
   onToggleFolder: (folderId: string, has: boolean) => void
   onTrash?: () => void
-  /** Reported after a note is written, so whoever is searching inside notes
-   *  can keep its copy in step. */
-  onNoteSaved?: (docId: string, text: string) => void
+  notes: DocumentNotes
+  onLoadNotes: () => void
 }
 
 const AUTHOR_SEP = '; '
@@ -63,7 +63,8 @@ export default memo(function DetailsPanel({
   onSaved,
   onToggleFolder,
   onTrash,
-  onNoteSaved
+  notes,
+  onLoadNotes
 }: Props) {
   const [form, setForm] = useState({
     title: '',
@@ -93,16 +94,12 @@ export default memo(function DetailsPanel({
   const [cands, setCands] = useState<ForDocument<MetaCandidate[]> | null>(null)
   const [looking, setLooking] = useState(false)
   const [tags, setTags] = useState('')
-  const [note, setNote] = useState('')
-  const noteDirty = useRef(false)
+  useSyncExternalStore(notes.subscribe, notes.editorRevision)
+  // 键盘切换、面板卸载不一定触发 blur；清理函数仍持有离开前的文献 ID。
+  useEffect(() => () => { void notes.save(doc.id) }, [notes, doc.id])
 
-  /**
-   * Switched during render, on purpose. Anything awaiting an IPC in this
-   * panel asks `isCurrent` before it writes; if the switch happened only in
-   * an effect, the other effects in that same commit would still see the
-   * previous paper (155), and a lookup started under paper A could answer
-   * onto paper B's panel and be patched with B's id.
-   */
+  // 渲染时切换，避免同次提交的 effect 仍把甲的元数据响应显示在乙的面板。
+  // 笔记与此不同：离开甲之后仍须保存到甲。
   const scope = useRef(createDocumentScope(doc.id))
   scope.current.switchTo(doc.id)
   // One epoch for this render: every async action below carries it across its
@@ -140,19 +137,7 @@ export default memo(function DetailsPanel({
     setCands(null)
     setLooking(false)
     setSaving(false)
-    noteDirty.current = false
     setTags((doc.tags ?? []).join(', '))
-    setNote('')
-    window.api
-      .loadNotes()
-      .then((n) => {
-        // `doc.id` here is the id that started this read. The old comment
-        // said the doc may have changed while the notes were in flight and
-        // then checked with that same old id, which proved nothing.
-        if (!scope.current.isCurrent(doc.id, at)) return
-        if (n && typeof n[doc.id] === 'string' && !noteDirty.current) setNote(n[doc.id])
-      })
-      .catch((e) => console.warn('[notes] load failed', String(e)))
   }, [doc.id])
 
   // The whole cached record, including fields the editable form never drew.
@@ -245,27 +230,6 @@ export default memo(function DetailsPanel({
       setMsg('保存失败：' + String(e))
     } finally {
       if (scope.current.isCurrent(id, at)) setSaving(false)
-    }
-  }
-
-  /** Notes are per document and local, so the whole map is rewritten rather
-   *  than patched.  A stray blur with no changes must not touch the file. */
-  const saveNote = async () => {
-    if (!noteDirty.current) return
-    const id = doc.id
-    noteDirty.current = false
-    try {
-      const all = await window.api.loadNotes()
-      if (!scope.current.isCurrent(id, at)) return
-      const text = note.trim()
-      if (text) all[id] = text
-      else delete all[id]
-      await window.api.saveNotes(all)
-      // the list keeps its own copy of the notes so it can search inside
-      // them; it has no way of knowing this happened otherwise
-      onNoteSaved?.(id, text)
-    } catch {
-      if (scope.current.isCurrent(id, at)) setMsg('笔记保存失败')
     }
   }
 
@@ -553,14 +517,17 @@ export default memo(function DetailsPanel({
           <label>笔记（只存在本地，Mendeley 没有 /notes 接口，不会同步）</label>
           <textarea
             className="note-box"
-            value={note}
-            placeholder="这篇讲了什么、要不要读、和哪篇相关…"
-            onChange={(e) => {
-              noteDirty.current = true
-              setNote(e.target.value)
-            }}
-            onBlur={saveNote}
+            value={notes.text(doc.id)}
+            disabled={notes.status !== 'ready'}
+            placeholder={notes.status === 'error' ? '笔记读取失败，未改动原文件' :
+              notes.status !== 'ready' ? '正在读取本地笔记…' : '这篇讲了什么、要不要读、和哪篇相关…'}
+            onChange={(e) => notes.edit(doc.id, e.target.value)}
+            onBlur={() => void notes.save(doc.id)}
           />
+          {notes.status === 'error' && <button onClick={onLoadNotes}>重新读取笔记</button>}
+          {notes.failed(doc.id) && (
+            <button onClick={() => void notes.save(doc.id)}>笔记未保存，重试</button>
+          )}
         </div>
         <div className="flag-row">
           <label>

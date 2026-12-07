@@ -1,7 +1,8 @@
 import { clampToRange } from '../shared/clamp'
 import { isPdfImportFileName, type PickedImportPdf } from '../shared/importFileRules'
 import { ignoreFailure, reportFailure, FAILURE } from '../shared/failures'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { DocumentNotes } from './lib/documentNotes'
 import type {
   Annotation,
   Doc,
@@ -409,9 +410,14 @@ export default function App() {
   /** The open row menu, positioned where the right click landed. */
   const [menu, setMenu] = useState<{ x: number; y: number; docId: string } | null>(null)
   const [batchEdit, setBatchEdit] = useState(false)
-  /** Local notes, kept here only so the search box can look inside them.
-   *  They are written by the details panel, which reports back after saving. */
-  const [noteMap, setNoteMap] = useState<Record<string, string>>({})
+  const [notes] = useState(() => new DocumentNotes(window.api, (id, saved) => {
+    const message = `文献 ${id} 的笔记未保存。草稿仍在本窗口，可在该文献的详情中重试。`
+    setErr((current) => saved ? (current === message ? null : current) : message)
+  }))
+  const noteMap = useSyncExternalStore(notes.subscribe, notes.savedNotes)
+  const loadNotes = useCallback(() => {
+    void notes.load().catch((e) => ignoreFailure(FAILURE.notesOptional, e))
+  }, [notes])
   /** Highlights and their notes, held only so the export menu can tell
    *  whether there is anything to carry.  The reader writes them on its own,
    *  so the export itself reads the store again instead of trusting this. */
@@ -432,7 +438,7 @@ export default function App() {
   }>({ step: () => {}, edge: () => {}, open: () => {}, del: () => {} })
 
   useEffect(() => {
-    window.api.loadNotes().then((n) => setNoteMap(n ?? {})).catch((e) => ignoreFailure(FAILURE.notesOptional, e))
+    loadNotes()
     window.api.loadAnnotations().then((a) => setAnns(a ?? [])).catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     // Every preference write routes through writeConfig, which cannot reach
     // the error banner by itself.  Hand it the setter once, here.
@@ -456,7 +462,7 @@ export default function App() {
       setConfigWriteReporter(null)
       offUpd()
     }
-  }, [])
+  }, [loadNotes])
 
   /** Opening the trash and switching the theme, named because the toolbar
    *  asks for them rather than doing them. */
@@ -906,14 +912,6 @@ export default function App() {
       ),
     [setLib]
   )
-  const detailsNoteSaved = useCallback((id: string, text: string) => {
-    setNoteMap((m) => {
-      const next = { ...m }
-      if (text) next[id] = text
-      else delete next[id]
-      return next
-    })
-  }, [])
   const detailsTrash = useCallback(async () => {
     if (!selected) return
     const id = selected.id
@@ -3004,7 +3002,8 @@ export default function App() {
               folders={folders}
               onSaved={detailsSaved}
               onTrash={detailsTrash}
-              onNoteSaved={detailsNoteSaved}
+              notes={notes}
+              onLoadNotes={loadNotes}
               onToggleFolder={detailsToggleFolder}
             />
           ) : (

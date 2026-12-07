@@ -115,7 +115,7 @@ export interface Api {
     skipped: string[]
   }>
   loadNotes: () => Promise<Record<string, string>>
-  saveNotes: (notes: Record<string, string>) => Promise<{ ok: boolean }>
+  setNote: (docId: string, text: string) => Promise<{ ok: boolean }>
   loadReading: () => Promise<Record<string, number>>
   setReading: (docId: string, page: number) => Promise<{ ok: boolean }>
   createDoc: (body: Record<string, unknown>) => Promise<Doc>
