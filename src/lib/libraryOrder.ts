@@ -14,7 +14,7 @@ import { compareSortKeys, sortKeyFor, type SortKey } from './columns'
  * equal keys keep the same relative order in the subset as they do in the
  * whole library; the answer is identical, not merely similar.
  */
-export interface SortSpec {
+interface SortSpec {
   key: SortKey
   dir: 1 | -1
 }

@@ -71,7 +71,7 @@ const cacheFile = () => path.join(dataDir(), 'references.json')
 const emptyCache = (): RefsCache => ({ version: 1, entries: {} })
 
 /**
- * The parsed table is held in memory: searchRefs runs on every keystroke and
+ * The parsed table is held in memory: searchRefsAsync runs on every keystroke and
  * re-reading / re-parsing the whole file for each letter is exactly the cost
  * the full-text index avoids with its cached blob.  A fresh import (app start,
  * a test module) loads it from disk once; a build refreshes it in place.
@@ -468,8 +468,9 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
   return hits
 }
 
-/** Drive the same scan to completion without yielding. The index tests and
- *  the smoke suite call `searchRefs` synchronously, so that shape stays. */
+/** Drive the same scan to completion without yielding. Production uses
+ *  `searchRefsAsync` through IPC; the index tests keep this synchronous shape
+ *  so the two scans can be checked against each other. */
 export function searchRefs(query: string): RefHit[] {
   const it = searchRefsSteps(query)
   let r = it.next()

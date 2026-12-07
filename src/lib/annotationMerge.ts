@@ -16,7 +16,7 @@ import { fromCloudPositions } from './pdfgeom'
  * updated. Nothing here touches the DOM, React, Electron or the network.
  */
 
-export interface MergedAnnotations {
+interface MergedAnnotations {
   merged: Annotation[]
   /** Local-only marks that are safe to upload because they carry positions. */
   toPush: { id: string; pos: PdfPos[] }[]

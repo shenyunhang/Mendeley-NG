@@ -18,7 +18,7 @@
  *  Beyond this many words the anchor scan costs more than it can return. */
 export const MAX_NEAR_WORDS = 8
 
-export type MatchKind = 'exact' | 'near'
+type MatchKind = 'exact' | 'near'
 
 export interface QueryMatch {
   kind: MatchKind
@@ -56,7 +56,7 @@ export function queryTokens(q: string): string[] {
  * in the PDF must not stop a mistyped phrase from matching. Both lists are
  * made here, so no pass invents its own splitting.
  */
-export interface FullTextQueryWords {
+interface FullTextQueryWords {
   /** Space-separated tokens; punctuation inside a token is kept. */
   coverageWords: string[]
   /** Word-folded tokens; punctuation separates words. */
@@ -148,7 +148,7 @@ export function tokensNear(a: string, b: string): boolean {
   return true
 }
 
-export interface WordSpan {
+interface WordSpan {
   /** Lower-cased word, for comparison only. */
   word: string
   /** Offset of the word in the original, unmodified text. */

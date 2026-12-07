@@ -1,7 +1,7 @@
 /** "Doe, Jane" keeps the surname first; a name with no comma is read
  *  surname-last ("Jane Doe"). Shared by the RIS and EndNote XML readers so
  *  the two importers cannot drift apart. */
-export interface PersonName {
+interface PersonName {
   last_name: string
   first_name: string
 }

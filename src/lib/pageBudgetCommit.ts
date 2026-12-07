@@ -22,7 +22,7 @@ import { DEFAULT_FT_PAGES, FULL_TEXT_ALL_PAGES } from '../../shared/types'
  * `Number.isFinite` check is not a second bound, it is what this field
  * accepts. The bounds and the default still come from `shared/`.
  */
-export interface PageBudgetCommit {
+interface PageBudgetCommit {
   shown: string
   applied: number
 }

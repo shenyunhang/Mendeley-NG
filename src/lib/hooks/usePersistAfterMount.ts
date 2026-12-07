@@ -39,6 +39,5 @@ export function usePersistAfterMount(
     const t = setTimeout(write, delay)
     return () => clearTimeout(t)
     // `values` is the dependency list itself, not a closure to inspect
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...values, enabled])
 }

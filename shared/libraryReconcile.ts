@@ -21,7 +21,7 @@
  *
  * Nothing here touches the disk, the network, Electron or React.
  */
-export interface SyncReconcile<T extends { id: string }> {
+interface SyncReconcile<T extends { id: string }> {
   started: T[]
   proposed: T[]
   current: T[] | null

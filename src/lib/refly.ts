@@ -100,7 +100,7 @@ export function citeNums(s: string): number[] | null {
 const MARK_SRC = String.raw`[\[(]\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s*,\s*\d{1,3})*\s*[\])]`
 
 /** One marker found in a line: where it is, and what it cites. */
-export interface CiteSpot {
+interface CiteSpot {
   at: number
   end: number
   nums: number[]
@@ -189,7 +189,7 @@ export function parseRefEntries(lines: string[]): Map<number, string> {
 /* ---------- one page, as lines ---------- */
 
 /** One line of a page: the words, and where every character came from. */
-export interface RefLine {
+interface RefLine {
   text: string
   /** One entry per character of `text`: which run of the page it is in, and
    *  which character of that run.  A character that was put in by this module
@@ -300,7 +300,7 @@ const flatAx = (s?: string | null) => (s ?? '').match(/(\d{4}\.\d{4,5})/)?.[1] ?
  * are a duplicate the reader has not resolved yet, and either of them is the
  * right thing to open.
  */
-export interface IdIndex {
+interface IdIndex {
   doi: Map<string, Doc>
   arxiv: Map<string, Doc>
 }

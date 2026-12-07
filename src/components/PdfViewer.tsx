@@ -12,7 +12,7 @@ import {
 } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import type { Annotation, Doc, PdfPos } from '../../shared/types'
+import type { Annotation, Doc } from '../../shared/types'
 import {
   FIT_PAD,
   PALETTE,
@@ -21,15 +21,10 @@ import {
   bitmapKey,
   clampScale,
   flattenOutline,
-  fromCloudPositions,
-  posToRect,
-  rectToPos,
-  type FindHit,
   type OutlineNode,
   type OutlineRow,
   type Rect,
   type Size,
-  type TextRun,
   type ZoomMode
 } from '../lib/pdfgeom'
 import { PrefetchCache } from '../lib/pdfcache'
@@ -193,7 +188,6 @@ export default function PdfViewer({
       setSizes((prev) => ({ ...prev, [n]: s }))
       return s
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [pdf]
   )
 
@@ -349,7 +343,6 @@ export default function PdfViewer({
     // A document that opens somewhere other than page one has to say why,
     // or it looks like the page counter is broken.
     setMsg(!fresh && at > 1 ? `回到上次读到的第 ${at} 页` : null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeReady, numPages, doc.id, doc.localPdf, jumpTo, openedAt])
 
   // Written back on a delay, so a run of page turns is one write rather than

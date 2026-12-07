@@ -1,4 +1,3 @@
-import type { Doc } from '../../shared/types'
 import { splitPersonName } from './splitPersonName'
 
 /** What a BibTeX / RIS / EndNote record gives us, before it becomes a Doc. */

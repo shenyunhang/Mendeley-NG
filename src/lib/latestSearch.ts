@@ -55,7 +55,7 @@ export function answerFor<Q, R>(
   return answer && answer.question === question ? answer.result : null
 }
 
-export interface LatestSearch<Q, R> {
+export interface LatestSearch<Q> {
   /** Ask `question` after `ms` of quiet. Supersedes the previous ask,
    *  whether that one is still waiting or already in flight. */
   ask: (question: Q, ms: number) => void
@@ -84,7 +84,7 @@ export function createLatestSearch<Q, R>(
    *  never come. */
   empty: R,
   clock: SearchClock = realSearchClock
-): LatestSearch<Q, R> {
+): LatestSearch<Q> {
   let generation = 0
   let timer: unknown = null
 

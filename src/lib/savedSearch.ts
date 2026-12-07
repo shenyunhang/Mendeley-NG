@@ -12,7 +12,7 @@ import { queryMatches } from './searchMatch'
  * 171, 178 and 190. One rule now decides membership for the count; the name
  * and the restored filters both come from the same `filters` array.
  */
-export interface SavedSearchQuery {
+interface SavedSearchQuery {
   query: string
   starred: boolean
   filters?: string[]

@@ -8,7 +8,7 @@
  * the selection makes every setter correct at once: an untyped edit belongs
  * to the annotation it was typed against and to no other.
  */
-export interface NoteSelection {
+interface NoteSelection {
   id: string
   note?: string | null
 }

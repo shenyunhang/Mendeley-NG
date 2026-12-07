@@ -16,7 +16,6 @@
   --fg: #e8e8e8;
   --fg-dim: #9cb1c6;
   --accent: #7cc7f5;
-  --accent-dim: color-mix(in srgb, var(--accent) 30%, var(--surface));
   --brand-from: #6d3bf5;
   --brand-to: #1fd1e5;
   /* Small radii and close, soft shadows: a panel sits in the well rather
@@ -101,7 +100,6 @@
   --fg: #1c1e21;
   --fg-dim: #5b6f86;
   --accent: #1d6fb8;
-  --accent-dim: color-mix(in srgb, var(--accent) 22%, var(--surface));
   --brand-from: #5b46d6;
   --brand-to: #128fa8;
   --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);

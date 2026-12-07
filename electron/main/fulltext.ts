@@ -28,7 +28,6 @@ import {
   isFullTextMetaShape,
   isReaderFailure,
   pageOf,
-  type FullTextEntry as Entry,
   type FullTextMeta as Meta
 } from '../../shared/fulltextRules'
 /** One lane is the floor; four is the ceiling even on a many-core box. */
@@ -620,7 +619,7 @@ export async function ftBuild(
   legacy = false
   voided = null
   voidedPages = 0
-  const m = loadMeta()
+  loadMeta()
   if (rebuild) {
     meta = { version: 2, pages: pages, bytes: 0, entries: {} }
   }

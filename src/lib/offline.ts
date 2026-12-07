@@ -62,7 +62,7 @@ export function libraryStartView(
   return phase === 'ready' ? 'empty' : 'unavailable'
 }
 
-export type SyncFailureKind = 'auth' | 'network' | 'other'
+type SyncFailureKind = 'auth' | 'network' | 'other'
 
 /** Node reports an unreachable host as a bare `fetch failed`, with the real
  *  reason one level down in `cause`; the string that reaches the renderer is

@@ -27,7 +27,7 @@ import { getWin } from './window'
 
 const AUTH_URL = 'https://api.mendeley.com/oauth/authorize'
 
-export type AuthResult = { ok: true } | { ok: false; error: string }
+type AuthResult = { ok: true } | { ok: false; error: string }
 
 /** Only this origin is ours.  Mendeley navigates its own login pages while
  *  signing in and every one of those has to be left alone. */

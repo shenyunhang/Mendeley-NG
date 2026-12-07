@@ -92,7 +92,6 @@ export default function DocTable({
     const h = probe.offsetHeight
     probe.remove()
     return h || 30
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fontSize])
 
   const v = useVirtualizer({
@@ -104,7 +103,6 @@ export default function DocTable({
 
   useEffect(() => {
     v.measure()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowH])
 
   // Arrow keys move the selection through rows that are not on screen, so the
@@ -115,7 +113,6 @@ export default function DocTable({
     if (!selectedId) return
     const i = docs.findIndex((d) => d.id === selectedId)
     if (i >= 0) v.scrollToIndex(i, { align: 'auto' })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
 
   const defs = useMemo(
@@ -198,7 +195,6 @@ export default function DocTable({
     if (dropAt != null) onColMove?.(moveKey, dropAt)
     setMoveKey(null)
     setDropAt(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moving, moveKey])
 
   const startColMove = (e: React.MouseEvent, c: ColumnDef) => {

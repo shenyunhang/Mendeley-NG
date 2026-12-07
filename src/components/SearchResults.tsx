@@ -83,7 +83,6 @@ export default function SearchResults({
     const h = probe.offsetHeight
     probe.remove()
     return h || 76
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fontSize])
 
   const v = useVirtualizer({
@@ -95,7 +94,6 @@ export default function SearchResults({
 
   useEffect(() => {
     v.measure()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardH])
 
   /**

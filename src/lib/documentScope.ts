@@ -43,7 +43,7 @@ export function valueForDocument<T>(
   return state && state.docId === docId ? state.value : undefined
 }
 
-export interface DocumentLoad<T> {
+export interface DocumentLoad {
   /** Read for `docId`, superseding any read still in flight. */
   start: (docId: string) => void
   /** Invalidate an in-flight read without writing: on unmount, on a document
@@ -56,7 +56,7 @@ export function createDocumentLoad<T>(
   render: (state: ForDocument<T>) => void,
   /** What a failed read answers with. */
   empty: T
-): DocumentLoad<T> {
+): DocumentLoad {
   let generation = 0
   return {
     start(docId) {
@@ -92,7 +92,7 @@ export function createDocumentLoad<T>(
  * other effect in that same commit, and a promise resolving in that window
  * would walk straight through a stale guard (155).
  */
-export interface DocumentScope {
+interface DocumentScope {
   switchTo(docId: string): void
   /** Pass the epoch captured before an await: a value comparison alone
    *  cannot tell A -> B -> A from never having left A. */

@@ -84,7 +84,6 @@ export function useContinuousPages(o: {
     forgetPaints()
     gen.current += 1
     jump.current = null
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.docKey])
 
   /**
@@ -154,7 +153,6 @@ export function useContinuousPages(o: {
     return () => {
       dead = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdf, continuous, numPages])
 
   // paint pages as they come into view, with a margin so a flick of the wheel
@@ -218,7 +216,6 @@ export function useContinuousPages(o: {
     // A second scale change, or an unmount, must not let a frame from the
     // previous layout repaint pages at the old size.
     return () => cancelAnimationFrame(frame)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scale, continuous])
 
   /** Make a pending jump, if the heights it needs have arrived by now. */
@@ -255,7 +252,6 @@ export function useContinuousPages(o: {
   useEffect(() => {
     if (!continuous) return
     tryJump()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sizes, scale, continuous, numPages])
 
   /** Keep the page box in step with whatever the user has scrolled to. */

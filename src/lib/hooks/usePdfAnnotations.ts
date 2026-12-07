@@ -59,7 +59,7 @@ export function usePdfAnnotations(o: {
    * `useUndo`'s stack is: it is started by an effect and outlives it, and it
    * must not close over a stale `docId`.
    */
-  const loader = useRef<DocumentLoad<Annotation[]> | null>(null)
+  const loader = useRef<DocumentLoad | null>(null)
   if (loader.current === null) {
     loader.current = createDocumentLoad<Annotation[]>(
       (docId) =>
@@ -77,7 +77,6 @@ export function usePdfAnnotations(o: {
   useEffect(() => {
     loader.current?.start(o.docId)
     return () => loader.current?.cancel()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.docId])
 
   const anns = valueForDocument(annotationsAnswer, o.docId) ?? NO_ANNOTATIONS
@@ -134,7 +133,6 @@ export function usePdfAnnotations(o: {
     if (!justMade) return
     const t = setTimeout(() => setJustMade(null), HIGHLIGHT_UNDO_WINDOW_MS)
     return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [justMade])
 
   /** Rects to draw for `a` on page `n`, in 0..1 with y from the top. */

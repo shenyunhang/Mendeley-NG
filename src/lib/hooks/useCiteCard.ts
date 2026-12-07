@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createFlashMessage, type FlashMessage } from '../flash'
 import { createCardSpotter, type Spot } from '../cardSpot'
 
-export interface CiteItem {
+interface CiteItem {
   n: number
   text: string
   doc: { id: string; title?: string } | null
@@ -10,7 +10,7 @@ export interface CiteItem {
 
 /** One entry under the pointer: its number, its text, and the library's
  *  copy of it if there is one. */
-export interface CiteCard {
+interface CiteCard {
   items: CiteItem[]
   /** The marker itself, not a rectangle copied from it. A resize reflows the
    *  page and moves the marker; a snapshot would put the card back where
@@ -104,7 +104,6 @@ export function useCiteCard(scope: { page: number; docId: string }) {
   // page that has since been left.
   useEffect(() => {
     close()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope.page, scope.docId])
 
   useEffect(() => () => timer.current?.dispose(), [])

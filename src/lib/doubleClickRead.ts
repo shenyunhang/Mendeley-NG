@@ -28,7 +28,7 @@ export const READ_ON_DOUBLE_CLICK_PROPS = {
   [READ_ON_DOUBLE_CLICK_ATTRIBUTE]: 'true'
 } as const
 
-export interface DoubleClickPaper {
+interface DoubleClickPaper {
   id: string
   read: boolean
 }

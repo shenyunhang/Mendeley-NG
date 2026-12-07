@@ -23,10 +23,10 @@ import { UPDATE_NOT_AVAILABLE_VISIBLE_MS } from './timing'
  */
 
 /** The single phase enumeration, taken from shared/types.ts. */
-export type UpdatePhase = UpdateState['phase']
+type UpdatePhase = UpdateState['phase']
 
 /** A dictionary key and the values for its `{name}` placeholders. */
-export interface UpdateLine {
+interface UpdateLine {
   key: string
   vars?: Record<string, string | number>
 }

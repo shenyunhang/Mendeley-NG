@@ -22,7 +22,7 @@
  */
 
 /** Shape of the state the window shows for diagnostics. */
-export interface PrefetchSnapshot {
+interface PrefetchSnapshot {
   size: number
   keys: string[]
   warm: string[]

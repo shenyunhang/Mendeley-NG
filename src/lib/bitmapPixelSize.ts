@@ -13,12 +13,12 @@
  * the main-process smoke run.
  */
 
-export interface CssSize {
+interface CssSize {
   width: number
   height: number
 }
 
-export interface PixelSize {
+interface PixelSize {
   width: number
   height: number
 }

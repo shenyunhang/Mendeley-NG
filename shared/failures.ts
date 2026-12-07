@@ -38,9 +38,9 @@ export const FAILURE = {
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]
 export type FailureKind = 'ignored' | 'reported'
-export type FailureSink = (reason: FailureReason, kind: FailureKind) => void
+type FailureSink = (reason: FailureReason, kind: FailureKind) => void
 
-export interface FailureCount {
+interface FailureCount {
   ignored: number
   reported: number
 }

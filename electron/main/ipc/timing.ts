@@ -80,7 +80,7 @@ export function resetIpcTimings() {
   records = []
 }
 
-export interface IpcTimingSummary {
+interface IpcTimingSummary {
   calls: number
   /** Sum of the non-yielding parts. Two calls that overlap cannot, in fact,
    *  overlap on one event loop, so this is a lower bound on occupied time. */

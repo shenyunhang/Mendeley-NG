@@ -22,7 +22,7 @@ export interface ScanAnswer<Q, H> {
 
 /** A handle on one walk. `alive` is checked between pages; `publish` is the
  *  incremental answer, `finish` is the last one and opens the bar. */
-export interface Scan<H> {
+interface Scan<H> {
   alive: () => boolean
   publish: (hits: H[]) => void
   finish: (hits: H[]) => void

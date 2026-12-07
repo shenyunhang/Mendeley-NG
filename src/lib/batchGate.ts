@@ -7,7 +7,7 @@
  * finished reports disagreed. The rule is separated from React so the second
  * start can be refused with no window and no network.
  */
-export interface BatchGate {
+interface BatchGate {
   isRunning(): boolean
   tryStart(): boolean
   finish(): void

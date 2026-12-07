@@ -19,7 +19,7 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
   const t = useI18n()
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string | null>(null)
-  const [skip, setSkip] = useState<number[]>(() =>
+  const [skip] = useState<number[]>(() =>
     entries.map((e, i) => (isDuplicate(e, docs) ? i : -1)).filter((i) => i >= 0)
   )
   const [picked, setPicked] = useState<number[]>(() =>

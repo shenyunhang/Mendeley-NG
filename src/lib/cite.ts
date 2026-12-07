@@ -12,7 +12,7 @@ import { toBibtex } from './export'
 
 export type CiteStyle = 'author-year' | 'authors' | 'numeric' | 'full' | 'key' | 'bibtex'
 
-export interface CiteStyleDef {
+interface CiteStyleDef {
   key: CiteStyle
   label: string
   /** What a user is supposed to recognise the style by. */

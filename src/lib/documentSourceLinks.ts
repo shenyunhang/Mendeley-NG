@@ -15,9 +15,9 @@ import { isSafeExternalUrl } from '../../shared/externalUrl'
  * save patches `url`, while this list keeps showing the saved record until
  * that save succeeds.
  */
-export type DocumentSourceLinkOrigin = 'url' | 'websites' | 'doi' | 'arxiv'
+type DocumentSourceLinkOrigin = 'url' | 'websites' | 'doi' | 'arxiv'
 
-export interface DocumentSourceLink {
+interface DocumentSourceLink {
   url: string
   /** The field's own name, or its indexed path for an entry of `websites`. */
   label: string

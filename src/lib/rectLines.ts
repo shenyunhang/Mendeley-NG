@@ -17,14 +17,14 @@
  * refactor. The shape is structural, so `Rect` from `pdfgeom.ts` is accepted
  * without this pure module importing renderer-side types (as in `cardSpot`).
  */
-export interface LineRect {
+interface LineRect {
   x: number
   y: number
   w: number
   h: number
 }
 
-export type SameLine = (line: LineRect, next: LineRect) => boolean
+type SameLine = (line: LineRect, next: LineRect) => boolean
 
 export function mergeRectsIntoLines(
   rects: LineRect[],

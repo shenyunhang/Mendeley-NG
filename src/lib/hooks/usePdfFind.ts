@@ -230,7 +230,6 @@ export function usePdfFind(o: {
     // here would start a second walk of every page the moment the first one
     // finished.  What starts a scan is a new term or a new document, both of
     // which arrive through `findQ` and `runFind`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [findQ, runFind])
 
   // the keyboard listener is installed once per state change, so it reaches

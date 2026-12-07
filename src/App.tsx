@@ -214,7 +214,6 @@ export default function App() {
     language,
     setLanguage,
     fontSize,
-    setFontSize,
     bumpFont,
     configHydrated,
     restoredOpenPapers
@@ -1030,7 +1029,6 @@ export default function App() {
     if (active) activatePaper(active)
     // activatePaper is rebuilt on every render; this effect is deliberately
     // one-shot rather than driven by its identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [configHydrated, lib, docs, restoredOpenPapers])
 
   /** Arrow keys move `selId` through the list without opening a tab. That

@@ -17,7 +17,7 @@ import type { Folder } from '../../shared/types'
 export const byName = (a: Folder, b: Folder) =>
   a.name.localeCompare(b.name, 'zh', { numeric: true, sensitivity: 'base' })
 
-export interface Tree {
+interface Tree {
   /** folders with no parent, in display order */
   roots: Folder[]
   children: Map<string, Folder[]>

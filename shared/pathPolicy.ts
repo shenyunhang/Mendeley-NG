@@ -16,7 +16,7 @@ import { isSkyMode, type AppConfig } from './types'
  * path comparison is case-insensitive and uses `\`, and a test must be able
  * to prove that on any runner.
  */
-export type Platform = 'win32' | 'posix'
+type Platform = 'win32' | 'posix'
 
 const host = (): Platform => (process.platform === 'win32' ? 'win32' : 'posix')
 const api = (p: Platform) => (p === 'win32' ? path.win32 : path.posix)

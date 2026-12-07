@@ -13,7 +13,7 @@ import type { Theme } from './types'
  *  .toolbar's fixed height so the OS-drawn min/max/close controls line up. */
 export const TITLE_BAR_HEIGHT = 46
 
-export interface TitleBarColors {
+interface TitleBarColors {
   /** Pre-render window background; mirrors --bg-2. */
   color: string
   /** Glyph colour of the in-page window buttons; mirrors --fg. */

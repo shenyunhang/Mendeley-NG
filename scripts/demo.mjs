@@ -130,7 +130,6 @@ function buildPdf(pages) {
     heads.push(body.length)
     body += `${id} 0 obj\n${text}\nendobj\n`
   }
-  const fontIds = [3, 4, 5]
   const pageIds = []
   let next = 6
   for (let i = 0; i < pages.length; i++) {

@@ -123,7 +123,6 @@ export default function FolderTree({
     // `rows` is deliberately not a dependency: it is derived state, and
     // re-running this because the column changed would reopen the box over a
     // reader who had just closed it
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renameRequest])
 
   // One tab stop for the whole tree: the selected row owns it.  Arrow keys

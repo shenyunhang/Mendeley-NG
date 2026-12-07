@@ -128,7 +128,7 @@ export function sortValue(d: Doc, key: SortKey): string | number {
  *  list whichever way the reader turned it.  `created` keeps its old rule
  *  (an empty ISO string sorts first) because that is a different key with a
  *  different meaning. */
-export interface SortKeyForDoc {
+interface SortKeyForDoc {
   value: string | number
   missing: boolean
 }

@@ -24,7 +24,7 @@ export function partsToPlainText(parts: Part[]): string {
 }
 
 /** A field the query is in, ready to be drawn with the match marked. */
-export interface FieldHit {
+interface FieldHit {
   label: string
   parts: Part[]
 }
@@ -184,7 +184,7 @@ function authorNames(d: Doc): AuthorName[] {
  * thing the card is for.  So when one of the authors matched, the window is
  * drawn around that one instead of around the front of the list.
  */
-export function authorPartsFor(d: Doc, terms: string[]): Part[] {
+function authorPartsFor(d: Doc, terms: string[]): Part[] {
   const all = authorNames(d)
   if (!all.length) return []
   const needles = terms.filter(Boolean).map((t) => t.toLowerCase())

@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from 'react'
  * change, because the operations being undone are all cloud calls whose
  * inverse is another cloud call; there is no shared state to diff against.
  */
-export interface UndoEntry {
+interface UndoEntry {
   id: string
   label: string
   run: () => Promise<void>

@@ -58,7 +58,7 @@ export function spotFor(anchor: Box, card: Box, view: Viewport): Spot {
   return { top: Math.round(top), left: Math.round(left) }
 }
 
-export interface SpotReading {
+interface SpotReading {
   /** Null when the marker has been torn down with the page it was on. */
   anchor: Box | null
   /** Null while the card has not been laid out yet. */
@@ -66,7 +66,7 @@ export interface SpotReading {
   view: Viewport
 }
 
-export interface CardSpotter {
+interface CardSpotter {
   /** Measure once, after the card is in the document, before it is painted. */
   measure: () => void
   /** The window changed size: measure again, or close a card whose marker

@@ -1,7 +1,7 @@
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 
 /** Anything with pdf.js's loading-task lifetime. */
-export interface DestroyableTask {
+interface DestroyableTask {
   destroy: () => Promise<void>
 }
 

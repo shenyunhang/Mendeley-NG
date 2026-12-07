@@ -53,7 +53,7 @@ export function useFullText(active: boolean) {
    * `useFlashMessage`'s timer do: it is built once, closes over React's stable
    * `setState`, and must outlive the effect that starts each lookup.
    */
-  const search = useRef<LatestSearch<string, FtHit[]> | null>(null)
+  const search = useRef<LatestSearch<string> | null>(null)
   if (search.current === null) {
     search.current = createLatestSearch<string, FtHit[]>(
       (q) => window.api.ftSearch(q),

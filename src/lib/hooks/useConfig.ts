@@ -261,7 +261,6 @@ export function useConfig() {
     language,
     setLanguage,
     fontSize,
-    setFontSize,
     bumpFont,
     configHydrated,
     restoredOpenPapers

@@ -5,17 +5,13 @@ import { execSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import zlib from 'node:zlib'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { pdfFontOptions } from './pdfFonts'
 import { findToken } from './mendeley'
 import {
   dataDir,
-  loadAnnotations,
   loadConfig,
   loadLibrary,
-  loadNotes,
-  saveAnnotations,
   saveConfig
 } from './store'
 import {
@@ -49,8 +45,7 @@ import {
   formatFullTextPageBudget,
   FULL_TEXT_MAX_PAGES,
   FULL_TEXT_MIN_PAGES,
-  isFullTextAllPages,
-  restoredPageBudget
+  isFullTextAllPages
 } from '../../shared/fullTextPages'
 // The Settings field is committed on blur. It is pure too, so the number
 // written and the number shown can be checked against the old form without
@@ -103,17 +98,10 @@ import { attachPdfs, parseName } from './pdfindex'
 // callers (175).
 import { formatCitation } from '../../src/lib/cite'
 import { citationKeyStem } from '../../src/lib/citeKey'
-// Both virtualised lists bubble row clicks up to their container, so the
-// decision "was this click on a row?" has to be made on the target. The rule
-// is shared and takes the row class as a parameter (177).
-import { isListBlank } from '../../src/lib/listBlank'
 // Opening a reference that is already in the library has to bring the folder
 // tree with it. Which folder is chosen is a pure rule, checked here with
 // fixed documents and folders (178).
 import { folderForOpenedDoc } from '../../src/lib/folderForDoc'
-// The list column and the details pane both answer "when did this join the
-// library?" with the same day, extracted from Mendeley's `created` (180).
-import { shortDate } from '../../shared/shortDate'
 // A pull used to overwrite the cache with the snapshot it took at the start,
 // resurrecting papers trashed while it was in flight. The write is a
 // three-way decision now, checked here with fixed arrays (181).
@@ -123,10 +111,6 @@ import { mergeDocFields, reconcileSyncWrite } from '../../shared/libraryReconcil
 // like 200 documents with attachments (182).
 import { collectFileDocumentIds } from '../../shared/filePages'
 import { describeSyncFailure } from '../../src/lib/offline'
-// One short-lived message and one pending clear, checked with a clock that
-// is advanced by hand: a timeout that outlives the message that asked for it
-// is a race, and a race cannot be checked by sleeping and hoping.
-import { createFlashMessage, type FlashClock } from '../../src/lib/flash'
 // A debounced lookup that may only answer the word still on screen, checked
 // with a clock advanced by hand and promises resolved by hand: cancelling a
 // timer is not the same as cancelling the request it already started.

@@ -14,7 +14,7 @@ const CT_FOLDER = 'application/vnd.mendeley-folder.1+json'
 const CT_ANNOTATION = 'application/vnd.mendeley-annotation.1+json'
 
 /** What GET /files tells us about an attachment. */
-export interface FileMeta {
+interface FileMeta {
   id: string
   document_id?: string
   file_name?: string

@@ -29,7 +29,7 @@ export interface PageWalkHost<T> {
   publish: (batch: Record<number, T[]>) => void
 }
 
-export interface PageWalk<T> {
+interface PageWalk<T> {
   /**
    * Read pages `1..last` in order.  A `last` of 0 does nothing at all, which
    * is what a reference list found on page one asks for.

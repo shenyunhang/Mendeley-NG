@@ -7,7 +7,7 @@ export type { Spot } from './cardSpot'
  * Where a card goes, against this window. The rule itself lives in
  * `cardSpot.ts` and takes the viewport as an argument, so the citation card
  * can be re-placed after a resize instead of being measured only once (159).
- * This wrapper keeps the five callers of `usePopSpot` reading the way they
+ * This wrapper keeps the four callers of `usePopSpot` reading the way they
  * always did, with the live window as their viewport.
  */
 export function spotFor(anchor: DOMRect, card: DOMRect): Spot {

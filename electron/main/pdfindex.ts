@@ -17,7 +17,7 @@ const KEY = (s: string) =>
     .replace(/[^a-z0-9\u3400-\u9fff]+/g, '')
     .slice(0, 120)
 
-export interface ParsedName {
+interface ParsedName {
   file: string
   full: string
   title: string
@@ -37,7 +37,7 @@ export function parseName(name: string): ParsedName {
   return { file: name, full: name, title, year, authors: parts[0] }
 }
 
-export interface MatchResult {
+interface MatchResult {
   matched: number
   total: number
   unmatchedFiles: string[]

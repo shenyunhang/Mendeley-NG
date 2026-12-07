@@ -10,7 +10,7 @@ import type { Doc } from '../../shared/types'
  * not already own into editable inputs. Cloud-owned and locally filled fields
  * stay read-only rather than being sent back with a PATCH.
  */
-export interface DocumentField {
+interface DocumentField {
   /** The key as it appears in the cache, or a dotted / indexed path. */
   name: string
   value: string
@@ -32,7 +32,7 @@ const OWNED_ELSEWHERE = new Set([
 ])
 const OWNED_PREFIXES = ['identifiers.doi', 'keywords[', 'tags[', 'folder_uuids[']
 
-export function isEditableField(name: string): boolean {
+function isEditableField(name: string): boolean {
   return !OWNED_ELSEWHERE.has(name) && !OWNED_PREFIXES.some((p) => name.startsWith(p))
 }
 
