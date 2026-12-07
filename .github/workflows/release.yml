@@ -109,15 +109,15 @@ jobs:
         include:
           - platform: windows
             os: windows-latest
-            script: dist:windows
+            builder_flag: --win
             manifest: latest.yml
           - platform: macos
             os: macos-latest
-            script: dist:macos
+            builder_flag: --mac
             manifest: latest-mac.yml
           - platform: linux
             os: ubuntu-latest
-            script: dist:linux
+            builder_flag: --linux
             manifest: latest-linux.yml
     runs-on: ${{ matrix.os }}
 
@@ -137,9 +137,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libfuse2
 
-      # The dist:* scripts rebuild from source, so build once here to have
-      # artifacts the next step can inspect before electron-builder bundles
-      # them.
+      # Package these exact verified bytes, without rebuilding them afterward.
       - name: Build main, preload and renderer
         run: npm run build
 
@@ -163,7 +161,7 @@ jobs:
           for variable in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             if [ -z "${!variable}" ]; then unset "$variable"; fi
           done
-          npm run ${{ matrix.script }} -- --publish never
+          npx --no-install electron-builder ${{ matrix.builder_flag }} --x64 --publish never
         env:
           CSC_LINK: ${{ (matrix.platform == 'windows' && secrets.CSC_LINK) || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK) || '' }}
           CSC_KEY_PASSWORD: ${{ (matrix.platform == 'windows' && secrets.CSC_KEY_PASSWORD) || (matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD) || '' }}
@@ -189,6 +187,9 @@ jobs:
         env:
           REQUIRE_SIGNATURE: ${{ ((matrix.platform == 'windows' && secrets.CSC_LINK != '') || (matrix.platform == 'macos' && secrets.MAC_CSC_LINK != '')) && '1' || '0' }}
         run: npm run signcheck
+
+      - name: Verify installer names, sizes and update hashes
+        run: node scripts/verify-update-manifest.mjs ${{ matrix.platform }}
 
       - name: Upload this platform's installers
         uses: actions/upload-artifact@v4
@@ -247,4 +248,5 @@ jobs:
           done
           mapfile -t files < <(find dist -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.blockmap' -o -name 'latest*.yml' \) -print | sort)
           echo "${files[@]}"
-          gh release create "$GITHUB_REF_NAME" "${files[@]}" --generate-notes
+          (cd dist && sha256sum -- Mendeley-NG-* latest*.yml > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" dist/SHA256SUMS.txt --verify-tag --notes "$(git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME")" --generate-notes

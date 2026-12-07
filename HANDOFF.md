@@ -171,7 +171,7 @@ npm run demo               # 造虚构库，重生成 README 的四张截图
   四条 `dist*` 仍委托 `npm run build`、`asarUnpack` 仍覆盖两个资源目录，以及三个平台的
   target、icon 与图标文件齐全。
 - `.github/workflows/release.yml` 可由 `build-*` 标签、手动运行或 `v*` 标签触发。三种入口均先跑
-  `npm run typecheck && npm test`，再由三个 `package` job 在各自 runner 上验产物、打包并上传。
+  `npm run typecheck && npm test`。三个 `package` job 在各自 runner 上构建一次，直接打包已校验的产物；上传前逐一核对安装包的文件名、大小和更新清单中的 SHA-512。
   `build-*` 与手动运行仅保留 30 天的 Actions 产物；只有推送 `v*` 才校验附注标签及版本是否与两个包清单一致，
   并允许 `publish` job 在三份更新清单齐全时创建 Release。构建 job 本身只有仓库内容读取权限。
   tag 可以指向任意提交，不能假定它走过 CI。
