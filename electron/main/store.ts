@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
@@ -187,13 +188,12 @@ function libraryCopy(lib: Library): Library {
 /**
  * The cached library itself, for callers that only read it.
  *
- * `loadLibrary()` still hands out deep copies, because a write handler that
- * edits a row in place must never be able to reach into the cache. But a
- * `library:load` reply is serialised by Electron anyway, and every main-side
- * reader here only maps or filters. Copying 5,700 rows first cost 13–24 ms on
- * each of six consecutive reads (`npm run perf`), all of it pure work that is
- * thrown away. Never mutate what this returns; `ensureLibrary()` is the door
- * for edits.
+ * `loadLibrary()` still hands out deep copies for callers that need to edit
+ * rows. But a `library:load` reply is serialised by Electron anyway, and every
+ * main-side reader here only maps or filters. Copying 5,700 rows first cost
+ * 13–24 ms on each of six consecutive reads (`npm run perf`), all of it pure
+ * work that is thrown away. Never mutate what this returns;
+ * `queueLibraryWrite()` below is the door for edits.
  */
 export function loadLibrarySnapshot(): Library | null {
   // The stamp is taken before the read. If the file changes in between, the
@@ -241,15 +241,18 @@ export function readLibraryForUpdate(): Library | null {
   throw new Error('本地文献库无法读取。请检查 library.json 是否完整或从备份恢复，再重新读取。原文件未被替换。')
 }
 
-/** The deep copy a write handler is allowed to edit. Read-only callers should
- *  use `loadLibrarySnapshot()` and leave the 12 MB copy to the IPC boundary. */
+/** The deep copy for callers that edit rows (the smoke run and the store's
+ *  own tests). IPC write handlers use `queueLibraryWrite()`; read-only
+ *  callers use `loadLibrarySnapshot()` and leave the 12 MB copy to the IPC
+ *  boundary. */
 export function loadLibrary(): Library | null {
   const snapshot = loadLibrarySnapshot()
   return snapshot ? libraryCopy(snapshot) : null
 }
 
 /**
- * The base every write handler starts from.
+ * The deep-copy answer for the few places that still edit rows freely (the
+ * store's tests and one-off callers). IPC handlers use the queue instead.
  *
  * `loadLibrary()` deliberately answers null when `library.json` does not exist
  * yet (first start, no token, a cache that was deleted), so a read and the
@@ -258,9 +261,8 @@ export function loadLibrary(): Library | null {
  * persisted even when there is no file to merge into, or the local library
  * would stay empty for ever and the next read would still answer null.
  *
- * This gives write handlers an empty library to edit. `saveLibrary()` then
- * creates the file on the first write and keeps the epoch watermark, which the
- * next pull reads as "do a full sync". The cache/stamp logic above is left
+ * This gives those callers an empty library to edit, with the epoch watermark
+ * the next pull reads as "do a full sync". The cache/stamp logic above is left
  * untouched: the answer is the same copy `loadLibrary()` hands out, so an
  * edit a caller never saves cannot linger in the cache.
  */
@@ -286,17 +288,98 @@ function writeLibrary(docs: Doc[], folders: Folder[], syncedAt: string) {
  * this moment is already known" — the 60 s overlap was the only thing left
  * covering changes made on another machine. A cache with no real sync yet
  * gets the epoch, which `sync()` reads as "do a full pull".
+ *
+ * The synchronous shape is kept for the store's tests and small one-off
+ * callers; IPC handlers go through the async queue below.
  */
 export function saveLibrary(docs: Doc[], folders: Folder[]) {
   // Only the watermark is needed here. loadLibrary() would deep-copy the
-  // whole cached library to read one string, on every star, tag and edit.
+  // whole cached library to read one string.
   const prev = readLibraryForUpdate()
   writeLibrary(docs, folders, prev?.syncedAt ?? new Date(0).toISOString())
 }
 
+/**
+ * The main-process write queue.
+ *
+ * `library.json` is over twelve megabytes. Every star, tag, folder move and
+ * PDF rename used to serialise it and write it synchronously inside its IPC
+ * handler, so the main process stopped answering progress events, config
+ * writes and reading positions for the length of the whole write. Doing those
+ * writes with `fs.promises` moves the disk wait off the event loop — but a
+ * fixed `library.json.tmp` and a "read, edit, write" handler are only safe
+ * when writes cannot overlap: two writers would share the temp name, and two
+ * captures taken before an await would overwrite each other's edit.
+ *
+ * So there is exactly one chain. A job runs only after the previous one has
+ * renamed its file in place, and a failed job never poisons the chain. The
+ * `library:load` reply still goes through the stamp-checked cache, which is
+ * dropped on every rename, so a read during a write sees the previous complete
+ * file rather than a half-written one.
+ */
+let libraryWrites: Promise<void> = Promise.resolve()
+
+function enqueueLibraryWrite(job: () => Promise<void>): Promise<void> {
+  const run = libraryWrites.then(job)
+  libraryWrites = run.catch(() => {})
+  return run
+}
+
+async function atomicWriteLibraryAsync(lib: Library): Promise<void> {
+  const file = libFile()
+  const tmp = file + '.tmp'
+  // Stringifying stays in this process — a worker thread would cost more than
+  // the ten or so milliseconds it takes — but the two disk operations do not.
+  const text = JSON.stringify(lib)
+  await fsp.writeFile(tmp, text, 'utf-8')
+  await fsp.rename(tmp, file)
+  // The rename gives the file a new stamp, but drop the entry explicitly:
+  // a coarse filesystem clock must never be able to make a write invisible.
+  libCache = null
+}
+
+/**
+ * Fresh arrays over the cached rows, taken at the head of the queue.
+ *
+ * This is deliberately not `loadLibrary()`: cloning all 5,700 rows costs
+ * 13–24 ms of pure work that the next line throws away again. Rows are shared
+ * with the read cache, so a mutator must *replace* the rows it changes rather
+ * than edit one in place; every caller below does. Read, mutate and stringify
+ * are one synchronous block inside the job, so no other write can slip in
+ * between seeing a row and persisting it.
+ */
+function libraryForWrite(): Library {
+  const snapshot = readLibraryForUpdate()
+  return snapshot
+    ? { docs: [...snapshot.docs], folders: [...snapshot.folders], syncedAt: snapshot.syncedAt }
+    // Same first-write answer as ensureLibrary(): a cloud edit that has just
+    // succeeded must be persisted even when no cache file exists yet.
+    : { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
+}
+
+/**
+ * The one door for IPC handlers that edit the cached library.
+ *
+ * The mutator runs at the queue head with a fresh snapshot, not with a copy
+ * captured before the cloud request. That is what lets the handler await the
+ * network *and* the disk without a lost update: two folder moves queued at
+ * once each see the other's result when their turn comes.
+ */
+export function queueLibraryWrite(mutate: (lib: Library) => void): Promise<void> {
+  return enqueueLibraryWrite(async () => {
+    const lib = libraryForWrite()
+    mutate(lib)
+    // A local edit is not a completed pull, so the incremental watermark must
+    // not move; the fresh snapshot already carries the one on disk.
+    await atomicWriteLibraryAsync(lib)
+  })
+}
+
 /** Only a completed pull is allowed to advance the incremental watermark. */
-export function saveLibraryFromSync(docs: Doc[], folders: Folder[], pullStartedAt: string) {
-  writeLibrary(docs, folders, pullStartedAt)
+export async function saveLibraryFromSync(docs: Doc[], folders: Folder[], pullStartedAt: string) {
+  await enqueueLibraryWrite(() =>
+    atomicWriteLibraryAsync({ docs, folders, syncedAt: pullStartedAt })
+  )
 }
 
 export function loadAnnotations(): Annotation[] {

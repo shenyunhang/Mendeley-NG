@@ -79,4 +79,18 @@ describe('the call sites use the names', () => {
     expect(batch).toContain('Math.floor(items.length / BATCH_PROGRESS_STEPS)')
     expect(batch).not.toContain('items.length / 20)')
   })
+
+  it('a launch download nobody asked for says so and offers the switch', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('quiet: boolean')
+    expect(app).toContain('setDlRun({ done: 0, total: need.length, quiet })')
+    expect(app).toContain('setDlRun({ done, total: need.length, quiet })')
+    expect(app).toContain("translator('启动时按设置自动补齐')")
+    expect(app).toContain("translator('停止并去设置')")
+    expect(app).toContain("setSetSec('同步')")
+    const dict = read('src/lib/i18n.ts')
+    expect(dict).toContain("'启动时按设置自动补齐':")
+    expect(dict).toContain("'停下这次下载，并打开控制它的设置':")
+    expect(dict).toContain("'停止并去设置':")
+  })
 })

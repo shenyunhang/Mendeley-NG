@@ -4790,8 +4790,10 @@ export async function runSmoke() {
     expect(
       'local writes keep the watermark and only a real sync advances it',
       /prev\?\.syncedAt \?\? new Date\(0\)\.toISOString\(\)/.test(storeSrc) &&
-        (storeSrc.match(/export function saveLibraryFromSync/g) ?? []).length === 1 &&
-        storeSrc.includes('writeLibrary(docs, folders, pullStartedAt)'),
+        (storeSrc.match(/export async function saveLibraryFromSync/g) ?? []).length === 1 &&
+        storeSrc.includes('atomicWriteLibraryAsync({ docs, folders, syncedAt: pullStartedAt })') &&
+        storeSrc.includes('await atomicWriteLibraryAsync(lib)') &&
+        storeSrc.includes('fsp.writeFile(tmp, text'),
       { bytes: storeSrc.length }
     )
   }

@@ -434,11 +434,33 @@
   margin-right: 6px;
 }
 
-.star {
-  cursor: pointer;
+/* The star is a real button now: keyboard reachable, announced as a toggle,
+   and on the same 26px hit-area baseline as the other dense controls. It is
+   still a glyph in a table row, not a chrome button, so the shared button
+   chrome is deliberately turned back off here. */
+button.star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  box-shadow: none;
   font-size: var(--fs-xl);
   line-height: 1;
   user-select: none;
+}
+button.star:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+button.star:active:not(:disabled) {
+  background: var(--btn-active);
+  border-color: transparent;
 }
 
 /* The rules between rows and the hover feedback live here rather than in the

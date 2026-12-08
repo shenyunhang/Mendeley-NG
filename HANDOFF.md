@@ -358,8 +358,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   回收站的旧 id 直接丢弃，不会带回过期的 `Doc` 快照；页码不存，仍由 `reading.json`
   恢复。恢复要等配置与本地库都就绪，只做一次；恢复出的标签一律是固定标签。
 - 提交前确认没有 `token.json` / `.env` / 硬编码个人路径入库，`.gitignore` 已拦截。
-- `store.ts` 有两个读口。`loadLibrary()` 返回可编辑的深副本，写 handler 一律走
-  `ensureLibrary()`；`loadLibrarySnapshot()` 返回缓存对象本身，只给只读调用方
+- `store.ts` 有两个读口。`loadLibrary()` 返回可编辑的深副本（`ensureLibrary()`
+  同，只留给测试与小表），写 handler 一律走 `queueLibraryWrite()`；
+  `loadLibrarySnapshot()` 返回缓存对象本身，只给只读调用方
   （`library:load` IPC、PDF 路径白名单、导出路径守卫、sync 的 `started` / `current`、
   `saveLibrary` 取 watermark）。后者**不得原地改**，否则未保存的编辑会留在缓存里被
   下一条通道读走。`ftDocs()` 与 `refsindex.candidates()` 刻意仍走深副本：它们把数组
@@ -369,6 +370,18 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 原子写盘统一走 `shared/atomicJson.ts` 的 tmp + rename。`token.json` 等凭据与
   `saveConfig` 的内联写法是**刻意例外**：前者涉及 inode / 明文 tmp / 文件权限，后者
   受一条源码串断言守护。动这两处先改约定和断言。
+- `library.json` 是写盘上的另一个例外：它走 `store.ts` 里唯一的写队列
+  `queueLibraryWrite()`，磁盘两步用 `fs.promises`，固定 `<file>.tmp` 名靠队列串行
+  才安全。队列头才读新鲜快照、跑 mutator、`JSON.stringify`，所以两次编辑不会互相
+  覆盖，失败的任务也不会毒化队列；`libraryCache` 在 rename 后显式作废。
+  mutator 必须**替换**行而不是原地改行，因为数组里的行与只读缓存共享对象。
+  `saveLibraryFromSync()` 也进同一条队列，`library.ts` 会 await 它再发 `done`；
+  同步的 `loadLibrary()` / `ensureLibrary()` / `saveLibrary()` 留给自检与测试；
+  真实 handler 不再用它们。同步的三方对账仍在 `library.ts` 的拉取尾部完成，
+  之后才排进同一条队列；因此「对账读完、队列里上一次本地写盘完成」之间那一个
+  磁盘 IO 窗口内落下的本地编辑会被这次写入覆盖。窗口只有一个 `fsp.writeFile`
+  到 `fsp.rename` 的量级，比拉取本身的网络期窄得多；要彻底消掉它，得把
+  `reconcileSyncWrite` 也搬进队列头，并连带改冒烟里的接线断言。
 - 配置写盘在渲染层统一走 `src/lib/configWrite.ts` 的 `writeConfig`。它把**错误对象**
   交给 App 注册的 reporter，由 App 用当前语言拼出可操作的一行；原始异常在这里只进
   console。不让「内存已更新、磁盘没写进去」无声发生，也不让英文模式看到中文报错。
@@ -1051,8 +1064,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 详情面板把每条缓存字段画成受控输入框，所以展开结果、脏字段、脏状态与来源
   链接都按 `doc` 缓存，整块用 `memo` 包住，App 侧四个回调是 `useCallback` 的
   稳定引用。搜索词变化不该让这几十行重建。
-- `meta:lookup` 只读一条文献，改用 `loadLibrarySnapshot()` 的 `find`，不再走
-  `ensureLibrary()` 把 12 MB 缓存整份深拷贝一遍。写路径才用 `ensureLibrary()`。
+- `meta:lookup` 只读一条文献，改用 `loadLibrarySnapshot()` 的 `find`，不再把 12 MB
+  缓存整份深拷贝一遍。写路径也不再深拷贝：`queueLibraryWrite()` 在队列头只复制两个
+  数组，改哪行就替换哪行。
+- `fulltext.ts` 的页级抽取由逐页串行改成 `parallelInOrder` 的四条页通道：pdf.js 的
+  `getPage` 走 worker，78 页论文原来是 78 次串行往返。文本跑的拼接规则抽出成
+  `src/lib/pdfTextRuns.ts`（连字符断词规则逐字不变），页面结果仍按页码顺序拼回，
+  否则 `bounds` 偏移表会描述一份并不存在的语料。
 - `fulltext.ts` 的按 `start` 排序结果只随 meta 变化、与查询无关，现在按
   `{ owner, count }` 缓存在 `sortedEntries()`，`appendEntry` 里显式作废
   （替换同 id 的条目时 count 不变）。`docAt` 的二分输入语义一点没改。
@@ -1432,10 +1450,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - `shared/atomicJson.ts` 的临时名固定为 `<file>.tmp`。本进程内所有 JSON 写都在主线程
   串行，且自检会拒绝第二份程序共写同一份 config；这不是并发安全的实现，不要把它
   拿去给多进程场景用。
-- 每次打星 / 标已读 / 改标签都会经 `doc:patch` → `saveLibrary` 原子重写整份
-  `library.json`。解析已被缓存挡掉，读路径（§4）也不再逐行深拷贝，
-  `saveLibrary` 内部那次多余的深拷贝已去掉；但十二兆字节的写盘仍在，
-  批处理里是一次一篇地写。要去掉它得换存储形状，不是改一次接线的事。
+- 每次打星 / 标已读 / 改标签仍会经 `doc:patch` → `queueLibraryWrite` 原子重写整份
+  `library.json`。解析被缓存挡掉，深拷贝与同步写盘都已去掉，写队列让磁盘等待不再
+  占住主线程（见 §4）；但十二兆字节的 `JSON.stringify` 与整份替换仍在，
+  批处理里仍是一次一篇地写。要去掉它得换存储形状，不是改一次接线的事。
+- 启动时的静默补齐 PDF 不弹结果横幅，但进度条会写明「启动时按设置自动补齐」并给出
+  「停止并去设置」，后者停下本次下载并打开「同步」分区，让读者能直接找到那个开关；
+  手动触发的下载仍是原来的进度条加「停止」。
 - `src/App.tsx` 仍是组装层里的一个大文件，`Toolbar` 的 props 很多。按键时不再
   重排整库（见 §8.9），但状态簇没有拆。已抽出
   `runBatch`（`lib/batch.ts`）、浮层栈（`lib/overlayStack.ts` +

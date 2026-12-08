@@ -65,11 +65,18 @@ vi.mock('../electron/main/store', () => ({
     folders: stub.state.library.folders.map((f) => ({ ...f })),
     syncedAt: stub.state.library.syncedAt
   }),
-  // saveLibrary keeps the old watermark; saveLibraryFromSync is the only
-  // writer allowed to advance it.
-  saveLibrary: (docs: Doc[], folders: Folder[]) => {
-    stub.state.saved.push({ docs, folders })
-    stub.state.library = { docs, folders, syncedAt: stub.state.library.syncedAt }
+  // A queued local write keeps the old watermark; saveLibraryFromSync is the
+  // only writer allowed to advance it. The mutator gets fresh arrays over the
+  // current rows, and the harness commits the result as its "file".
+  queueLibraryWrite: async (mutate: (lib: Library) => void) => {
+    const lib: Library = {
+      docs: [...stub.state.library.docs],
+      folders: [...stub.state.library.folders],
+      syncedAt: stub.state.library.syncedAt
+    }
+    mutate(lib)
+    stub.state.saved.push({ docs: lib.docs, folders: lib.folders })
+    stub.state.library = lib
   },
   saveLibraryFromSync: (_docs: Doc[], _folders: Folder[], syncedAt: string) => {
     stub.state.syncedWrites.push(syncedAt)

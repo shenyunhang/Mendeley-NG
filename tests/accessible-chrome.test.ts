@@ -46,6 +46,18 @@ describe('a narrow window keeps every action reachable', () => {
     expect(read('src/components/RefsView.tsx')).toContain('className="ft-name"')
     expect(read('src/styles/overlays.css')).toContain('.ft-name {')
   })
+
+  it('the star is a named toggle with a 26px hit area, not a bare span', () => {
+    const table = read('src/components/DocTable.tsx')
+    expect(table).toContain('type="button"')
+    expect(table).toContain('className="star"')
+    expect(table).toContain('aria-pressed={!!d.starred}')
+    expect(table).toContain('aria-label={label}')
+    expect(table).toContain('title={label}')
+    const css = read('src/styles/overlays.css')
+    expect(css.slice(css.indexOf('button.star {')).slice(0, 500)).toContain('min-height: 26px')
+    expect(css).toContain('button.star:hover:not(:disabled)')
+  })
 })
 
 describe('the details form is usable without a mouse or a screen', () => {
@@ -131,7 +143,8 @@ describe('the reader scroll and the main-process guards stay cheap', () => {
 
   it('a template rename does not reopen the index once per moved PDF', () => {
     const files = read('electron/main/ipc/files.ts')
-    expect(files).toContain('indexAddedMany(lib.docs.filter((d) => touched.has(d.id)))')
+    expect(files).toContain('moved = lib.docs.filter((d) => touched.has(d.id))')
+    expect(files).toContain('indexAddedMany(moved)')
     expect(files).toContain('RENAME_YIELD_EVERY')
     expect(files).not.toContain('fs.renameSync(')
     expect(read('electron/main/ftops.ts')).toContain('void ftAdd(docs, docs.map((d) => d.id))')

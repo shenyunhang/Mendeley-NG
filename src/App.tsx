@@ -2032,7 +2032,10 @@ export default function App() {
    */
   const dlStop = useRef(false)
   const dlRunning = useRef(createBatchGate())
-  const [dlRun, setDlRun] = useState<{ done: number; total: number } | null>(null)
+  /** `quiet` marks the launch-time pull's own download, which nobody pressed
+   *  a button for. The bar has to say so and offer the switch that owns it,
+   *  or an unasked-for background download looks like a stuck app. */
+  const [dlRun, setDlRun] = useState<{ done: number; total: number; quiet: boolean } | null>(null)
   const batchDownload = async (list: Doc[], quiet = false) => {
     // Two syncs in a row (or sync plus the batch button) used to start two
     // downloads over the same list: duplicate requests, `xxx (2).pdf`, two
@@ -2047,7 +2050,7 @@ export default function App() {
         return
       }
       dlStop.current = false
-      setDlRun({ done: 0, total: need.length })
+      setDlRun({ done: 0, total: need.length, quiet })
       const got = new Map<string, string>()
       const failed: string[] = []
       let done = 0
@@ -2078,7 +2081,7 @@ export default function App() {
             failed.push(d.title || '(无标题)')
           }
           done++
-          setDlRun({ done, total: need.length })
+          setDlRun({ done, total: need.length, quiet })
           if (done % DOWNLOAD_FLUSH_EVERY === 0) flush()
         }
       }
@@ -3273,12 +3276,26 @@ export default function App() {
                 {translator('正在下载 PDF {done} / {total}…', {
                   done: dlRun.done, total: dlRun.total
                 })}
+                {dlRun.quiet && ` · ${translator('启动时按设置自动补齐')}`}
               </span>
               {/* which paper is the only honest answer to "is it stuck?": a
                   counter that has not moved for a minute looks exactly like a
                   hang, and a download that blocked the reader from doing
                   anything else while it ran would be the wrong trade */}
               <span className="grow" />
+              {dlRun.quiet && (
+                <button
+                  className="mini-btn"
+                  title={translator('停下这次下载，并打开控制它的设置')}
+                  onClick={() => {
+                    dlStop.current = true
+                    setSetSec('同步')
+                    setSettings(true)
+                  }}
+                >
+                  {translator('停止并去设置')}
+                </button>
+              )}
               <button
                 className="danger mini-btn"
                 title={translator('停下。已经下载下来的会留着')}

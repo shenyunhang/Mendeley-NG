@@ -20,6 +20,8 @@ import {
   wordSpans
 } from '../../src/lib/searchMatch'
 import { docsWithAllWords, type WordOccurrence } from '../../shared/wordCoverage'
+import { pageTextFromRuns } from '../../src/lib/pdfTextRuns'
+import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { progressAllowed, sameIndexedFile, snippetAround } from '../../shared/indexedFileRules'
 import {
@@ -33,6 +35,11 @@ import {
 /** One lane is the floor; four is the ceiling even on a many-core box. */
 const MIN_INDEX_LANES = 1
 const MAX_INDEX_LANES = 4
+/** Pages of one PDF asked for at once. pdf.js answers getPage over its worker,
+ *  so a 78-page paper used to pay 78 serial round trips while the other lanes
+ *  waited for their own documents. Four keeps the worker busy without holding
+ *  a library's worth of page objects in memory. */
+const EXTRACT_PAGE_LANES = 4
 
 /**
  * pdf.js loads its worker with a runtime `import()` relative to the module that
@@ -534,27 +541,23 @@ async function extract(file: string, n: number): Promise<Got> {
     // The all-pages budget is a sentinel, not a number to hand to Math.min:
     // min(0, numPages) would silently index nothing at all.
     const count = isFullTextAllPages(n) ? d.numPages : Math.min(n, d.numPages)
+    const pages = await parallelInOrder(
+      Array.from({ length: count }, (_, i) => i + 1),
+      EXTRACT_PAGE_LANES,
+      async (n) => {
+        const p = await d.getPage(n)
+        const tc = await p.getTextContent()
+        const text = pageTextFromRuns(tc.items as { str?: string }[])
+        p.cleanup()
+        return text
+      }
+    )
+    // Assembly stays in page order: the bounds table is a running offset into
+    // the text that is written, so a result in completion order would describe
+    // a different corpus from the one on disk.
     let out = ''
     const bounds: number[] = []
-    for (let i = 1; i <= count; i++) {
-      const p = await d.getPage(i)
-      const tc = await p.getTextContent()
-      let page = ''
-      for (const it of tc.items as unknown as { str?: string }[]) {
-        const s = it.str
-        if (!s) continue
-        // pdf.js hands a page over one run at a time in the order they sit on
-        // it, so a word broken across two lines arrives as `genera-` then
-        // `tive`.  Putting a space between them is what turns "generative"
-        // into two words nobody can search for — the single most common way a
-        // paper that is indexed still cannot be found.  A run ending in a
-        // hyphen is that line break, so it is joined without one.  A real
-        // compound such as "state-of-the-art" stays inside one run, and a
-        // continuation starting with a capital is left alone, so names split
-        // across lines keep their hyphen.
-        if (page.endsWith('- ') && /^[a-z]/.test(s)) page = page.slice(0, -2) + s + ' '
-        else page += s + ' '
-      }
+    for (const page of pages) {
       // Lower-cased here, not at write time.  The entry table counts offsets
       // in code units of the text as stored, and a handful of characters are
       // longer once they have been lower-cased — U+0130 becomes i plus a
@@ -562,7 +565,6 @@ async function extract(file: string, n: number): Promise<Got> {
       // index ends up describing text that is not quite there.
       out += page.toLowerCase()
       bounds.push(out.length)
-      p.cleanup()
     }
     return { text: out, bounds }
   }

@@ -6,7 +6,7 @@ import { pdfNameFor } from '../pdfname'
 import { attachPdfs } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus } from '../fulltext'
 import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
-import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, saveLibrary } from '../store'
+import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { Doc } from '../../../shared/types'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
@@ -27,12 +27,13 @@ export function registerFilesIpc() {
   ipcMain.handle(
     'pdf:rename',
     async (_e, template: string, apply: boolean) => {
-      const lib = ensureLibrary()
       // A template rename touches every PDF in the library. Stat and rename
       // used to be synchronous in one loop, so the main process could not
-      // answer anything else for the length of the whole batch.
+      // answer anything else for the length of the whole batch. The rows are
+      // read-only here: never mutate what the snapshot returns.
+      const rows = loadLibrarySnapshot()?.docs ?? []
       const checked = await parallelInOrder(
-        lib.docs.filter((d) => d.localPdf),
+        rows.filter((d) => d.localPdf),
         RENAME_CHECK_LANES,
         async (d) => {
           const from = d.localPdf as string
@@ -52,7 +53,9 @@ export function registerFilesIpc() {
 
       let renamed = 0
       let skipped = 0
-      const touched = new Set<string>()
+      /** id -> new path. Rows are replaced inside the queued write, never
+       *  edited in place, so the read cache cannot be reached from here. */
+      const touched = new Map<string, string>()
       for (const p of plan) {
         // a name that is already taken is left alone rather than overwritten:
         // two papers can legitimately want the same file name
@@ -65,8 +68,7 @@ export function registerFilesIpc() {
         }
         try {
           await fsp.rename(p.from, p.to)
-          p.doc.localPdf = p.to
-          touched.add(p.doc.id)
+          touched.set(p.doc.id, p.to)
           renamed++
         } catch {
           skipped++
@@ -76,14 +78,21 @@ export function registerFilesIpc() {
         }
       }
       if (renamed) {
-        saveLibrary(lib.docs, lib.folders)
-        // The papers have moved, so the paths the index recorded for them are
-        // now names that do not exist.  The text is still the right text — it
-        // came from the same file — but the entry is made to say where it is
-        // now, or the next thing that compares the two decides a paper changed
-        // because it moved, and reads a library's worth of PDFs to find out
-        // that it did not.
-        indexAddedMany(lib.docs.filter((d) => touched.has(d.id)))
+        let moved: Doc[] = []
+        await queueLibraryWrite((lib) => {
+          lib.docs = lib.docs.map((d) => {
+            const to = touched.get(d.id)
+            return to ? { ...d, localPdf: to } : d
+          })
+          // The papers have moved, so the paths the index recorded for them
+          // are now names that do not exist. The text is still the right text
+          // — it came from the same file — but the entry is made to say where
+          // it is now, or the next thing that compares the two decides a paper
+          // changed because it moved, and reads a library's worth of PDFs to
+          // find out that it did not.
+          moved = lib.docs.filter((d) => touched.has(d.id))
+        })
+        indexAddedMany(moved)
       }
       return { total: plan.length, renamed, skipped, sample }
     }
@@ -93,13 +102,15 @@ export function registerFilesIpc() {
    *  directory used to trigger an incremental sync, which skips attachPdfs
    *  entirely when the cloud changed nothing — so the new directory was in
    *  the settings while the list still pointed at the old one. */
-  ipcMain.handle('pdf:reattach', () => {
+  ipcMain.handle('pdf:reattach', async () => {
     const cfg = loadConfig()
-    const lib = ensureLibrary()
-    for (const d of lib.docs) d.localPdf = undefined
-    attachPdfs(lib.docs, cfg.pdfDir || DEFAULT_PDF_DIR)
-    saveLibrary(lib.docs, lib.folders)
-    return lib.docs
+    let rows: Doc[] = []
+    await queueLibraryWrite((lib) => {
+      rows = lib.docs.map((d) => ({ ...d, localPdf: undefined }))
+      attachPdfs(rows, cfg.pdfDir || DEFAULT_PDF_DIR)
+      lib.docs = rows
+    })
+    return rows
   })
 
   ipcMain.handle('pdf:download', async (_e, docId: string) => {
@@ -114,8 +125,7 @@ export function registerFilesIpc() {
       // Resolve the local row before writing anything. If the library has no
       // document with this id, the bytes would land on disk with no record
       // able to open them — an orphan PDF — so refuse the download instead.
-      const lib = ensureLibrary()
-      const doc = lib.docs.find((d) => d.id === docId)
+      const doc = loadLibrarySnapshot()?.docs.find((d) => d.id === docId)
       if (!doc) return { ok: false, error: '本地库里没有这篇文献，请先同步' }
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR
@@ -126,11 +136,13 @@ export function registerFilesIpc() {
       const dest = writeUniquePdf(dir, wanted, buf)
       // Every candidate name is taken: skip rather than overwrite a PDF.
       if (!dest) return { ok: false, error: '没有可用的文件名' }
-      doc.localPdf = dest
-      saveLibrary(lib.docs, lib.folders)
+      const attached: Doc = { ...doc, localPdf: dest, file_attached: true }
+      await queueLibraryWrite((lib) => {
+        lib.docs = lib.docs.map((d) => (d.id === docId ? attached : d))
+      })
       // a paper pulled down from the cloud is as new to the index as one that
       // was imported; it has to be searchable for the same reason
-      indexAdded(doc)
+      indexAdded(attached)
       return { ok: true, path: dest, size: buf.length }
     } catch (e) {
       return { ok: false, error: String(e) }

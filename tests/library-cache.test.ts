@@ -191,9 +191,9 @@ describe('ensureLibrary for first writes', () => {
     expect(mod.readLibraryForUpdate()?.docs).toHaveLength(7)
   })
 
-  it('persists the pull start as the cursor even after the clock has moved on', () => {
+  it('persists the pull start as the cursor even after the clock has moved on', async () => {
     const cursor = '2026-01-01T02:03:04.000Z'
-    mod.saveLibraryFromSync(docs(2), [], cursor)
+    await mod.saveLibraryFromSync(docs(2), [], cursor)
     expect(mod.loadLibrarySnapshot()?.syncedAt).toBe(cursor)
   })
 

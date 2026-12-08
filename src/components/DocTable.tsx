@@ -408,12 +408,18 @@ export default function DocTable({
                 >
                   {defs.map((c) => {
                     if (c.kind === 'star') {
+                      // One label for the visible tooltip and the accessible
+                      // name, so the two can never describe different actions.
+                      const label = t(d.starred ? '取消星标' : '加星标')
                       return (
                         <div key={c.key} style={{ paddingLeft: 6 }}>
-                          <span
+                          <button
+                            type="button"
                             className="star"
                             style={{ color: d.starred ? 'var(--star-on)' : 'var(--star-off)' }}
-                            title={t(d.starred ? '取消星标' : '加星标')}
+                            title={label}
+                            aria-label={label}
+                            aria-pressed={!!d.starred}
                             onClick={(e) => {
                               // without this the click also selects the row,
                               // and a star toggle is not a request to open it
@@ -422,7 +428,7 @@ export default function DocTable({
                             }}
                           >
                             {d.starred ? '★' : '☆'}
-                          </span>
+                          </button>
                         </div>
                       )
                     }

@@ -1037,6 +1037,9 @@ const EN: Record<string, string> = {
   '选中的这些本地都已经有 PDF 了':
     'All of the selected papers already have a local PDF',
   '正在下载 PDF {done} / {total}…': 'Downloading PDFs {done} / {total}…',
+  '启动时按设置自动补齐': 'Filled in automatically at launch, as set in Settings',
+  '停下这次下载，并打开控制它的设置': 'Stop this download and open the setting that controls it',
+  '停止并去设置': 'Stop and open Settings',
   '{n} 列': '{n} columns',
   // New entries go above this line; a test checks every key is still in the UI.
 }

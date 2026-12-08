@@ -69,6 +69,7 @@
     "src/lib/parallelInOrder.ts",
     "src/lib/pageWalk.ts",
     "src/lib/pdfTaskCleanup.ts",
+    "src/lib/pdfTextRuns.ts",
     "src/lib/panes.ts",
     "src/lib/pdfcache.ts",
     "src/lib/pdfgeom.ts",

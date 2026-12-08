@@ -181,7 +181,9 @@ async function pull(full: boolean) {
   // `current` is the file about to be overwritten; its stamp is the one a
   // "never go backwards" rule must protect (a local edit during the pull
   // keeps the old stamp, but a queued pull may have advanced it).
-  saveLibraryFromSync(
+  // The 12 MB write is queued rather than done inside this handler, so a
+  // `done` status is only sent once the file really holds the new rows.
+  await saveLibraryFromSync(
     finalDocs,
     finalFolders,
     syncWatermark(pullStartedAt, current?.syncedAt ?? prev?.syncedAt, Date.now())

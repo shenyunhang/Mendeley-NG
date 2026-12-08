@@ -6,19 +6,21 @@ import { lookup, resolveIdentifier } from '../lookup'
 import { attachPdfs, parseName } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
-import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, loadLibrarySnapshot, readLibraryForUpdate, saveLibrary } from '../store'
+import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
+import type { Doc } from '../../../shared/types'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
     const c = ensureClient()
     const updated = await c.patchDocument(id, body)
-    // ensureLibrary gives an empty base when library.json does not exist yet:
-    // the cloud PATCH has already succeeded, so its result must be persisted
-    // even on a machine that has never synced or whose cache was deleted.
-    const lib = ensureLibrary()
-    const i = lib.docs.findIndex((d) => d.id === id)
-    if (i >= 0) lib.docs[i] = { ...lib.docs[i], ...updated }
-    saveLibrary(lib.docs, lib.folders)
+    // The queued write gives an empty base when library.json does not exist
+    // yet: the cloud PATCH has already succeeded, so its result must be
+    // persisted even on a machine that has never synced or whose cache was
+    // deleted. Rows are replaced, never edited in place (see store.ts).
+    await queueLibraryWrite((lib) => {
+      const i = lib.docs.findIndex((d) => d.id === id)
+      if (i >= 0) lib.docs[i] = { ...lib.docs[i], ...updated }
+    })
     return updated
   })
 
@@ -29,8 +31,9 @@ export function registerDocsIpc() {
   ipcMain.handle('doc:trash', async (_e, id: string) => {
     const c = ensureClient()
     await c.trashDocument(id)
-    const lib = ensureLibrary()
-    saveLibrary(lib.docs.filter((d) => d.id !== id), lib.folders)
+    await queueLibraryWrite((lib) => {
+      lib.docs = lib.docs.filter((d) => d.id !== id)
+    })
     return { ok: true }
   })
 
@@ -54,28 +57,28 @@ export function registerDocsIpc() {
     // screen: the main process treats library.json as the truth, so the row
     // the renderer still holds is mistaken for a local addition while the
     // disk keeps saying it was never put back.
-    // readLibraryForUpdate is the read-only snapshot (never edited in place),
-    // and saveLibrary keeps its syncedAt: a restore is a local edit, not a
-    // completed pull, so the incremental watermark must not move.
-    const prev = readLibraryForUpdate()
-    const docs = prev?.docs ?? []
-    const i = docs.findIndex((d) => d.id === id)
-    let doc = i >= 0 ? { ...docs[i], ...restored } : { ...restored }
-    // Trashing never removes the local PDF, but a bare cloud record has no
-    // localPdf. Match it by title the same way the bin list does, so the
-    // restored paper opens offline on the first click again.
-    if (!doc.localPdf) {
-      const pdfDir = loadConfig().pdfDir
-      if (pdfDir) {
-        const row = { ...doc }
-        attachPdfs([row], pdfDir)
-        doc = row
+    // The queued write reads the fresh snapshot and keeps its syncedAt: a
+    // restore is a local edit, not a completed pull, so the incremental
+    // watermark must not move.
+    let doc: Doc = { ...restored }
+    await queueLibraryWrite((lib) => {
+      const i = lib.docs.findIndex((d) => d.id === id)
+      doc = i >= 0 ? { ...lib.docs[i], ...restored } : { ...restored }
+      // Trashing never removes the local PDF, but a bare cloud record has no
+      // localPdf. Match it by title the same way the bin list does, so the
+      // restored paper opens offline on the first click again.
+      if (!doc.localPdf) {
+        const pdfDir = loadConfig().pdfDir
+        if (pdfDir) {
+          const row = { ...doc }
+          attachPdfs([row], pdfDir)
+          doc = row
+        }
       }
-    }
-    saveLibrary(
-      i >= 0 ? docs.map((d, n) => (n === i ? doc : d)) : [...docs, doc],
-      prev?.folders ?? []
-    )
+      lib.docs = i >= 0
+        ? lib.docs.map((d, n) => (n === i ? doc : d))
+        : [...lib.docs, doc]
+    })
     return doc
   })
 
@@ -90,10 +93,13 @@ export function registerDocsIpc() {
     async (_e, folderId: string, docId: string) => {
       const c = ensureClient()
       await c.addToFolder(folderId, docId)
-      const lib = ensureLibrary()
-      const d = lib.docs.find((x) => x.id === docId)
-      if (d) d.folder_uuids = [...(d.folder_uuids ?? []), folderId]
-      saveLibrary(lib.docs, lib.folders)
+      await queueLibraryWrite((lib) => {
+        lib.docs = lib.docs.map((d) =>
+          d.id === docId && !(d.folder_uuids ?? []).includes(folderId)
+            ? { ...d, folder_uuids: [...(d.folder_uuids ?? []), folderId] }
+            : d
+        )
+      })
       return { ok: true }
     }
   )
@@ -103,10 +109,13 @@ export function registerDocsIpc() {
     async (_e, folderId: string, docId: string) => {
       const c = ensureClient()
       await c.removeFromFolder(folderId, docId)
-      const lib = ensureLibrary()
-      const d = lib.docs.find((x) => x.id === docId)
-      if (d) d.folder_uuids = (d.folder_uuids ?? []).filter((f) => f !== folderId)
-      saveLibrary(lib.docs, lib.folders)
+      await queueLibraryWrite((lib) => {
+        lib.docs = lib.docs.map((d) =>
+          d.id === docId
+            ? { ...d, folder_uuids: (d.folder_uuids ?? []).filter((f) => f !== folderId) }
+            : d
+        )
+      })
       return { ok: true }
     }
   )
@@ -116,8 +125,9 @@ export function registerDocsIpc() {
     async (_e, id: string, body: { name?: string; parent_id?: string | null }) => {
       const c = ensureClient()
       const f = await c.patchFolder(id, body)
-      const lib = ensureLibrary()
-      saveLibrary(lib.docs, lib.folders.map((x) => (x.id === id ? f : x)))
+      await queueLibraryWrite((lib) => {
+        lib.folders = lib.folders.map((x) => (x.id === id ? f : x))
+      })
       return f
     }
   )
@@ -125,31 +135,35 @@ export function registerDocsIpc() {
   ipcMain.handle('folder:delete', async (_e, id: string) => {
     const c = ensureClient()
     await c.deleteFolder(id)
-    const lib = ensureLibrary()
-    saveLibrary(lib.docs, lib.folders.filter((x) => x.id !== id && x.parent_id !== id))
+    await queueLibraryWrite((lib) => {
+      lib.folders = lib.folders.filter((x) => x.id !== id && x.parent_id !== id)
+    })
     return { ok: true }
   })
 
   ipcMain.handle('folder:create', async (_e, name: string) => {
     const c = ensureClient()
     const f = await c.createFolder(name)
-    const lib = ensureLibrary()
-    saveLibrary(lib.docs, [...lib.folders, f])
+    await queueLibraryWrite((lib) => {
+      lib.folders = [...lib.folders, f]
+    })
     return f
   })
 
   ipcMain.handle('doc:create', async (_e, body: Record<string, unknown>) => {
     const c = ensureClient()
     const doc = await c.createDocument(body)
-    const lib = ensureLibrary()
-    saveLibrary([...lib.docs, doc], lib.folders)
+    await queueLibraryWrite((lib) => {
+      lib.docs = [...lib.docs, doc]
+    })
     return doc
   })
 
   ipcMain.handle('meta:lookup', async (_e, docId: string) => {
-    // A read-only question. ensureLibrary() deep-copies every row before this
-    // find, so opening the details pane paid 13–24 ms cloning a 12 MB cache
-    // to locate one document. Never mutate what the snapshot returns.
+    // A read-only question. The old editable copy deep-cloned every row
+    // before this find, so opening the details pane paid 13–24 ms cloning a
+    // 12 MB cache to locate one document. Never mutate what the snapshot
+    // returns.
     const doc = loadLibrarySnapshot()?.docs.find((d) => d.id === docId)
     if (!doc) return []
     return lookup(doc)
@@ -222,11 +236,9 @@ export function registerDocsIpc() {
           doc.file_attached = true
         }
       }
-      const lib = ensureLibrary()
-      saveLibrary(
-        lib.docs.some((d) => d.id === doc.id) ? lib.docs : [...lib.docs, doc],
-        lib.folders
-      )
+      await queueLibraryWrite((lib) => {
+        if (!lib.docs.some((d) => d.id === doc.id)) lib.docs = [...lib.docs, doc]
+      })
       indexAdded(doc)
       return doc
     }

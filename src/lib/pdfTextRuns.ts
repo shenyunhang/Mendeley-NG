@@ -1,0 +1,25 @@
+/**
+ * Join the text runs pdf.js hands back for one page into one searchable line.
+ *
+ * pdf.js gives a page one run at a time in the order they sit on it, so a word
+ * broken across two lines arrives as `genera-` then `tive`. Putting a space
+ * between them is what turns "generative" into two words nobody can search
+ * for — the single most common way a paper that is indexed still cannot be
+ * found. A run ending in a hyphen is that line break, so it is joined without
+ * a space. A real compound such as "state-of-the-art" stays inside one run,
+ * and a continuation starting with a capital is left alone, so names split
+ * across lines keep their hyphen.
+ *
+ * Pure: the indexer can ask several pages at once and still assemble their
+ * text in page order, because nothing here depends on the previous page.
+ */
+export function pageTextFromRuns(items: readonly { str?: string }[]): string {
+  let page = ''
+  for (const it of items) {
+    const s = it.str
+    if (!s) continue
+    if (page.endsWith('- ') && /^[a-z]/.test(s)) page = page.slice(0, -2) + s + ' '
+    else page += s + ' '
+  }
+  return page
+}
