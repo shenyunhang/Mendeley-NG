@@ -28,6 +28,7 @@
     "src/lib/batchGate.ts",
     "src/lib/bitmapPixelSize.ts",
     "src/lib/candidateDuplicates.ts",
+    "src/lib/candidateLabels.ts",
     "src/lib/cardSpot.ts",
     "src/lib/cite.ts",
     "src/lib/citeKey.ts",

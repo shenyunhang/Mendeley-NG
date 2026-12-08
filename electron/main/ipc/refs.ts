@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { buildRefsIndex, refsStatus, searchRefsAsync } from '../refsindex'
+import { buildRefsIndex, refsStatusAsync, searchRefsAsync } from '../refsindex'
 import { getWin } from '../window'
 
 /**
@@ -25,9 +25,12 @@ export function registerRefsIpc() {
     }
   })
 
-  ipcMain.handle('refs:status', () => {
+  // The count comes from a multi-megabyte cache plus a stat per local PDF on
+  // a cache miss. Awaiting the async path keeps that disk wait off the main
+  // thread; a rejection still answers as { error } so the pane can retry.
+  ipcMain.handle('refs:status', async () => {
     try {
-      return refsStatus()
+      return await refsStatusAsync()
     } catch (e) {
       return { error: String(e) }
     }

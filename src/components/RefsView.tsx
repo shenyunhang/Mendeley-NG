@@ -124,13 +124,13 @@ export default function RefsView({
       <div className="pane-head">
         <span>{t('参考文献')}</span>
         <span className="grow" />
-        <span className="pane-head-stat">
+        <span className="pane-head-stat" role="status">
           {status
             ? t('已索引 {indexed} / {total} 篇', {
                 indexed: status.indexed,
                 total: status.total
               })
-            : '…'}
+            : t('正在读取索引状态…')}
         </span>
         <button
           className="pane-head-btn"
@@ -175,7 +175,15 @@ export default function RefsView({
         </div>
       ) : null}
 
-      {!building && status && !status.total ? (
+      {!building && !status ? (
+        // The count comes over IPC. Until it answers, "还没有索引" is a
+        // conclusion about something that has not been looked at yet, and
+        // the reader is left with no button to press.
+        <div className="empty" role="status">
+          <p>{t('正在读取索引状态…')}</p>
+          <p className="sub">{t('如果一直停在这里，关掉这个面板再打开即可重试。')}</p>
+        </div>
+      ) : !building && status && !status.total ? (
         <div className="empty">
           <p>{t('没有可索引的 PDF。')}</p>
           <p className="sub">

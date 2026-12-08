@@ -279,6 +279,8 @@ body.resizing {
 }
 .paper-tab-close {
   flex: 0 0 auto;
+  min-height: 26px;
+  min-width: 26px;
   padding: 2px 7px;
   border: 0;
   background: none;

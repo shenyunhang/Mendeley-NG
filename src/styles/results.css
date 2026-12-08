@@ -229,6 +229,8 @@
 }
 .err-close {
   flex: 0 0 auto;
+  min-height: 26px;
+  min-width: 26px;
   padding: 0 5px;
   font-size: var(--fs-lg);
   line-height: 1.1;

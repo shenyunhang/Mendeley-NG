@@ -311,6 +311,18 @@ async function extract(file: string): Promise<Extracted> {
  */
 const CANDIDATE_MAX_AGE_MS = 15_000
 let candidateCache: { snapshot: unknown; at: number; list: Doc[] } | null = null
+/** A cache miss still means one stat per local PDF. The synchronous version
+ *  above is kept for the synchronous status helper the index tests use; the
+ *  IPC path below moves those stats to libuv. */
+const CANDIDATE_LANES = 8
+let candidatesInFlight: { snapshot: unknown; promise: Promise<Doc[]> } | null = null
+
+function cachedCandidates(snapshot: unknown, now: number): Doc[] | null {
+  return candidateCache && candidateCache.snapshot === snapshot &&
+    now - candidateCache.at < CANDIDATE_MAX_AGE_MS
+    ? candidateCache.list
+    : null
+}
 
 function candidates(): Doc[] {
   // A read-only question. loadLibrary() clones all 5,700 rows before this
@@ -318,14 +330,53 @@ function candidates(): Doc[] {
   // snapshot is never mutated here or in the build loop.
   const snapshot = loadLibrarySnapshot()
   const now = Date.now()
-  if (candidateCache && candidateCache.snapshot === snapshot &&
-      now - candidateCache.at < CANDIDATE_MAX_AGE_MS) {
-    return candidateCache.list
-  }
+  const cached = cachedCandidates(snapshot, now)
+  if (cached) return cached
   const docs = snapshot?.docs ?? []
   const list = docs.filter((d) => d.localPdf && fs.existsSync(d.localPdf))
   candidateCache = { snapshot, at: now, list }
   return list
+}
+
+/**
+ * The same answer without a synchronous stat loop on the main process.
+ *
+ * `existsSync` on 5,472 paths costs 0.6–1.2 s hot and up to 8 s cold on a
+ * spinning disk, and that is the whole main thread for the duration. A
+ * bounded `fsp.stat` pool lets libuv do the waiting while the window keeps
+ * answering; results stay in library order, so the build and the status
+ * counter see exactly the list `candidates()` would have produced. Opening
+ * the references pane and starting a build at once share one in-flight scan
+ * rather than each statting the library again.
+ */
+async function candidatesAsync(): Promise<Doc[]> {
+  const snapshot = loadLibrarySnapshot()
+  const cached = cachedCandidates(snapshot, Date.now())
+  if (cached) return cached
+  if (candidatesInFlight && candidatesInFlight.snapshot === snapshot) {
+    return candidatesInFlight.promise
+  }
+  const docs = (snapshot?.docs ?? []).filter((d) => !!d.localPdf)
+  const box: { snapshot: unknown; promise: Promise<Doc[]> } = {
+    snapshot,
+    promise: Promise.resolve([])
+  }
+  box.promise = parallelInOrder(docs, CANDIDATE_LANES, async (d) => {
+    try {
+      await fsp.stat(d.localPdf as string)
+      return d
+    } catch {
+      return null
+    }
+  }).then((rows) => {
+    const list = rows.filter((d): d is Doc => d !== null)
+    candidateCache = { snapshot, at: Date.now(), list }
+    return list
+  }).finally(() => {
+    if (candidatesInFlight === box) candidatesInFlight = null
+  })
+  candidatesInFlight = box
+  return box.promise
 }
 
 function countIndexed(c: RefsCache): number {
@@ -341,13 +392,13 @@ export async function buildRefsIndex(
   if (building) {
     return {
       total: activeCandidates?.length ?? 0,
-      indexed: countIndexed(loadCache()),
+      indexed: countIndexed(await loadCacheAsync()),
       skipped: ['已有一次索引在跑']
     }
   }
   building = true
-  const c = loadCache()
-  const list = candidates()
+  const c = await loadCacheAsync()
+  const list = await candidatesAsync()
   activeCandidates = list
   const total = list.length
   const skipped: string[] = []
@@ -594,4 +645,18 @@ export async function searchRefsAsync(query: string): Promise<RefHit[]> {
 
 export function refsStatus(): { indexed: number; total: number } {
   return { indexed: countIndexed(loadCache()), total: (activeCandidates ?? candidates()).length }
+}
+
+/**
+ * What `refs:status` actually answers. Both halves are disk reads: the cache
+ * can be tens of megabytes and a cache miss stats every local PDF. Reading
+ * them together off the event loop is what lets the pane open without the
+ * window going deaf for a second (or several, on a cold disk).
+ */
+export async function refsStatusAsync(): Promise<{ indexed: number; total: number }> {
+  const [cache, list] = await Promise.all([
+    loadCacheAsync(),
+    activeCandidates ? Promise.resolve(activeCandidates) : candidatesAsync()
+  ])
+  return { indexed: countIndexed(cache), total: list.length }
 }

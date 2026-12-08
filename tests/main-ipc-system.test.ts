@@ -377,6 +377,8 @@ describe('a library-sized export stays answerable', () => {
     expect(src).not.toContain('fs.statSync(')
     expect(src).not.toContain('fs.writeFileSync(')
     expect(src).toContain('LEAVE_YIELD_EVERY')
+    expect(src).toContain('LEAVE_COPY_LANES')
+    expect(src).toContain('Promise.all(batch.map(copyOne))')
     expect(src).toContain('setImmediate(r)')
     // A stop press has a channel on both sides of the IPC boundary.
     expect(src).toContain("ipcMain.handle('export:leaveCancel'")
@@ -415,6 +417,44 @@ describe('a library-sized export stays answerable', () => {
       // A synchronous copy loop resolves in a microtask, ahead of this tick.
       expect(order[0]).toBe('tick')
       expect(fs.readdirSync(path.join(out, 'pdf'))).toHaveLength(copies.length)
+    })
+  })
+
+  it('copies a bounded batch at once but reports the results in plan order', async () => {
+    await withTmpDir(async (dir) => {
+      const { out, copies } = await manyCopies(dir, 24)
+      const original = fs.promises.copyFile.bind(fs.promises)
+      let active = 0
+      let peak = 0
+      const copy = vi.spyOn(fs.promises, 'copyFile').mockImplementation(
+        async (...args: Parameters<typeof fs.promises.copyFile>) => {
+          active++
+          peak = Math.max(peak, active)
+          // Hold every lane open long enough that a serial loop could never
+          // reach four in flight.
+          await new Promise((r) => setTimeout(r, 5))
+          try {
+            return await original(...args)
+          } finally {
+            active--
+          }
+        }
+      )
+      try {
+        const r = (await invoke('export:leave', out, [], copies)) as {
+          copied: number
+          failed: unknown[]
+          bytes: number
+        }
+        expect(peak).toBe(4)
+        expect(r.copied).toBe(copies.length)
+        expect(r.failed).toEqual([])
+        expect(r.bytes).toBe(copies.length)
+        expect(fs.readdirSync(path.join(out, 'pdf')).sort())
+          .toEqual(copies.map((c) => path.basename(c.to)).sort())
+      } finally {
+        copy.mockRestore()
+      }
     })
   })
 

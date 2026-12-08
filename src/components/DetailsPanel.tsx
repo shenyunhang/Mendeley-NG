@@ -12,6 +12,7 @@ import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
+import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabels'
 import { documentSourceLinks } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldsToPatch } from '../lib/allDocumentFields'
 
@@ -304,7 +305,7 @@ export default memo(function DetailsPanel({
       if (!scope.current.isCurrent(ownerId, at)) return
       onSaved({ ...doc, ...updated })
       setCands(null)
-      setMsg({ text: t('已按 {from} 补全', { from: c.from }), kind: 'ok' })
+      setMsg({ text: t('已按 {from} 补全', { from: candidateSourceLabel(c.from, t) }), kind: 'ok' })
     } catch (e) {
       if (scope.current.isCurrent(ownerId, at)) {
         console.warn('[mendeley-ng] apply candidate:', failureDetail(e))
@@ -348,8 +349,8 @@ export default memo(function DetailsPanel({
                 {c.patch.year ?? '—'}
                 {c.patch.source ? ` · ${c.patch.source}` : ''}
               </span>
-              <span className="badge">{c.from}</span>
-              <span className="badge">{c.score.toFixed(2)}</span>
+              <span className="badge">{candidateSourceLabel(c.from, t)}</span>
+              <span className="badge">{candidateScoreLabel(c.score, t)}</span>
             </div>
           ))}
         </div>

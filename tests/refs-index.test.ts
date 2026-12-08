@@ -274,7 +274,10 @@ describe('buildRefsIndex', () => {
     })
 
     const run = mod.buildRefsIndex()
-    for (let i = 0; i < 60 && peak < 3; i++) {
+    // The status answer now reads the cache and stats the PDFs off the event
+    // loop before the first worker starts, so a fixed handful of immediate
+    // turns is no longer enough to see three documents in flight.
+    for (let i = 0; i < 400 && peak < 3; i++) {
       await new Promise((r) => setImmediate(r))
     }
     expect(peak).toBe(3) // three pdf.js workers, not one and not all seven
@@ -300,6 +303,40 @@ describe('buildRefsIndex', () => {
     expect(src).toContain('await queueJsonWrite(cacheFile(), c)')
     expect(src).toContain('await parallelInOrder(list, BUILD_LANES')
     expect(src).toContain('await save()')
+    expect(src).toContain('const list = await candidatesAsync()')
+    expect(src).toContain('export async function refsStatusAsync()')
+    expect(src).toContain('parallelInOrder(docs, CANDIDATE_LANES')
+    expect(fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/refs.ts'), 'utf8'))
+      .toContain('return await refsStatusAsync()')
+  })
+
+  it('the async status answers the same count without a synchronous stat loop', async () => {
+    const docs = ['s1', 's2', 's3'].map(doc)
+    for (const d of docs) fs.writeFileSync(d.localPdf, 'x')
+    fs.writeFileSync(path.join(dir, 'gone.pdf'), 'x')
+    m.loadLibrary.mockReturnValue({ docs, folders: [], syncedAt: '' })
+
+    const exists = vi.spyOn(fs, 'existsSync')
+    const status = await mod.refsStatusAsync()
+    expect(status).toEqual({ indexed: 0, total: 3 })
+    expect(exists.mock.calls.filter((c) => String(c[0]).endsWith('.pdf'))).toHaveLength(0)
+    // A second poll within the cache window does not stat again.
+    expect(await mod.refsStatusAsync()).toEqual(status)
+    expect(mod.refsStatus()).toEqual(status)
+    exists.mockRestore()
+  })
+
+  it('a status poll and a build starting together share one candidate scan', async () => {
+    const docs = ['q1', 'q2', 'q3', 'q4'].map(doc)
+    for (const d of docs) fs.writeFileSync(d.localPdf, 'x')
+    m.loadLibrary.mockReturnValue({ docs, folders: [], syncedAt: '' })
+    const fsp = await import('node:fs/promises')
+    const stats = vi.spyOn(fsp.default, 'stat')
+
+    const [status] = await Promise.all([mod.refsStatusAsync(), mod.refsStatusAsync()])
+    expect(status).toEqual({ indexed: 0, total: 4 })
+    expect(stats.mock.calls.filter((c) => String(c[0]).endsWith('.pdf'))).toHaveLength(4)
+    stats.mockRestore()
   })
 
   it('drops cached text for papers that are no longer in the library', async () => {

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { alreadyHave, buildCandidateIndex } from '../lib/candidateDuplicates'
+import { candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels'
 import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
@@ -117,6 +118,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     stopRef.current = false
     setBusy(true)
     setMsg(null)
+    setProgress({ done: 0, total: picked.length, phase: 'add' })
     const created: Doc[] = []
     const failedKeys: string[] = []
     try {
@@ -184,8 +186,9 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           className="primary mini-btn"
           disabled={busy || !picked.length}
           onClick={add}
+          aria-busy={progress?.phase === 'add' || undefined}
         >
-          {busy ? t('添加中…') : t('添加选中项')}
+          {progress?.phase === 'add' ? t('添加中…') : t('添加选中项')}
         </button>
         <button
           className="mini-btn"
@@ -206,8 +209,13 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           }
         />
         <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-          <button className="primary" disabled={busy || !text.trim()} onClick={resolve}>
-            {busy ? t('查询中…') : t('查询')}
+          <button
+            className="primary"
+            disabled={busy || !text.trim()}
+            onClick={resolve}
+            aria-busy={progress?.phase === 'resolve' || undefined}
+          >
+            {progress?.phase === 'resolve' ? t('查询中…') : t('查询')}
           </button>
           <span style={{ color: 'var(--fg-dim)', fontSize: '0.733rem' }}>
             {t('DOI 先查 Mendeley 自己的目录，再退到 Crossref')}
@@ -252,8 +260,8 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
                     {c.patch.year ? ` ${c.patch.year}` : ''}
                     {c.patch.source ? ` · ${c.patch.source}` : ''}
                   </span>
-                  <span className="badge">{c.from}</span>
-                  {c.patch.type && <span className="badge">{c.patch.type}</span>}
+                  <span className="badge" title={c.from}>{candidateSourceLabel(c.from, t)}</span>
+                  {c.patch.type && <span className="badge">{candidateTypeLabel(c.patch.type, t)}</span>}
                   {dup && <span className="badge">{t('已在库中')}</span>}
                 </label>
               )

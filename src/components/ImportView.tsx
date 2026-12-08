@@ -5,6 +5,7 @@ import { IMPORT_LANES } from '../lib/budgets'
 import { parallelInOrder } from '../lib/parallelInOrder'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { useI18n } from '../lib/i18nContext'
+import { candidateTypeLabel } from '../lib/candidateLabels'
 
 interface Props {
   entries: Entry[]
@@ -40,7 +41,12 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
   const [picked, setPicked] = useState<number[]>(() =>
     entries.map((_, i) => i).filter((i) => !skip.has(i))
   )
+  /** Rows that already landed. A finished import left the whole selection
+   *  intact, so the button lit up again and one more press wrote the same
+   *  bibliography into the library a second time. */
+  const [imported, setImported] = useState<number[]>([])
   const pickedSet = useMemo(() => new Set(picked), [picked])
+  const importedSet = useMemo(() => new Set(imported), [imported])
 
   const key = pagingKey(entries.length)
   const [page, setPage] = useState(() => firstPage(key))
@@ -52,6 +58,7 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
 
   const run = async () => {
     setBusy(true)
+    setDone(null)
     setProgress(0)
     // One state update per screenful, not one per document: a re-render of
     // the preview for every IPC round trip is another way to stall a batch.
@@ -67,10 +74,21 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
         }
       }
     })
-    const created = answers.filter((d): d is Doc => d !== null)
-    setBusy(false)
-    setDone({ n: created.length, failed: answers.length - created.length })
-    onImported(created)
+    try {
+      const created = answers.filter((d): d is Doc => d !== null)
+      // Only the failures stay selected, so 导入选中项 is a retry of exactly
+      // what did not land. The successes are marked and cannot be picked again.
+      const failedIndexes = picked.filter((_, i) => answers[i] === null)
+      const landedIndexes = picked.filter((_, i) => answers[i] !== null)
+      setImported((old) => [...old, ...landedIndexes])
+      setPicked(failedIndexes)
+      setDone({ n: created.length, failed: failedIndexes.length })
+      onImported(created)
+    } finally {
+      // A fault outside the per-entry catch must not leave the button at
+      // 导入中 forever and the preview locked out.
+      setBusy(false)
+    }
   }
 
   return (
@@ -114,7 +132,7 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
             <input
               type="checkbox"
               checked={pickedSet.has(i)}
-              disabled={busy}
+              disabled={busy || importedSet.has(i)}
               onChange={() => toggle(i)}
             />
             <span className="t">{e.title || t('(无标题)')}</span>
@@ -123,8 +141,9 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
               {e.year ? ` ${e.year}` : ''}
               {e.source ? ` · ${e.source}` : ''}
             </span>
-            <span className="badge">{e.type}</span>
+            {e.type && <span className="badge">{candidateTypeLabel(e.type, t)}</span>}
             {skip.has(i) && <span className="badge">{t('重复')}</span>}
+            {importedSet.has(i) && <span className="badge">{t('已导入')}</span>}
           </div>
         ))}
         {!entries.length && <div className="empty">{t('没有解析出条目')}</div>}

@@ -28,6 +28,11 @@ const fsp = fs.promises
 const PDF_PLAN_LANES = 8
 const PICKED_FILE_LANES = 3
 const LEAVE_WRITE_LANES = 4
+/** Copies in flight at once. One at a time made a whole-library export wait
+ *  for the sum of every disk latency; four hides most of it without flooding
+ *  the thread pool or filling the destination folder faster than the bar can
+ *  describe. The answers are still folded in input order. */
+const LEAVE_COPY_LANES = 4
 /** Yield every this many copies, so a stop press reaches the handler. */
 const LEAVE_YIELD_EVERY = 16
 /** A destination that keeps colliding must not spin the copy loop forever. */
@@ -253,20 +258,13 @@ export function registerSystemIpc(demoMode = false) {
         const failed: { from: string; error: string }[] = []
         let bytes = 0
         let done = 0
-        if (safeCopies.length) {
-          await fsp.mkdir(path.join(root, 'pdf'), { recursive: true })
-          // The bar and its stop button must appear for a short run too:
-          // forty large PDFs can take longer than five hundred small ones,
-          // and the next progress ping is not until the fiftieth copy.
-          say({ phase: 'pdf', done: 0, total: safeCopies.length, bytes: 0 })
-        }
-        for (const c of safeCopies) {
-          if (run.stopped) break
+
+        /** One PDF's whole job: copy without overwriting, then measure it.
+         *  A failed file is an answer, not a rejection, so the other lanes
+         *  keep going. The suffix loop is safe under concurrency because
+         *  COPYFILE_EXCL makes claiming a name atomic. */
+        const copyOne = async (c: (typeof safeCopies)[number]) => {
           try {
-            // A second export to the same folder must not silently replace
-            // the PDFs the first one put there.  COPYFILE_EXCL makes the
-            // check atomic; on a clash take the next free suffix and use
-            // that one path for both the copy and the size that follows.
             const ext = path.extname(c.abs)
             const stem = c.abs.slice(0, c.abs.length - ext.length)
             let to = c.abs
@@ -284,19 +282,45 @@ export function registerSystemIpc(demoMode = false) {
                 to = `${stem}-${suffix}${ext}`
               }
             }
+            let size = 0
             try {
-              bytes += (await fsp.stat(to)).size
+              size = (await fsp.stat(to)).size
             } catch {
               /* the size is only for the progress line */
             }
+            return { size }
           } catch (e) {
-            failed.push({ from: c.from, error: String(e) })
+            return { size: 0, error: String(e) }
           }
-          done++
-          // every fiftieth, plus the last: five thousand sends would cost
-          // more than the copying, and nothing in between is worth seeing
-          if (done % 50 === 0 || done === safeCopies.length) {
-            say({ phase: 'pdf', done, total: safeCopies.length, bytes })
+        }
+
+        if (safeCopies.length) {
+          await fsp.mkdir(path.join(root, 'pdf'), { recursive: true })
+          // The bar and its stop button must appear for a short run too:
+          // forty large PDFs can take longer than five hundred small ones,
+          // and the next progress ping is not until the fiftieth copy.
+          say({ phase: 'pdf', done: 0, total: safeCopies.length, bytes: 0 })
+        }
+        // Batches, not one long chain: a serial await for five thousand PDFs
+        // pays every disk round trip end to end, while an unbounded
+        // Promise.all would hold five thousand copy handles at once. Results
+        // are folded back in input order, so `done`, `bytes`, `failed` and
+        // the progress line describe the same prefix of the plan.
+        for (let i = 0; i < safeCopies.length; i += LEAVE_COPY_LANES) {
+          if (run.stopped) break
+          const batch = safeCopies.slice(i, i + LEAVE_COPY_LANES)
+          const answers = await Promise.all(batch.map(copyOne))
+          for (let k = 0; k < answers.length; k++) {
+            const c = batch[k]!
+            const a = answers[k]!
+            bytes += a.size
+            if (a.error) failed.push({ from: c.from, error: a.error })
+            done++
+            // every fiftieth, plus the last: five thousand sends would cost
+            // more than the copying, and nothing in between is worth seeing
+            if (done % 50 === 0 || done === safeCopies.length) {
+              say({ phase: 'pdf', done, total: safeCopies.length, bytes })
+            }
           }
           // The event loop's turn is what delivers the presses and the
           // progress above. A chain of resolved copy promises without it

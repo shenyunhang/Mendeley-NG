@@ -1078,6 +1078,17 @@ const EN: Record<string, string> = {
   '重新载入窗口': 'Reload the window',
   '有个操作没能完成，文献库没有改动。可以再试一次；如果反复出现，重启窗口即可。':
     'An action could not finish and your library was not changed. Try again; if it keeps happening, restart the window.',
+  // Candidate sources, types and scores are labels for a person, not enums.
+  'Mendeley 目录': 'Mendeley catalogue',
+  'Crossref DOI': 'Crossref DOI',
+  'Crossref 标题': 'Crossref title',
+  'arXiv': 'arXiv',
+  '其他来源': 'Other source',
+  '匹配度 {n}': 'Match {n}',
+  '已导入': 'Imported',
+  '正在读取索引状态…': 'Reading the index status…',
+  '如果一直停在这里，关掉这个面板再打开即可重试。':
+    'If this does not move on, close this panel and open it again to retry.',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

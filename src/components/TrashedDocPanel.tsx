@@ -1,6 +1,7 @@
 import type { Doc } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
+import { candidateTypeLabel } from '../lib/candidateLabels'
 
 interface Props {
   doc: Doc
@@ -30,7 +31,7 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf, on
   const bits = [
     doc.year != null ? String(doc.year) : '',
     doc.source ?? '',
-    doc.type ?? ''
+    candidateTypeLabel(doc.type, t)
   ].filter(Boolean)
 
   return (

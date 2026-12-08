@@ -1140,10 +1140,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `refreshPromise` 去重，并发 401 不会重复刷新。`fileDocumentIds()` 依赖
   `changed.length` 的短路优化，不要并进这一批。导出的两次本地读同样并发。
 - **主进程里库级别的文件批处理一律用有界池并让出事件循环**：`ipc/system.ts` 的
-  `export:pdfPlan`（8 lanes 的 `fsp.stat`）、`export:leave`（4 lanes 写文本、逐份
-  异步 `COPYFILE_EXCL` 复制）、`dialog:openFiles`（3 lanes 读字节或文本）都走
-  `parallelInOrder` 保序，不再让几千次 `statSync` / `readFileSync` / `copyFileSync`
-  把主进程钉死在一个同步 for 里。复制循环每 16 份 `await setImmediate`，这一步
+  `export:pdfPlan`（8 lanes 的 `fsp.stat`）、`export:leave`（4 lanes 写文本、
+  `LEAVE_COPY_LANES=4` 批次复制，每份 `Promise.all` 后按输入顺序汇总）、
+  `dialog:openFiles`（3 lanes 读字节或文本）都走 `parallelInOrder` 或等价的
+  有界保序批次，不再让几千次 `statSync` / `readFileSync` / `copyFileSync`
+  把主进程钉死在一个同步 for 里，也不让整库导出逐份等磁盘往返。`COPYFILE_EXCL`
+  让并发下的同名后缀竞争仍是原子的；`done` / `bytes` / `failed` 只在批次汇总里
+  推进，进度条与回执描述的始终是计划的同一个前缀。复制循环每 16 份
+  `await setImmediate`，这一步
   不能省：一串已 resolve 的 Promise 同样会饿死事件循环，进度发不出去、窗口
   控制与 `export:leaveCancel` 也递不进来。停止只置标志，已落盘的 PDF 保留，
   回执多一个 `cancelled`；`useExport` 把 `pdf` 相位写成 `leaveRun` 状态，App
@@ -1196,6 +1200,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `fulltext.ftAdd` 用 `lanes()` 分批 `Promise.all` 抽取、按队列顺序 `appendEntry`，
   偏移表保持单调，批次间 `setImmediate` 让出事件循环。两者都别改回逐篇 `await`：
   新导入的一批 PDF 会被前面每一篇拖住，正是增量索引要消掉的那段等待。
+  `refsindex.candidatesAsync()` 用 8 条 `fsp.stat` 通道给出同一份候选表，
+  `candidatesInFlight` 按快照身份让同一次状态轮询与开跑的 build 共用一趟扫描；
+  `refsStatusAsync()` 把缓存读与候选表并发起来，`refs:status` 只走这条异步门。
+  同步 `refsStatus()` / `candidates()` 仅留给索引单测，别接回 IPC：冷盘上
+  逐篇 `existsSync` 能让主进程哑掉数秒。
 - **一个坏面板不能带走整个窗口**：`src/components/PaneBoundary.tsx` 按 pane 包住
   主视图、阅读器全屏视图、右侧栏和设置页；`scope` 变了就自动清掉 failed 状态，
   换文献或换 tab 本身就是一次重试。恢复卡只说「这一栏没能显示」加两个真命令
@@ -1247,6 +1256,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   导出文件夹里的 `README.txt` 也走字典：`toExitReadme(counts, t)` 由 `useExport`
   注入当前 translator，中文逐字不变（冒烟据此断言 `没有导入格式`），英文整篇英文。
   `friendlyError` 的冒号跟随成句的语言，别在英文失败行里留全角冒号。
+- **目录枚举不是给人看的标签**：`MetaCandidate.from` 的 `catalog` /
+  `crossref-doi` / `crossref` / `arxiv`、裸 `score` 比值与 `doc.type` 都经过
+  `src/lib/candidateLabels.ts`；类型沿用 `DOC_TYPE_LABELS`（词典已有这 13 个键）。
+  `AddByIdView` / `DetailsPanel` / `ImportView` / `TrashedDocPanel` 共用，
+  未知来源回退「其他来源」而不是把新枚举印到界面上。
+- **一次操作只有一个按钮说自己在进行**：`AddByIdView` 的两个 CTA 用
+  `progress.phase` 判断 `'resolve'` / `'add'`，别共用 `busy` 让两颗按钮同时
+  变成「查询中…」和「添加中…」。`ImportView` 完成后只保留失败行的选中态，
+  成功的行标「已导入」并禁用复选框，再按一次「导入选中项」不会重写整批；
+  `run` 的 `finally` 负责解锁。`RefsView` 在 `status` 还没回来时画加载态，
+  不要提前断言「还没有参考文献索引」。
 - **`{ ok, error }` 型通道只有一个收口**：`openExternal` / `revealPdf` /
   `openPdfExternally` 在主进程里自己 catch，resolved 的 `ok: false` 不会变成
   rejected promise；`copyText` 的 `false` 同理。`src/lib/openAction.ts` 的
@@ -1416,7 +1436,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   用 `src/lib/refly.ts` 的 `isRefHead` 找 References 标题，把之后的文本存进
   `<userData>/library/references.json`（`{version:1, entries:{[docId]:{mtime,size,text,page}}}`）。
   按 `mtime+size` 增量，单篇失败记 `skipped` 继续；`refs:build` 推 `refs:progress`，
-  `refs:search` / `refs:status` 是同步小结果。**正文索引默认读完整篇，参考文献也在
+  `refs:search` / `refs:status` 都走异步通道（`refs:status` 用
+  `refsStatusAsync()`）。**正文索引默认读完整篇，参考文献也在
   其中，但两套索引仍不要合并**，也不要去改 `fulltext.ts` 的格式：参考文献索引按
   末尾窗口现读并单独缓存，用途和失效条件都不同。
 - 首次选 `references` 且索引为空时自动建一次，渲染层查询按 250ms 防抖；
