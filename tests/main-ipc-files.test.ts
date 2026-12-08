@@ -102,6 +102,9 @@ vi.mock('../electron/main/ftops', () => ({
   indexAdded: (d: Doc) => {
     stub.state.indexed.push(d)
   },
+  indexAddedMany: (docs: Doc[]) => {
+    stub.state.indexed.push(...docs)
+  },
   startBuild: () => {}
 }))
 

@@ -37,6 +37,7 @@ import { READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import type { LinkBox } from '../lib/pdflinks'
+import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { useContinuousPages } from '../lib/hooks/useContinuousPages'
 import { pageInWindow } from '../lib/pageWindow'
 import { usePdfFind } from '../lib/hooks/usePdfFind'
@@ -320,6 +321,15 @@ export default memo(function PdfViewer({
     describeFailure: (e, what) => friendlyError(e, t(what), t),
     describeStatus: (key, vars) => t(key, vars)
   })
+
+  // A heavily annotated paper, or a book with a long table of contents, used
+  // to rebuild the whole sidebar on every zoom, find hit or selection. The
+  // same window the result panes use keeps that column cheap to repaint.
+  const sideCount = (side === 'outline' ? outline?.length : annsByPage.length) ?? 0
+  const sideKey = pagingKey(side, sideCount, doc.id)
+  const [sidePage, setSidePage] = useState(() => firstPage(sideKey))
+  const limit = shownLimit(sidePage, sideKey, sideCount)
+  const more = nextPage(sidePage, sideKey, sideCount)
 
   useEffect(() => {
     setPage(1)
@@ -1328,13 +1338,13 @@ export default memo(function PdfViewer({
             : 'Mendeley 云端没有这篇的附件——那就得自己找一份。把 PDF 拖进窗口，会按里面读到的 DOI / arXiv id 挂到这条上。')}
         </p>
         {doc.file_attached && !noToken && (
-          <button style={{ marginTop: 10 }} onClick={download} disabled={busy}>
+          <button className="ft-empty-action" onClick={download} disabled={busy}>
             {t(busy ? '下载中…' : '从云端下载 PDF')}
           </button>
         )}
         {noToken && (
           <button
-            style={{ marginTop: 10 }}
+            className="ft-empty-action"
             disabled={importingToken}
             onClick={async () => {
               setImportingToken(true)
@@ -1365,7 +1375,7 @@ export default memo(function PdfViewer({
       <div className="empty">
         <p>{t('PDF 打开失败。')}</p>
         <p className="sub">{err}</p>
-        <button style={{ marginTop: 10 }} onClick={() => setOpenRetry((n) => n + 1)}>
+        <button className="ft-empty-action" onClick={() => setOpenRetry((n) => n + 1)}>
           {t('重试打开')}
         </button>
       </div>
@@ -1493,7 +1503,7 @@ export default memo(function PdfViewer({
         >
           {t('查找')}
         </button>
-        <span style={{ flex: 1 }} />
+        <span className="grow" />
         <button onClick={syncCloud} disabled={busy}>
           {t('云同步标注')}
         </button>
@@ -1548,7 +1558,7 @@ export default memo(function PdfViewer({
               title={c}
             />
           ))}
-          <span style={{ flex: 1 }} />
+          <span className="grow" />
           <button className="danger" onClick={() => remove(selected.id)}>
             {t('删除')}
           </button>
@@ -1616,7 +1626,7 @@ export default memo(function PdfViewer({
         {side !== 'none' && (
           <div className="pdf-outline">
             {side === 'outline'
-              ? (outline ?? []).map((r, i) => (
+              ? (outline ?? []).slice(0, limit).map((r, i) => (
                   // A real button: the outline used to be a div with a hover
                   // rule and no way to reach a heading from the keyboard.
                   <button
@@ -1630,7 +1640,7 @@ export default memo(function PdfViewer({
                     {r.node.title || t('(无标题)')}
                   </button>
                 ))
-              : annsByPage.map((a) => (
+              : annsByPage.slice(0, limit).map((a) => (
                   <button
                     type="button"
                     key={a.id}
@@ -1653,6 +1663,13 @@ export default memo(function PdfViewer({
             {side === 'anns' && !annsByPage.length && (
               <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
                 {t('这篇还没有标注')}
+              </div>
+            )}
+            {more && (
+              <div className="ft-more-pager">
+                <button className="ft-empty-action" onClick={() => setSidePage(more)}>
+                  {t('再显示 {n} 条…', { n: remainingCount(sidePage, sideKey, sideCount) })}
+                </button>
               </div>
             )}
           </div>

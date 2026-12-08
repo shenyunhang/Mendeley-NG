@@ -88,16 +88,24 @@ export function startBuild(rebuild = false): FtStatus {
  * background, with the same progress and the same cancel as pressing the
  * button.
  */
-export function indexAdded(doc: Doc) {
+export function indexAddedMany(docs: Doc[]) {
+  if (!docs.length) return
   // Read before the add: once the paper is in, the index is no longer empty
   // and the question cannot be asked any more.
   const wasVoid = ftVoid()
-  void ftAdd([doc], [doc.id])
+  // One ftAdd for the whole batch. A template rename used to call indexAdded
+  // once per moved PDF, and each call reopened the index file, rewrote the
+  // whole metadata table and re-parsed that PDF with pdf.js.
+  void ftAdd(docs, docs.map((d) => d.id))
     .then((n) => {
       if (n > 0) getWin()?.webContents.send('ft:progress', ftStatus(ftDocs()))
       if (n > 0 && wasVoid && ftDocs().filter((d) => d.localPdf).length > 1) startBuild()
     })
     .catch((e) => console.error('[ft] index-added failed', String(e)))
+}
+
+export function indexAdded(doc: Doc) {
+  indexAddedMany([doc])
 }
 
 export { ftCancel, ftClear }

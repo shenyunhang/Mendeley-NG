@@ -153,6 +153,11 @@ body.resizing {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* At the 1000px minimum window the middle column is about 286px wide.
+     A head with four actions and a count cannot fit on one line, and the
+     root's overflow:hidden used to swallow the buttons that wrapped past
+     the edge — including 返回列表. Wrapping keeps every action reachable. */
+  flex-wrap: wrap;
   flex: 0 0 auto;
 }
 /* The 详情 / PDF switch is a tab, not a pair of ordinary buttons: the active

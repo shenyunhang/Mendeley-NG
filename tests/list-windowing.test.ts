@@ -30,6 +30,8 @@ const notes = () => read('src/components/NotesView.tsx')
 const trash = () => read('src/components/TrashView.tsx')
 const dupes = () => read('src/components/DupesView.tsx')
 const imp = () => read('src/components/ImportView.tsx')
+const byId = () => read('src/components/AddByIdView.tsx')
+const viewer = () => read('src/components/PdfViewer.tsx')
 
 describe('pagingKey names the whole answer, not one control', () => {
   it('separates parts with a character that cannot be typed in a filter', () => {
@@ -51,7 +53,8 @@ describe('the annotation, trash, duplicate and import panes draw a window', () =
     ['annotations', notes],
     ['trash', trash],
     ['duplicates', dupes],
-    ['import', imp]
+    ['import', imp],
+    ['add by identifier', byId]
   ] as const) {
     it(`${name} slices the drawn list and offers a real next press`, () => {
       const text = src()
@@ -81,6 +84,20 @@ describe('the annotation, trash, duplicate and import panes draw a window', () =
     expect(dupes()).toContain('pagingKey(showIgnored, open.length, put.length)')
     expect(dupes()).toContain('const listedGroups = useMemo(')
     expect(dupes()).toContain("t('再显示 {n} 组…'")
+  })
+
+  it('the identifier results reset on a new answer, not on a checkbox press', () => {
+    expect(byId()).toContain('pagingKey(found.length, found.reduce((n, f) => n + f.cands.length, 0))')
+    expect(byId()).not.toContain('pagingKey(picked.length')
+  })
+
+  it('the reader sidebar windows both the outline and the annotations', () => {
+    expect(viewer()).toContain("from '../lib/resultPaging'")
+    expect(viewer()).toContain('const sideKey = pagingKey(side, sideCount, doc.id)')
+    expect(viewer()).toContain('const limit = shownLimit(sidePage, sideKey, sideCount)')
+    expect(viewer()).toContain('(outline ?? []).slice(0, limit).map(')
+    expect(viewer()).toContain('annsByPage.slice(0, limit).map(')
+    expect(viewer()).toContain('onClick={() => setSidePage(more)}')
   })
 })
 

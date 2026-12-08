@@ -107,6 +107,9 @@
 .batch-bar {
   display: flex;
   align-items: center;
+  /* The batch bar carries up to ten actions. Without wrapping, a narrow
+     middle pane clips the trailing ones off screen with no way to scroll. */
+  flex-wrap: wrap;
   gap: 8px;
   padding: 5px 10px;
   font-size: var(--fs-md);
@@ -117,6 +120,7 @@
 
 .batch-bar select {
   max-width: 220px;
+  min-width: 0;
 }
 
 /* the file currently being parsed. it has to be able to shrink to nothing

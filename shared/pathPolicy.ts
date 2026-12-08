@@ -22,6 +22,13 @@ const host = (): Platform => (process.platform === 'win32' ? 'win32' : 'posix')
 const api = (p: Platform) => (p === 'win32' ? path.win32 : path.posix)
 const fold = (s: string, p: Platform) => (p === 'win32' ? s.toLowerCase() : s)
 
+/** The key a library PDF path is compared under. Exported so a caller can
+ *  build one Set for the whole library and let canServePdf answer membership
+ *  in constant time instead of resolving every known file on each request. */
+export function pdfPathKey(file: string, platform: Platform = host()): string {
+  return fold(api(platform).resolve(file), platform)
+}
+
 /** True when `candidate` is `root` itself or lives underneath it.
  *  Both sides are resolved first, so `..` segments and mixed separators
  *  cannot be used to name a sibling of the root. */
@@ -75,6 +82,7 @@ export function canServePdf(
     candidate: string
     roots: readonly (string | undefined | null)[]
     knownFiles?: readonly (string | undefined | null)[]
+    knownSet?: ReadonlySet<string>
   },
   platform: Platform = host()
 ): boolean {
@@ -86,8 +94,9 @@ export function canServePdf(
   for (const root of input.roots) {
     if (typeof root === 'string' && root && isPathWithin(root, candidate, platform)) return true
   }
+  if (input.knownSet?.has(wanted)) return true
   for (const file of input.knownFiles ?? []) {
-    if (typeof file === 'string' && file && fold(p.resolve(file), platform) === wanted) return true
+    if (typeof file === 'string' && file && pdfPathKey(file, platform) === wanted) return true
   }
   return false
 }

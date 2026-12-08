@@ -321,13 +321,26 @@ export default memo(function DetailsPanel({
         <div className="cand-box">
           <div className="cand-head">
             <span>{t('候选元数据 · 点一条写回云端')}</span>
-            <span style={{ flex: 1 }} />
+            <span className="grow" />
             <button className="mini-btn" onClick={() => setCands(null)}>
               {t('收起')}
             </button>
           </div>
           {visibleCands.map((c, i) => (
-            <div key={i} className="cand-row" onClick={() => applyCandidate(c, candOwnerId)}>
+            <div
+              key={i}
+              className="cand-row"
+              role="button"
+              tabIndex={0}
+              aria-label={t('用候选元数据补全：{title}', { title: c.title })}
+              onClick={() => applyCandidate(c, candOwnerId)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  applyCandidate(c, candOwnerId)
+                }
+              }}
+            >
               <span className="t" title={c.title}>
                 {c.title}
               </span>
@@ -345,6 +358,7 @@ export default memo(function DetailsPanel({
         <div className="field">
           <label>{t('标题')}</label>
           <input
+            aria-label={t('标题')}
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
           />
@@ -352,6 +366,7 @@ export default memo(function DetailsPanel({
         <div className="field">
           <label>{t('作者（姓, 名，分号分隔）')}</label>
           <input
+            aria-label={t('作者（姓, 名，分号分隔）')}
             value={form.authors}
             onChange={(e) => setForm({ ...form, authors: e.target.value })}
           />
@@ -360,6 +375,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: '0 0 90px' }}>
             <label>{t('年份')}</label>
             <input
+              aria-label={t('年份')}
               value={form.year}
               onChange={(e) => setForm({ ...form, year: e.target.value })}
             />
@@ -367,6 +383,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: 1 }}>
             <label>{t('发表处')}</label>
             <input
+              aria-label={t('发表处')}
               value={form.source}
               onChange={(e) => setForm({ ...form, source: e.target.value })}
             />
@@ -378,6 +395,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: '0 0 108px' }}>
             <label>{t('加入时间')}</label>
             <input
+              aria-label={t('加入时间')}
               value={shortDate(doc.created) || t('未知')}
               readOnly
               title={doc.created ?? ''}
@@ -397,6 +415,7 @@ export default memo(function DetailsPanel({
         <div className="field">
           <label>{t('摘要')}</label>
           <textarea
+            aria-label={t('摘要')}
             className="abs-box"
             value={form.abstract}
             placeholder={t('这篇还没有摘要')}
@@ -407,6 +426,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: 1 }}>
             <label>citation key</label>
             <input
+              aria-label="citation key"
               value={form.citation_key}
               onChange={(e) => setForm({ ...form, citation_key: e.target.value })}
             />
@@ -414,6 +434,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: 1 }}>
             <label>DOI</label>
             <input
+              aria-label="DOI"
               value={form.doi}
               onChange={(e) => setForm({ ...form, doi: e.target.value })}
             />
@@ -429,6 +450,7 @@ export default memo(function DetailsPanel({
                 outside it is rejected outright, which is why this is a select
                 and not a text box. */}
             <select
+              aria-label={t('类型')}
               value={form.type}
               onChange={(e) => {
                 const nextType = e.target.value
@@ -447,6 +469,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: '0 0 64px' }}>
             <label>{t('卷')}</label>
             <input
+              aria-label={t('卷')}
               value={form.volume}
               onChange={(e) => setForm({ ...form, volume: e.target.value })}
             />
@@ -454,6 +477,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: '0 0 64px' }}>
             <label>{t('期')}</label>
             <input
+              aria-label={t('期')}
               value={form.issue}
               onChange={(e) => setForm({ ...form, issue: e.target.value })}
             />
@@ -461,6 +485,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: '0 0 84px' }}>
             <label>{t('页码')}</label>
             <input
+              aria-label={t('页码')}
               value={form.pages}
               placeholder="1–12"
               onChange={(e) => setForm({ ...form, pages: e.target.value })}
@@ -471,6 +496,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: 1 }}>
             <label>{t('出版社 / 机构')}</label>
             <input
+              aria-label={t('出版社 / 机构')}
               value={form.publisher}
               onChange={(e) => setForm({ ...form, publisher: e.target.value })}
             />
@@ -478,6 +504,7 @@ export default memo(function DetailsPanel({
           <div className="field" style={{ flex: 1 }}>
             <label>{t('关键词（逗号分隔）')}</label>
             <input
+              aria-label={t('关键词（逗号分隔）')}
               value={form.keywords}
               onChange={(e) => setForm({ ...form, keywords: e.target.value })}
             />
@@ -486,6 +513,7 @@ export default memo(function DetailsPanel({
         <div className="field">
           <label>{t('链接')}</label>
           <input
+            aria-label={t('链接')}
             value={form.url}
             placeholder="https://…"
             onChange={(e) => setForm({ ...form, url: e.target.value })}
@@ -525,6 +553,7 @@ export default memo(function DetailsPanel({
         <div className="field">
           <label>{t('标签（逗号分隔）')}</label>
           <input
+            aria-label={t('标签（逗号分隔）')}
             value={tags}
             placeholder={t('to-read, 综述…')}
             onChange={(e) => setTags(e.target.value)}
@@ -540,6 +569,7 @@ export default memo(function DetailsPanel({
         <div className="field">
           <label>{t('笔记（只存在本机，不会同步到云端）')}</label>
           <textarea
+            aria-label={t('笔记（只存在本机，不会同步到云端）')}
             className="note-box"
             value={notes.text(doc.id)}
             disabled={notes.status !== 'ready'}
@@ -591,6 +621,7 @@ export default memo(function DetailsPanel({
               ))}
           </div>
           <select
+            aria-label={t('文件夹归属（点击切换，会同步到云端）')}
             style={{ width: '100%', marginTop: 6 }}
             value=""
             onChange={(e) => {
@@ -718,7 +749,7 @@ export default memo(function DetailsPanel({
         <button onClick={findMeta} disabled={looking} title={t('查 Crossref 与 arXiv 补全')}>
           {looking ? t('查询中…') : t('补全元数据')}
         </button>
-        <span style={{ flex: 1 }} />
+        <span className="grow" />
         <button
           className="danger"
           onClick={() => { void onTrash?.() }}

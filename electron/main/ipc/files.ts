@@ -5,10 +5,16 @@ import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
 import { attachPdfs } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus } from '../fulltext'
-import { ftDocs, indexAdded, startBuild } from '../ftops'
+import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, ensureLibrary, loadConfig, saveLibrary } from '../store'
+import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { Doc } from '../../../shared/types'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
+
+const fsp = fs.promises
+const RENAME_CHECK_LANES = 4
+/** Let queued IPC and progress events through during a library-sized rename. */
+const RENAME_YIELD_EVERY = 16
 
 export function registerFilesIpc() {
   registerFullTextIpc()
@@ -22,14 +28,25 @@ export function registerFilesIpc() {
     'pdf:rename',
     async (_e, template: string, apply: boolean) => {
       const lib = ensureLibrary()
-      const plan: { doc: Doc; from: string; to: string }[] = []
-      for (const d of lib.docs) {
-        const from = d.localPdf
-        if (!from || !fs.existsSync(from)) continue
-        const to = path.join(path.dirname(from), pdfNameFor(d, undefined, template))
-        if (path.normalize(to) === path.normalize(from)) continue
-        plan.push({ doc: d, from, to })
-      }
+      // A template rename touches every PDF in the library. Stat and rename
+      // used to be synchronous in one loop, so the main process could not
+      // answer anything else for the length of the whole batch.
+      const checked = await parallelInOrder(
+        lib.docs.filter((d) => d.localPdf),
+        RENAME_CHECK_LANES,
+        async (d) => {
+          const from = d.localPdf as string
+          try {
+            await fsp.stat(from)
+          } catch {
+            return null
+          }
+          const to = path.join(path.dirname(from), pdfNameFor(d, undefined, template))
+          if (path.normalize(to) === path.normalize(from)) return null
+          return { doc: d, from, to }
+        }
+      )
+      const plan = checked.filter((p): p is { doc: Doc; from: string; to: string } => !!p)
       const sample = plan.slice(0, 5).map((p) => `${path.basename(p.from)}  ->  ${path.basename(p.to)}`)
       if (!apply) return { total: plan.length, renamed: 0, skipped: 0, sample }
 
@@ -39,17 +56,23 @@ export function registerFilesIpc() {
       for (const p of plan) {
         // a name that is already taken is left alone rather than overwritten:
         // two papers can legitimately want the same file name
-        if (fs.existsSync(p.to)) {
+        try {
+          await fsp.stat(p.to)
           skipped++
           continue
+        } catch {
+          /* the name is free */
         }
         try {
-          fs.renameSync(p.from, p.to)
+          await fsp.rename(p.from, p.to)
           p.doc.localPdf = p.to
           touched.add(p.doc.id)
           renamed++
         } catch {
           skipped++
+        }
+        if (renamed % RENAME_YIELD_EVERY === 0) {
+          await new Promise((r) => setImmediate(r))
         }
       }
       if (renamed) {
@@ -60,7 +83,7 @@ export function registerFilesIpc() {
         // now, or the next thing that compares the two decides a paper changed
         // because it moved, and reads a library's worth of PDFs to find out
         // that it did not.
-        for (const d of lib.docs) if (touched.has(d.id)) indexAdded(d)
+        indexAddedMany(lib.docs.filter((d) => touched.has(d.id)))
       }
       return { total: plan.length, renamed, skipped, sample }
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canServePdf,
+  pdfPathKey,
   isPathWithin,
   isSafeExternalUrl,
   resolveInside,
@@ -161,6 +162,22 @@ describe('canServePdf', () => {
   it('ignores empty or missing roots and known files', () => {
     expect(canServePdf({ candidate: 'C:\\elsewhere\\a.pdf', roots: [undefined, ''] }, 'win32')).toBe(false)
     expect(canServePdf({ candidate: 'C:\\elsewhere\\a.pdf', roots: [] })).toBe(false)
+  })
+
+  it('a cached key set answers exactly like the array it replaces', () => {
+    const knownFiles = ['D:\\Papers\\Moved.PDF', 'D:\\Papers\\..\\Papers\\second.pdf']
+    const knownSet = new Set(knownFiles.map((p) => pdfPathKey(p, 'win32')))
+    // Windows comparisons are case-insensitive and resolved: two spellings
+    // of the same path must collapse into one key.
+    expect(knownSet.size).toBe(2)
+    expect(pdfPathKey('D:\\Papers\\moved.pdf', 'win32'))
+      .toBe(pdfPathKey('d:/papers/MOVED.pdf', 'win32'))
+    for (const candidate of ['D:\\Papers\\moved.pdf', 'D:\\Papers\\second.pdf']) {
+      expect(canServePdf({ candidate, roots, knownSet }, 'win32')).toBe(true)
+      expect(canServePdf({ candidate, roots, knownFiles }, 'win32')).toBe(true)
+    }
+    expect(canServePdf({ candidate: 'D:\\Papers\\secret.pdf', roots, knownSet }, 'win32')).toBe(false)
+    expect(canServePdf({ candidate: 'C:\\Library\\Downloaded\\a.pdf', roots, knownSet }, 'win32')).toBe(true)
   })
 })
 

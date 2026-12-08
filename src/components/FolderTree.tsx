@@ -208,13 +208,23 @@ export default function FolderTree({
 
   return (
     <>
-      <div style={{ padding: '6px 8px', flex: '0 0 auto' }}>
+      <div className="pane-search">
         <input
-          style={{ width: '100%' }}
+          aria-label={t('筛选文件夹')}
           placeholder={t('筛选文件夹')}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        {filter && (
+          <button
+            className="search-clear"
+            title={t('清空搜索')}
+            aria-label={t('清空搜索')}
+            onClick={() => setFilter('')}
+          >
+            ×
+          </button>
+        )}
       </div>
       <div className="folders" role="tree" onDragOver={(e) => e.preventDefault()}>
         <div
@@ -373,7 +383,14 @@ export default function FolderTree({
         ) : null}
 
         {!rows.length && !visibleSaved.length && (
-          <div className="empty">{t('没有匹配的文件夹或保存的搜索')}</div>
+          <div className="empty">
+            {t('没有匹配的文件夹或保存的搜索')}
+            {filter && (
+              <button className="ft-empty-action" onClick={() => setFilter('')}>
+                {t('清空搜索')}
+              </button>
+            )}
+          </div>
         )}
 
         {/* dropping a folder on empty space moves it back to the top level */}

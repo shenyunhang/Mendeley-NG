@@ -1181,7 +1181,31 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - `.grow` 是全局 flex 占位（`base.css`），之前只在 `.toolbar` 下定义，pane 头、
   对话框动作行与查重头里的同名 span 全是哑的：按钮挤在标题旁边而不是靠右。
   筛选框统一 `.pane-search` / `.notes-filter`，清除 × 复用 `.search-clear` 的
-  26px 热区；小型动作不低于 26px 高。
+  26px 热区；小型动作不低于 26px 高。内联的 `style={{ flex: 1 }}` 占位、
+  `style={{ marginTop: 10 }}` 空态间距和菜单锚点的内联定位都已收进
+  `.grow` / `.ft-empty-action` / `.menu-btn`，不要再复制一份。
+- **窄窗口靠换行而不是裁切**：`.pane-head` 与 `.batch-bar` 允许 `flex-wrap`，
+  根级 `overflow: hidden` 不会给被挤出去的按钮第二次机会；`.batch-bar select`
+  要能收缩（`min-width: 0`）。命中的长标题套 `.ft-name`，别让匿名 nowrap flex
+  项把年份和「相近」徽标顶出视口。更新提示主按钮的两个渐变端点用
+  `color-mix` 压暗，白字对裸青色端只有 1.86:1，达不到 WCAG AA。
+- **只读路径不付费、路径守卫不重扫**：`refsindex.ts` 的 `candidates()` 用
+  `loadLibrarySnapshot()`，构建中的状态复用 `activeCandidates`；缓存按
+  `CHECKPOINT_MIN_MS` 落盘而不是每 20 篇整表重写一次，落盘失败要出声。
+  `pathPolicy.pdfPathKey()` 给出归一化的键，`mendeley://` 协议处理器与
+  `libraryPdfGuard()` 各持一个 `Set`，`canServePdf` 的 `knownSet` 优先于逐项
+  `resolve`；`knownPdfRoot()` 让每页多次的协议请求共用一次 config 读取。
+- **元数据查询既不挂死也不排队**：`lookup.ts` 里所有 `fetch` 都带
+  `AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)`，`lookup()` 的三个来源与
+  `resolveIdentifier` 的两个来源用 `Promise.all` 起，结果仍按原顺序拼回去。
+- **一次停止只属于一次导出**：`export:leave` 用 `activeLeaveRun` 这个本次运行的
+  对象承载 stopped，`finally` 只在自己仍是当前运行才清空；同名后缀循环有
+  `MAX_COPY_SUFFIX` 上界。模板改名用 `indexAddedMany` 一次 `ftAdd`，不要为每份
+  移动的 PDF 重开索引与重写元数据表。
+- **滚动事件按帧合并**：`useContinuousPages` 的 `onScroll` 用
+  `requestAnimationFrame` 把一帧里的多次滚动合成一次 O(numPages) 的页码计算，
+  卸载时 `cancelAnimationFrame`；回调读 `onPageRef` / `numPagesRef` / `scaleRef`，
+  这样 `readScrollPage` 与 `onScroll` 都能保持稳定引用。
 
 ### 8.11 搜索范围与参考文献
 

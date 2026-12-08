@@ -66,6 +66,8 @@ export function useContinuousPages(o: {
   pageWindowRef.current = pageWindow
   const numPagesRef = useRef(numPages)
   numPagesRef.current = numPages
+  const onPageRef = useRef(o.onPage)
+  onPageRef.current = o.onPage
   const contRef = useRef<HTMLDivElement>(null)
   /** The observer callback must see the current zoom without re-subscribing.
    *  Scale changes are already handled by the repaint effect below. */
@@ -310,25 +312,40 @@ export function useContinuousPages(o: {
     tryJump()
   }, [sizes, scale, continuous, numPages])
 
-  /** Keep the page box in step with whatever the user has scrolled to. */
-  const onScroll = () => {
+  /** Keep the page box in step with whatever the user has scrolled to. One
+   *  frame of scrolling is one answer: a wheel or a trackpad can fire several
+   *  scroll events per frame, and each one used to walk every page height and
+   *  re-render the reader for the page number. */
+  const scrollFrame = useRef(0)
+  const readScrollPage = useCallback(() => {
     const el = contRef.current
     if (!el) return
     // a line below the very top edge, so a page is "current" once it occupies
     // most of the view rather than the instant it peeks in
     const y = el.scrollTop + 24
     let top = 0
-    for (let n = 1; n <= numPages; n++) {
+    for (let n = 1; n <= numPagesRef.current; n++) {
       const s = sizesRef.current[n]
       if (!s) return
-      const h = s.h * scale + PGAP
+      const h = s.h * scaleRef.current + PGAP
       if (y < top + h) {
-        if (n !== pageRef.current) o.onPage(n)
+        if (n !== pageRef.current) onPageRef.current(n)
         return
       }
       top += h
     }
-  }
+  }, [pageRef, sizesRef])
+  const onScroll = useCallback(() => {
+    if (scrollFrame.current) return
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0
+      readScrollPage()
+    })
+  }, [readScrollPage])
+  useEffect(() => () => {
+    if (scrollFrame.current) cancelAnimationFrame(scrollFrame.current)
+    scrollFrame.current = 0
+  }, [])
 
   return { contCanvas, contLayer, contRef, visible, pageWindow, scrollToPage, onScroll }
 }

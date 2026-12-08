@@ -54,7 +54,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
     >
       <div className="col-picker-head">
         <b>{t('排序')}</b>
-        <span style={{ flex: 1 }} />
+        <span className="grow" />
         <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
           ✕
         </button>
@@ -80,7 +80,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
                   {mine ? (sort.dir === 1 ? '▲' : '▼') : ''}
                 </span>
                 {t(SORT_LABEL[k])}
-                <span style={{ flex: 1 }} />
+                <span className="grow" />
                 {mine && <span className="sort-dir">{dirText}</span>}
               </button>
             </div>

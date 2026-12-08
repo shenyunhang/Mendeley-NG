@@ -386,6 +386,7 @@ describe('a library-sized export stays answerable', () => {
 
   /** A batch bigger than one yield interval, all registered as attachments. */
   async function manyCopies(dir: string, count: number) {
+    fs.mkdirSync(dir, { recursive: true })
     const out = path.join(dir, 'out')
     const known: string[] = []
     const copies: { from: string; to: string }[] = []
@@ -396,7 +397,7 @@ describe('a library-sized export stays answerable', () => {
       copies.push({ from, to: `pdf/p${i}.pdf` })
     }
     stub.store.knownPdfs = known
-    return { out, copies }
+    return { out, copies, known }
   }
 
   it('gives the event loop a turn instead of resolving in one synchronous block', async () => {
@@ -430,6 +431,35 @@ describe('a library-sized export stays answerable', () => {
       expect(r.cancelled).toBe(true)
       expect(r.copied ?? 0).toBeLessThan(copies.length)
       expect(fs.readdirSync(path.join(out, 'pdf'))).toHaveLength(r.copied ?? 0)
+    })
+  })
+
+  it('one stop press belongs to exactly one run', async () => {
+    const src = fs.readFileSync(path.join(repoRoot(), 'electron/main/ipc/system.ts'), 'utf-8')
+    expect(src).toContain('let activeLeaveRun: { stopped: boolean } | null = null')
+    expect(src).toContain('if (activeLeaveRun === run) activeLeaveRun = null')
+    expect(src).toContain('MAX_COPY_SUFFIX')
+    expect(src).not.toContain('leaveStopped')
+
+    await withTmpDir(async (dir) => {
+      const a = await manyCopies(dir, 200)
+      const b = await manyCopies(path.join(dir, 'second'), 200)
+      // The stub library is shared by both handlers, so both sets of source
+      // paths have to be registered before either plan is checked.
+      stub.store.knownPdfs = [...a.known, ...b.known]
+      const first = invoke('export:leave', a.out, [], a.copies)
+      const second = invoke('export:leave', b.out, [], b.copies)
+      await new Promise<void>((r) => setImmediate(r))
+      await invoke('export:leaveCancel')
+      const [ra, rb] = (await Promise.all([first, second])) as {
+        cancelled?: boolean
+        copied?: number
+      }[]
+      // The second run owns the cancel target; the first one must finish
+      // everything it was asked to copy.
+      expect(rb.cancelled).toBe(true)
+      expect(ra.cancelled).toBe(false)
+      expect(ra.copied).toBe(a.copies.length)
     })
   })
 

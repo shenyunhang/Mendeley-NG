@@ -1,6 +1,7 @@
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { acceptable, norm, ratio } from '../../shared/text'
 import { UA } from '../../shared/userAgent'
+import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -79,7 +80,11 @@ async function getJson(
       Accept: 'application/json'
     }
     if (bearer) headers.Authorization = 'Bearer ' + bearer
-    const r = await fetch(url, { headers })
+    // A hung catalogue or Crossref request used to leave meta:lookup and
+    // meta:resolve pending forever: the details panel kept its spinner and
+    // there was no error to show. Every attempt carries its own clock, the
+    // same one the authenticated cloud client uses.
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS) })
     if (!r.ok) return null
     return await r.json()
   } catch {
@@ -124,7 +129,10 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
     encodeURIComponent('"' + title + '"')
   let xml: string
   try {
-    const r = await fetch(u, { headers: { 'User-Agent': UA } })
+    const r = await fetch(u, {
+      headers: { 'User-Agent': UA },
+      signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)
+    })
     if (!r.ok) return []
     xml = await r.text()
   } catch {
@@ -239,7 +247,7 @@ async function arxivById(id: string): Promise<MetaCandidate[]> {
   try {
     const r = await fetch(
       `http://export.arxiv.org/api/query?id_list=${encodeURIComponent(clean)}`,
-      { headers: { 'User-Agent': UA } }
+      { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS) }
     )
     if (!r.ok) return []
     xml = await r.text()
@@ -330,21 +338,28 @@ export async function resolveIdentifier(
     return resolveDoi(doi, bearer)
   }
   if (/^(arXiv:)?\d{4}\.\d{4,5}(v\d+)?$/i.test(v)) return arxivById(v)
-  return [...(await crossrefByTitle(v)), ...(await arxivByTitle(v))]
+  // Two independent services, one round trip: a slow arXiv feed no longer
+  // delays the Crossref answer that would have been shown first anyway.
+  const [cr, ax] = await Promise.all([crossrefByTitle(v), arxivByTitle(v)])
+  return [...cr, ...ax]
 }
 
 /** Everything worth trying for one document, best first. */
 export async function lookup(doc: Doc): Promise<Candidate[]> {
-  const out: Candidate[] = []
   const doi = doc.identifiers?.doi ?? doc.doi
-  if (doi) {
-    const c = await crossrefByDoi(doi)
-    if (c) out.push(c)
-  }
-  if (doc.title) {
-    out.push(...(await crossrefByTitle(doc.title, doc.year)))
-    out.push(...(await arxivByTitle(doc.title)))
-  }
+  // The three sources do not depend on each other. They used to be awaited
+  // one after another, so opening the details pane of a paper with a DOI
+  // paid the sum of three network latencies before the first candidate
+  // appeared. The order below is put back before dedupe and scoring, so the
+  // answer for any given paper is byte for byte what it was.
+  const [byDoi, fromCrossref, fromArxiv] = await Promise.all([
+    doi ? crossrefByDoi(doi) : Promise.resolve(null),
+    doc.title ? crossrefByTitle(doc.title, doc.year) : Promise.resolve([]),
+    doc.title ? arxivByTitle(doc.title) : Promise.resolve([])
+  ])
+  const out: Candidate[] = []
+  if (byDoi) out.push(byDoi)
+  out.push(...fromCrossref, ...fromArxiv)
   // dedupe on the title we would end up writing
   const seen = new Set<string>()
   return out

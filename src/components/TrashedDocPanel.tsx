@@ -120,7 +120,7 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf, on
         <button className="primary" onClick={onRestore}>
           {t('恢复')}
         </button>
-        <span style={{ flex: 1 }} />
+        <span className="grow" />
         <button
           className="danger"
           onClick={onPurge}

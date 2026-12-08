@@ -236,7 +236,7 @@ export default function FullTextView({
           <span className="ft-current" title={status?.current}>
             {status?.current || ''}
           </span>
-          <span style={{ flex: 1 }} />
+          <span className="grow" />
           <button
             className="danger pane-head-btn"
             title={t('停下。已经读进去的会留着，下次接着读')}

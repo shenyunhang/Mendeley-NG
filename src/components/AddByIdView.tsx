@@ -3,6 +3,7 @@ import type { Doc, MetaCandidate } from '../../shared/types'
 import { alreadyHave, buildCandidateIndex } from '../lib/candidateDuplicates'
 import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
+import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 
 interface Props {
   docs: Doc[]
@@ -56,6 +57,13 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     phase: 'resolve' | 'add'
   } | null>(null)
   const stopRef = useRef(false)
+  // Two hundred pasted queries can bring back two thousand candidate rows.
+  // Drawing all of them on every checkbox press made the result pane the
+  // last catalogue-sized list that could freeze on a single selection.
+  const windowKey = pagingKey(found.length, found.reduce((n, f) => n + f.cands.length, 0))
+  const [page, setPage] = useState(() => firstPage(windowKey))
+  const limit = shownLimit(page, windowKey, found.length)
+  const more = nextPage(page, windowKey, found.length)
   // One normalised lookup for the whole library. Both the resolve loop and
   // the result rows ask the same question, and neither should walk every
   // paper for every candidate.
@@ -210,7 +218,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       {msg && <div className="pdf-msg">{msg}</div>}
 
       <div className="folders">
-        {found.map((f, qi) => (
+        {found.slice(0, limit).map((f, qi) => (
           <div key={qi} className="dupe-group">
             <div className="dupe-head">
               <span className="t">{f.query}</span>
@@ -252,6 +260,13 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
             })}
           </div>
         ))}
+        {more && (
+          <div className="ft-more-pager">
+            <button className="ft-empty-action" onClick={() => setPage(more)}>
+              {t('再显示 {n} 条…', { n: remainingCount(page, windowKey, found.length) })}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -23,7 +23,7 @@ import { registerIpc } from './ipc'
 import { runDemo } from './demo'
 import { runPerf } from './perf'
 import { loadConfig, loadLibrarySnapshot } from './store'
-import { canServePdf } from '../../shared/pathPolicy'
+import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
 import type { SystemTheme } from '../../shared/types'
 
 /**
@@ -33,15 +33,29 @@ import type { SystemTheme } from '../../shared/types'
  * megabytes.  A newly attached paper still appears within a second.
  */
 const KNOWN_PDF_TTL_MS = 1000
-let knownPdfs = { at: 0, files: [] as string[] }
-function knownLocalPdfs(): string[] {
+let knownPdfs = { at: 0, keys: new Set<string>() }
+/** The same brief cache for the root. pdf.js asks for several chunks per
+ *  page, and every one of those used to read config.json synchronously. */
+let pdfRootCache = { at: 0, dir: '' }
+function knownPdfRoot(): string {
   const now = Date.now()
-  if (now - knownPdfs.at < KNOWN_PDF_TTL_MS) return knownPdfs.files
-  const files = (loadLibrarySnapshot()?.docs ?? [])
-    .map((d) => d.localPdf)
-    .filter((p): p is string => typeof p === 'string' && p.length > 0)
-  knownPdfs = { at: now, files }
-  return files
+  if (now - pdfRootCache.at < KNOWN_PDF_TTL_MS) return pdfRootCache.dir
+  const dir = loadConfig().pdfDir
+  pdfRootCache = { at: now, dir: typeof dir === 'string' ? dir : '' }
+  return pdfRootCache.dir
+}
+
+function knownLocalPdfs(): ReadonlySet<string> {
+  const now = Date.now()
+  if (now - knownPdfs.at < KNOWN_PDF_TTL_MS) return knownPdfs.keys
+  const keys = new Set(
+    (loadLibrarySnapshot()?.docs ?? [])
+      .map((d) => d.localPdf)
+      .filter((p): p is string => typeof p === 'string' && p.length > 0)
+      .map((p) => pdfPathKey(p))
+  )
+  knownPdfs = { at: now, keys }
+  return keys
 }
 
 /** The OS light/dark preference and its accent colour, if this platform has
@@ -98,11 +112,10 @@ app.whenReady().then(async () => {
     } catch {
       return new Response('bad path', { status: 400 })
     }
-    const cfg = loadConfig()
     const allowed = canServePdf({
       candidate: p,
-      roots: [cfg.pdfDir],
-      knownFiles: knownLocalPdfs()
+      roots: [knownPdfRoot()],
+      knownSet: knownLocalPdfs()
     })
     if (!allowed) return new Response('forbidden', { status: 403 })
     // pathToFileURL, not a hand-built `file:///`: it quotes spaces, `#` and

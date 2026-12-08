@@ -1698,7 +1698,7 @@ export default function App() {
                 hint: ftStat && ftStat.indexed === 0 ? translator('（要先建一次索引）') : ''
               })}
             </p>
-            <button style={{ marginTop: 10 }} onClick={() => searchInFullText(query.trim())}>
+            <button className="ft-empty-action" onClick={() => searchInFullText(query.trim())}>
               {translator('用这个词搜 PDF 正文')}
             </button>
           </>
@@ -1707,12 +1707,12 @@ export default function App() {
             list empty: throwing away the whole context to remove one switch is
             the kind of reset that has to be set up again afterwards. */}
         {filters.length ? (
-          <button style={{ marginTop: 10 }} onClick={() => setFilters([])}>
+          <button className="ft-empty-action" onClick={() => setFilters([])}>
             {translator('只清空筛选')}
           </button>
         ) : null}
         {bits.length ? (
-          <button style={{ marginTop: 10 }} onClick={clearFilters}>
+          <button className="ft-empty-action" onClick={clearFilters}>
             {translator('清空这些条件')}
           </button>
         ) : null}
@@ -2857,6 +2857,8 @@ export default function App() {
             <span className="grow" />
             <button
               className="pane-head-btn"
+              title={translator('新建文件夹')}
+              aria-label={translator('新建文件夹')}
               onClick={() =>
                 setAsk({
                   title: '新文件夹名称',
@@ -3247,7 +3249,7 @@ export default function App() {
               >
                 {translator('改字段…')}
               </button>
-              <span style={{ flex: 1 }} />
+              <span className="grow" />
               <button onClick={() => setMulti([])}>{translator('取消选择')}</button>
             </div>
           )}
@@ -3262,7 +3264,7 @@ export default function App() {
                   counter that has not moved for a minute looks exactly like a
                   hang, and a download that blocked the reader from doing
                   anything else while it ran would be the wrong trade */}
-              <span style={{ flex: 1 }} />
+              <span className="grow" />
               <button
                 className="danger mini-btn"
                 title={translator('停下。已经下载下来的会留着')}
@@ -3281,7 +3283,7 @@ export default function App() {
                   done: leaveRun.done, total: leaveRun.total
                 })}
               </span>
-              <span style={{ flex: 1 }} />
+              <span className="grow" />
               <button
                 className="danger mini-btn"
                 disabled={leaveStopping}

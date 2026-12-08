@@ -164,10 +164,11 @@ export function createWindow() {
   })
   setWin(w)
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    w.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    w.loadFile(path.join(__dirname, '../renderer/index.html'))
-  }
+  // A rejected load promise used to become an unhandled rejection in the
+  // main process while the window stayed blank with no explanation at all.
+  const loaded = process.env.ELECTRON_RENDERER_URL
+    ? w.loadURL(process.env.ELECTRON_RENDERER_URL)
+    : w.loadFile(path.join(__dirname, '../renderer/index.html'))
+  void loaded.catch((e) => console.error('[window] the page could not be loaded:', String(e)))
   return w
 }

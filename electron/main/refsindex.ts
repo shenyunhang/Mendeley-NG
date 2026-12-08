@@ -17,7 +17,7 @@ import {
 } from '../../src/lib/searchMatch'
 import type { Doc, RefHit } from '../../shared/types'
 import { pdfFontOptions } from './pdfFonts'
-import { dataDir, loadLibrary } from './store'
+import { dataDir, loadLibrarySnapshot } from './store'
 
 /**
  * A small index of the trailing References section of every local PDF.
@@ -41,8 +41,14 @@ const MAX_HITS_PER_DOC = 8
 
 /** A build reads every local PDF and can take minutes; only one may run. */
 let building = false
-/** Checkpoint this often: a killed process then keeps most of its work. */
-const CHECKPOINT_EVERY = 20
+/** The list the running build is working through. A status poll during a
+ *  build used to deep-copy the library and stat every file a second time
+ *  just to answer with the same total. */
+let activeCandidates: Doc[] | null = null
+/** Checkpoint by time, not by paper count. The cache grows as the build goes,
+ *  so a checkpoint every twenty papers rewrites the whole accumulated table
+ *  hundreds of times and the total bytes written grow quadratically. */
+const CHECKPOINT_MIN_MS = 2000
 /** Progress is a UI hint, not a per-paper event. Thousands of sends freeze
  *  both the main process and the renderer that has to render each one. */
 const PROGRESS_MIN_MS = 200
@@ -288,7 +294,10 @@ async function extract(file: string): Promise<Extracted> {
 /** Which documents the cache is about: every one with a local PDF that is
  *  still on disk. */
 function candidates(): Doc[] {
-  const docs = loadLibrary()?.docs ?? []
+  // A read-only question. loadLibrary() clones all 5,700 rows before this
+  // filter, which is 13–24 ms of pure copying on every status poll. The
+  // snapshot is never mutated here or in the build loop.
+  const docs = loadLibrarySnapshot()?.docs ?? []
   return docs.filter((d) => d.localPdf && fs.existsSync(d.localPdf))
 }
 
@@ -304,7 +313,7 @@ export async function buildRefsIndex(
   // renderer's "building" state while the other is still reading.
   if (building) {
     return {
-      total: candidates().length,
+      total: activeCandidates?.length ?? 0,
       indexed: countIndexed(loadCache()),
       skipped: ['已有一次索引在跑']
     }
@@ -312,6 +321,7 @@ export async function buildRefsIndex(
   building = true
   const c = loadCache()
   const list = candidates()
+  activeCandidates = list
   const total = list.length
   const skipped: string[] = []
   let done = 0
@@ -321,11 +331,15 @@ export async function buildRefsIndex(
   const save = () => {
     try {
       atomicWriteJson(cacheFile(), c)
-    } catch {
+    } catch (e) {
       // A full disk must not throw away the whole build; the in-memory table
       // still answers searches for this session and the next run retries.
+      // Silence used to make a permanently unwritable cache look like a
+      // successful build, so say it once per checkpoint instead.
+      console.error('[refsindex] cannot save the reference cache:', String(e))
     }
   }
+  let lastSave = 0
   const step = (force = false) => {
     const now = Date.now()
     if (!progressAllowed(lastPing, now, PROGRESS_MIN_MS, force)) return
@@ -338,7 +352,11 @@ export async function buildRefsIndex(
   }
   const advance = () => {
     done++
-    if (done % CHECKPOINT_EVERY === 0) save()
+    const now = Date.now()
+    if (progressAllowed(lastSave, now, CHECKPOINT_MIN_MS)) {
+      lastSave = now
+      save()
+    }
     step()
   }
 
@@ -396,6 +414,7 @@ export async function buildRefsIndex(
     // window closed — the papers already read must reach disk.
     save()
     building = false
+    activeCandidates = null
   }
   return { total, indexed: countIndexed(c), skipped }
 }
@@ -537,5 +556,5 @@ export async function searchRefsAsync(query: string): Promise<RefHit[]> {
 }
 
 export function refsStatus(): { indexed: number; total: number } {
-  return { indexed: countIndexed(loadCache()), total: candidates().length }
+  return { indexed: countIndexed(loadCache()), total: (activeCandidates ?? candidates()).length }
 }

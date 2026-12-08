@@ -665,6 +665,7 @@ const EN: Record<string, string> = {
   '无改动': 'No changes',
   '查 Crossref 与 arXiv 补全': 'Fill in from Crossref and arXiv',
   '补全元数据': 'Fill in metadata',
+  '用候选元数据补全：{title}': 'Fill in metadata from: {title}',
   '查询失败': 'Look-up failed',
   '写入失败': 'Write failed',
   '保存失败': 'Save failed',

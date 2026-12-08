@@ -65,7 +65,7 @@ export default function FilterMenu({
     >
       <div className="col-picker-head">
         <b>{t('筛选')}</b>
-        <span style={{ flex: 1 }} />
+        <span className="grow" />
         <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
           ✕
         </button>
@@ -81,7 +81,7 @@ export default function FilterMenu({
               />
               {t(it.label)}
             </label>
-            <span style={{ flex: 1 }} />
+            <span className="grow" />
             <span style={{ color: 'var(--fg-dim)' }}>{counts[it.key]}</span>
           </div>
         ))}

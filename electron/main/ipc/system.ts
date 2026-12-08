@@ -6,7 +6,7 @@ import { authorize } from '../auth'
 import { resetClient } from '../library'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, saveConfig } from '../store'
 import { getWin } from '../window'
-import { canServePdf, isSafeExternalUrl, resolveInside } from '../../../shared/pathPolicy'
+import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../../../shared/pathPolicy'
 import { isPdfImportFileName, type PickedImportFile } from '../../../shared/importFileRules'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { LeaveProgress } from '../../../shared/types'
@@ -30,9 +30,12 @@ const PICKED_FILE_LANES = 3
 const LEAVE_WRITE_LANES = 4
 /** Yield every this many copies, so a stop press reaches the handler. */
 const LEAVE_YIELD_EVERY = 16
+/** A destination that keeps colliding must not spin the copy loop forever. */
+const MAX_COPY_SUFFIX = 50
 
-/** One export owns this flag at a time; it is reset when a run begins. */
-let leaveStopped = false
+/** The run a stop press belongs to. A module-level boolean let a second
+ *  export clear the first one's cancel, and one press stopped both. */
+let activeLeaveRun: { stopped: boolean } | null = null
 
 /**
  * The PDF sources an export may copy.
@@ -50,9 +53,18 @@ function libraryPdfGuard(): (p: string) => boolean {
   const cfg = loadConfig()
   const lib = loadLibrarySnapshot()
   const roots = [cfg.pdfDir]
-  const knownFiles = (lib?.docs ?? []).map((d) => d.localPdf)
+  // A plan names thousands of PDFs. Comparing each one against an array of
+  // 5,700 paths made the guard resolve every known path again and again;
+  // one normalised Set turns the same check into a constant-time lookup
+  // without relaxing the rule or duplicating its case-folding.
+  const knownSet = new Set(
+    (lib?.docs ?? [])
+      .map((d) => d.localPdf)
+      .filter((p): p is string => typeof p === 'string' && p.length > 0)
+      .map((p) => pdfPathKey(p))
+  )
   return (p: string) =>
-    typeof p === 'string' && canServePdf({ candidate: p, roots, knownFiles })
+    typeof p === 'string' && canServePdf({ candidate: p, roots, knownSet })
 }
 
 export function registerSystemIpc(demoMode = false) {
@@ -179,7 +191,7 @@ export function registerSystemIpc(demoMode = false) {
    *  event loop a turn every few copies, which is exactly when this invoke
    *  gets delivered. Everything already copied stays in the folder. */
   ipcMain.handle('export:leaveCancel', () => {
-    leaveStopped = true
+    if (activeLeaveRun) activeLeaveRun.stopped = true
     return { ok: true }
   })
 
@@ -208,7 +220,8 @@ export function registerSystemIpc(demoMode = false) {
           /* the window went away; what is on disk is still the truth */
         }
       }
-      leaveStopped = false
+      const run = { stopped: false }
+      activeLeaveRun = run
       try {
         // Every name below is renderer-supplied.  Joining one straight onto
         // the chosen folder lets `../` or an absolute path write outside it,
@@ -248,7 +261,7 @@ export function registerSystemIpc(demoMode = false) {
           say({ phase: 'pdf', done: 0, total: safeCopies.length, bytes: 0 })
         }
         for (const c of safeCopies) {
-          if (leaveStopped) break
+          if (run.stopped) break
           try {
             // A second export to the same folder must not silently replace
             // the PDFs the first one put there.  COPYFILE_EXCL makes the
@@ -259,6 +272,9 @@ export function registerSystemIpc(demoMode = false) {
             let to = c.abs
             let suffix = 1
             for (;;) {
+              if (suffix > MAX_COPY_SUFFIX) {
+                throw new Error(`导出文件名候选过多: ${String(c.to)}`)
+              }
               try {
                 await fsp.copyFile(c.from, to, fs.constants.COPYFILE_EXCL)
                 break
@@ -296,10 +312,14 @@ export function registerSystemIpc(demoMode = false) {
           copied: done - failed.length,
           failed,
           bytes,
-          cancelled: leaveStopped && done < safeCopies.length
+          cancelled: run.stopped && done < safeCopies.length
         }
       } catch (e) {
         return { error: String(e) }
+      } finally {
+        // A run that finished while another one started must not clear the
+        // newer run's cancel target.
+        if (activeLeaveRun === run) activeLeaveRun = null
       }
     }
   )

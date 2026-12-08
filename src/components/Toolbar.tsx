@@ -418,7 +418,7 @@ export default function Toolbar(p: Props) {
         title={t('查重、全部标注、回收站、保存搜索、撤销与字号主题')}
         items={more}
       />
-      <div style={{ position: 'relative', display: 'inline-flex' }}>
+      <div className="menu-btn">
         <button
           ref={filterBtn}
           className={p.filters.length ? 'primary' : ''}
@@ -440,7 +440,7 @@ export default function Toolbar(p: Props) {
           />
         )}
       </div>
-      <div style={{ position: 'relative', display: 'inline-flex' }}>
+      <div className="menu-btn">
         <button
           ref={sortBtn}
           className={p.showSort ? 'primary' : ''}
@@ -460,7 +460,7 @@ export default function Toolbar(p: Props) {
           />
         )}
       </div>
-      <div style={{ position: 'relative', display: 'inline-flex' }}>
+      <div className="menu-btn">
         <button
           ref={colsBtn}
           className={p.showCols ? 'primary' : ''}

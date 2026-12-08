@@ -49,10 +49,17 @@
 
 /* The primary answer keeps the brand gradient in both themes.  The generic
    button hover would otherwise replace it with --btn-hover on the way to a
-   click, which is the one moment the answer should stay recognisable. */
+   click, which is the one moment the answer should stay recognisable.
+   The endpoints are darkened with a navy mix: white on the raw cyan end of
+   the gradient is only 1.86:1, far below WCAG AA, so the single most
+   important button in the dialog was the hardest one to read. */
 .update-prompt-acts .primary,
 .update-prompt-acts .primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--brand-from) 62%, #08131f),
+    color-mix(in srgb, var(--brand-to) 45%, #08131f)
+  );
   border-color: transparent;
   color: #fff;
 }

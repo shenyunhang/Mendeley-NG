@@ -119,4 +119,19 @@ describe('a timeout is reported as something the reader can act on', () => {
     expect((src.match(/AbortSignal\.timeout\(/g) ?? []).length).toBeGreaterThanOrEqual(4)
     expect(src).toMatch(/CLOUD_DOWNLOAD_TIMEOUT_MS\n    \)/)
   })
+
+  it('metadata lookup cannot hang, and its three sources start together', () => {
+    const src = fs.readFileSync('electron/main/lookup.ts', 'utf8').replace(/\r\n/g, '\n')
+    // One clock for every Crossref/catalogue fetch through getJson, plus one
+    // each for the two arXiv Atom feeds that read their own response text.
+    expect((src.match(/AbortSignal\.timeout\(CLOUD_REQUEST_TIMEOUT_MS\)/g) ?? []).length)
+      .toBeGreaterThanOrEqual(3)
+    expect(src.slice(src.indexOf('async function getJson')).slice(0, 900))
+      .toContain('signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)')
+    expect(src).toContain('const [byDoi, fromCrossref, fromArxiv] = await Promise.all(')
+    expect(src).toContain('const [cr, ax] = await Promise.all(')
+    // The answer still puts the DOI candidate first before dedupe and scoring.
+    expect(src.indexOf('if (byDoi) out.push(byDoi)'))
+      .toBeLessThan(src.indexOf('out.push(...fromCrossref, ...fromArxiv)'))
+  })
 })

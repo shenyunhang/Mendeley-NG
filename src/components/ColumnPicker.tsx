@@ -74,7 +74,7 @@ export default function ColumnPicker({
     >
       <div className="col-picker-head">
         <b>{t('列')}</b>
-        <span style={{ flex: 1 }} />
+        <span className="grow" />
         <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
           ✕
         </button>
@@ -115,7 +115,7 @@ export default function ColumnPicker({
 
       <div className="col-picker-foot">
         <button onClick={onSaveView}>{t('保存为视图…')}</button>
-        <span style={{ flex: 1 }} />
+        <span className="grow" />
         <button onClick={() => onChange([...DEFAULT_COLS])} title={t('回到默认那几列')}>
           {t('恢复默认')}
         </button>

@@ -187,7 +187,7 @@ export default function RefsView({
             {t('参考文献索引是单独建的，从每篇 PDF 末尾现读，和正文索引互不影响。')}
           </p>
           {status?.total ? (
-            <button style={{ marginTop: 10 }} onClick={onBuild}>
+            <button className="ft-empty-action" onClick={onBuild}>
               {t('建索引（{n} 篇）', { n: status.total })}
             </button>
           ) : null}
@@ -227,7 +227,7 @@ export default function RefsView({
                       }}
                       title={d?.title}
                     >
-                      {d?.title || t('(无标题)')}
+                      <span className="ft-name">{d?.title || t('(无标题)')}</span>
                       <span className="ft-meta">
                         {d?.year ? ` ${d.year}` : ''}
                         {d?.source ? ` · ${d.source}` : ''}
