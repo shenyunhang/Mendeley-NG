@@ -55,7 +55,8 @@
   --sep: #33455a;
   --keeper-bg: #16323b;
   --star-on: #67d4f0;
-  --star-off: #465c72;
+  /* WCAG 1.4.11: the unstarred glyph is a control, 3:1 on --surface-2. */
+  --star-off: #6a8299;
   /* One type scale, still driven by --ui-fs.  UI text stays sans-serif for
      legibility at small sizes; only headings borrow a serif face. */
   --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
@@ -130,7 +131,7 @@
   --sep: #c3d4e8;
   --keeper-bg: #dcf0f3;
   --star-on: #1683bf;
-  --star-off: #a3b7cc;
+  --star-off: #6b8199;
   --bevel: rgba(255, 255, 255, 0.85);
   --veil: rgba(16, 36, 64, 0.28);
   --veil-soft: rgba(16, 36, 64, 0.14);

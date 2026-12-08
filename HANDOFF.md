@@ -363,8 +363,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `loadLibrarySnapshot()` 返回缓存对象本身，只给只读调用方
   （`library:load` IPC、PDF 路径白名单、导出路径守卫、sync 的 `started` / `current`、
   `saveLibrary` 取 watermark）。后者**不得原地改**，否则未保存的编辑会留在缓存里被
-  下一条通道读走。`ftDocs()` 与 `refsindex.candidates()` 刻意仍走深副本：它们把数组
-  交给几分钟的后台 build，而这类调用频率低，不值得为省一次拷贝冒污染缓存的风险。
+  下一条通道读走。`refsindex.candidates()` 也只读快照，并把「哪些 PDF 还在」按
+  快照身份 + `CANDIDATE_MAX_AGE_MS` 缓存：库一写就是新对象，PDF 自己在盘上消失
+  也有时间上限兜住；build 仍逐篇 `statSync`，不会拿缓存的猜测去建索引。
+  `loadAnnotations()` 同样按纳秒文件戳缓存解析结果、返回行副本、写后失效，
+  但 `assertAnnotationTable()` 必须读真实文件，写守卫不能走缓存。
   `npm run perf` 的 `library:load` 连读六次从 115.1ms 降到 17.2ms（5733 篇，
   隔离 userData 实跑），启动 IPC 总阻塞从 536.7ms 降到 223.2ms。
 - 原子写盘统一走 `shared/atomicJson.ts` 的 tmp + rename。`token.json` 等凭据与
@@ -1242,11 +1245,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   项把年份和「相近」徽标顶出视口。更新提示主按钮的两个渐变端点用
   `color-mix` 压暗，白字对裸青色端只有 1.86:1，达不到 WCAG AA。
 - **只读路径不付费、路径守卫不重扫**：`refsindex.ts` 的 `candidates()` 用
-  `loadLibrarySnapshot()`，构建中的状态复用 `activeCandidates`；缓存按
-  `CHECKPOINT_MIN_MS` 落盘而不是每 20 篇整表重写一次，落盘失败要出声。
+  `loadLibrarySnapshot()` 并按快照身份 + 15 秒缓存，构建中的状态复用
+  `activeCandidates`；缓存按 `CHECKPOINT_MIN_MS` 落盘而不是每 20 篇整表重写一次，
+  落盘失败要出声。`fulltext.ts` 的偏移表同理按 `FULL_TEXT_CHECKPOINT_MIN_MS`
+  时间驱动（原来是每 `width * 8` 篇一次，缓存命中的快速重跑也要付满 171 次
+  整表同步写），`statusWithTotal` 用 `meta.bytes` 与 `sortedEntries` 的计数，
+  不再每 300ms 去 stat 367MB 的语料；`publish()` 吞掉关窗后的进度回调。
   `pathPolicy.pdfPathKey()` 给出归一化的键，`mendeley://` 协议处理器与
-  `libraryPdfGuard()` 各持一个 `Set`，`canServePdf` 的 `knownSet` 优先于逐项
-  `resolve`；`knownPdfRoot()` 让每页多次的协议请求共用一次 config 读取。
+  `libraryPdfGuard()` 各持一个 `Set`，`pdf:reveal` / `pdf:openExternal` 也复用
+  这个守卫而不是传 5743 项的 `knownFiles` 逐项 `resolve`；`knownPdfRoot()`
+  让每页多次的协议请求共用一次 config 读取。
 - **元数据查询既不挂死也不排队**：`lookup.ts` 里所有 `fetch` 都带
   `AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)`，`lookup()` 的三个来源与
   `resolveIdentifier` 的两个来源用 `Promise.all` 起，结果仍按原顺序拼回去。
@@ -1406,7 +1414,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `setView` 入口；`applySearch` 也要显式回 `LIBRARY` + `all`，否则已保存搜索的高亮
   和计数描述的是一张不在屏上的表。
 - `refsindex.ts` 的 build 有**进程内 busy 闸门**（渲染层另有一个 `useRef` 闸门，
-  防先结束者提前清进度条）；每 20 篇 checkpoint 写一次盘，`finally` 再写一次，
+  防先结束者提前清进度条）；落盘按 `CHECKPOINT_MIN_MS` 时间驱动，`finally` 再写一次，
   进度按 200ms 节流且回调抛错要吞掉。跑完按 `candidates()` 的 id 集合 prune，
   否则已删文献的参考文献文本会一直被搜到、`indexed` 还能大于 `total`。
   单字查询（`MIN_QUERY = 1`）是正常中文检索，渲染层那道 `q.length < 1` 要与它一致。
@@ -1470,7 +1478,19 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   worker 分头跑论文，每篇先 `listAnnotations`，其后一次 `loadAnnotations()`
   同时供合并、写回与上传清单；没有云端行就不写盘。上传前仍逐条重读，且
   **读与写始终在同一个同步块里**，所以并发论文不会互相覆盖 `annotations.json`。
-  别把 `loadAnnotations()` 的快照跨 `await` 带去写回。
+  别把 `loadAnnotations()` 的快照跨 `await` 带去写回。缓存只省掉重复解析，
+  不改变「读与写同一个同步块」这条不变量。
+- **导出的阅读文本跟着界面语言走**：`toNotesMarkdown` / `toAnnotationsMarkdown`
+  与 `toExitReadme` 一样由 `useExport` 注入当前 translator，中文逐字不变；
+  `match.ts` 的 `authorPartsFor` 同样接 `t`，「等 {n} 人」是整句字典键，
+  默认 translator 要能插值占位符，否则卡片上会留半个 `{n}`。
+- **防抖期间不说「没找到」**：`refsSearching` 由 debounce 的 effect 置位、
+  响应回来（含失败）复位，`RefsView` 在 `building` 与 `!groups.length` 之间
+  渲染一条 `role="status"` 的「正在查找…」。`.pdf-msg` 只有 `[tabindex]` 的
+  那一条可关闭横幅有指针光标与 hover 环，其余三条是 `role="status"` /
+  `role="alert"` 的纯播报；页内高亮 `.ann-hit` 与列宽 `.col-grip` 都能用键盘
+  操作（方向键 ±16 / Shift ±48、Home 复位）。`--star-off` 在两套主题下对
+  `--surface-2` 都要 ≥3:1（WCAG 1.4.11），未加星的 `☆` 是控件不是装饰。
 
 ---
 

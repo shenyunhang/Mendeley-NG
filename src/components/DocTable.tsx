@@ -303,6 +303,31 @@ export default function DocTable({
               title={t('拖动改变「{label}」的宽度，双击复位', {
                 label: t(c.label || '此列')
               })}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t('{label} 列宽', { label: t(c.label || '此列') })}
+              aria-keyshortcuts="ArrowLeft ArrowRight Home"
+              aria-valuenow={colWidths?.[c.key]}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return
+                const def = COL_BY_KEY.get(c.key)
+                if (!def) return
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  const cell = e.currentTarget.parentElement
+                  const now = colWidths?.[c.key] ?? cell?.getBoundingClientRect().width ?? 100
+                  const step = e.shiftKey ? 48 : 16
+                  onColWidth?.(c.key, clampColWidth(
+                    def, now + (e.key === 'ArrowRight' ? step : -step)
+                  ))
+                } else if (e.key === 'Home' || e.key === 'Enter') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  onColWidth?.(c.key, null)
+                }
+              }}
               onMouseDown={(e) => {
                 // without this the press also lands on the header, which
                 // would start a reorder drag on top of the width one

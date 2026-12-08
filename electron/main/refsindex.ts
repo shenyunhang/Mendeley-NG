@@ -291,14 +291,36 @@ async function extract(file: string): Promise<Extracted> {
   }
 }
 
-/** Which documents the cache is about: every one with a local PDF that is
- *  still on disk. */
+/**
+ * Which documents the cache is about: every one with a local PDF that is
+ * still on disk.
+ *
+ * `refs:status` is a synchronous handler polled whenever the reference pane
+ * opens, retries or finishes a build. Re-checking 5,472 paths with
+ * `existsSync` on each poll costs 0.6–1.2 s hot and 8 s cold of pure main
+ * thread time, and the answer almost never changes. The stamp-checked
+ * library snapshot is a fresh object after every library write, so its
+ * identity is the invalidation signal; the short ceiling also picks up PDFs
+ * that appeared or vanished without a library write. A build still stats
+ * every file itself, so the index is never built from a cached guess.
+ */
+const CANDIDATE_MAX_AGE_MS = 15_000
+let candidateCache: { snapshot: unknown; at: number; list: Doc[] } | null = null
+
 function candidates(): Doc[] {
   // A read-only question. loadLibrary() clones all 5,700 rows before this
   // filter, which is 13–24 ms of pure copying on every status poll. The
   // snapshot is never mutated here or in the build loop.
-  const docs = loadLibrarySnapshot()?.docs ?? []
-  return docs.filter((d) => d.localPdf && fs.existsSync(d.localPdf))
+  const snapshot = loadLibrarySnapshot()
+  const now = Date.now()
+  if (candidateCache && candidateCache.snapshot === snapshot &&
+      now - candidateCache.at < CANDIDATE_MAX_AGE_MS) {
+    return candidateCache.list
+  }
+  const docs = snapshot?.docs ?? []
+  const list = docs.filter((d) => d.localPdf && fs.existsSync(d.localPdf))
+  candidateCache = { snapshot, at: now, list }
+  return list
 }
 
 function countIndexed(c: RefsCache): number {

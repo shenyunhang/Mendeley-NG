@@ -467,12 +467,7 @@ export function registerSystemIpc(demoMode = false) {
     // The same trust boundary as pdf:openExternal: a renderer-supplied path
     // must not turn "show in folder" into a way to locate an arbitrary file
     // on the machine. Only library PDFs may be revealed.
-    const lib = loadLibrarySnapshot()
-    const allowed = canServePdf({
-      candidate: p,
-      roots: [loadConfig().pdfDir],
-      knownFiles: (lib?.docs ?? []).map((d) => d.localPdf)
-    })
+    const allowed = libraryPdfGuard()(p)
     if (!allowed) return { ok: false, error: 'path is not a library PDF' }
     shell.showItemInFolder(p)
     return { ok: true }
@@ -483,12 +478,7 @@ export function registerSystemIpc(demoMode = false) {
     // shell.openPath launches the file with the reader's default program, so
     // this channel must not become a way to run an arbitrary path the page
     // supplied.  The same rule as the mendeley:// protocol applies.
-    const lib = loadLibrarySnapshot()
-    const allowed = canServePdf({
-      candidate: p,
-      roots: [loadConfig().pdfDir],
-      knownFiles: (lib?.docs ?? []).map((d) => d.localPdf)
-    })
+    const allowed = libraryPdfGuard()(p)
     if (!allowed) return { ok: false, error: 'path is not a library PDF' }
     // shell.openPath resolves to '' on success and to an error string on
     // failure; the renderer contract is {ok, error}, not a bare string.

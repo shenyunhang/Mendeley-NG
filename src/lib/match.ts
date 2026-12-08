@@ -1,9 +1,11 @@
 import type { Doc } from '../../shared/types'
-import type { Translator } from './i18n'
+import { makeTranslator, type Translator } from './i18n'
 
 /** Chinese mode returns its key unchanged, so a caller with no translator
- *  still gets exactly the labels the rest of the interface uses. */
-const identity: Translator = (text) => text
+ *  still gets exactly the labels the rest of the interface uses. It still
+ *  interpolates placeholders: the counted author line is one dictionary
+ *  sentence, not a key left half-filled on the card. */
+const identity: Translator = makeTranslator('zh')
 
 /**
  * Turning a search hit into something the reader can judge.
@@ -189,7 +191,7 @@ function authorNames(d: Doc): AuthorName[] {
  * thing the card is for.  So when one of the authors matched, the window is
  * drawn around that one instead of around the front of the list.
  */
-function authorPartsFor(d: Doc, terms: string[]): Part[] {
+function authorPartsFor(d: Doc, terms: string[], t: Translator = identity): Part[] {
   const all = authorNames(d)
   if (!all.length) return []
   const needles = terms.filter(Boolean).map((t) => t.toLowerCase())
@@ -203,19 +205,20 @@ function authorPartsFor(d: Doc, terms: string[]): Part[] {
   const i = all.findIndex(matched)
   if (i < 0) {
     const head = all.slice(0, 3)
-    const text = head.map((a) => a.short).join(', ') + (all.length > 3 ? ` 等 ${all.length} 人` : '')
+    const text = head.map((a) => a.short).join(', ') +
+      (all.length > 3 ? ' ' + t('等 {n} 人', { n: all.length }) : '')
     return markAllTerms(text, needles)
   }
   const from = Math.max(0, i - 1)
   const to = Math.min(all.length, i + 3)
   const parts = markAllTerms(all.slice(from, to).map(draw).join(', '), needles)
   if (from > 0) parts.unshift({ t: '… ', hit: false })
-  if (to < all.length) parts.push({ t: ` 等 ${all.length} 人`, hit: false })
+  if (to < all.length) parts.push({ t: ' ' + t('等 {n} 人', { n: all.length }), hit: false })
   return parts
 }
 
-export function authorParts(d: Doc, q: string): Part[] {
-  return authorPartsFor(d, [q])
+export function authorParts(d: Doc, q: string, t: Translator = identity): Part[] {
+  return authorPartsFor(d, [q], t)
 }
 
 export interface DocMatch {
@@ -273,7 +276,7 @@ export function matchDoc(
   add(t('类型'), d.type)
   return {
     title: markAllTerms(titleText, needles),
-    authors: authorPartsFor(d, needles),
+    authors: authorPartsFor(d, needles, t),
     year: d.year ? String(d.year) : '',
     source: d.source ?? '',
     fields

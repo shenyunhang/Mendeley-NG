@@ -17,6 +17,8 @@ interface Props {
   hits: RefHit[]
   docs: Doc[]
   building: boolean
+  /** A lookup is in flight; the old hits are not an answer to the new word. */
+  searching: boolean
   progress: { done: number; total: number } | null
   status: { indexed: number; total: number } | null
   error: string | null
@@ -69,6 +71,7 @@ export default function RefsView({
   hits,
   docs,
   building,
+  searching,
   progress,
   status,
   error,
@@ -198,6 +201,8 @@ export default function RefsView({
             <div className="empty">{t('输入要找的词')}</div>
           ) : building ? (
             <div className="empty">{t('正在建立索引，稍后就能搜「{query}」…', { query })}</div>
+          ) : searching ? (
+            <div className="empty" role="status">{t('正在查找…')}</div>
           ) : !groups.length ? (
             <div className="empty">
               <p>{t('参考文献里没找到「{query}」。', { query })}</p>

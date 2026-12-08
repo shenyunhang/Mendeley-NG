@@ -109,7 +109,7 @@ describe('results and failures are announced', () => {
     expect(read('src/components/RefsView.tsx')).toContain('<div className="batch-bar" role="status">')
     expect(read('src/components/PdfViewer.tsx')).toContain('<span className="find-count" role="status">')
     expect(read('src/App.tsx')).toContain('<div className="pdf-msg" role="status">')
-    expect(read('src/styles/first-run.css')).toContain('.pdf-msg:focus-visible')
+    expect(read('src/styles/first-run.css')).toContain('.pdf-msg[tabindex]:focus-visible')
   })
 
   it('swatches describe the colour and say which is selected', () => {

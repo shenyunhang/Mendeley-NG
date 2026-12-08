@@ -215,7 +215,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
         </div>
       </div>
 
-      {msg && <div className="pdf-msg">{msg}</div>}
+      {msg && <div className="pdf-msg" role="status">{msg}</div>}
 
       <div className="folders">
         {found.slice(0, limit).map((f, qi) => (

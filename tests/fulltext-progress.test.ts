@@ -60,3 +60,43 @@ it('构建进度使用本次队列的 PDF 总数，不重复遍历无附件文�
   expect(await ft.ftSearchAsync('corpus')).toEqual([{ docId: 'd0', page: 1, snippet: '合成 corpus' }])
   expect(duringBuild).toEqual(Array(8).fill(remote.length))
 })
+
+it('进度回调抛错也不会中止建索引，已读的文献仍落盘可搜', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-progress-'))
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const local = Array.from({ length: 3 }, (_, i) => ({ id: `d${i}`, localPdf: path.join(dir, `${i}.pdf`) }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+  let thrown = 0
+  const finished = await ft.ftBuild(local, () => {
+    thrown++
+    throw new Error('window closed mid-build')
+  })
+
+  expect(thrown).toBeGreaterThan(0)
+  expect(finished.building).toBe(false)
+  expect(finished.indexed).toBe(3)
+  expect(finished.bytes).toBeGreaterThan(0)
+  expect(await ft.ftSearchAsync('corpus')).toHaveLength(3)
+})
+
+it('缓存命中的快速重跑不按篇数重写偏移表', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-progress-'))
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const local = Array.from({ length: 8 }, (_, i) => ({ id: `d${i}`, localPdf: path.join(dir, `${i}.pdf`) }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+  vi.spyOn(os, 'cpus').mockReturnValue([])
+  await ft.ftBuild(local, () => {})
+
+  // 固定时钟小于 checkpoint 间隔：整轮只有 finally 的一次写盘。
+  vi.spyOn(Date, 'now').mockReturnValue(1000)
+  const renames = vi.spyOn(fs, 'renameSync')
+  const finished = await ft.ftBuild(local, () => {})
+  const metaWrites = renames.mock.calls.filter((c) => String(c[0]).endsWith('fulltext.json.tmp'))
+
+  expect(finished.indexed).toBe(8)
+  expect(metaWrites).toHaveLength(1)
+  expect(finished.bytes).toBeGreaterThan(0)
+  expect(finished).toEqual(ft.ftStatus(local))
+})

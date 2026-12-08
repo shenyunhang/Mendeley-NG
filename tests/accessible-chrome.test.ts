@@ -125,11 +125,30 @@ describe('the reader scroll and the main-process guards stay cheap', () => {
 
   it('the reference index reads a snapshot and checkpoints by time', () => {
     const src = read('electron/main/refsindex.ts')
-    expect(src).toContain('loadLibrarySnapshot()?.docs ?? []')
+    expect(src).toContain('snapshot?.docs ?? []')
+    expect(src).toContain('CANDIDATE_MAX_AGE_MS')
+    expect(src).toContain('candidateCache.snapshot === snapshot')
     expect(src).toContain('CHECKPOINT_MIN_MS')
     expect(src).not.toContain('CHECKPOINT_EVERY')
     expect(src).toContain('activeCandidates')
     expect(src).not.toContain('loadLibrary()?.docs ?? []')
+  })
+
+  it('the full-text table checkpoints by time and survives a closed window', () => {
+    const src = read('electron/main/fulltext.ts')
+    expect(src).toContain('FULL_TEXT_CHECKPOINT_MIN_MS')
+    expect(src).toContain('progressAllowed(lastSave, Date.now(), FULL_TEXT_CHECKPOINT_MIN_MS)')
+    expect(src).not.toContain('i % (width * 8)')
+    expect(src).toContain('bytes: m.bytes')
+    expect(src).toContain('publish(statusWithTotal(progress.total))')
+  })
+
+  it('annotation reads reuse a stamp-checked table without weakening the write guard', () => {
+    const src = read('electron/main/store.ts')
+    expect(src).toContain('fileStamp(annFile())')
+    expect(src).toContain('annCache = null')
+    expect(src).toContain('rows.map(cloneAnnotation)')
+    expect(src).toContain('assertAnnotationTable()')
   })
 
   it('the protocol handler caches a key set and the configured root', () => {

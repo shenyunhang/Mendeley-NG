@@ -193,6 +193,43 @@ describe('损坏的本地表不能被写路径当成空值覆盖', () => {
   })
 })
 
+describe('标注表读取按文件戳复用解析结果', () => {
+  const mark = (id: string) => ({
+    id,
+    docId: 'd1',
+    page: 1,
+    type: 'highlight',
+    color: '#8ed6f5',
+    rects: [{ x: 0, y: 0, w: 1, h: 1 }],
+    created: '2026-01-01',
+    pos: [{ page: 1, x: 0, y: 0, w: 1, h: 1 }]
+  })
+
+  it('重复读取只解析一次，返回行是副本，写入后立刻失效', () => {
+    const file = seed('annotations.json', [mark('keep')])
+    const spy = vi.spyOn(fs, 'readFileSync')
+    const reads = () => spy.mock.calls.filter((c) => String(c[0]) === file).length
+
+    const first = store.loadAnnotations()
+    expect(store.loadAnnotations()).toEqual(first)
+    expect(reads()).toBe(1)
+
+    // 调用方改了没保存的行，不能污染下一次读取。
+    first[0]!.rects.push({ x: 9, y: 9, w: 9, h: 9 })
+    expect(store.loadAnnotations()[0]!.rects).toHaveLength(1)
+
+    store.saveAnnotations([mark('next')] as Annotation[])
+    expect(store.loadAnnotations()[0]!.id).toBe('next')
+  })
+
+  it('外部写入改了文件戳后，下一次读取看到新内容', () => {
+    const file = seed('annotations.json', [mark('old')])
+    expect(store.loadAnnotations()[0]!.id).toBe('old')
+    fs.writeFileSync(file, JSON.stringify([mark('new'), mark('extra')]), 'utf8')
+    expect(store.loadAnnotations().map((a) => a.id)).toEqual(['new', 'extra'])
+  })
+})
+
 describe('宽容的读取器不能让整表覆盖删掉畸形行', () => {
   it('annotations.json 含非对象行时读取仍宽容，但保存拒绝覆盖', () => {
     const file = path.join(store.dataDir(), 'annotations.json')

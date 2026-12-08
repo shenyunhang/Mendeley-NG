@@ -110,6 +110,10 @@ body.resizing {
   cursor: col-resize;
   touch-action: none;
 }
+.col-grip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .col-grip::before {
   content: '';
   position: absolute;

@@ -210,10 +210,15 @@
   background: var(--msg-bg);
   color: var(--fg-dim);
   font-size: var(--fs-sm);
+}
+/* Only the one banner that can actually be dismissed is a control. Giving
+   every status line a pointer cursor made a message look like a broken
+   button when clicking it did nothing. */
+.pdf-msg[tabindex] {
   cursor: pointer;
 }
-.pdf-msg:hover,
-.pdf-msg:focus-visible {
+.pdf-msg[tabindex]:hover,
+.pdf-msg[tabindex]:focus-visible {
   color: var(--fg);
   outline: none;
   box-shadow: inset 0 0 0 1px var(--accent-ring);

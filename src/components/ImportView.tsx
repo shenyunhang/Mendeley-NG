@@ -97,7 +97,7 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
         </button>
       </div>
       {done && (
-        <div className="pdf-msg">
+        <div className="pdf-msg" role="status">
           {done.failed
             ? t('已导入 {n} 条，失败 {m} 条', { n: done.n, m: done.failed })
             : t('已导入 {n} 条', { n: done.n })}

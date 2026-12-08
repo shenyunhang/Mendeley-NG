@@ -151,15 +151,19 @@ export function saveConfig(c: Config) {
  */
 let libCache: { stamp: string; lib: Library } | null = null
 
-function libStamp(): string | null {
+function fileStamp(file: string): string | null {
   try {
-    const s = fs.statSync(libFile(), { bigint: true })
+    const s = fs.statSync(file, { bigint: true })
     // Nanosecond mtime, not the millisecond one: two atomic writes in the
     // same millisecond must not look like the same file.
     return `${s.mtimeNs}:${s.ctimeNs}:${s.size}`
   } catch {
     return null
   }
+}
+
+function libStamp(): string | null {
+  return fileStamp(libFile())
 }
 
 function cloneDoc(d: Doc): Doc {
@@ -382,11 +386,39 @@ export async function saveLibraryFromSync(docs: Doc[], folders: Folder[], pullSt
   )
 }
 
+/**
+ * A start-up annotation pass reads this table once per paper and once per
+ * mark it uploads. Parsing the whole file every time made that pass quadratic
+ * in the number of highlights: ten thousand marks meant ten thousand reads of
+ * a ten-thousand-row JSON file. A nanosecond-checked cache keeps the reads
+ * honest — a hand edit or another process's write changes the stamp — while
+ * turning the common case into one stat.
+ *
+ * Only successful parses are cached, so a corrupt file keeps throwing on
+ * every read. Every write drops the entry explicitly, and rows are returned
+ * as copies so an edit a caller never saves cannot reach the next reader.
+ */
+let annCache: { stamp: string | null; rows: Annotation[] } | null = null
+
+function cloneAnnotation(a: Annotation): Annotation {
+  const out: Annotation = { ...a }
+  if (a.rects) out.rects = a.rects.map((r) => ({ ...r }))
+  if (a.pos) out.pos = a.pos.map((p) => ({ ...p }))
+  return out
+}
+
 export function loadAnnotations(): Annotation[] {
+  const stamp = fileStamp(annFile())
+  if (annCache?.stamp === stamp) return annCache.rows.map(cloneAnnotation)
   const raw = readTableJson(annFile())
-  if (raw === undefined) return []
+  if (raw === undefined) {
+    annCache = { stamp, rows: [] }
+    return []
+  }
   if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
-  return raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
+  const rows = raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
+  annCache = { stamp, rows }
+  return rows.map(cloneAnnotation)
 }
 
 /** Document-level notes.  Mendeley has no /notes endpoint — it answers 404
@@ -475,7 +507,9 @@ export function saveReading(m: Record<string, number>) {
 
 export function saveAnnotations(list: Annotation[]) {
   // 整表覆盖：已有但读不动、或含畸形行的文件不能被当成空表写回。
+  // 守卫必须读真实文件，不能走 loadAnnotations 的缓存。
   assertAnnotationTable()
   if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
   atomicWriteJson(annFile(), list, 1)
+  annCache = null
 }

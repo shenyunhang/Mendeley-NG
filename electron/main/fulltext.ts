@@ -137,6 +137,15 @@ const SNIPPET_BEFORE = 60
 const SNIPPET_AFTER = 140
 /** A build tells the window about progress about three times a second. */
 const FULL_TEXT_PROGRESS_MIN_MS = 300
+/**
+ * The offset table is a couple of megabytes. It used to be rewritten every
+ * 32 papers, so a full build over 5,472 PDFs paid 171 synchronous
+ * stringify + write + rename rounds — and a fast re-run over cached papers
+ * paid all of them in a few milliseconds. The table still reaches disk
+ * regularly, but by elapsed time like the reference index does, and once
+ * more in the run's finally.
+ */
+const FULL_TEXT_CHECKPOINT_MIN_MS = 2000
 
 /** Stop after this many hits; nobody scrolls past it. */
 const MAX_HITS = 300
@@ -389,19 +398,18 @@ export function ftStatus(docs: Doc[]): FtStatus {
 
 function statusWithTotal(total: number): FtStatus {
   const m = loadMeta()
-  let bytes = 0
-  try {
-    bytes = fs.statSync(dataFile()).size
-  } catch {
-    /* nothing written yet */
-  }
+  // The meta's own byte anchor is the size of the text the entry table can
+  // account for, which is the number the settings panel means. Stat'ing a
+  // 367 MB corpus three times a second to answer a question the in-memory
+  // table already knows was pure syscall overhead; the entry count comes
+  // from the same owner-checked cache the search side uses.
   return {
-    indexed: Object.keys(m.entries).length,
+    indexed: sortedEntries(m).length,
     total,
     building,
     done: progress.done,
     pages: pages,
-    bytes,
+    bytes: m.bytes,
     current: progress.current,
     skipped: skipped.slice(),
     reader,
@@ -666,8 +674,19 @@ export async function ftBuild(
   let at = 0
   let byteAt = 0
   let lastPing = 0
+  let lastSave = 0
   /** Whether a clear arrived during the run and was applied in `finally`. */
   let clearedWhileBuilding = false
+  /** A window closed mid-build must not abort the remaining papers. The
+   *  reference index already says this; closing the reader during a
+   *  six-minute full-text build used to discard everything not yet read. */
+  const publish = (s: FtStatus) => {
+    try {
+      onProgress(s)
+    } catch {
+      /* the window is gone; the index is still worth finishing */
+    }
+  }
   const ping = (cur: string) => {
     const now = Date.now()
     // throttled by time, not by count: a batch of slow PDFs and a batch of
@@ -678,7 +697,7 @@ export async function ftBuild(
     if (!progressAllowed(lastPing, now, FULL_TEXT_PROGRESS_MIN_MS)) return
     lastPing = now
     progress.current = cur
-    onProgress(statusWithTotal(progress.total))
+    publish(statusWithTotal(progress.total))
   }
   try {
     // Opening the file used to happen before this `try`, which meant one
@@ -766,8 +785,13 @@ export async function ftBuild(
         wrote++
       }
       // the offset table is written as we go, so a run that is cancelled or
-      // crashes is not wasted
-      if (i % (width * 8) === 0) saveMeta(fresh)
+      // crashes is not wasted. Time, not a paper count: a batch of cached
+      // papers costs microseconds, and rewriting the whole table after
+      // every 32 of those blocked the main process for no new information.
+      if (progressAllowed(lastSave, Date.now(), FULL_TEXT_CHECKPOINT_MIN_MS)) {
+        lastSave = Date.now()
+        saveMeta(fresh)
+      }
       // give the event loop a turn between batches: this is the only chance
       // a queued IPC, including a cancel, has to be delivered
       await new Promise((r) => setImmediate(r))
@@ -803,12 +827,12 @@ export async function ftBuild(
   const queued = pending.splice(0)
   if (clearedWhileBuilding) {
     const s = ftStatus(docs)
-    onProgress(s)
+    publish(s)
     return s
   }
   if (queued.length) await ftAdd(queued, queued.map((d) => d.id))
   const s = ftStatus(docs)
-  onProgress(s)
+  publish(s)
   return s
 }
 

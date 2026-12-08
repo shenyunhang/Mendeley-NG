@@ -91,6 +91,13 @@
   opacity: 0.6;
   box-shadow: 0 0 0 1.5px var(--accent);
 }
+/* A highlight is a real control: the keyboard can pick the one whose colour
+   or note it wants to edit, instead of hunting for it in the side list. */
+.ann-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  opacity: 0.5;
+}
 .pdf-body {
   display: flex;
   flex: 1;

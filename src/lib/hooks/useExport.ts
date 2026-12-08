@@ -122,7 +122,7 @@ export function useExport({
       if (!withNotes.length) return
       const r = await window.api.saveText(
         'notes.md',
-        toNotesMarkdown(withNotes, noteMap),
+        toNotesMarkdown(withNotes, noteMap, t),
         t('笔记（Markdown）'),
         'md'
       )
@@ -173,7 +173,7 @@ export function useExport({
       if (!picked.length) return
       const r = await window.api.saveText(
         'annotations.md',
-        toAnnotationsMarkdown(target, picked, docs),
+        toAnnotationsMarkdown(target, picked, docs, t),
         t('标注（Markdown）'),
         'md'
       )
@@ -242,10 +242,10 @@ export function useExport({
       }, t) }
     ]
     if (notesOut.length) {
-      files.push({ name: 'notes.md', text: toNotesMarkdown(notesOut, freshNotes) })
+      files.push({ name: 'notes.md', text: toNotesMarkdown(notesOut, freshNotes, t) })
     }
     if (annsOut.length) {
-      files.push({ name: 'annotations.md', text: toAnnotationsMarkdown(target, annsOut, docs) })
+      files.push({ name: 'annotations.md', text: toAnnotationsMarkdown(target, annsOut, docs, t) })
     }
     const off = window.api.onLeaveProgress((p) => {
       if (p.phase === 'files') showBatch(t('正在写入导出文件…'))

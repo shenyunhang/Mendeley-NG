@@ -515,7 +515,7 @@ const EN: Record<string, string> = {
   '其他': 'Other',
   '按{label}排序　·　': 'Sort by {label}　·　',
   '左右拖动可以把「{label}」挪到别的位置': 'Drag left or right to move 「{label}」 elsewhere',
-  '拖动改变「{label}」的宽度，双击复位': 'Drag to resize 「{label}」, double-click to reset',
+  '拖动改变「{label}」的宽度，双击复位': 'Drag to resize "{label}", double-click to reset',
   // Action failures: one actionable sentence, no raw Node or API text.
   '账号授权已失效，请重新授权后再试。': 'Your account authorization expired. Sign in again and retry.',
   '连不上网络，请检查连接后重试。': 'Could not reach the network. Check your connection and retry.',
@@ -1058,6 +1058,18 @@ const EN: Record<string, string> = {
   '这些组都被标为「不是重复」了。': 'All of these groups were marked as not duplicates.',
   '看看被放下的 {n} 组': 'Show the {n} set-aside groups',
   '保存高亮失败': 'Could not save the highlight',
+  // Search result cards and exported Markdown
+  '等 {n} 人': 'et al., {n} authors',
+  '：': ': ',
+  '# 笔记导出': '# Notes export',
+  '# 标注导出': '# Highlights export',
+  '{n} 条 · {when}': '{n} notes · {when}',
+  '{n} 条 · {m} 篇 · {when}': '{n} highlights · {m} papers · {when}',
+  '（没有记录到文字）': '(no text was captured)',
+  '（已不在库中）': '(no longer in the library)',
+  // Reference search states
+  '正在查找…': 'Searching…',
+  '{label} 列宽': '"{label}" column width',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

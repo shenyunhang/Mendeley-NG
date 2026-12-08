@@ -110,21 +110,25 @@ const authorsLine = (d: Doc): string =>
  * notes — they get read, pasted into a manuscript, or grepped.  Text that
  * survives being opened in anything is the whole point.
  */
-export function toNotesMarkdown(docs: Doc[], notes: Record<string, string>): string {
+export function toNotesMarkdown(
+  docs: Doc[],
+  notes: Record<string, string>,
+  t: Translator = makeTranslator('zh')
+): string {
   const kept = docs.filter((d) => (notes[d.id] ?? '').trim())
-  const head = ['# 笔记导出', '', `${kept.length} 条 · ${todayIso()}`]
+  const head = [t('# 笔记导出'), '', t('{n} 条 · {when}', { n: kept.length, when: todayIso() })]
   const body = kept.map((d) => {
-    const lines = [`## ${d.title ?? '(无标题)'}`, '']
+    const lines = [`## ${d.title ?? t('(无标题)')}`, '']
     // enough to find the paper again in another program, and no more: this
     // file is for reading the notes, not for replacing the bibliography
     const meta: [string, string | undefined | null][] = [
-      ['作者', authorsLine(d)],
-      ['年份', d.year != null ? String(d.year) : ''],
-      ['发表处', d.source],
+      [t('作者'), authorsLine(d)],
+      [t('年份'), d.year != null ? String(d.year) : ''],
+      [t('发表处'), d.source],
       ['citation key', d.citation_key],
       ['DOI', d.identifiers?.doi ?? d.doi]
     ]
-    for (const [k, v] of meta) if (v) lines.push(`- ${k}：${v}`)
+    for (const [k, v] of meta) if (v) lines.push(`- ${k}${t('：')}${v}`)
     lines.push('', (notes[d.id] ?? '').trim())
     return lines.join('\n')
   })
@@ -152,7 +156,8 @@ export function toNotesMarkdown(docs: Doc[], notes: Record<string, string>): str
 export function toAnnotationsMarkdown(
   docs: Doc[],
   anns: Annotation[],
-  library?: Doc[]
+  library?: Doc[],
+  t: Translator = makeTranslator('zh')
 ): string {
   const known = new Set((library ?? docs).map((d) => d.id))
   const byDoc = new Map<string, Annotation[]>()
@@ -183,13 +188,13 @@ export function toAnnotationsMarkdown(
     const lines = [`## ${title}`, '']
     if (d) {
       const meta: [string, string | undefined | null][] = [
-        ['作者', authorsLine(d)],
-        ['年份', d.year != null ? String(d.year) : ''],
-        ['发表处', d.source],
+        [t('作者'), authorsLine(d)],
+        [t('年份'), d.year != null ? String(d.year) : ''],
+        [t('发表处'), d.source],
         ['citation key', d.citation_key],
         ['DOI', d.identifiers?.doi ?? d.doi]
       ]
-      for (const [k, v] of meta) if (v) lines.push(`- ${k}：${v}`)
+      for (const [k, v] of meta) if (v) lines.push(`- ${k}${t('：')}${v}`)
       lines.push('')
     }
     for (const a of inOrder(list)) {
@@ -200,8 +205,8 @@ export function toAnnotationsMarkdown(
       // twice would make every cloud highlight read twice
       const mine = (a.note ?? '').trim()
       const own = mine && mine !== said ? mine : ''
-      const tags = [a.type === 'note' ? '笔记' : '', own].filter(Boolean)
-      lines.push('> ' + (said || own || '（没有记录到文字）'))
+      const tags = [a.type === 'note' ? t('笔记') : '', own].filter(Boolean)
+      lines.push('> ' + (said || own || t('（没有记录到文字）')))
       lines.push('>')
       lines.push(`> — p${on}${tags.length ? ' · ' + tags.join(' · ') : ''}`)
       lines.push('')
@@ -211,13 +216,13 @@ export function toAnnotationsMarkdown(
 
   const parts = docs
     .filter((d) => byDoc.has(d.id))
-    .map((d) => section(d.title ?? '(无标题)', d, byDoc.get(d.id) ?? []))
-  if (lost.length) parts.push(section('（已不在库中）', undefined, lost))
+    .map((d) => section(d.title ?? t('(无标题)'), d, byDoc.get(d.id) ?? []))
+  if (lost.length) parts.push(section(t('（已不在库中）'), undefined, lost))
 
   const head = [
-    '# 标注导出',
+    t('# 标注导出'),
     '',
-    `${anns.length} 条 · ${parts.length} 篇 · ${todayIso()}`
+    t('{n} 条 · {m} 篇 · {when}', { n: anns.length, m: parts.length, when: todayIso() })
   ]
   return head.join('\n') + '\n\n' + parts.join('\n---\n\n')
 }

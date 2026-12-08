@@ -156,6 +156,10 @@ export default function App() {
   /** References are read from the tail of each PDF in the main process. This
    *  list is a view of that index, not of the in-memory haystack. */
   const [refsHits, setRefsHits] = useState<RefHit[]>([])
+  /** A debounce plus an IPC round trip is long enough for "not found" to
+   *  flash on every keystroke. Say what is happening instead of answering a
+   *  question that has not been asked yet. */
+  const [refsSearching, setRefsSearching] = useState(false)
   const [refsBuilding, setRefsBuilding] = useState(false)
   const [refsProgress, setRefsProgress] = useState<{ done: number; total: number } | null>(null)
   const [refsStatus, setRefsStatus] = useState<{ indexed: number; total: number } | null>(null)
@@ -427,6 +431,7 @@ export default function App() {
   useEffect(() => {
     if (scope !== 'references') {
       setRefsHits([])
+      setRefsSearching(false)
       return
     }
     const q = normaliseQuery(query)
@@ -434,17 +439,20 @@ export default function App() {
     // side uses the same floor; keep them in step.
     if (q.length < 1) {
       setRefsHits([])
+      setRefsSearching(false)
       return
     }
     // Clearing the timer only stops a request that has not been sent. One
     // already in flight can still come back after the word has changed, so
     // each response is checked against the query that asked for it.
     let live = true
+    setRefsSearching(true)
     const t = setTimeout(() => {
       void window.api
         .searchRefs(q)
         .then((r) => {
           if (!live || normaliseQuery(query) !== q) return
+          setRefsSearching(false)
           // An IPC failure is a fault, not an empty answer. Turning the error
           // object into [] made a broken index look like "not in the library".
           if (!Array.isArray(r)) {
@@ -459,6 +467,7 @@ export default function App() {
           // clearTimeout cannot recall an invoke that was already sent, so
           // check the word again here before writing anything to the panel.
           if (live && normaliseQuery(query) === q) {
+            setRefsSearching(false)
             reportRefsFailure(e, '参考文献查询失败')
           }
         })
@@ -3362,6 +3371,7 @@ export default function App() {
               hits={refsHits}
               docs={docs}
               building={refsBuilding}
+              searching={refsSearching}
               progress={refsProgress}
               status={refsStatus}
               error={refsError}

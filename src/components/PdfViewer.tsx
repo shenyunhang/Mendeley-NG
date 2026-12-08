@@ -998,8 +998,19 @@ export default memo(function PdfViewer({
   const overlay = (a: Annotation, r: Rect, key: string) => (
     <div
       key={key}
+      className="ann-hit"
       title={a.note || t('高亮')}
+      role="button"
+      tabIndex={0}
+      aria-label={a.note || t('高亮')}
+      aria-pressed={sel === a.id}
       onClick={() => setSel(a.id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          setSel(a.id)
+        }
+      }}
       style={{
         position: 'absolute',
         left: `${r.x * 100}%`,
@@ -1379,7 +1390,7 @@ export default memo(function PdfViewer({
             {t(importingToken ? '导入中…' : '导入授权文件后再下载')}
           </button>
         )}
-        {msg && <div className="pdf-msg">{msg}</div>}
+        {msg && <div className="pdf-msg" role="alert">{msg}</div>}
       </div>
     )
   }

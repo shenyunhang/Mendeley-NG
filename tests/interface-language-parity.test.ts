@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 
 import { makeTranslator, translatedKeys } from '../src/lib/i18n'
 import { matchDoc } from '../src/lib/match'
+import { toAnnotationsMarkdown, toNotesMarkdown } from '../src/lib/export'
 
 function repoRoot(): string {
   let dir = process.cwd()
@@ -428,5 +429,60 @@ describe('a search result says which field matched in the interface language', (
     expect(src).toContain('matchDoc(d, q, noteMap[d.id], nearTerms?.get(d.id), t)')
     expect(src).toContain('[docs, q, noteMap, nearTerms, t]')
     expect(read('src/lib/match.ts')).toContain("add(t('出处'), d.source)")
+  })
+
+  it('the author tail is a whole dictionary sentence', () => {
+    const doc = {
+      id: 'x', title: 'A paper',
+      authors: [
+        { first_name: 'J', last_name: 'Smith' },
+        { first_name: 'A', last_name: 'Jones' },
+        { first_name: 'W', last_name: 'Zhang' },
+        { first_name: 'L', last_name: 'Brown' }
+      ]
+    } as unknown as import('../shared/types').Doc
+    expect(matchDoc(doc, 'zzz').authors.map((p) => p.t).join('')).toContain('等 4 人')
+    expect(matchDoc(doc, 'zzz', undefined, undefined, en).authors.map((p) => p.t).join(''))
+      .toContain('et al., 4 authors')
+    expect(read('src/lib/match.ts')).toContain("authorPartsFor(d, needles, t)")
+  })
+})
+
+describe('the reading a reader exports follows the interface language', () => {
+  const en = makeTranslator('en')
+  const zh = makeTranslator('zh')
+  const doc = {
+    id: 'x', title: 'A paper', year: 2020, source: 'Nature', doi: '10.1/x',
+    authors: [{ first_name: 'J', last_name: 'Smith' }]
+  } as unknown as import('../shared/types').Doc
+
+  it('notes.md and annotations.md have translated chrome and unchanged Chinese output', () => {
+    const zhNotes = toNotesMarkdown([doc], { x: '我的笔记' }, zh)
+    const enNotes = toNotesMarkdown([doc], { x: '我的笔记' }, en)
+    expect(zhNotes).toContain('# 笔记导出')
+    expect(zhNotes).toContain('- 作者：J Smith')
+    expect(enNotes).toContain('# Notes export')
+    expect(enNotes).toContain('- Authors: J Smith')
+    expect(enNotes).not.toContain('笔记导出')
+
+    const ann = {
+      id: 'a', docId: 'x', page: 2, type: 'note', color: '#8ed6f5',
+      rects: [], created: '2026-01-01'
+    } as unknown as import('../shared/types').Annotation
+    const zhAnn = toAnnotationsMarkdown([doc], [ann], [doc], zh)
+    const enAnn = toAnnotationsMarkdown([doc], [ann], [doc], en)
+    expect(zhAnn).toContain('# 标注导出')
+    expect(zhAnn).toContain('（没有记录到文字）')
+    expect(enAnn).toContain('# Highlights export')
+    expect(enAnn).toContain('(no text was captured)')
+    expect(enAnn).toContain('· Note')
+  })
+
+  it('every export call site passes the live translator', () => {
+    const src = read('src/lib/hooks/useExport.ts')
+    expect(src).toContain('toNotesMarkdown(withNotes, noteMap, t)')
+    expect(src).toContain('toAnnotationsMarkdown(target, picked, docs, t)')
+    expect(src).toContain('toNotesMarkdown(notesOut, freshNotes, t)')
+    expect(src).toContain('toAnnotationsMarkdown(target, annsOut, docs, t)')
   })
 })

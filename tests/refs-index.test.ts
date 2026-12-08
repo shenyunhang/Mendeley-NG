@@ -216,6 +216,29 @@ describe('buildRefsIndex', () => {
     expect(saved.entries.d1.text).toContain('Deep Learning')
   })
 
+  it('status polls reuse the candidate list instead of stat-ing every PDF again', async () => {
+    const docs = ['d1', 'd2', 'd3'].map(doc)
+    for (const d of docs) fs.writeFileSync(d.localPdf, 'x')
+    fs.writeFileSync(path.join(dir, 'gone.pdf'), 'x')
+    m.loadLibrary.mockReturnValue({ docs, folders: [], syncedAt: '' })
+
+    const exists = vi.spyOn(fs, 'existsSync')
+    const checked = () => exists.mock.calls.filter((c) => String(c[0]).endsWith('.pdf')).length
+    const first = mod.refsStatus()
+    const firstCalls = checked()
+    const second = mod.refsStatus()
+    expect(first).toEqual({ indexed: 0, total: 3 })
+    expect(second).toEqual(first)
+    expect(firstCalls).toBe(3)
+    expect(checked() - firstCalls).toBe(0)
+
+    // A fresh library snapshot means one of the local PDF paths may have
+    // changed, so the next poll checks the files again.
+    m.loadLibrary.mockReturnValue({ docs: docs.slice(0, 2), folders: [], syncedAt: '' })
+    expect(mod.refsStatus().total).toBe(2)
+    expect(checked() - firstCalls).toBe(2)
+  })
+
   it('drops cached text for papers that are no longer in the library', async () => {
     const a = doc('d1')
     fs.writeFileSync(a.localPdf, 'x')
