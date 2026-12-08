@@ -80,6 +80,38 @@ it('进度回调抛错也不会中止建索引，已读的文献仍落盘可搜'
   expect(await ft.ftSearchAsync('corpus')).toHaveLength(3)
 })
 
+it('增量追加按批次读取一批新文献，偏移仍连续且每篇都能搜到', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-progress-'))
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const local = Array.from({ length: 9 }, (_, i) => ({ id: `a${i}`, localPdf: path.join(dir, `a${i}.pdf`) }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+
+  const added = await ft.ftAdd(local, local.map((d) => d.id))
+  expect(added).toBe(9)
+  expect(ft.ftStatus(local).indexed).toBe(9)
+  const hits = await ft.ftSearchAsync('corpus')
+  expect(hits).toHaveLength(9)
+  expect(new Set(hits.map((h) => h.docId))).toEqual(new Set(local.map((d) => d.id)))
+
+  // Appending in queue order is what keeps docAt's binary search honest.
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'fulltext.json'), 'utf8')) as {
+    entries: Record<string, { start: number; len: number }>
+  }
+  const rows = Object.values(meta.entries).sort((a, b) => a.start - b.start)
+  let at = 0
+  for (const e of rows) {
+    expect(e.start).toBe(at)
+    at += e.len
+  }
+  expect(at).toBeGreaterThan(0)
+  const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/fulltext.ts'), 'utf8')
+  const append = src.slice(src.indexOf('export async function ftAdd'))
+  expect(append).toContain('const width = lanes()')
+  expect(append).toContain('await Promise.all(')
+  expect(append).toContain('setImmediate(r)')
+})
+
 it('缓存命中的快速重跑不按篇数重写偏移表', async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-progress-'))
   const ft = await import('../electron/main/fulltext')

@@ -890,25 +890,44 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
       at = 0
       byteAt = 0
     }
-    for (const d of want) {
-      let st: fs.Stats
-      try {
-        st = fs.statSync(d.localPdf as string)
-      } catch {
-        continue
+    // An import can hand this a whole folder of new papers.  Reading them one
+    // at a time made the newest paper wait for every PDF before it, which is
+    // exactly the delay ftAdd was written to remove.  The same bounded batch
+    // ftBuild uses keeps the answers in queue order, so appendEntry still
+    // writes contiguous offsets and the entry table stays monotonic.
+    const width = lanes()
+    for (let i = 0; i < want.length; i += width) {
+      const todo: { d: Doc; st: fs.Stats }[] = []
+      for (const d of want.slice(i, i + width)) {
+        let st: fs.Stats
+        try {
+          st = fs.statSync(d.localPdf as string)
+        } catch {
+          continue
+        }
+        const prev = m.entries[d.id]
+        // An append needs the stricter rule: a renamed or re-attached paper is
+        // a different file even when its moment and size happen to agree.
+        if (sameIndexedFile(prev, Math.floor(st.mtimeMs), st.size, d.localPdf as string)) {
+          continue
+        }
+        todo.push({ d, st })
       }
-      const prev = m.entries[d.id]
-      // An append needs the stricter rule: a renamed or re-attached paper is
-      // a different file even when its moment and size happen to agree.
-      if (sameIndexedFile(prev, Math.floor(st.mtimeMs), st.size, d.localPdf as string)) {
-        continue
+      const got = await Promise.all(
+        todo.map((t) => extract(t.d.localPdf as string, budget))
+      )
+      for (let k = 0; k < todo.length; k++) {
+        const { d, st } = todo[k]!
+        const g = got[k]!
+        if (!g.text.trim()) continue
+        const next = appendEntry(out, m, d, st, g, { at, byteAt })
+        at = next.at
+        byteAt = next.byteAt
+        added++
       }
-      const g = await extract(d.localPdf as string, budget)
-      if (!g.text.trim()) continue
-      const next = appendEntry(out, m, d, st, g, { at, byteAt })
-      at = next.at
-      byteAt = next.byteAt
-      added++
+      // The event loop's turn is what delivers a cancel or a status poll
+      // during a large import.
+      await new Promise((r) => setImmediate(r))
     }
   } finally {
     if (out >= 0) {

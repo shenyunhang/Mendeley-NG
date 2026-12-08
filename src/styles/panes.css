@@ -317,3 +317,48 @@ body.resizing {
 .splitter:focus-visible::before {
   background: linear-gradient(180deg, var(--brand-from), var(--brand-to));
 }
+
+/* A pane that could not render keeps the same quiet card language as the
+   empty states: readable prose first, two real commands below, no stack
+   trace.  It fills the pane it replaces so the surrounding panes keep their
+   widths, and wraps instead of overflowing when that pane is narrow. */
+.pane-error {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 12px;
+  padding: 24px 16px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--fg);
+  text-align: center;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.pane-error p {
+  margin: 0;
+  max-width: 34em;
+}
+.pane-error-title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.pane-error .sub {
+  color: var(--fg-dim);
+  font-size: var(--fs-md);
+}
+.pane-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pane-error-actions button {
+  min-height: 26px;
+}

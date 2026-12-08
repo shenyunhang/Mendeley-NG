@@ -1070,6 +1070,14 @@ const EN: Record<string, string> = {
   // Reference search states
   '正在查找…': 'Searching…',
   '{label} 列宽': '"{label}" column width',
+  // Pane-level recovery and a stray rejected promise
+  '这一栏没能显示。': 'This pane could not be shown.',
+  '文献库本身没有改动。可以重新打开这一栏；如果反复出现，重启窗口即可。':
+    'Your library was not changed. Reopen this pane to try again; if it keeps happening, restart the window.',
+  '重新打开这一栏': 'Reopen this pane',
+  '重新载入窗口': 'Reload the window',
+  '有个操作没能完成，文献库没有改动。可以再试一次；如果反复出现，重启窗口即可。':
+    'An action could not finish and your library was not changed. Try again; if it keeps happening, restart the window.',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

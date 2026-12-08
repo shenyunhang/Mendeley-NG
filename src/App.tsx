@@ -103,6 +103,7 @@ import Splitter from './components/Splitter'
 import StatusBar from './components/StatusBar'
 import Toolbar from './components/Toolbar'
 import UpdatePrompt from './components/UpdatePrompt'
+import { PaneBoundary } from './components/PaneBoundary'
 import { updateIdleDelayMs } from './lib/updateText'
 import { extractIds } from './lib/pdfmeta'
 import { buildTree, byName } from './lib/tree'
@@ -259,6 +260,18 @@ export default function App() {
   const translator = useMemo(() => makeTranslator(language), [language])
   const translatorRef = useRef(translator)
   translatorRef.current = translator
+  /** A rejected promise outside the guarded actions used to disappear into
+   *  the console: the window stayed healthy, but the reader got no sign that
+   *  the press had done nothing. Say it once in the shared dismissible banner;
+   *  the raw rejection is console-only, so no Node or API text reaches the UI. */
+  useEffect(() => {
+    const onRejection = (e: PromiseRejectionEvent) => {
+      console.error('[mendeley-ng] unhandled rejection:', e.reason)
+      setErr(translator('有个操作没能完成，文献库没有改动。可以再试一次；如果反复出现，重启窗口即可。'))
+    }
+    window.addEventListener('unhandledrejection', onRejection)
+    return () => window.removeEventListener('unhandledrejection', onRejection)
+  }, [translator])
   const {
     lib,
     setLib,
@@ -2885,7 +2898,7 @@ export default function App() {
               {(selected.title ?? translator('无标题')).slice(0, 60)}
             </span>
           </div>
-          {reader}
+          <PaneBoundary scope={'reader:' + (selected?.id ?? '')}>{reader}</PaneBoundary>
         </div>
       ) : (
       <div className="body" ref={bodyRef}>
@@ -2978,6 +2991,7 @@ export default function App() {
           value={leftW} min={LEFT_MIN} max={LEFT_MAX}
         />
 
+        <PaneBoundary scope={view.kind}>
         {view.kind === 'add' ? (
           <AddByIdView
             docs={docs}
@@ -3430,6 +3444,7 @@ export default function App() {
           )}
         </div>
         )}
+        </PaneBoundary>
 
         <Splitter
           onMove={dragRight}
@@ -3493,6 +3508,7 @@ export default function App() {
               <span className="badge">{selected.citation_key}</span>
             )}
           </div>
+          <PaneBoundary scope={rightTab + ':' + (selected?.id ?? '')}>
           {!selected ? (
             <div className="empty">{translator('选中左侧一条文献查看详情或 PDF')}</div>
           ) : pinnedSelected && rightTab === 'details' ? (
@@ -3517,10 +3533,12 @@ export default function App() {
           ) : (
             reader
           )}
+          </PaneBoundary>
         </div>
       </div>
       )}
       {settings && (
+        <PaneBoundary scope="settings">
         <Settings
           theme={theme}
           skyMode={skyMode}
@@ -3591,6 +3609,7 @@ export default function App() {
           }}
           onFtPages={(n) => void changeFtPages(n)}
         />
+        </PaneBoundary>
       )}
       {batchEdit && (
         <BatchEdit

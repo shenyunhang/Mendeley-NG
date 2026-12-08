@@ -1183,6 +1183,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `matchDoc` 接 translator，缓存依赖带 `t`，中文逐字不变；缺的 `出处` / `关键词`
   英文词条已补进字典。
 
+- **索引的 checkpoint 写盘走 `shared/jsonWriteQueue.ts` 的 `queueJsonWrite`**：
+  `atomicWriteJson` 是同步写死 `<file>.tmp` 再 rename，两处异步写叠在一起会互相
+  截断同一个临时文件；按目标文件串成一条队列后，`fsp.writeFile` / `fsp.rename`
+  走 libuv，主进程不再为大表整段阻塞。`JSON.stringify` 在队列头做，所以每次写的
+  都是当时的新表；失败的写返回的 promise 会 reject 给调用方，但队列尾吞掉异常，
+  一次满盘不会把后续写全部卡死。`tests/json-write-queue.test.ts` 用 12 个并发写
+  与一个循环引用实测顺序、临时文件清理和队列不中毒。
+- **参考文献索引与全文增量都是文档级有界并发**：`refsindex.buildRefsIndex` 用
+  `parallelInOrder(list, BUILD_LANES=3)`，`fsp.stat` 代替 `fs.statSync`，每篇只写
+  `c.entries[d.id]`；`skipped` 由池按输入顺序交回，所以面板里的失败行仍按库顺序读。
+  `fulltext.ftAdd` 用 `lanes()` 分批 `Promise.all` 抽取、按队列顺序 `appendEntry`，
+  偏移表保持单调，批次间 `setImmediate` 让出事件循环。两者都别改回逐篇 `await`：
+  新导入的一批 PDF 会被前面每一篇拖住，正是增量索引要消掉的那段等待。
+- **一个坏面板不能带走整个窗口**：`src/components/PaneBoundary.tsx` 按 pane 包住
+  主视图、阅读器全屏视图、右侧栏和设置页；`scope` 变了就自动清掉 failed 状态，
+  换文献或换 tab 本身就是一次重试。恢复卡只说「这一栏没能显示」加两个真命令
+  （重新打开这一栏 / 重新载入窗口），原始异常只在 `componentDidCatch` 进 console。
+  App 另装 `unhandledrejection` 监听，把漏网的拒绝变成一条可关闭的共享横幅并在
+  卸载时移除监听。新词都进 i18n 词典，`tests/pane-recovery.test.ts` 兼查状态机、
+  接线、英文文案与 `.pane-error` 的 8px / 26px 基线。
+
 ### 8.10 通用
 
 - `file://` 页面用 Electron 的 `clipboard` 模块，不用 `navigator.clipboard`。

@@ -185,16 +185,24 @@ describe('buildRefsIndex', () => {
     fs.writeFileSync(a.localPdf, 'x')
     m.loadLibrary.mockReturnValue({ docs: [a], folders: [], syncedAt: '' })
     // Hold the first document open so the second invoke arrives in flight.
+    // The stat before the read is async now, so "in flight" is signalled by
+    // getDocument itself rather than by calling the two handlers back to back.
     let release!: () => void
+    let entered!: () => void
     const gate = new Promise<void>((r) => {
       release = r
     })
+    const started = new Promise<void>((r) => {
+      entered = r
+    })
     const original = m.getDocument.getMockImplementation()!
-    m.getDocument.mockImplementation((params: unknown) => ({
-      promise: gate.then(() => (original(params) as { promise: Promise<unknown> }).promise)
-    }))
+    m.getDocument.mockImplementation((params: unknown) => {
+      entered()
+      return { promise: gate.then(() => (original(params) as { promise: Promise<unknown> }).promise) }
+    })
 
     const first = mod.buildRefsIndex()
+    await started
     const second = await mod.buildRefsIndex()
     expect(second.skipped).toContain('已有一次索引在跑')
     expect(m.getDocument).toHaveBeenCalledTimes(1)
@@ -237,6 +245,61 @@ describe('buildRefsIndex', () => {
     m.loadLibrary.mockReturnValue({ docs: docs.slice(0, 2), folders: [], syncedAt: '' })
     expect(mod.refsStatus().total).toBe(2)
     expect(checked() - firstCalls).toBe(2)
+  })
+
+  it('builds with bounded concurrency and keeps the skipped list in library order', async () => {
+    const ids = ['c1', 'norefs-a', 'bad-1', 'c2', 'norefs-b', 'bad-2', 'c3']
+    const docs = ids.map(doc)
+    for (const d of docs) fs.writeFileSync(d.localPdf, 'x')
+    m.loadLibrary.mockReturnValue({ docs, folders: [], syncedAt: '' })
+
+    let active = 0
+    let peak = 0
+    let releaseAll!: () => void
+    const gate = new Promise<void>((r) => {
+      releaseAll = r
+    })
+    const original = m.getDocument.getMockImplementation()!
+    m.getDocument.mockImplementation((params: unknown) => {
+      active++
+      peak = Math.max(peak, active)
+      const url = String((params as { url?: string }).url ?? '')
+      if (url.includes('bad-')) return { promise: gate.then(() => Promise.reject(new Error('boom'))) }
+      return {
+        promise: gate.then(() => {
+          active--
+          return (original(params) as { promise: Promise<unknown> }).promise
+        })
+      }
+    })
+
+    const run = mod.buildRefsIndex()
+    for (let i = 0; i < 60 && peak < 3; i++) {
+      await new Promise((r) => setImmediate(r))
+    }
+    expect(peak).toBe(3) // three pdf.js workers, not one and not all seven
+    releaseAll()
+    const r = await run
+    expect(r.total).toBe(7)
+    expect(r.indexed).toBe(3)
+    expect(peak).toBe(3)
+    // parallelInOrder hands reasons back in the order the papers were asked
+    // for, so the panel still reads top-to-bottom like the library does
+    expect(r.skipped.map((s) => s.split(':')[0])).toEqual([
+      'norefs-a', 'bad-1', 'norefs-b', 'bad-2'
+    ])
+    const saved = JSON.parse(fs.readFileSync(cachePath, 'utf-8'))
+    expect(Object.keys(saved.entries).sort()).toEqual(['c1', 'c2', 'c3', 'norefs-a', 'norefs-b'])
+  })
+
+  it('stats and checkpoints off the main thread', () => {
+    const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/refsindex.ts'), 'utf8')
+    expect(src).toContain('await fsp.stat(file)')
+    expect(src).not.toContain('fs.statSync(file)')
+    expect(src).not.toContain('atomicWriteJson(')
+    expect(src).toContain('await queueJsonWrite(cacheFile(), c)')
+    expect(src).toContain('await parallelInOrder(list, BUILD_LANES')
+    expect(src).toContain('await save()')
   })
 
   it('drops cached text for papers that are no longer in the library', async () => {

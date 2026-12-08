@@ -4,9 +4,10 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app } from 'electron'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { atomicWriteJson } from '../../shared/atomicJson'
+import { queueJsonWrite } from '../../shared/jsonWriteQueue'
 import { progressAllowed, sameIndexedFile, snippetAround } from '../../shared/indexedFileRules'
 import { isRefHead } from '../../src/lib/refly'
+import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { normaliseQuery } from '../../src/lib/searchScope'
 import {
   MAX_NEAR_WORDS,
@@ -56,6 +57,10 @@ const PROGRESS_MIN_MS = 200
 const MIN_QUERY = 1
 /** One uninterrupted slice of a reference-index scan. */
 const CHUNK_DOCS = 32
+/** How many PDFs one build reads at once.  Each lane owns a pdf.js worker, so
+ *  three is enough to hide the disk wait without holding a roomful of parsed
+ *  documents in memory.  Results still come back in library order. */
+const BUILD_LANES = 3
 
 interface RefEntry {
   mtime: number
@@ -349,10 +354,12 @@ export async function buildRefsIndex(
   let done = 0
   let lastPing = 0
 
-  /** Every write is atomic; a process killed mid-write leaves the old table. */
-  const save = () => {
+  /** Every write is atomic and off the main thread; a process killed mid-write
+   *  leaves the old table.  The queue also keeps two checkpoints from fighting
+   *  over the same `.tmp` file. */
+  const save = async () => {
     try {
-      atomicWriteJson(cacheFile(), c)
+      await queueJsonWrite(cacheFile(), c)
     } catch (e) {
       // A full disk must not throw away the whole build; the in-memory table
       // still answers searches for this session and the next run retries.
@@ -372,41 +379,45 @@ export async function buildRefsIndex(
       // A window that closed mid-build must not abort the remaining papers.
     }
   }
-  const advance = () => {
+  const advance = async () => {
     done++
     const now = Date.now()
-    if (progressAllowed(lastSave, now, CHECKPOINT_MIN_MS)) {
-      lastSave = now
-      save()
-    }
+    const writing = progressAllowed(lastSave, now, CHECKPOINT_MIN_MS)
+    if (writing) lastSave = now
     step()
+    if (writing) await save()
   }
 
   try {
-    for (const d of list) {
+    // Reading one PDF at a time left the main process waiting on the disk for
+    // the whole library.  The bounded pool keeps three pdf.js workers busy and
+    // hands the reasons back in library order, so the skipped list reads the
+    // same way it did with the serial loop.  Nothing about a paper depends on
+    // another paper's entry: every worker writes only `c.entries[d.id]`.
+    const reasons = await parallelInOrder(list, BUILD_LANES, async (d) => {
       const file = d.localPdf as string
       let st: fs.Stats
       try {
-        st = fs.statSync(file)
+        st = await fsp.stat(file)
       } catch {
-        advance()
-        skipped.push(`${d.id}: 文件不在原处`)
-        continue
+        await advance()
+        return `${d.id}: 文件不在原处`
       }
       const mtime = Math.floor(st.mtimeMs)
       const prev = c.entries[d.id]
       // Same moment and same length: the cached section is this file's section.
       if (sameIndexedFile(prev, mtime, st.size)) {
-        advance()
-        continue
+        await advance()
+        return null
       }
+      let reason: string | null = null
       try {
         const got = await extract(file)
         if (!got.found || !got.text) {
           // Cache the empty result too, so a paper with no list is not re-read
           // on every run; the reason travels back in `skipped`.
           c.entries[d.id] = { mtime, size: st.size, text: '', hay: '', page: got.page }
-          skipped.push(`${d.id}: 未找到 References`)
+          reason = `${d.id}: 未找到 References`
         } else {
           c.entries[d.id] = {
             mtime,
@@ -419,10 +430,12 @@ export async function buildRefsIndex(
       } catch (e) {
         // One unreadable paper is recorded and left WITHOUT a cache entry, so the
         // next run retries it; the rest of the library still gets read.
-        skipped.push(`${d.id}: ${String(e)}`)
+        reason = `${d.id}: ${String(e)}`
       }
-      advance()
-    }
+      await advance()
+      return reason
+    })
+    for (const reason of reasons) if (reason) skipped.push(reason)
 
     // Papers trashed, deleted or detached since the last build must not keep
     // answering searches with text that no longer belongs to the library.
@@ -433,8 +446,10 @@ export async function buildRefsIndex(
     step(true)
   } finally {
     // Whatever happened — an exception, a cancelled progress callback, a
-    // window closed — the papers already read must reach disk.
-    save()
+    // window closed — the papers already read must reach disk.  The queue puts
+    // this last write behind any checkpoint still in flight, so the file ends
+    // up with the complete table rather than an older snapshot.
+    await save()
     building = false
     activeCandidates = null
   }
