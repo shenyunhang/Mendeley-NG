@@ -27,18 +27,29 @@ ready().then(() => setTimeout(async () => {
   const region = (el) => el
     ? (getComputedStyle(el).webkitAppRegion || getComputedStyle(el).getPropertyValue('-webkit-app-region'))
     : ''
-  const blank = []
-  const controls = []
-  for (let x = 3; x < window.innerWidth - 2; x += 8) {
-    const el = document.elementFromPoint(x, 23)
-    if (!el) continue
-    const tag = el.tagName
-    if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'A') {
-      controls.push({ x, tag, region: region(el) })
-    } else if (tag === 'DIV' && el.classList.contains('toolbar')) {
-      blank.push({ x, region: region(el) })
+  const measure = () => {
+    const blank = []
+    const controls = []
+    for (let x = 3; x < window.innerWidth - 2; x += 8) {
+      const el = document.elementFromPoint(x, 23)
+      if (!el) continue
+      const tag = el.tagName
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'A') {
+        controls.push({ x, tag, region: region(el) })
+      } else if (tag === 'DIV' && el.classList.contains('toolbar')) {
+        blank.push({ x, region: region(el) })
+      }
     }
+    return { blank, controls }
   }
+  // A narrow window makes the bar a horizontal scroller, and the reader can
+  // scroll it. The gap between 全文 and the count badge in that state is the
+  // blank space most often used to drag the window, so measure both states.
+  const bar = document.querySelector('.toolbar')
+  const initial = measure()
+  bar.scrollLeft = 9999
+  await new Promise(r => setTimeout(r, 0))
+  const scrolled = measure()
   const menuButton = [...document.querySelectorAll('.toolbar button')]
     .find(b => b.textContent.includes('设置'))
   menuButton?.click()
@@ -48,7 +59,7 @@ ready().then(() => setTimeout(async () => {
   const pre = document.createElement('pre')
   pre.id = 'probe'
   pre.textContent = JSON.stringify({
-    blank, controls,
+    states: [{ name: 'initial', ...initial }, { name: 'scrolled', ...scrolled }],
     menu: { opened: !!pop, popRegion: region(pop), itemRegion: region(item) }
   })
   document.body.appendChild(pre)
@@ -77,8 +88,11 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((r) => server.close(() => r())))
 
 interface Probe {
-  blank: { x: number, region: string }[]
-  controls: { x: number, tag: string, region: string }[]
+  states: {
+    name: string
+    blank: { x: number, region: string }[]
+    controls: { x: number, tag: string, region: string }[]
+  }[]
   menu: { opened: boolean, popRegion: string, itemRegion: string }
 }
 
@@ -96,12 +110,16 @@ it.skipIf(!process.env.CHROMIUM_BIN)('every empty part of the chrome row drags t
     const m = stdout.match(/<pre id="probe">([\s\S]*?)<\/pre>/)
     expect(m, '探针没有产出结果').not.toBeNull()
     const data: Probe = JSON.parse(m![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
-    // A 1500px window has plenty of padding and gaps. Zero blanks means the
-    // hit test found something else over the whole row.
-    expect(data.blank.length, '工具栏没有可命中的空白').toBeGreaterThan(5)
-    for (const p of data.blank) expect(p.region, `x=${p.x} 的空白不可拖动`).toBe('drag')
-    expect(data.controls.length).toBeGreaterThan(5)
-    for (const p of data.controls) expect(p.region, `x=${p.x} 的 ${p.tag} 被拖动区吞掉`).toBe('no-drag')
+    expect(data.states.length).toBe(2)
+    for (const state of data.states) {
+      // Zero blanks means the hit test found something else over the row.
+      expect(state.blank.length, `${state.name}: 工具栏没有可命中的空白`).toBeGreaterThan(3)
+      for (const p of state.blank) expect(p.region, `${state.name}: x=${p.x} 的空白不可拖动`).toBe('drag')
+      expect(state.controls.length).toBeGreaterThan(5)
+      for (const p of state.controls) {
+        expect(p.region, `${state.name}: x=${p.x} 的 ${p.tag} 被拖动区吞掉`).toBe('no-drag')
+      }
+    }
     expect(data.menu.opened, '设置菜单没有打开').toBe(true)
     expect(data.menu.popRegion).toBe('no-drag')
     expect(data.menu.itemRegion).toBe('no-drag')
