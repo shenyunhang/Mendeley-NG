@@ -85,7 +85,7 @@ const doc = (id: string): Doc => ({ id })
 const folder = (id: string, name = id): Folder => ({ id, name })
 const library = (docs: Doc[], folders: Folder[] = []) => ({ docs, folders, syncedAt: '2026-01-01' })
 
-function mount(syncOnStart: boolean) {
+function mount(syncOnStart: boolean, onStartupPull?: () => void) {
   h.state = []
   h.refs = []
   h.callbacks = []
@@ -96,7 +96,7 @@ function mount(syncOnStart: boolean) {
     h.cursor = 0
     h.cbCursor = 0
     h.effectCursor = 0
-    h.result = useLibrary(syncOnStart, onError)
+    h.result = useLibrary(syncOnStart, onError, onStartupPull)
     const pending = h.pending.splice(0)
     for (const run of pending) run()
   }
@@ -168,6 +168,36 @@ describe('start-up pull and the local cache read', () => {
     await flush()
     expect(app.result.lib?.docs.map((d) => d.id)).toEqual(['cloud'])
     app.unmount()
+  })
+})
+
+describe('the quiet launch pull reports success to the app', () => {
+  it('fires once after a successful launch pull and never for a manual sync', async () => {
+    const onStartupPull = vi.fn()
+    const app = mount(true, onStartupPull)
+    await flush()
+    expect(onStartupPull).toHaveBeenCalledTimes(1)
+    // A pull the reader asked for goes through sync(), not the launch path.
+    await app.result.sync(false)
+    await flush()
+    expect(onStartupPull).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  it('stays silent when the launch pull fails or the switch is off', async () => {
+    env.pull = async () => ({ error: 'offline' })
+    const failed = vi.fn()
+    const failedApp = mount(true, failed)
+    await flush()
+    expect(failed).not.toHaveBeenCalled()
+    failedApp.unmount()
+
+    env.pull = async () => ({ docs: [doc('cloud')], folders: [] })
+    const off = vi.fn()
+    const offApp = mount(false, off)
+    await flush()
+    expect(off).not.toHaveBeenCalled()
+    offApp.unmount()
   })
 })
 

@@ -4882,6 +4882,10 @@ export async function runSmoke() {
       'utf8'
     )
     const typesSrc = fs.readFileSync(path.join(filesRoot, 'shared/types.ts'), 'utf8')
+    const startupLibSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/hooks/useLibrary.ts'),
+      'utf8'
+    )
     const oldMarker = "params.marker = batch[batch.length - 1].document_id ?? ''"
     const wiredMarker = 'collectFileDocumentIds((marker) =>'
     const collector = (t: string) => (t.match(/collectFileDocumentIds\(/g) ?? []).length
@@ -4896,12 +4900,18 @@ export async function runSmoke() {
       { collector: collector(clientSrc) }
     )
     expect(
-      'a manual sync also brings down the PDFs the disk is missing',
+      'a sync, manual or quiet, brings down the PDFs the disk is missing',
       /const syncAndFetchPdfs = async \(full = false\)/.test(appSrc) &&
         appSrc.includes('onSync={syncAndFetchPdfs}') &&
-        appSrc.includes('await batchDownload(need)') &&
+        appSrc.includes('await batchDownload(need, quiet)') &&
         appSrc.includes('needsPdf(docs)') &&
-        appSrc.includes("'error' in r)"),
+        appSrc.includes("'error' in r)") &&
+        // The launch pull goes through useLibrary, not syncAndFetchPdfs.
+        // It must reach the same switch and the same quiet download path.
+        startupLibSrc.includes('startupPullCallback.current?.()') &&
+        appSrc.includes('fetchMissingPdfsAfterSync(true)') &&
+        appSrc.includes('STARTUP_DOWNLOAD_LANES') &&
+        appSrc.includes('if (!syncPdfsOnSync) return'),
       {}
     )
     expect(

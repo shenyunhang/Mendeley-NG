@@ -10,6 +10,11 @@
 /** Presigned download URLs are refused rather than queued when the concurrency is high. */
 export const DOWNLOAD_LANES = 3
 
+/** A download nobody asked for, started by the quiet launch sync, goes one
+ *  file at a time: opening the app must not take bandwidth the reader is
+ *  using for something else. The reader can still stop it from the bar. */
+export const STARTUP_DOWNLOAD_LANES = 1
+
 /** Local paths are accumulated and written back in batches, then flushed at the end. */
 export const DOWNLOAD_FLUSH_EVERY = 10
 

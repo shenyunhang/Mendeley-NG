@@ -20,7 +20,11 @@ import { syncIdleDelayMs } from '../syncLine'
  * added, a PDF matched, all change the cached library directly so the list
  * does not have to wait for the cloud to be asked again.
  */
-export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncError | null) => void) {
+export function useLibrary(
+  syncOnStart: boolean,
+  onError: (failure: ManualSyncError | null) => void,
+  onStartupPull?: () => void
+) {
   const [lib, setLib] = useState<Library | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [status, setStatus] = useState<SyncStatus | null>(null)
@@ -34,6 +38,11 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
    *  the library that is actually on screen rather than a closure from mount. */
   const libRef = useRef<Library | null>(null)
   libRef.current = lib
+  /** The start-up pull is a sync too, so it tells the app when it succeeded.
+   *  A ref keeps the "latest" callback without making the one-shot effect
+   *  depend on App's render-time functions, which change on every commit. */
+  const startupPullCallback = useRef(onStartupPull)
+  startupPullCallback.current = onStartupPull
   /** A finished sync has been read after a few seconds. Without this the
    *  summary of the start-up pull sat below the toolbar for the whole
    *  session, pushing the panes down for a line nobody was reading. */
@@ -224,6 +233,9 @@ export function useLibrary(syncOnStart: boolean, onError: (failure: ManualSyncEr
         void window.api
           .syncAnnotationsAtStart()
           .catch((e) => ignoreFailure(FAILURE.startupAnnotationSync, e))
+        // Same switch, same silence: the app decides how quietly to bring
+        // down the files this pull just discovered. Nothing here waits for it.
+        startupPullCallback.current?.()
       }
     }).catch(() => {
       /* a start-up pull that failed is not news: the cached library is

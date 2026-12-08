@@ -313,7 +313,7 @@ export default function Settings({
           </label>
         </div>
         <div className="set-note">
-          {t('点「同步云端」或「重新全量同步」之后在后台三路并发下载，可随时停止；启动时的静默同步不下载，免得每次开机都占带宽。')}
+          {t('点「同步云端」或「重新全量同步」之后在后台三路并发下载；启动时的静默同步也会逐篇下载，占用带宽更小。两种都能随时停止。')}
         </div>
         <div className="set-row">
           <span className="set-key">{t('重新同步')}</span>

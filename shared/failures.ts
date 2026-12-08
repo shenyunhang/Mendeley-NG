@@ -33,7 +33,8 @@ export const FAILURE = {
   cloudHighlightRemoval: 'cloud highlight removal did not land',
   continuousPreference: 'continuous-mode preference was not saved',
   readingPosition: 'reading position was not saved',
-  startupAnnotationSync: 'start-up annotation sync is best effort'
+  startupAnnotationSync: 'start-up annotation sync is best effort',
+  startupPdfSync: 'start-up PDF download is best effort'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

@@ -69,7 +69,10 @@ describe('the call sites use the names', () => {
   it('App.tsx and batch.ts no longer carry the bare numbers', () => {
     const app = read('src/App.tsx')
     const batch = read('src/lib/batch.ts')
-    expect(app).toContain('Math.min(DOWNLOAD_LANES, queue.length)')
+    // The quiet launch pull uses one lane, a manual one three; both come
+    // from the named budgets rather than literals in the loop.
+    expect(app).toContain('Math.min(quiet ? STARTUP_DOWNLOAD_LANES : DOWNLOAD_LANES, queue.length)')
+    expect(app).toContain('STARTUP_DOWNLOAD_LANES')
     expect(app).toContain('done % DOWNLOAD_FLUSH_EVERY === 0')
     expect(app).not.toContain('Math.min(3, queue.length)')
     expect(app).not.toContain('done % 10 === 0')

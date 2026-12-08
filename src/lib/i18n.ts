@@ -79,8 +79,8 @@ const EN: Record<string, string> = {
     'Pulls only changes and stays quiet on failure; with this off, only the Sync button syncs.',
   '同步时': 'When syncing',
   '把云端有、本地没有的 PDF 一起下载下来': 'Also download PDFs the cloud has and this disk does not',
-  '点「同步云端」或「重新全量同步」之后在后台三路并发下载，可随时停止；启动时的静默同步不下载，免得每次开机都占带宽。':
-    'A manual or full sync downloads three files at a time in the background and can be stopped; the quiet start-up sync does not download, so opening the app does not use bandwidth.',
+  '点「同步云端」或「重新全量同步」之后在后台三路并发下载；启动时的静默同步也会逐篇下载，占用带宽更小。两种都能随时停止。':
+    'A manual or full sync downloads three files at a time in the background; the quiet start-up sync also downloads them one at a time, using less bandwidth. Both can be stopped from the bar.',
   '重新同步': 'Resync',
   '重新全量同步': 'Full resync',
   '忽略上次同步时间，重新拉全库；每次同步都会对账云端回收站':

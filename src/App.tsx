@@ -17,7 +17,7 @@ import { clampFullTextPages } from '../shared/fullTextPages'
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
 import { runBatch } from './lib/batch'
-import { DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES } from './lib/budgets'
+import { DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOWNLOAD_LANES } from './lib/budgets'
 import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
 import { savedSearchMatches } from './lib/savedSearch'
@@ -266,7 +266,12 @@ export default function App() {
     markToken,
     cachePhase,
     retryLocalRead
-  } = useLibrary(configHydrated && syncOnStart, setErr)
+  } = useLibrary(configHydrated && syncOnStart, setErr, () => {
+    // The quiet launch pull honours the same switch as a manual one. Any
+    // failure is best effort: the cached library is already on screen.
+    void fetchMissingPdfsAfterSync(true)
+      .catch((e) => ignoreFailure(FAILURE.startupPdfSync, e))
+  })
   const [filters, setFilters] = useState<ListFilter[]>([])
   const toggleFilter = (k: ListFilter) =>
     setFilters((f) => (f.includes(k) ? f.filter((x) => x !== k) : [...f, k]))
@@ -2028,15 +2033,17 @@ export default function App() {
   const dlStop = useRef(false)
   const dlRunning = useRef(createBatchGate())
   const [dlRun, setDlRun] = useState<{ done: number; total: number } | null>(null)
-  const batchDownload = async (list: Doc[]) => {
+  const batchDownload = async (list: Doc[], quiet = false) => {
     // Two syncs in a row (or sync plus the batch button) used to start two
     // downloads over the same list: duplicate requests, `xxx (2).pdf`, two
     // progress bars fighting over dlRun, and two contradictory reports.
+    // The launch pull shares this gate; when it is already running, a manual
+    // sync simply has nothing extra to start.
     if (!dlRunning.current.tryStart()) return
     try {
       const need = needsPdf(list)
       if (!need.length) {
-        flashBatch(translator('这些本地都已经有 PDF 了'), ALL_HAVE_PDF_MESSAGE_VISIBLE_MS)
+        if (!quiet) flashBatch(translator('这些本地都已经有 PDF 了'), ALL_HAVE_PDF_MESSAGE_VISIBLE_MS)
         return
       }
       dlStop.current = false
@@ -2058,7 +2065,7 @@ export default function App() {
         )
       }
       const queue = need.slice()
-      const lanes = Math.min(DOWNLOAD_LANES, queue.length)
+      const lanes = Math.min(quiet ? STARTUP_DOWNLOAD_LANES : DOWNLOAD_LANES, queue.length)
       const work = async () => {
         for (;;) {
           const d = queue.shift()
@@ -2081,34 +2088,41 @@ export default function App() {
       setDlRun(null)
       const okN = need.length - failed.length - queue.length
       if (stopped) {
-        flashBatch(translator('已停止，下载了 {n} 篇', { n: okN }), DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS)
+        if (!quiet) flashBatch(translator('已停止，下载了 {n} 篇', { n: okN }), DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS)
         return
       }
-      reportBatch('已下载', okN, failed)
+      // A launch nobody was told about does not announce its result. The bar
+      // already showed the count and the stop button while it ran.
+      if (!quiet) reportBatch('已下载', okN, failed)
     } finally {
       dlRunning.current.finish()
     }
   }
 
   /**
-   * A pull the reader asked for is also a request to bring the library's
-   * files down. Metadata alone made "云端有 PDF" look like a promise the sync
-   * button never kept.
+   * Both a pull the reader asked for and the quiet launch pull bring the
+   * library's files down when the switch is on. Metadata alone made
+   * "云端有 PDF" look like a promise sync never kept.
    *
-   * The quiet start-up pull goes straight to `window.api.sync` inside
-   * `useLibrary` and never comes through here, so opening the app does not
-   * start a hundred downloads. The list comes from the file the sync just
-   * wrote rather than from React state, which has not necessarily committed
-   * by the time this runs. `batchDownload` already owns the three lanes, the
-   * progress bar, the stop button and the failure-is-local policy.
+   * The list comes from the file the sync just wrote rather than from React
+   * state, which has not necessarily committed by the time this runs.
+   * `batchDownload` already owns the lanes, the progress bar, the stop button
+   * and the failure-is-local policy; `quiet` only narrows the lanes, silences
+   * the result banner and the two flashes, and keeps the bar visible so the
+   * reader can still stop a download they did not ask for.
    */
-  const syncAndFetchPdfs = async (full = false) => {
-    const r = await doSync(full)
-    if (!syncPdfsOnSync || !r || 'error' in r) return
+  const fetchMissingPdfsAfterSync = async (quiet: boolean) => {
+    if (!syncPdfsOnSync) return
     const fresh = await window.api.loadLibrary()
     const docs = fresh && !('error' in fresh) ? fresh.docs : []
     const need = needsPdf(docs)
-    if (need.length) await batchDownload(need)
+    if (need.length) await batchDownload(need, quiet)
+  }
+
+  const syncAndFetchPdfs = async (full = false) => {
+    const r = await doSync(full)
+    if (!r || 'error' in r) return
+    await fetchMissingPdfsAfterSync(false)
   }
 
   const syncAfterAuthorization = () => {
