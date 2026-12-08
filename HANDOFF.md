@@ -1283,14 +1283,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **窄窗口靠换行而不是裁切**：`.pane-head` 与 `.batch-bar` 允许 `flex-wrap`，
   根级 `overflow: hidden` 不会给被挤出去的按钮第二次机会；`.batch-bar select`
   要能收缩（`min-width: 0`）。命中的长标题套 `.ft-name`，别让匿名 nowrap flex
-  项把年份和「相近」徽标顶出视口。更新提示主按钮的两个渐变端点用
-  `color-mix` 压暗，白字对裸青色端只有 1.86:1，达不到 WCAG AA。
+  项把年份和「相近」徽标顶出视口。  更新提示主按钮的两个渐变端点用
+  `color-mix` 压暗，白字对裸青色端只有 1.86:1，达不到 WCAG AA。浅色主题的
+  `--ok` 同时是详情面板的成功句（小字，需 4.5:1）和空心 PDF 圆点的 1.5px
+  描边（0.8 不透明度，需 3:1），取值由这两条下限共同决定；`tests/chrome-feedback.test.ts`
+  会实测混合后的对比度，别只按「看起来够深」改色。
 - **只读路径不付费、路径守卫不重扫**：`refsindex.ts` 的 `candidates()` 用
   `loadLibrarySnapshot()` 并按快照身份 + 15 秒缓存，构建中的状态复用
   `activeCandidates`；缓存按 `CHECKPOINT_MIN_MS` 落盘而不是每 20 篇整表重写一次，
   落盘失败要出声。`fulltext.ts` 的偏移表同理按 `FULL_TEXT_CHECKPOINT_MIN_MS`
   时间驱动（原来是每 `width * 8` 篇一次，缓存命中的快速重跑也要付满 171 次
-  整表同步写），`statusWithTotal` 用 `meta.bytes` 与 `sortedEntries` 的计数，
+  整表同步写）；偏移表的写盘本身也走 `shared/jsonWriteQueue.ts` 的按目标文件
+  串行异步原子写，`saveMeta()` 是 async，checkpoint、`finally` 与 `applyDeferred()`
+  全部 await，`busy` 一直持有到最后一次落盘与延迟 clear 生效之后，落盘失败只
+  出声不抛；同步的 `saveMetaSync()` 只留给无人占用索引时的 `ftClear()`。
+  `adoptMeta()` 是信任磁盘表的唯一规则，同步 `loadMeta()` 与共享在途读取的
+  `loadMetaAsync()` 都走它，`metaGeneration` 挡住预算变更/重建/清空之后的迟到答案；
+  `ft:status` 走 `ftStatusAsync()`，`ftSearchAsync()` 用 `Promise.all` 预热语料与
+  偏移表，所以冷启动第一次状态轮询与第一次检索都不再在主线程解析 MB 级 JSON。
+  `statusWithTotal` 用 `meta.bytes` 与 `sortedEntries` 的计数，
   不再每 300ms 去 stat 367MB 的语料；`publish()` 吞掉关窗后的进度回调。
   `pathPolicy.pdfPathKey()` 给出归一化的键，`mendeley://` 协议处理器与
   `libraryPdfGuard()` 各持一个 `Set`，`pdf:reveal` / `pdf:openExternal` 也复用

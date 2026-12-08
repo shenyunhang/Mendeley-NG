@@ -201,7 +201,7 @@ describe('the index module owns the state, not the rules', () => {
     expect(src).toContain("from '../../shared/fulltextRules'")
     expect(src).toContain("from '../../shared/indexedFileRules'")
     // The state machine that smoke asserts on is untouched.
-    expect(src).toContain('clearedWhileBuilding = applyDeferred()')
+    expect(src).toContain('clearedWhileBuilding = await applyDeferred()')
     expect((src.match(/saveMeta\(fresh\)/g) ?? []).length).toBe(2)
   })
 

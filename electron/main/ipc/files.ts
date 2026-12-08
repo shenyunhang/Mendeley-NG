@@ -4,7 +4,7 @@ import path from 'node:path'
 import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
 import { attachPdfs } from '../pdfindex'
-import { ftCancel, ftClear, ftSearchAsync, ftStatus } from '../fulltext'
+import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync } from '../fulltext'
 import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
@@ -158,7 +158,7 @@ export function registerFullTextIpc() {
   // Full-text search.  Building the index reads every local PDF, which takes
   // minutes on a large library, so it is started on request and reports
   // progress rather than blocking an invoke for the whole run.
-  ipcMain.handle('ft:status', () => ftStatus(ftDocs()))
+  ipcMain.handle('ft:status', () => ftStatusAsync(ftDocs()))
   ipcMain.handle('ft:build', (_e, rebuild?: boolean) => startBuild(!!rebuild))
   // Stopping a build has to be its own call.  The build is answered
   // immediately and runs in the background, so "cancel" cannot arrive on the

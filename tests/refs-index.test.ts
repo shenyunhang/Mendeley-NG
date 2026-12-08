@@ -256,13 +256,22 @@ describe('buildRefsIndex', () => {
     let active = 0
     let peak = 0
     let releaseAll!: () => void
+    let sawThree!: () => void
     const gate = new Promise<void>((r) => {
       releaseAll = r
+    })
+    // Wait for the thing being asserted instead of guessing how many event
+    // loop turns an async stat in the thread pool needs. A fixed turn budget
+    // was a flaky test under a loaded full-suite run: the workers had not
+    // started yet, but the loop had already given up.
+    const threeStarted = new Promise<void>((r) => {
+      sawThree = r
     })
     const original = m.getDocument.getMockImplementation()!
     m.getDocument.mockImplementation((params: unknown) => {
       active++
       peak = Math.max(peak, active)
+      if (peak >= 3) sawThree()
       const url = String((params as { url?: string }).url ?? '')
       if (url.includes('bad-')) return { promise: gate.then(() => Promise.reject(new Error('boom'))) }
       return {
@@ -273,13 +282,16 @@ describe('buildRefsIndex', () => {
       }
     })
 
+    let clock: ReturnType<typeof setTimeout> | undefined
     const run = mod.buildRefsIndex()
-    // The status answer now reads the cache and stats the PDFs off the event
-    // loop before the first worker starts, so a fixed handful of immediate
-    // turns is no longer enough to see three documents in flight.
-    for (let i = 0; i < 400 && peak < 3; i++) {
-      await new Promise((r) => setImmediate(r))
-    }
+    await Promise.race([
+      threeStarted,
+      new Promise((_, reject) => {
+        clock = setTimeout(() => reject(new Error('three workers never started')), 5000)
+      })
+    ]).finally(() => {
+      if (clock) clearTimeout(clock)
+    })
     expect(peak).toBe(3) // three pdf.js workers, not one and not all seven
     releaseAll()
     const r = await run

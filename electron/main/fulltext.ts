@@ -23,6 +23,7 @@ import { docsWithAllWords, type WordOccurrence } from '../../shared/wordCoverage
 import { pageTextFromRuns } from '../../src/lib/pdfTextRuns'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { atomicWriteJson } from '../../shared/atomicJson'
+import { queueJsonWrite } from '../../shared/jsonWriteQueue'
 import { progressAllowed, sameIndexedFile, snippetAround } from '../../shared/indexedFileRules'
 import {
   docAt,
@@ -128,7 +129,7 @@ export function setFullTextPages(n: number): boolean {
     deferred = 'budget'
     return true
   }
-  meta = null
+  replaceMeta(null)
   return true
 }
 
@@ -153,6 +154,13 @@ const MAX_HITS = 300
 
 let dir: string = ''
 let meta: Meta | null = null
+/**
+ * Bumped whenever the in-memory table is deliberately replaced or voided.
+ * An asynchronous read of fulltext.json that started for an older state must
+ * not land after a budget change, a rebuild or a clear: its answer describes
+ * an index that no longer exists.
+ */
+let metaGeneration = 0
 let blob: string | null = null
 let building = false
 /** Either a build or an append is writing the text file.  They must not
@@ -235,7 +243,14 @@ const lanes = () => clampToRange((os.cpus()?.length ?? 4) - 1, MIN_INDEX_LANES, 
 
 export function initFullText(baseDir: string) {
   dir = baseDir
+  metaGeneration++
   fs.mkdirSync(dir, { recursive: true })
+}
+
+/** The one door for replacing the table a run or a reader owns. */
+function replaceMeta(next: Meta | null) {
+  metaGeneration++
+  meta = next
 }
 
 const metaFile = () => path.join(dir, 'fulltext.json')
@@ -265,13 +280,20 @@ let voided: 'format' | 'budget' | null = null
 let voidedPages = 0
 
 
-function loadMeta(): Meta {
+/**
+ * One rule for trusting a table read off disk, shared by the synchronous and
+ * the asynchronous door. The offset table is a couple of megabytes; the first
+ * status poll or the first search after start-up used to parse it with
+ * readFileSync inside an IPC handler, stalling the main process while the
+ * window was asking it questions.
+ */
+function adoptMeta(raw: unknown): Meta {
   if (meta) return meta
   legacy = false
   voided = null
   voidedPages = 0
+  const m = raw as Meta | null
   try {
-    const m = JSON.parse(fs.readFileSync(metaFile(), 'utf8')) as Meta
     const sameFormat = m?.version === 2 && m?.pages === pages
     // an index built with a different page budget does not describe the same
     // thing as the one the user is about to search, so it is discarded; so is
@@ -293,10 +315,47 @@ function loadMeta(): Meta {
       voidedPages = m.version === 2 ? (m.pages ?? 0) : 0
     }
   } catch {
-    /* no index yet */
+    /* an unreadable table is a fresh, empty one */
   }
   meta = { version: 2, pages: pages, bytes: 0, entries: {} }
   return meta
+}
+
+function loadMeta(): Meta {
+  if (meta) return meta
+  let raw: unknown = null
+  try {
+    raw = JSON.parse(fs.readFileSync(metaFile(), 'utf8'))
+  } catch {
+    /* no index yet */
+  }
+  return adoptMeta(raw)
+}
+
+/**
+ * The same table, read through libuv. Concurrent callers share one in-flight
+ * read, and a budget change, rebuild or clear that happened while it was in
+ * the thread pool cannot have its older answer adopted. The synchronous door
+ * above stays for the smoke run and the pure tests, which drive the index
+ * without an event loop of their own.
+ */
+let metaLoading: Promise<void> | null = null
+function loadMetaAsync(): Promise<void> {
+  if (meta) return Promise.resolve()
+  if (!metaLoading) {
+    const generation = metaGeneration
+    metaLoading = fsp.readFile(metaFile(), 'utf8')
+      .then((s) => {
+        if (!meta && metaGeneration === generation) adoptMeta(JSON.parse(s))
+      })
+      .catch(() => {
+        if (!meta && metaGeneration === generation) adoptMeta(null)
+      })
+      .finally(() => {
+        metaLoading = null
+      })
+  }
+  return metaLoading
 }
 
 
@@ -304,8 +363,28 @@ function loadMeta(): Meta {
  *  variable instead meant that changing the page budget or clearing the
  *  index mid-build quietly discarded the whole run: the build kept writing
  *  to its detached object while every saveMeta() saw `null` (or an empty
- *  table). Pass the owner explicitly. */
-function saveMeta(owned: Meta | null = meta) {
+ *  table). Pass the owner explicitly.
+ *
+ *  A checkpoint used to stringify the whole table, write it and rename it
+ *  synchronously every two seconds of a six-minute build, stopping the main
+ *  process for the length of that IO. The per-file queue keeps the fixed
+ *  `.tmp` name from being shared by two overlapping writes, and puts the
+ *  final write behind every checkpoint still in flight. A full disk must not
+ *  throw away the whole run, so a failed checkpoint is named in the log and
+ *  the in-memory table keeps answering searches for this session. */
+async function saveMeta(owned: Meta | null = meta): Promise<void> {
+  if (!owned || !dir) return
+  try {
+    await queueJsonWrite(metaFile(), owned)
+  } catch (e) {
+    console.error('[fulltext] cannot save the offset table:', String(e))
+  }
+}
+
+/** `ftClear` is a synchronous command answered by a synchronous status read.
+ *  It can only run when no build holds the file, so no queued checkpoint is
+ *  in flight and there is no `.tmp` name to share. */
+function saveMetaSync(owned: Meta | null = meta) {
   if (!owned || !dir) return
   atomicWriteJson(metaFile(), owned)
 }
@@ -337,11 +416,11 @@ function sortedEntries(m: Meta): [string, Meta['entries'][string]][] {
  * request was a clear, so the caller can also drop papers queued during the
  * run instead of immediately indexing them into a just-cleared index.
  */
-function applyDeferred(): boolean {
+async function applyDeferred(): Promise<boolean> {
   if (!deferred) return false
   const wasClear = deferred === 'clear'
   deferred = null
-  meta = { version: 2, pages: pages, bytes: 0, entries: {} }
+  replaceMeta({ version: 2, pages: pages, bytes: 0, entries: {} })
   skipped = []
   reader = null
   legacy = false
@@ -353,7 +432,7 @@ function applyDeferred(): boolean {
   } catch {
     /* nothing to truncate */
   }
-  saveMeta()
+  await saveMeta()
   return wasClear
 }
 
@@ -394,6 +473,14 @@ async function textAsync(): Promise<string> {
 
 export function ftStatus(docs: Doc[]): FtStatus {
   return statusWithTotal(docs.reduce((n, d) => d.localPdf ? n + 1 : n, 0))
+}
+
+/** The status door for the renderer. Warming the table through the async
+ *  read means the first poll after start-up cannot stall the main process on
+ *  a synchronous parse of a multi-megabyte offset table. */
+export async function ftStatusAsync(docs: Doc[]): Promise<FtStatus> {
+  await loadMetaAsync()
+  return ftStatus(docs)
 }
 
 function statusWithTotal(total: number): FtStatus {
@@ -651,7 +738,7 @@ export async function ftBuild(
   voidedPages = 0
   loadMeta()
   if (rebuild) {
-    meta = { version: 2, pages: pages, bytes: 0, entries: {} }
+    replaceMeta({ version: 2, pages: pages, bytes: 0, entries: {} })
   }
   const fresh = meta!
   // One budget for the whole run.  Reading the module-level `pages` at each
@@ -790,7 +877,7 @@ export async function ftBuild(
       // every 32 of those blocked the main process for no new information.
       if (progressAllowed(lastSave, Date.now(), FULL_TEXT_CHECKPOINT_MIN_MS)) {
         lastSave = Date.now()
-        saveMeta(fresh)
+        await saveMeta(fresh)
       }
       // give the event loop a turn between batches: this is the only chance
       // a queued IPC, including a cancel, has to be delivered
@@ -804,7 +891,6 @@ export async function ftBuild(
         /* already gone */
       }
     }
-    busy = false
     building = false
     cancelled = false
     progress.current = ''
@@ -814,8 +900,13 @@ export async function ftBuild(
     // one of them said, and blaming the install would send somebody off to
     // reinstall over a single corrupt file.
     reader = readerErr && wrote === 0 && queue.length > 0 ? readerErr : null
-    saveMeta(fresh)
-    clearedWhileBuilding = applyDeferred()
+    // The run keeps ownership of the text file until its last table is on
+    // disk and any deferred clear has been applied. A clear arriving during
+    // this await sees `busy` and is queued rather than racing the checkpoint
+    // for the same `.tmp` name.
+    await saveMeta(fresh)
+    clearedWhileBuilding = await applyDeferred()
+    busy = false
   }
   // Papers that arrived while the run was going.  A build takes its list of
   // what to read before it starts reading, so without this they would wait
@@ -937,13 +1028,13 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
         /* already gone */
       }
     }
-    busy = false
     // The corpus is held in memory as one string.  Appending invalidates it,
     // and without this a search straight after an import would read the text
     // as it was before the paper arrived.
     if (added) blob = null
-    saveMeta(m)
-    clearedWhileAdding = applyDeferred()
+    await saveMeta(m)
+    clearedWhileAdding = await applyDeferred()
+    busy = false
   }
   // Whatever turned up while this run held the file gets its turn now.  It is
   // drained before the recursive call, so a run that keeps being handed
@@ -964,7 +1055,7 @@ export function ftClear() {
     deferred = 'clear'
     return
   }
-  meta = { version: 2, pages: pages, bytes: 0, entries: {} }
+  replaceMeta({ version: 2, pages: pages, bytes: 0, entries: {} })
   skipped = []
   reader = null
   legacy = false
@@ -976,7 +1067,7 @@ export function ftClear() {
   } catch {
     /* nothing to truncate */
   }
-  saveMeta()
+  saveMetaSync()
 }
 
 /** How much scanning one uninterrupted slice of the event loop may do.
@@ -1240,15 +1331,16 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 let searchGeneration = 0
 
 /** Drive the same scan across event-loop turns. `textAsync` moves the first
- *  66 MB read off the event loop as well; by the time the generator starts,
- *  `text()` answers from the cache and no slice owns the process for long.
- *  A newer query abandons the old one at the next slice: the renderer already
- *  drops stale answers, so stopping the work early changes no answer. */
+ *  66 MB read off the event loop and `loadMetaAsync` moves the first parse of
+ *  the offset table with it; by the time the generator starts, `text()` and
+ *  `loadMeta()` both answer from the cache and no slice owns the process for
+ *  long. A newer query abandons the old one at the next slice: the renderer
+ *  already drops stale answers, so stopping the work early changes no answer. */
 export async function ftSearchAsync(q: string): Promise<FtHit[]> {
   const needle = q.trim().toLowerCase().replace(/\s+/g, ' ')
   if (needle.length < 2) return []
   const mine = ++searchGeneration
-  await textAsync()
+  await Promise.all([textAsync(), loadMetaAsync()])
   if (mine !== searchGeneration) return []
   const it = ftSearchSteps(q)
   let r = it.next()

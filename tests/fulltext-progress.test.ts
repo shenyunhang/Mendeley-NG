@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Doc, FtStatus } from '../shared/types'
@@ -121,14 +122,106 @@ it('缓存命中的快速重跑不按篇数重写偏移表', async () => {
   vi.spyOn(os, 'cpus').mockReturnValue([])
   await ft.ftBuild(local, () => {})
 
-  // 固定时钟小于 checkpoint 间隔：整轮只有 finally 的一次写盘。
+  // 固定时钟小于 checkpoint 间隔：整轮只有 finally 的一次写盘。偏移表
+  // 走的是按目标文件串行化的异步原子写，所以计数落在 fsp.writeFile 上。
   vi.spyOn(Date, 'now').mockReturnValue(1000)
-  const renames = vi.spyOn(fs, 'renameSync')
+  const writes = vi.spyOn(fsp, 'writeFile')
   const finished = await ft.ftBuild(local, () => {})
-  const metaWrites = renames.mock.calls.filter((c) => String(c[0]).endsWith('fulltext.json.tmp'))
+  const metaWrites = writes.mock.calls.filter((c) => String(c[0]).endsWith('fulltext.json.tmp'))
 
   expect(finished.indexed).toBe(8)
   expect(metaWrites).toHaveLength(1)
   expect(finished.bytes).toBeGreaterThan(0)
   expect(finished).toEqual(ft.ftStatus(local))
+})
+
+it('冷启动的状态与检索都不在主线程解析偏移表或读整份语料', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-progress-'))
+  vi.resetModules()
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const body = '合成 corpus for the cold start '
+  fs.writeFileSync(path.join(dir, 'fulltext.dat'), body, 'utf8')
+  fs.writeFileSync(path.join(dir, 'fulltext.json'), JSON.stringify({
+    version: 2,
+    pages: ft.fullTextPages(),
+    bytes: Buffer.byteLength(body, 'utf8'),
+    entries: { d0: { start: 0, len: body.length, bounds: [], mtime: 1, size: 1, file: 'd0.pdf' } }
+  }), 'utf8')
+
+  const reads = vi.spyOn(fs, 'readFileSync')
+  const status = await ft.ftStatusAsync([])
+  const hits = await ft.ftSearchAsync('corpus')
+  const syncIndexReads = reads.mock.calls.filter((c) =>
+    String(c[0]).endsWith('fulltext.json') || String(c[0]).endsWith('fulltext.dat')
+  )
+
+  expect(syncIndexReads).toHaveLength(0)
+  expect(status.indexed).toBe(1)
+  expect(status).toEqual(ft.ftStatus([]))
+  expect(hits.map((h) => h.docId)).toEqual(['d0'])
+})
+
+it('偏移表落盘失败不会丢掉整轮索引', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-progress-'))
+  vi.resetModules()
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  // A directory at the fixed temp name makes every atomic write fail: a full
+  // disk must not turn a six-minute build into an exception and a lost table.
+  fs.mkdirSync(path.join(dir, 'fulltext.json.tmp'))
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const local = Array.from({ length: 3 }, (_, i) => ({ id: `d${i}`, localPdf: path.join(dir, `${i}.pdf`) }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+
+  const finished = await ft.ftBuild(local, () => {})
+
+  expect(finished.indexed).toBe(3)
+  expect(finished.building).toBe(false)
+  expect((await ft.ftSearchAsync('corpus')).map((h) => h.docId)).toEqual(['d0', 'd1', 'd2'])
+  expect(errors.mock.calls.some((c) => String(c[0]).includes('cannot save the offset table'))).toBe(true)
+  // The run released the file even though its last write failed: another
+  // paper can still be appended and found in the same session.
+  const late = { id: 'late', localPdf: path.join(dir, 'late.pdf') }
+  fs.writeFileSync(late.localPdf, 'fixture')
+  expect(await ft.ftAdd([late], ['late'])).toBe(1)
+  expect((await ft.ftSearchAsync('corpus')).map((h) => h.docId)).toEqual(['d0', 'd1', 'd2', 'late'])
+})
+
+it('建索引途中清空不会与最后一次异步落盘抢同一个临时文件', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-progress-'))
+  vi.resetModules()
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const local = Array.from({ length: 6 }, (_, i) => ({ id: `d${i}`, localPdf: path.join(dir, `${i}.pdf`) }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+
+  const running = ft.ftBuild(local, () => {})
+  // The run owns the offset table. The clear must wait for its last queued
+  // write, then truncate the corpus and write an empty table of its own.
+  ft.ftClear()
+  const finished = await running
+
+  expect(finished.indexed).toBe(0)
+  expect(ft.ftStatus([]).indexed).toBe(0)
+  expect(fs.readFileSync(path.join(dir, 'fulltext.dat'), 'utf8')).toBe('')
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'fulltext.json'), 'utf8')) as {
+    bytes: number
+    entries: Record<string, unknown>
+  }
+  expect(meta.bytes).toBe(0)
+  expect(Object.keys(meta.entries)).toHaveLength(0)
+  expect(fs.existsSync(path.join(dir, 'fulltext.json.tmp'))).toBe(false)
+})
+
+it('偏移表的读写两端都走异步门', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/fulltext.ts'), 'utf8')
+  expect(src).toContain('await queueJsonWrite(metaFile(), owned)')
+  expect(src).toContain('await saveMeta(fresh)')
+  expect(src).toContain('await saveMeta(m)')
+  expect(src).toContain('clearedWhileBuilding = await applyDeferred()')
+  expect(src).toContain('export async function ftStatusAsync')
+  expect(src).toContain('await Promise.all([textAsync(), loadMetaAsync()])')
+  expect(fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/files.ts'), 'utf8'))
+    .toContain("ipcMain.handle('ft:status', () => ftStatusAsync(ftDocs()))")
 })

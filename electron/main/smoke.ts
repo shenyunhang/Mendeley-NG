@@ -11777,7 +11777,7 @@ export async function runSmoke() {
         'the build owns its table and the clear is deferred, not applied mid-run',
         (ftSrc.match(/saveMeta\(fresh\)/g) ?? []).length === 2 &&
           (ftSrc.match(/saveMeta\(m\)/g) ?? []).length === 1 &&
-          ftSrc.includes('clearedWhileBuilding = applyDeferred()') &&
+          ftSrc.includes('clearedWhileBuilding = await applyDeferred()') &&
           ftSrc.includes("deferred = 'clear'"),
         {}
       )

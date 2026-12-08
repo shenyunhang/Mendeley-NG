@@ -124,4 +124,32 @@ describe('the unstarred glyph meets the non-text contrast floor', () => {
     expect(ratio(token(light, 'star-off'), token(light, 'surface-2')))
       .toBeGreaterThanOrEqual(3)
   })
+
+  it('the success colour carries text and the hollow PDF dot in the light theme', () => {
+    const css = read('src/styles/base.css')
+    const split = css.indexOf(":root[data-theme='light']")
+    const light = css.slice(split)
+    const ok = token(light, 'ok')
+    // 1.4.3: the success sentence in the details pane is small text on a
+    // panel, and every surface it can sit on has to clear 4.5:1.
+    for (const surface of ['panel', 'surface', 'surface-2', 'panel-head']) {
+      expect(ratio(ok, token(light, surface))).toBeGreaterThanOrEqual(4.5)
+    }
+    // 1.4.11: the same colour is the hollow dot's 1.5px border at 0.8
+    // opacity, so the blended colour needs the 3:1 non-text floor.
+    const channels = (hex: string) =>
+      [0, 2, 4].map((i) => parseInt(hex.slice(1 + i, 3 + i), 16))
+    const blend = (fg: string, bg: string, alpha: number) => {
+      const f = channels(fg)
+      const b = channels(bg)
+      return '#' + f.map((v, i) => Math.round(v * alpha + b[i]! * (1 - alpha))
+        .toString(16).padStart(2, '0')).join('')
+    }
+    expect(read('src/styles/table.css')).toContain('border: 1.5px solid var(--ok)')
+    expect(read('src/styles/table.css')).toContain('opacity: 0.8')
+    for (const surface of ['panel', 'surface', 'surface-2']) {
+      const bg = token(light, surface)
+      expect(ratio(blend(ok, bg, 0.8), bg)).toBeGreaterThanOrEqual(3)
+    }
+  })
 })
