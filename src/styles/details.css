@@ -56,6 +56,15 @@
   border-radius: var(--radius-sm);
   color: var(--accent);
   font-size: var(--fs-sm);
+  transition: background-color var(--t) ease, border-color var(--t) ease;
+}
+.source-link:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.source-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .source-link-kind {
   flex: 0 0 auto;

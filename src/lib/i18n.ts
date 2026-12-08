@@ -1041,6 +1041,23 @@ const EN: Record<string, string> = {
   '停下这次下载，并打开控制它的设置': 'Stop this download and open the setting that controls it',
   '停止并去设置': 'Stop and open Settings',
   '{n} 列': '{n} columns',
+  // Table cells: interface words, not reader data
+  '云端有 PDF，本地还没有': 'PDF in the cloud, not on this computer',
+  '无 PDF': 'No PDF',
+  '{name} 等': '{name} et al.',
+  // Empty-state filter chips, built from whole sentences
+  '文件夹「{name}」': 'Folder "{name}"',
+  '「{query}」': '"{query}"',
+  // Keyboard-reachable chrome
+  '复制 Redirect URL': 'Copy the Redirect URL',
+  '引文 [{nums}]': 'Citation [{nums}]',
+  '引文预览': 'Citation preview',
+  '文件夹栏宽度': 'Folder pane width',
+  '阅读栏宽度': 'Reader pane width',
+  '把高亮改成 {color}': 'Change the highlight to {color}',
+  '这些组都被标为「不是重复」了。': 'All of these groups were marked as not duplicates.',
+  '看看被放下的 {n} 组': 'Show the {n} set-aside groups',
+  '保存高亮失败': 'Could not save the highlight',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

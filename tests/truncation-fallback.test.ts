@@ -39,7 +39,7 @@ describe('every clipped string still has a way to be read', () => {
     ['src/components/RowMenu.tsx', 'className="row-menu-head" title={head}'],
     ['src/components/AddByIdView.tsx', 'className="t" title={c.title}'],
     ['src/components/Settings.tsx', 'title={nameTemplate || DEFAULT_PDF_TEMPLATE}'],
-    ['src/components/ColumnPicker.tsx', 'title={`${v.name} · ${v.cols.join'],
+    ['src/components/ColumnPicker.tsx', 'title={`${v.name} · ${v.cols'],
     ['src/components/PdfViewer.tsx', "title={justMade ? t('已高亮') : hint}"],
     ['src/components/FullTextView.tsx', 'title={`${s.name} · ${t(s.why)}`}'],
     ['src/components/DetailsPanel.tsx', 'className="source-link"'],

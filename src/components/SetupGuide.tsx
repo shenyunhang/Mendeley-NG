@@ -87,9 +87,11 @@ export default function SetupGuide({
             <ol className="steps">
               <li>
                 {t('到 dev.mendeley.com/myapps.html 注册一个应用，Redirect URL 填')}
-                <code
+                <button
+                  type="button"
                   className="copyable"
                   title={copied ? t('已复制') : t('点击复制')}
+                  aria-label={t('复制 Redirect URL')}
                   onClick={() => {
                     // The URL is the one thing the reader has to carry to a
                     // browser. A failed clipboard write must not claim 已复制
@@ -103,7 +105,7 @@ export default function SetupGuide({
                   }}
                 >
                   {OAUTH_REDIRECT}
-                </code>
+                </button>
                 {t('。注册完会拿到应用编号和应用密钥两串字符。')}
               </li>
               <li>

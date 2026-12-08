@@ -113,14 +113,14 @@ export function usePdfAnnotations(o: {
    */
   const docIdRef = useRef(o.docId)
   docIdRef.current = o.docId
-  const writeQueue = useRef<Promise<void>>(Promise.resolve())
+  const writeQueue = useRef<Promise<boolean>>(Promise.resolve(true))
   type AnnotationTransform = (all: Annotation[]) => Annotation[] | Promise<Annotation[]>
 
   const enqueueWrite = (
     transform: AnnotationTransform,
     docId: string
-  ): Promise<void> => {
-    const run = async () => {
+  ): Promise<boolean> => {
+    const run = async (): Promise<boolean> => {
       const all = await window.api.loadAnnotations()
       const next = await transform(all)
       await window.api.saveAnnotations(next)
@@ -132,8 +132,20 @@ export function usePdfAnnotations(o: {
           value: next.filter((a) => a.docId === docId)
         })
       }
+      return true
     }
-    writeQueue.current = writeQueue.current.then(run, run)
+    // The queue must always resolve.  Recolouring, deleting and note-saving
+    // are fire-and-forget from the reader's point of view, so a rejected
+    // write used to become an unhandled rejection and leave the mark looking
+    // changed while nothing reached disk.  Reporting it here also unpoisons
+    // the queue for the next edit.
+    writeQueue.current = writeQueue.current.then(run, run).catch((e) => {
+      console.warn('[mendeley-ng] saveAnnotations:', e)
+      o.onMsg(o.describeFailure
+        ? o.describeFailure(e, '保存高亮失败')
+        : friendlyError(e, '保存高亮失败'))
+      return false
+    })
     return writeQueue.current
   }
 
@@ -248,7 +260,7 @@ export function usePdfAnnotations(o: {
     let cloudCount = 0
     let hash: string | null = ''
     try {
-      await enqueueWrite(async (all) => {
+      const saved = await enqueueWrite(async (all) => {
         const cloud = await window.api.pullAnnotations(docId)
         cloudCount = cloud.length
         // The file as it is when this write gets its turn, not as it was
@@ -305,6 +317,9 @@ export function usePdfAnnotations(o: {
           ...localOnly
         ]
       }, docId)
+      // A failed write already said so on the way out; a success line here
+      // would cover it with an answer that never reached disk.
+      if (!saved) return
       o.onMsg(
         hash
           ? statusLine('云端 {n} 条 · 新上传 {pushed} 条', { n: cloudCount, pushed })

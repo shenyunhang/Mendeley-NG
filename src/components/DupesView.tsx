@@ -242,7 +242,18 @@ export default function DupesView({
             </div>
           )
         })}
-        {!groups.length && <div className="empty">{t('没有发现重复')}</div>}
+        {!listedGroups.length && (
+          <div className="empty">
+            <p>{put.length && !showIgnored
+              ? t('这些组都被标为「不是重复」了。')
+              : t('没有发现重复')}</p>
+            {put.length > 0 && !showIgnored && (
+              <button className="ft-empty-action" onClick={() => setShowIgnored(true)}>
+                {t('看看被放下的 {n} 组', { n: put.length })}
+              </button>
+            )}
+          </div>
+        )}
         {more && (
           <div className="ft-more-pager">
             <button className="ft-empty-action" onClick={() => setPage(more)}>

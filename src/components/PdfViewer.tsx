@@ -1263,6 +1263,9 @@ export default memo(function PdfViewer({
               <div
                 key={`c-${i}-${j}`}
                 className="cite-hot"
+                role="button"
+                tabIndex={marking ? -1 : 0}
+                aria-label={t('引文 [{nums}]', { nums: m.nums.join(', ') })}
                 style={{
                   position: 'absolute',
                   left: `${r.x * 100}%`,
@@ -1276,9 +1279,19 @@ export default memo(function PdfViewer({
                 }}
                 onMouseEnter={(e) => showCite(m, e.currentTarget)}
                 onMouseLeave={dropCite}
+                onFocus={(e) => showCite(m, e.currentTarget)}
+                onBlur={dropCite}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    closeCite()
+                  } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    // and pressing one turns to the list, which is where the
+                    // entry is written out in full
+                    if (refPage) revealRef.current(refPage)
+                  }
+                }}
                 onClick={() => {
-                  // and pressing one turns to the list, which is where the
-                  // entry is written out in full
                   if (refPage) revealRef.current(refPage)
                 }}
               />
@@ -1541,7 +1554,19 @@ export default memo(function PdfViewer({
           does not push the page down every time it is opened. */}
 
       {msg && (
-        <div className="pdf-msg" onClick={() => setMsg(null)}>
+        <div
+          className="pdf-msg"
+          role="status"
+          tabIndex={0}
+          aria-label={msg}
+          onClick={() => setMsg(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+              e.preventDefault()
+              setMsg(null)
+            }
+          }}
+        >
           {msg}
         </div>
       )}
@@ -1556,6 +1581,8 @@ export default memo(function PdfViewer({
               style={{ background: c, outline: selected.color === c ? '2px solid var(--accent)' : 'none' }}
               onClick={() => recolor(selected.id, c)}
               title={c}
+              aria-label={t('把高亮改成 {color}', { color: c })}
+              aria-pressed={selected.color === c}
             />
           ))}
           <span className="grow" />
@@ -1605,7 +1632,7 @@ export default memo(function PdfViewer({
           >
             ↓
           </button>
-          <span className="find-count">
+          <span className="find-count" role="status">
             {findBusy
               ? t('查找中…')
               : findHits.length
@@ -1777,8 +1804,15 @@ export default memo(function PdfViewer({
             top: citeSpot?.top ?? 0,
             visibility: citeSpot ? 'visible' : 'hidden'
           }}
+          role="group"
+          aria-label={t('引文预览')}
           onMouseEnter={keepCite}
           onMouseLeave={dropCite}
+          onFocus={keepCite}
+          onBlur={dropCite}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') closeCite()
+          }}
         >
           {cite.items.map((it, i) => (
             <div key={i} className="cite-row">

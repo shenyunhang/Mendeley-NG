@@ -9,6 +9,12 @@ interface Props {
   title?: string
   /** Nudge with the arrow keys, for anyone not using a mouse. */
   onNudge?: (px: number) => void
+  /** Current width and the range the drag clamps to, so a screen reader can
+   *  announce what the arrow keys are changing rather than just "separator". */
+  value?: number
+  min?: number
+  max?: number
+  ariaLabel?: string
 }
 
 /**
@@ -18,7 +24,9 @@ interface Props {
  * headers need exactly the same thing and a second copy of "track the pointer
  * on the window" is a second place for it to be wrong.
  */
-export default function Splitter({ onMove, onReset, title, onNudge }: Props) {
+export default function Splitter({
+  onMove, onReset, title, onNudge, value, min = 0, max = 100, ariaLabel
+}: Props) {
   const { on, start } = useDragX(onMove)
   const t = useI18n()
 
@@ -28,6 +36,10 @@ export default function Splitter({ onMove, onReset, title, onNudge }: Props) {
       title={title ?? t('拖动改变宽度，双击复位')}
       role="separator"
       aria-orientation="vertical"
+      aria-label={ariaLabel ?? title ?? t('拖动改变宽度，双击复位')}
+      aria-valuenow={value}
+      aria-valuemin={min}
+      aria-valuemax={max}
       tabIndex={onNudge ? 0 : -1}
       onMouseDown={start}
       onDoubleClick={() => onReset?.()}

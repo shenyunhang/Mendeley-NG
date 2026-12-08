@@ -183,6 +183,12 @@ app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
     else if (getWin()) bringUp(getWin()!)
   })
+}).catch((e) => {
+  // A failure here used to leave a live process with no window and no log
+  // line: Electron does not print unhandled rejections from whenReady. Say
+  // what happened before quitting so the next launch can be diagnosed.
+  console.error('[mendeley-ng] start-up failed:', e)
+  app.exit(1)
 })
 
 app.on('window-all-closed', () => {

@@ -407,6 +407,7 @@ export default function DocTable({
                   }}
                 >
                   {defs.map((c) => {
+                    const text = c.text(d, t)
                     if (c.kind === 'star') {
                       // One label for the visible tooltip and the accessible
                       // name, so the two can never describe different actions.
@@ -444,7 +445,7 @@ export default function DocTable({
                             className={
                               'pdf-dot' + (d.localPdf ? '' : d.file_attached ? ' cloud' : ' no-pdf')
                             }
-                            title={c.text(d)}
+                            title={text}
                           />
                         </div>
                       )
@@ -462,9 +463,9 @@ export default function DocTable({
                             c.key === 'title' && d.read === false ? 600 : undefined,
                           color: c.key === 'citation_key' ? 'var(--fg-dim)' : undefined
                         }}
-                        title={c.text(d)}
+                        title={text}
                       >
-                        {c.text(d)}
+                        {text}
                       </div>
                     )
                   })}

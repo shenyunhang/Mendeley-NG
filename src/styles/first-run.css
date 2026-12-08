@@ -74,13 +74,26 @@
 }
 /* the redirect URI is the one thing that has to match character for character,
    so it is offered as a copy rather than as something to retype */
-.setup code.copyable {
-  cursor: pointer;
+.setup button.copyable {
+  /* a real button so Tab and Enter can copy the URI too, while keeping the
+     look of the selectable code fragments around it */
+  display: inline;
+  padding: 4px 6px;
   border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-3);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-base);
+  overflow-wrap: anywhere;
+  text-align: left;
+  box-shadow: none;
 }
-.setup code.copyable:hover {
+.setup button.copyable:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
+  background: var(--bg-3);
+  box-shadow: none;
 }
 .setup-auth {
   display: flex;
@@ -197,7 +210,13 @@
   background: var(--msg-bg);
   color: var(--fg-dim);
   font-size: var(--fs-sm);
-  cursor: default;
+  cursor: pointer;
+}
+.pdf-msg:hover,
+.pdf-msg:focus-visible {
+  color: var(--fg);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent-ring);
 }
 .ann-box {
   display: flex;
@@ -306,7 +325,7 @@
 .cand-row:focus-visible {
   background: var(--cand-hover);
 }
-.setup code.copyable:focus-visible {
+.setup button.copyable:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--accent-ring);
 }

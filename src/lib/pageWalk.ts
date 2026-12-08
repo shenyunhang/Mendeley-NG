@@ -14,10 +14,19 @@
  * already claimed, the dead flag from its effect cleanup, and the state write.
  * That is what makes the rule testable with promises resolved by hand, instead
  * of by opening a real PDF and hoping pdf.js is quick enough today.
+ *
+ * Reads inside one batch run on a few lanes instead of one after another.
+ * Each page costs two or three round trips to the pdf.js worker, so a
+ * hundred-page paper used to queue several hundred of them end to end before
+ * its links and citation markers appeared.  Batches still land in page order,
+ * and a batch is still one publish, so the column is rebuilt just as often.
  */
+import { parallelInOrder } from './parallelInOrder'
 
 /** How many pages of results one column rebuild is allowed to carry. */
 export const PAGE_BATCH_SIZE = 8
+/** How many pages of one batch may be in flight at once. */
+export const PAGE_WALK_LANES = 4
 
 export interface PageWalkHost<T> {
   /** True once the effect that started the walk has been cleaned up. */
@@ -40,33 +49,42 @@ interface PageWalk<T> {
 export function createPageWalk<T>(host: PageWalkHost<T>): PageWalk<T> {
   return {
     async walk(last, read) {
-      let batch: Record<number, T[]> = {}
+      const todo: number[] = []
       for (let n = 1; n <= last; n++) {
         if (host.isDead()) return
-        if (host.isClaimed(n)) continue
-        host.claim(n)
-        let got: T[]
-        try {
-          got = await read(n)
-        } catch {
-          // a page that will not give up its annotations simply has none
-          got = []
-        }
-        host.release(n)
-        if (host.isDead()) return
-        batch[n] = got
-        if (Object.keys(batch).length >= PAGE_BATCH_SIZE || n === last) {
-          const flush = batch
-          batch = {}
-          host.publish(flush)
-        }
+        if (!host.isClaimed(n)) todo.push(n)
       }
-      // A claimed last page used to end the loop with a short batch still in
-      // hand: `continue` skipped the `n === last` flush, so the pages just
-      // read never reached the column (167). Publish whatever is left once
-      // the walk finishes. A dead walk returns from inside the loop and so
-      // still publishes nothing on its way out.
-      if (Object.keys(batch).length > 0) host.publish(batch)
+      for (let start = 0; start < todo.length; start += PAGE_BATCH_SIZE) {
+        if (host.isDead()) return
+        // Another walk or a nearby `ensure` may have claimed pages while the
+        // previous batch was in flight; asking again is what keeps two walks
+        // from reading the same page twice.
+        const pages = todo.slice(start, start + PAGE_BATCH_SIZE)
+          .filter((n) => !host.isClaimed(n))
+        if (!pages.length) continue
+        for (const n of pages) host.claim(n)
+        let readBack: T[][]
+        try {
+          readBack = await parallelInOrder(pages, PAGE_WALK_LANES, async (n) => {
+            try {
+              return await read(n)
+            } catch {
+              // a page that will not give up its annotations simply has none
+              return []
+            }
+          })
+        } finally {
+          // A dead host or a failed lane must not leave pages claimed forever;
+          // the caller would never read them again in this session.
+          for (const n of pages) host.release(n)
+        }
+        if (host.isDead()) return
+        const batch: Record<number, T[]> = {}
+        pages.forEach((n, i) => {
+          batch[n] = readBack[i] ?? []
+        })
+        host.publish(batch)
+      }
     }
   }
 }

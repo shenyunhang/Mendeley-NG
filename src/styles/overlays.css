@@ -332,6 +332,7 @@
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
   font-size: var(--fs-md);
+  flex-wrap: wrap;
 }
 .notes-only {
   display: inline-flex;
@@ -346,8 +347,8 @@
 .notes-filter {
   display: flex;
   position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 140px;
+  min-width: 140px;
   align-items: center;
 }
 .notes-filter input {

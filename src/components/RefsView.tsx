@@ -143,7 +143,7 @@ export default function RefsView({
       </div>
 
       {building && (
-        <div className="batch-bar">
+        <div className="batch-bar" role="status">
           <span>
             {t('正在读取参考文献 {done} / {total}（{pct}%）', {
               done: progress?.done ?? 0,

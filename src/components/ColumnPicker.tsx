@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
-import { COLUMNS, DEFAULT_COLS, type ColKey } from '../lib/columns'
+import { COLUMNS, COL_BY_KEY, DEFAULT_COLS, type ColKey } from '../lib/columns'
 import { usePopSpot } from '../lib/popspot'
 import { useI18n } from '../lib/i18nContext'
 import type { SavedView } from '../../shared/types'
@@ -139,7 +139,9 @@ export default function ColumnPicker({
                   onApplyView(v)
                 }
               }}
-              title={`${v.name} · ${v.cols.join(' · ')}`}
+              title={`${v.name} · ${v.cols
+                .map((k) => t(COL_BY_KEY.get(k as ColKey)?.label || 'PDF'))
+                .join(' · ')}`}
             >
               <span className="name" title={v.name}>{v.name}</span>
               <span className="acts">

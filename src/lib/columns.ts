@@ -1,6 +1,7 @@
 import { clampToRange } from '../../shared/clamp'
 import { shortDate } from '../../shared/shortDate'
 import type { Doc } from '../../shared/types'
+import type { Translator } from './i18n'
 
 /** The columns the document table can show, in the order they are offered. */
 export type ColKey =
@@ -181,8 +182,11 @@ export interface ColumnDef {
   min?: number
   sort?: SortKey
   /** plain text, used for the tooltip and for anything that needs the value
-   *  without its cell chrome */
-  text: (d: Doc) => string
+   *  without its cell chrome. The translator is passed in because a few of
+   *  these are interface words rather than reader data: "no PDF", "unread",
+   *  "untitled" and "et al." have to change with the interface language
+   *  while titles, authors and tags must never be looked up. */
+  text: (d: Doc, t: Translator) => string
   /** only these two are not plain text: one is a toggle, one is a dot */
   kind?: 'star' | 'pdf'
 }
@@ -200,8 +204,8 @@ export const COLUMNS: ColumnDef[] = [
     label: '',
     track: '26px',
     min: 26,
-    text: (d) =>
-      d.localPdf ? '本地 PDF' : d.file_attached ? '云端有 PDF，本地还没有' : '无 PDF',
+    text: (d, t) =>
+      d.localPdf ? t('本地 PDF') : d.file_attached ? t('云端有 PDF，本地还没有') : t('无 PDF'),
     kind: 'pdf'
   },
   {
@@ -209,14 +213,17 @@ export const COLUMNS: ColumnDef[] = [
     label: '作者',
     track: '1.5fr',
     sort: 'authors',
-    text: (d) => firstAuthor(d) + ((d.authors?.length ?? 0) > 1 ? ' 等' : '')
+    text: (d, t) =>
+      (d.authors?.length ?? 0) > 1
+        ? t('{name} 等', { name: firstAuthor(d) })
+        : firstAuthor(d)
   },
-  { key: 'title', label: '标题', track: '3.2fr', sort: 'title', text: (d) => d.title || '(无标题)' },
+  { key: 'title', label: '标题', track: '3.2fr', sort: 'title', text: (d, t) => d.title || t('(无标题)') },
   { key: 'year', label: '年份', track: '56px', sort: 'year', text: (d) => (d.year == null ? '' : String(d.year)) },
   { key: 'source', label: '发表处', track: '1.3fr', sort: 'source', text: (d) => d.source ?? '' },
   { key: 'citation_key', label: 'Key', track: '1.1fr', sort: 'citation_key', text: (d) => d.citation_key ?? '' },
   { key: 'tags', label: '标签', track: '1.1fr', text: (d) => (d.tags ?? []).join(', ') },
-  { key: 'read', label: '已读', track: '52px', text: (d) => (d.read === false ? '未读' : '已读') },
+  { key: 'read', label: '已读', track: '52px', text: (d, t) => (d.read === false ? t('未读') : t('已读')) },
   { key: 'type', label: '类型', track: '0.8fr', text: (d) => d.type ?? '' },
   { key: 'created', label: '添加时间', track: '96px', sort: 'created', text: (d) => shortDate(d.created) }
 ]

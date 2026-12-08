@@ -57,7 +57,9 @@ import {
   type SortKey
 } from './lib/columns'
 import { filterSortedLibrary, sortedLibrary } from './lib/libraryOrder'
-import { DEFAULT_LEFT_W, DEFAULT_RIGHT_PCT } from './lib/panes'
+import {
+  DEFAULT_LEFT_W, DEFAULT_RIGHT_PCT, LEFT_MAX, LEFT_MIN, RIGHT_MAX, RIGHT_MIN
+} from './lib/panes'
 import {
   nextActivePaper,
   openPaperConfigFor,
@@ -861,6 +863,11 @@ export default function App() {
    * looking like the wrong answer.
    */
   const deferredQuery = useDeferredValue(query)
+  /** The reader is memoised, but its find scan runs on the search word. A
+   *  keystroke in the library box must not rescan the whole PDF before the
+   *  character has even landed, so the word handed to the reader lags the
+   *  same way the list does. */
+  const deferredHitQuery = useDeferredValue(view.kind === 'fulltext' ? ftQuery : query)
 
   /**
    * One pre-built haystack per document.  Building them on every keystroke
@@ -1680,10 +1687,10 @@ export default function App() {
       )
     }
     const bits: string[] = []
-    if (query.trim()) bits.push(`「${query.trim()}」`)
+    if (query.trim()) bits.push(translator('「{query}」', { query: query.trim() }))
     if (folderId) {
       const f = folders.find((x) => x.id === folderId)
-      if (f) bits.push(`文件夹「${f.name}」`)
+      if (f) bits.push(translator('文件夹「{name}」', { name: f.name }))
     }
     for (const k of filters) bits.push(translator(FILTER_LABEL[k]))
     return (
@@ -2171,7 +2178,8 @@ export default function App() {
       // Only what actually landed is undoable. Titles repeat across records,
       // so filter by ids actually reported successful rather than by the
       // failed names, which would drop a successful namesake.
-      const changed = list.filter((d) => changedIds.includes(d.id))
+      const changedIdsSet = new Set(changedIds)
+      const changed = list.filter((d) => changedIdsSet.has(d.id))
       pushUndo(translator('{label} {n} 条', { label: translator(label), n }), async () => {
         await Promise.all(
           changed.map((d) => window.api.patchDoc(d.id, prev.get(d.id)!).catch(() => null))
@@ -2658,7 +2666,7 @@ export default function App() {
       // the word in the search box, whichever of the two modes typed
       // it: a hit in the list is a claim about the paper, and the
       // paper is where it has to be checkable
-      hitQuery={view.kind === 'fulltext' ? ftQuery : query}
+      hitQuery={deferredHitQuery}
       confirm={askConfirm}
       onLocalPdf={readerLocalPdf}
       // asked for when a citation is hovered, so a reference that is already
@@ -2825,12 +2833,17 @@ export default function App() {
             it used to sit there until some later operation happened to
             push it off.  So it gets a way out instead of a timeout.
           */}
-          <button className="err-close" title={translator('关掉这条提示')} onClick={() => setErr(null)}>
+          <button
+            className="err-close"
+            title={translator('关掉这条提示')}
+            aria-label={translator('关掉这条提示')}
+            onClick={() => setErr(null)}
+          >
             ×
           </button>
         </div>
       )}
-      {importMsg && <div className="pdf-msg">{importMsg}</div>}
+      {importMsg && <div className="pdf-msg" role="status">{importMsg}</div>}
       {dropping && <div className="drop-veil">{translator('松手即导入 PDF')}</div>}
       {ask && (
         <AskDialog
@@ -2952,6 +2965,8 @@ export default function App() {
           onReset={() => setLeft(DEFAULT_LEFT_W)}
           onNudge={(d) => setLeft(leftW + d)}
           title={translator('拖动改变文件夹栏宽度，双击复位')}
+          ariaLabel={translator('文件夹栏宽度')}
+          value={leftW} min={LEFT_MIN} max={LEFT_MAX}
         />
 
         {view.kind === 'add' ? (
@@ -3411,6 +3426,8 @@ export default function App() {
           onReset={() => setRight(DEFAULT_RIGHT_PCT)}
           onNudge={(d) => setRight(rightPct - d / 10)}
           title={translator('拖动改变阅读栏宽度，双击复位')}
+          ariaLabel={translator('阅读栏宽度')}
+          value={rightPct} min={RIGHT_MIN} max={RIGHT_MAX}
         />
 
         <div className="pane pane-right" style={{ flexBasis: `${rightPct}%` }}>
@@ -3437,6 +3454,7 @@ export default function App() {
                   <button
                     className="paper-tab-close"
                     title={translator('关闭这篇文献')}
+                    aria-label={translator('关闭这篇文献')}
                     onClick={() => closePaper(p.id)}
                   >
                     ×
@@ -3448,12 +3466,14 @@ export default function App() {
           <div className="pane-head">
             <button
               className={(rightTab === 'details' ? 'primary ' : '') + 'mini-btn'}
+              aria-pressed={rightTab === 'details'}
               onClick={() => setRightTab('details')}
             >
               {translator('详情')}
             </button>
             <button
               className={(rightTab === 'pdf' ? 'primary ' : '') + 'mini-btn'}
+              aria-pressed={rightTab === 'pdf'}
               onClick={() => setRightTab('pdf')}
             >
               PDF

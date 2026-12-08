@@ -870,6 +870,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 设置里的页数框 Enter 仍直接提交（冒烟派发的是合成 keydown，没有真焦点，
   `blur()` 不会触发 focusout）；防重复提交靠 `commit()` 比较 `applied !== ftPages`，
   同值不再触发 `actionGuard` 的「还在进行中」误报，也不再白扔一次索引。
+- CSS 里写了 `:focus-visible` 不等于那个元素能拿焦点：接入引导的 Redirect URL
+  从 `<code onClick>` 改成 `<button className="copyable">`（`first-run.css` 里
+  用 `.setup button.copyable` 还原 monospace 外观），引文热区补 `role="button"`
+  `tabIndex` 与 `onFocus` / `onBlur` / Enter/Space/Esc，卡片用 `onFocus={keepCite}`
+  接住从热区 Tab 过去的焦点；标注时热区 `tabIndex=-1` 让位给选取文本。
+  只给 `title` 的 `×` 按钮要补 `aria-label`，互斥的「详情 / PDF」带 `aria-pressed`。
+- splitter 既然是 `role="separator"` 的可聚焦控件，就要有
+  `aria-valuenow` / `min` / `max` 与 `aria-label`：App 传 `leftW`（px，
+  `LEFT_MIN`..`LEFT_MAX`）和 `rightPct`（百分比，`RIGHT_MIN`..`RIGHT_MAX`），
+  否则方向键微调对读屏用户是在改一个不知其值的东西。
+- 会变的句子要能被播报：保存回执、参考文献建索引进度、查找计数、`.pdf-msg`
+  都是 `role="status"`；后者同时可 Tab 聚焦并按 Enter/Esc 收起。颜色 `swatch`
+  的 `title` 是十六进制色值，另给 `aria-label` 与 `aria-pressed`。
+  链接要有 `:hover` / `:focus-visible`，`.notes-bar` 换行且筛选框不低于 140px。
+  查重里所有组都被标成「不是重复」时不能只留一片空白，给一句说明和
+  「看看被放下的 {n} 组」直达。
 
 ### 8.5 图标与视觉
 
@@ -998,6 +1014,20 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ### 8.9 性能与测量
 
+- 阅读器打开后的页级背景遍历走 `src/lib/pageWalk.ts`：一批 `PAGE_BATCH_SIZE=8`
+  页由 `parallelInOrder` 的 `PAGE_WALK_LANES=4` 条通道读，整批按页码顺序只
+  `publish` 一次，所以列的重绘次数没变而 worker 往返从数百次串行变成四路叠加。
+  `isDead()` 在每批前后都问，`finally` 里释放该批所有 `claim`，退出阅读器不会
+  留下一堆再也读不了的页。`tests/renderer-pure.test.ts` 用手控 promise 实测并发数、
+  顺序与释放。
+- 交给 `memo(PdfViewer)` 的 `hitQuery` 也要 `useDeferredValue`：它是触发全篇
+  find 扫描的词，直接吃 `query` 会让库里每敲一个字都重跑一遍 PDF 查找。
+  批量改字段后按成功 id 取回行用 `Set`，别用 `changedIds.includes`。
+- `usePdfAnnotations` 的写队列必须有终端 `catch` 且**必须 resolve**：改色、删除、
+  保存笔记都是 `void` 调用，写盘失败曾变成未处理拒绝、界面看着改了却没落盘，
+  还会把后续编辑全卡在队列里。现在失败报一句可操作文案，原文只进 console。
+  `electron/main/index.ts` 的 `app.whenReady()` 同样接 `catch`，启动失败先打日志再
+  `app.exit(1)`，不留一个没有窗口也没有日志的进程。
 - 「有点卡」先量再改：`npm run perf` 用真实库、跳过 sync、只测不判；
   窗口必须真的 `showInactive()`，隐藏窗口 rAF 被节流到约 1 秒一帧，
   量到的是节流不是程序。
@@ -1171,7 +1201,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   新增配置键要同时进 `CONFIG_KEYS` 白名单与 `safeConfigPatch` 对应的值校验。
   `tests/i18n.test.ts` 扫全部 `t('…')` 字面量，漏进字典会红。冒烟固定中文运行
   （几十处按中文按钮文字定位 DOM），只在自己的语言断言里切到英文再切回。
-  文献标题、笔记、文件夹名是读者的数据，不过 `t()`。
+  文献标题、笔记、文件夹名是读者的数据，不过 `t()`；但表格里的
+  「无 PDF」「（无标题）」「未读」「{name} 等」是界面词：`ColumnDef.text`
+  改成 `(d, t)`，`DocTable` 把自己的 `useI18n()` 传进去，标题、作者名等
+  读者数据仍原样返回。空态的筛选片段（词、文件夹名）与 ColumnPicker 的
+  视图 tooltip 同理，整句或列名走 `t()`，名字只当占位值。
   右键菜单的「（{n} 条）」标签和具名动作是在调用点拼 key 的，
   扫描器看不见，`tests/i18n.test.ts` 另有显式清单守着，新增同类写法要补进去。
   确认框与批量反馈更进一步：`ConfirmRequest.vars` 把文献名、数量等读者数据

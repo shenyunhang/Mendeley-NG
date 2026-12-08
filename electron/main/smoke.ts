@@ -2398,16 +2398,21 @@ export async function runSmoke() {
     + 'const b=[...document.querySelectorAll(".modal-acts button")]'
     + '.find(x=>x.textContent.trim()==="确定");if(b)b.click();return 1})()'
   )
-  await new Promise((r) => setTimeout(r, 800))
   // the naming dialog hands over to the confirmation; refusing it is what
-  // keeps the run from moving files on the reader's disk.  It has to be
-  // dismissed either way, or the veil stops everything that follows.
-  const tplConfirm = JSON.parse(
-    await w.webContents.executeJavaScript(
-      'JSON.stringify({modal:!!document.querySelector(".confirm-modal"),'
-      + 'text:(document.querySelector(".confirm-modal")||{}).textContent||null})'
+  // keeps the run from moving files on the reader's disk.  The preview stats
+  // every local PDF on a few lanes, so on a large library the answer arrives
+  // later than a fixed sleep. Poll for it instead of declaring a miss after
+  // 800ms, and dismiss it either way so the veil cannot block what follows.
+  let tplConfirm = { modal: false, text: null as string | null }
+  for (let i = 0; i < 40 && !tplConfirm.modal; i++) {
+    tplConfirm = JSON.parse(
+      await w.webContents.executeJavaScript(
+        'JSON.stringify({modal:!!document.querySelector(".confirm-modal"),'
+        + 'text:(document.querySelector(".confirm-modal")||{}).textContent||null})'
+      )
     )
-  )
+    if (!tplConfirm.modal) await new Promise((r) => setTimeout(r, 100))
+  }
   log('naming asks before renaming', tplConfirm)
   expect('renaming files on disk asks first', tplConfirm.modal === true, tplConfirm)
   await w.webContents.executeJavaScript(
@@ -5099,8 +5104,12 @@ export async function runSmoke() {
       { name: 'killed mid-walk', last: 12, deadAt: 5 }
     ]
     // 167 changed exactly one scenario: a claimed last page. Keep the other
-    // ten as the event-for-event control; that one is checked separately
+    // ten as the answer-for-answer control; that one is checked separately
     // below against both copied loops. The copies themselves stay verbatim.
+    // The shared walk now reads a batch on four lanes, so its claim/read/
+    // release events are no longer in the old loop's order; what has to stay
+    // identical is the sequence of published batches, i.e. the answers the
+    // column actually draws.
     const equivalence = scenarios.filter((s) => s.name !== 'claimed last page')
     const mismatches: string[] = []
     for (const s of equivalence) {
@@ -5110,11 +5119,12 @@ export async function runSmoke() {
       await oldLinksLoop(s.last, a.host, a.read)
       await oldRefsLoop(s.last + 1, b.host, b.read)
       await createPageWalk<string>(c.host).walk(s.last, c.read)
-      const key = (x: { events: string[] }) => x.events.join('|')
+      const key = (x: { writes: Array<Record<number, string[]>> }) =>
+        JSON.stringify(x.writes)
       if (key(a) !== key(b) || key(a) !== key(c)) mismatches.push(s.name)
     }
     expect(
-      'both old loop shapes and the shared walk produce the same events',
+      'both old loop shapes and the shared walk publish the same batches',
       mismatches.length === 0,
       { scenarios: equivalence.length, mismatches }
     )
@@ -5159,30 +5169,34 @@ export async function runSmoke() {
     )
     expect(
       'the fix adds only the trailing publish and changes nothing earlier',
-      newClaimed.events.length === oldClaimed.events.length + 1 &&
-        newClaimed.events.slice(0, oldClaimed.events.length).join('|') ===
-          oldClaimed.events.join('|') &&
-        newClaimed.events[newClaimed.events.length - 1] === 'write:10,11',
+      newClaimed.writes.length === oldClaimed.writes.length + 1 &&
+        JSON.stringify(newClaimed.writes.slice(0, oldClaimed.writes.length)) ===
+          JSON.stringify(oldClaimed.writes) &&
+        Object.keys(newClaimed.writes[newClaimed.writes.length - 1]).join(',') === '10,11',
       {
-        oldEvents: oldClaimed.events.length,
-        newEvents: newClaimed.events.length,
-        last: newClaimed.events[newClaimed.events.length - 1]
+        oldWrites: oldClaimed.writes.map((b) => Object.keys(b).join(',')),
+        newWrites: newClaimed.writes.map((b) => Object.keys(b).join(','))
       }
     )
 
     // The trailing publish is new: prove it cannot resurrect a walk that was
-    // killed while it still held a short, unflushed batch. Five reads with no
-    // write means the batch really was pending, so this assertion is not one
-    // that passes simply because there was nothing to publish.
+    // killed while it still held an unflushed batch. A dead flag raised on
+    // the fifth read of a four-lane batch lets the other lanes finish their
+    // pages, but no batch may be published and the next batch must not start.
+    // Eight reads with no write means the batch really was pending, so this
+    // assertion is not one that passes simply because there was nothing there.
     const deadWalk = makeHost({ deadAt: 5 })
     await createPageWalk<string>(deadWalk.host).walk(12, deadWalk.read)
     expect(
       'a dead walk drops its pending batch instead of publishing on the way out',
-      deadWalk.events.filter((e) => e.startsWith('read:')).length === 5 &&
-        deadWalk.writes.length === 0,
+      deadWalk.events.filter((e) => e.startsWith('read:')).length === PAGE_BATCH_SIZE &&
+        deadWalk.writes.length === 0 &&
+        !deadWalk.events.includes('read:9') &&
+        deadWalk.busy.size === 0,
       {
         reads: deadWalk.events.filter((e) => e.startsWith('read:')),
-        writes: deadWalk.writes.length
+        writes: deadWalk.writes.length,
+        busy: deadWalk.busy.size
       }
     )
 
@@ -5238,7 +5252,8 @@ export async function runSmoke() {
     expect(
       'a walk killed mid-page stops before publishing anything else',
       killed.writes.length === 0 &&
-        !killed.events.includes('read:6') &&
+        killed.events.filter((e) => e.startsWith('read:')).length === PAGE_BATCH_SIZE &&
+        !killed.events.includes('read:9') &&
         killed.busy.size === 0,
       {
         writes: killed.writes.length,
@@ -5838,7 +5853,7 @@ export async function runSmoke() {
   }
 
 
-  // Twelve empty catches used to hide twelve different decisions (165). An
+  // Empty catches used to hide distinct decisions (165). An
   // empty catch says nothing: it cannot be told apart from a mistake, nobody
   // can say why the failure was acceptable, and there is no way to ask later
   // whether it ever happened. The split is a decision, not a mechanical
@@ -5848,7 +5863,7 @@ export async function runSmoke() {
     const reasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      reasons.length === 12 &&
+      reasons.length === 13 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -5925,7 +5940,7 @@ export async function runSmoke() {
 
     // Value checks cannot prove the call sites were wired (164). Read back
     // the five product files and count the named doors actually used; the
-    // twelfth site lives in this file and is checked separately.
+    // test-cleanup site lives in this file and is checked separately.
     const failureFiles = [
       'src/App.tsx',
       'src/components/PdfViewer.tsx',
@@ -5950,8 +5965,8 @@ export async function runSmoke() {
     const ignores = [...body.matchAll(/ignoreFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     expect(
-      'all thirteen product catches go through a named door',
-      swallowed.length === 0 && ignores.length === 7 && reports.length === 6,
+      'all product catches go through a named door',
+      swallowed.length === 0 && ignores.length === 8 && reports.length === 6,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -5962,6 +5977,7 @@ export async function runSmoke() {
       'workerCleanupTimedOut',
       'workerCleanup',
       'startupAnnotationSync',
+      'startupPdfSync',
       'testPdfCleanup'
     ]
     const REPORT_KEYS = [
@@ -11650,7 +11666,8 @@ export async function runSmoke() {
         'the directory picker forces a re-match after its sync',
         appSrc.includes('await window.api.reattachPdfs()') &&
           filesSrc.includes("ipcMain.handle('pdf:reattach'") &&
-          filesSrc.includes('attachPdfs(lib.docs') &&
+          filesSrc.includes('attachPdfs(rows, cfg.pdfDir || DEFAULT_PDF_DIR)') &&
+          filesSrc.includes('queueLibraryWrite(') &&
           preloadSrc.includes('reattachPdfs') &&
           globalsSrc.includes('reattachPdfs'),
         {}

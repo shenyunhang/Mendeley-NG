@@ -43,7 +43,7 @@ import { isListBlank } from '../src/lib/listBlank'
 import { markAll, snippet, authorParts, matchDoc } from '../src/lib/match'
 import { commitPageBudget } from '../src/lib/pageBudgetCommit'
 import { formatFullTextPageBudget } from '../shared/fullTextPages'
-import { createPageWalk, PAGE_BATCH_SIZE } from '../src/lib/pageWalk'
+import { createPageWalk, PAGE_BATCH_SIZE, PAGE_WALK_LANES } from '../src/lib/pageWalk'
 import { clampNum, clampLeft, clampRight, DEFAULT_LEFT_W, LEFT_MIN, LEFT_MAX } from '../src/lib/panes'
 import {
   PALETTE,
@@ -1201,6 +1201,61 @@ describe('pageWalk: ordered reads published in bounded batches', () => {
     const h = host()
     const pw = createPageWalk<number>(h.api)
     await pw.walk(2, (n) => Promise.resolve([n]))
+    expect(h.claimed.size).toBe(0)
+  })
+
+  it('reads one batch on several lanes while publishing in page order', async () => {
+    const h = host()
+    const pending: Array<{ n: number; d: Deferred<number[]> }> = []
+    const pw = createPageWalk<number>(h.api)
+    const p = pw.walk(PAGE_BATCH_SIZE, (n) => {
+      if (n > PAGE_WALK_LANES) return Promise.resolve([n])
+      const d = deferred<number[]>()
+      pending.push({ n, d })
+      return d.promise
+    })
+    // Nothing is published until the batch is back, but the first four worker
+    // round trips are already in flight together instead of one after another.
+    expect(pending).toHaveLength(PAGE_WALK_LANES)
+    expect(h.published).toHaveLength(0)
+    for (const { n, d } of pending) d.resolve([n])
+    await p
+    expect(h.published).toHaveLength(1)
+    expect(Object.keys(h.published[0])).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
+    expect(h.published[0]['8']).toEqual([8])
+    expect(h.claimed.size).toBe(0)
+  })
+
+  it('a page claimed while an earlier batch was in flight is not read twice', async () => {
+    const h = host()
+    const d = deferred<number[]>()
+    const readPages: number[] = []
+    const pw = createPageWalk<number>(h.api)
+    const p = pw.walk(PAGE_BATCH_SIZE + 1, (n) => {
+      readPages.push(n)
+      return n === 1 ? d.promise : Promise.resolve([n])
+    })
+    // Batch two has not started; claim page 9 on behalf of another walk.
+    h.claimed.add(9)
+    d.resolve([1])
+    await p
+    expect(h.published).toHaveLength(1)
+    expect(Object.keys(h.published[0])).toHaveLength(PAGE_BATCH_SIZE)
+    expect(readPages).not.toContain(9)
+    h.claimed.delete(9)
+    expect(h.claimed.size).toBe(0)
+  })
+
+  it('a dead host releases the pages it had claimed', async () => {
+    const h = host()
+    const d = deferred<number[]>()
+    const pw = createPageWalk<number>(h.api)
+    const p = pw.walk(3, () => d.promise)
+    expect(h.claimed.size).toBe(3)
+    h.setDead(true)
+    d.resolve([1])
+    await p
+    expect(h.published).toHaveLength(0)
     expect(h.claimed.size).toBe(0)
   })
 })
