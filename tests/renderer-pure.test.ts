@@ -98,7 +98,8 @@ import { PrefetchCache, StaleFlight } from '../src/lib/pdfcache'
 import {
   mergeCloudAnnotations,
   applyMergedAnnotations,
-  markPushed
+  markPushed,
+  markPushedMany
 } from '../src/lib/annotationMerge'
 
 /* ---------- small deterministic helpers (no real time, no globals) ---------- */
@@ -2240,5 +2241,20 @@ describe('annotationMerge: additive cloud merge without losing local marks', () 
     expect(out[0].remoteId).toBe('R1')
     expect(out[0].pos?.[0].page).toBe(4)
     expect(out[1].remoteId).toBeUndefined()
+  })
+
+  it('markPushedMany is one pass over the same rows and ignores ids deleted meanwhile', () => {
+    const current = [ann({ id: 'L' }), ann({ id: 'K' }), ann({ id: 'other-doc', docId: 'd2' })]
+    const pushed = [
+      { id: 'L', remoteId: 'R1', pos: [pos({ page: 4 })] },
+      { id: 'K', remoteId: 'R2', pos: [pos({ page: 5 })] },
+      { id: 'gone', remoteId: 'R3', pos: [pos({ page: 6 })] }
+    ]
+    const once = markPushedMany(current, pushed)
+    const repeated = pushed.reduce((rows, p) => markPushed(rows, p.id, p.remoteId, p.pos), current)
+    expect(once).toEqual(repeated)
+    expect(once[0].remoteId).toBe('R1')
+    expect(once[2].remoteId).toBeUndefined()
+    expect(markPushedMany(current, [])).toBe(current)
   })
 })

@@ -82,6 +82,25 @@ describe('async work is invalidated when its component goes away', () => {
 })
 
 describe('presses answer honestly', () => {
+  it('a column drop reads the last target instead of a stale effect closure', () => {
+    const table = read('src/components/DocTable.tsx')
+    expect(table).toContain('const dropAtRef = useRef<number | null>(null)')
+    expect(table).toContain('const at = dropAtRef.current')
+    expect(table).toContain('}, [moving, moveKey, onColMove])')
+    expect(table).not.toContain('}, [moving, moveKey])')
+  })
+
+  it('a partly failed field revert only puts back what the cloud accepted', () => {
+    const app = read('src/App.tsx')
+    const start = app.indexOf('const revertFields =')
+    const block = app.slice(start, start + 1800)
+    expect(start).toBeGreaterThan(0)
+    expect(block).toContain('restored[k] = v')
+    expect(block).toContain('{ ...d, ...restored }')
+    expect(block).toContain('friendlyError(failure')
+    expect(block).not.toContain('{ ...d, ...prev }')
+  })
+
   it('the setup guide does not claim a copy that failed', () => {
     const guide = read('src/components/SetupGuide.tsx')
     expect(guide).toContain('window.api.copyText(OAUTH_REDIRECT)')

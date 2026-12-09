@@ -181,6 +181,27 @@
   top: 0;
   background: var(--panel);
 }
+/* The query row and its hint share the 8px rhythm with .cand-head. The hint
+   may shrink and wrap on a narrow pane instead of pushing 查询 off screen. */
+.cand-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 10px 8px;
+}
+.cand-hint {
+  flex: 1 1 12em;
+  min-width: 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+/* A paper already in the library is dimmed, but its 已在库中 badge still
+   says why in words, so the state does not rest on contrast alone. */
+.cand-dup {
+  opacity: 0.45;
+}
 .cand-row {
   display: flex;
   align-items: center;

@@ -719,13 +719,13 @@ export async function runSmoke() {
   const setupItems = await itemsOf('设置')
   log('under 设置', setupItems)
   expect(
-    'a token is next to the settings rather than two menus away',
-    setupItems.some((x) => x.includes('导入 token')),
+    'the authorization file is next to the settings rather than two menus away',
+    setupItems.some((x) => x.includes('导入授权文件')),
     setupItems
   )
   expect(
     'nothing that moved is still waiting in 更多',
-    !moreItems.some((x) => /导入 token|按标识符添加|检查更新|项目主页/.test(x)),
+    !moreItems.some((x) => /导入授权文件|按标识符添加|检查更新|项目主页/.test(x)),
     moreItems
   )
 
@@ -4529,11 +4529,18 @@ export async function runSmoke() {
         (marksSrc.match(/'annotations:syncAtStart'/g) ?? []).length === 1 &&
         (marksSrc.match(/mergeCloudAnnotations\(/g) ?? []).length === 1 &&
         (marksSrc.match(/applyMergedAnnotations\(/g) ?? []).length === 1 &&
-        (marksSrc.match(/markPushed\(/g) ?? []).length === 1,
+        // One fresh read and one full-table write for the paper's uploads,
+        // not a markPushed call after every single cloud answer.
+        (marksSrc.match(/markPushedMany\(/g) ?? []).length === 1 &&
+        (marksSrc.slice(
+          marksSrc.indexOf("ipcMain.handle('annotations:syncAtStart'"),
+          marksSrc.indexOf('export function registerLocalMarksIpc()')
+        ).match(/saveAnnotations\(/g) ?? []).length === 2,
       {
         inHook: syncCalls(libSrc),
         inPreload: (preloadSrc.match(/syncAnnotationsAtStart:/g) ?? []).length,
-        inHandler: (marksSrc.match(/'annotations:syncAtStart'/g) ?? []).length
+        inHandler: (marksSrc.match(/'annotations:syncAtStart'/g) ?? []).length,
+        oneWritePerPaper: (marksSrc.match(/markPushedMany\(/g) ?? []).length
       }
     )
     expect(

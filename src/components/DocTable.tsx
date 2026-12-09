@@ -176,6 +176,10 @@ export default function DocTable({
   const moveFrom = useRef<{ x0: number } | null>(null)
   const [moveKey, setMoveKey] = useState<ColKey | null>(null)
   const [dropAt, setDropAt] = useState<number | null>(null)
+  /** The finish effect reads the last drop target without listing `dropAt`
+   *  as a dependency: dragging updates it many times while `moveKey` stays
+   *  put, and a stale closure would move the column to an old slot. */
+  const dropAtRef = useRef<number | null>(null)
   const [dropX, setDropX] = useState(0)
   const { on: moving, start: startMove } = useDragX((x) => {
     const head = headRef.current
@@ -195,20 +199,24 @@ export default function DocTable({
         break
       }
     }
+    dropAtRef.current = target
     setDropAt(target)
     const last = cells[cells.length - 1]
     setDropX(target < cells.length ? cells[target].offsetLeft : last.offsetLeft + last.offsetWidth)
   })
   useEffect(() => {
     if (moving || !moveKey) return
-    if (dropAt != null) onColMove?.(moveKey, dropAt)
+    const at = dropAtRef.current
+    if (at != null) onColMove?.(moveKey, at)
+    dropAtRef.current = null
     setMoveKey(null)
     setDropAt(null)
-  }, [moving, moveKey])
+  }, [moving, moveKey, onColMove])
 
   const startColMove = (e: React.MouseEvent, c: ColumnDef) => {
     movedRef.current = false
     moveFrom.current = { x0: e.clientX }
+    dropAtRef.current = null
     setMoveKey(c.key)
     startMove(e)
   }

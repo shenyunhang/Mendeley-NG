@@ -78,6 +78,9 @@ describe('the call sites use the names', () => {
     expect(app).not.toContain('done % 10 === 0')
     expect(batch).toContain('Math.floor(items.length / BATCH_PROGRESS_STEPS)')
     expect(batch).not.toContain('items.length / 20)')
+    // A hundred-paper batch is three round trips at a time, not a hundred.
+    expect(batch).toContain('parallelInOrder<T, { item: T; failed: boolean }>')
+    expect(batch).toContain('BATCH_LANES')
   })
 
   it('a launch download nobody asked for says so and offers the switch', () => {

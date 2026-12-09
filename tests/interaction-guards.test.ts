@@ -41,6 +41,14 @@ describe('text fields keep their own shortcuts', () => {
     expect(bumps.length).toBeGreaterThanOrEqual(4)
   })
 
+  it('a rejected index command reaches a visible failure line', () => {
+    const ft = read('src/lib/hooks/useFullText.ts')
+    expect(ft.match(/onError\(e\)/g) ?? []).toHaveLength(3)
+    expect(ft).not.toContain('catch((_e: unknown)')
+    expect(read('src/App.tsx')).toContain("tr('索引操作失败')")
+    expect(read('src/App.tsx')).toContain('useFullText(view.kind === \'fulltext\', reportIndexFailure)')
+  })
+
   it('the document language follows the in-app language', () => {
     expect(read('src/lib/hooks/useConfig.ts')).toContain(
       "document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'"

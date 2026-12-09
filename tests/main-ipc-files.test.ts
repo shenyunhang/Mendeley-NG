@@ -182,6 +182,14 @@ describe('the harness', () => {
     expect(stub.handlers.has('pdf:download')).toBe(true)
     expect(stub.handlers.has('doc:importPdf')).toBe(true)
   })
+
+  it('creating the PDF folder does not block the main process', () => {
+    for (const file of ['electron/main/ipc/files.ts', 'electron/main/ipc/docs.ts']) {
+      const src = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
+      expect(src, file).toContain('await fsp.mkdir(dir, { recursive: true })')
+      expect(src, file).not.toContain('fs.mkdirSync(dir')
+    }
+  })
 })
 
 describe('pdf:download', () => {

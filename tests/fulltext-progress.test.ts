@@ -212,7 +212,9 @@ it('建索引途中清空不会与最后一次异步落盘抢同一个临时文�
   expect(meta.bytes).toBe(0)
   expect(Object.keys(meta.entries)).toHaveLength(0)
   expect(fs.existsSync(path.join(dir, 'fulltext.json.tmp'))).toBe(false)
-})
+  // The clear has to wait for real libuv writes. Under a loaded full-suite
+  // run that wait can exceed Vitest's 5s default without anything hanging.
+}, 20_000)
 
 it('偏移表的读写两端都走异步门', () => {
   const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/fulltext.ts'), 'utf8')
@@ -224,4 +226,11 @@ it('偏移表的读写两端都走异步门', () => {
   expect(src).toContain('await Promise.all([textAsync(), loadMetaAsync()])')
   expect(fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/files.ts'), 'utf8'))
     .toContain("ipcMain.handle('ft:status', () => ftStatusAsync(ftDocs()))")
+})
+
+it('建索引前的文件检查也走异步门', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/fulltext.ts'), 'utf8')
+  expect(src).not.toContain('fs.statSync(d.localPdf')
+  expect((src.match(/await fsp\.stat\(d\.localPdf as string\)/g) ?? [])).toHaveLength(2)
+  expect((src.match(/for \(const \{ d, st \} of stats\)/g) ?? [])).toHaveLength(2)
 })

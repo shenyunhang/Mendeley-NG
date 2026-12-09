@@ -339,6 +339,15 @@ export default function App() {
   const askConfirm = useCallback((req: ConfirmRequest) => confirmQueue.current.ask(req), [])
   // 未操作时优先展示本地库；已接入账号的空库仍保留原来的同步引导。
   const [showSetup, setShowSetup] = useState<boolean | null>(null)
+  /** An index command that rejects is a pressed button with no answer. The
+   *  progress subscription still owns the index state; this only puts one
+   *  actionable line on screen in the current interface language, with the
+   *  raw Node/pdf.js text kept for the console. */
+  const reportIndexFailure = useCallback((e: unknown) => {
+    console.warn('[mendeley-ng] full-text index command failed', failureDetail(e))
+    const tr = translatorRef.current
+    setErr(friendlyError(e, tr('索引操作失败'), tr))
+  }, [])
   const {
     ftQuery,
     setFtQuery,
@@ -351,7 +360,7 @@ export default function App() {
     clear: clearIndex
     // the panel is searched only while it is the one on screen, and that is
     // the view's answer to give, not the search's
-  } = useFullText(view.kind === 'fulltext')
+  } = useFullText(view.kind === 'fulltext', reportIndexFailure)
 
   /**
    * Remember a search once the reader has stopped typing, not on every
@@ -1851,19 +1860,30 @@ export default function App() {
   }
 
   /** Put a record's fields back, one call each: a field the API refuses to
-   *  clear must not stop the others from being restored. */
+   *  clear must not stop the others from being restored. Only the fields the
+   *  cloud really accepted are put back on screen — writing the whole
+   *  `prev` back used to show a successful revert over a record that still
+   *  held the merged values, with no line explaining what happened. */
   const revertFields = async (id: string, prev: Record<string, unknown>) => {
+    const restored: Record<string, unknown> = {}
+    let failure: unknown = null
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) continue
       try {
         await window.api.patchDoc(id, { [k]: v })
-      } catch {
-        /* leave this one as the merge made it */
+        restored[k] = v
+      } catch (e) {
+        failure ??= e
       }
     }
-    setLib((l) =>
-      l ? { ...l, docs: l.docs.map((d) => (d.id === id ? { ...d, ...prev } : d)) } : l
-    )
+    if (Object.keys(restored).length) {
+      setLib((l) =>
+        l ? { ...l, docs: l.docs.map((d) => (d.id === id ? { ...d, ...restored } : d)) } : l
+      )
+    }
+    if (failure !== null) {
+      setErr(friendlyError(failure, translator('恢复字段失败'), translator))
+    }
   }
 
   /**

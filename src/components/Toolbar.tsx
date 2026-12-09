@@ -273,8 +273,8 @@ export default function Toolbar(p: Props) {
       run: () => p.onSetup()
     },
     {
-      label: t('导入 token…'),
-      title: t('选择 get-token 生成的 token.json'),
+      label: t('导入授权文件…'),
+      title: t('选择已有的授权文件（token.json）'),
       run: () => {
         void window.api.importToken().then((r) => {
           if (r?.ok) return p.onSync(false)

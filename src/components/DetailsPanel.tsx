@@ -42,6 +42,41 @@ function doiOf(d: Doc): string {
   return d.identifiers?.doi ?? d.doi ?? ''
 }
 
+/** The editable form is a copy of one document's fields, so building that
+ *  copy has one owner. The reset effect and the "does the reader have unsaved
+ *  edits" check must look at exactly the same values. */
+function formFromDoc(doc: Doc) {
+  return {
+    title: doc.title ?? '',
+    authors: authorsToText(doc),
+    year: doc.year != null ? String(doc.year) : '',
+    source: doc.source ?? '',
+    citation_key: doc.citation_key ?? '',
+    doi: doiOf(doc),
+    abstract: doc.abstract ?? '',
+    // a type the API's vocabulary does not contain would come back from a
+    // select as if it were the first entry, which is a different type than
+    // the paper has; it is left blank instead, and blank is a choice the
+    // reader can make on purpose
+    type: DOC_TYPES.includes((doc.type ?? '') as (typeof DOC_TYPES)[number])
+      ? (doc.type as string)
+      : '',
+    volume: doc.volume ?? '',
+    issue: doc.issue ?? '',
+    pages: doc.pages ?? '',
+    publisher: doc.publisher ?? '',
+    url: doc.url ?? '',
+    keywords: (doc.keywords ?? []).join(', ')
+  }
+}
+
+type FormValues = ReturnType<typeof formFromDoc>
+
+function sameForm(a: FormValues, b: FormValues): boolean {
+  const keys = Object.keys(a) as (keyof FormValues)[]
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k])
+}
+
 function textToAuthors(s: string): { first_name?: string; last_name?: string }[] {
   return s
     .split(';')
@@ -121,36 +156,43 @@ export default memo(function DetailsPanel({
   const visibleCands = cands ? (valueForDocument(cands, doc.id) ?? []) : []
   const candOwnerId = cands?.docId ?? doc.id
 
+  // What the form was last built from, so an external change to the same
+  // paper can be told apart from the reader's own typing. Refs are written
+  // during render; the owner is only touched by this effect.
+  const formRef = useRef(form)
+  formRef.current = form
+  const fieldEditsRef = useRef(fieldEdits)
+  fieldEditsRef.current = fieldEdits
+  const tagsRef = useRef(tags)
+  tagsRef.current = tags
+  const formOwner = useRef<{ id: string; form: FormValues; tags: string } | null>(null)
+
   useEffect(() => {
-    setForm({
-      title: doc.title ?? '',
-      authors: authorsToText(doc),
-      year: doc.year != null ? String(doc.year) : '',
-      source: doc.source ?? '',
-      citation_key: doc.citation_key ?? '',
-      doi: doiOf(doc),
-      abstract: doc.abstract ?? '',
-      // a type the API's vocabulary does not contain would come back from a
-      // select as if it were the first entry, which is a different type than
-      // the paper has; it is left blank instead, and blank is a choice the
-      // reader can make on purpose
-      type: DOC_TYPES.includes((doc.type ?? '') as (typeof DOC_TYPES)[number])
-        ? (doc.type as string)
-        : '',
-      volume: doc.volume ?? '',
-      issue: doc.issue ?? '',
-      pages: doc.pages ?? '',
-      publisher: doc.publisher ?? '',
-      url: doc.url ?? '',
-      keywords: (doc.keywords ?? []).join(', ')
-    })
+    const next = formFromDoc(doc)
+    const nextTags = (doc.tags ?? []).join(', ')
+    const owner = formOwner.current
+    // A saved field, a star or a re-matched PDF replaces the row for the
+    // same id. Re-keying on doc.id alone left the old form on screen while
+    // `dirty` and 保存到云端 were computed from the new row, so the button
+    // and the inputs disagreed. Refresh the copy when nothing typed stands
+    // in the way; keep the typing and move the baseline forward otherwise.
+    if (owner && owner.id === doc.id) {
+      const hasLocalEdits =
+        !sameForm(formRef.current, owner.form) ||
+        Object.keys(fieldEditsRef.current).length > 0 ||
+        tagsRef.current !== owner.tags
+      formOwner.current = { id: doc.id, form: next, tags: nextTags }
+      if (hasLocalEdits) return
+    }
+    formOwner.current = { id: doc.id, form: next, tags: nextTags }
+    setForm(next)
     setMsg(null)
     setFieldEdits({})
     setCands(null)
     setLooking(false)
     setSaving(false)
-    setTags((doc.tags ?? []).join(', '))
-  }, [doc.id])
+    setTags(nextTags)
+  }, [doc])
 
   // The whole cached record, including fields the editable form never drew.
   // Expanding it walks every key of the saved document, so it belongs to the

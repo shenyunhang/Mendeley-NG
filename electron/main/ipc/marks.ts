@@ -8,10 +8,10 @@ import {
   setNote,
   saveReading
 } from '../store'
-import type { Annotation, CloudAnnotation } from '../../../shared/types'
+import type { Annotation, CloudAnnotation, PdfPos } from '../../../shared/types'
 import {
   applyMergedAnnotations,
-  markPushed,
+  markPushedMany,
   mergeCloudAnnotations
 } from '../../../src/lib/annotationMerge'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
@@ -147,6 +147,10 @@ export function registerMarksIpc() {
         if (!candidates.length) return
         const hash = await c.fileHash(docId)
         if (!hash) return
+        /** One full-table write per paper, not one per highlight. The fresh
+         *  read stays inside the loop so a mark deleted while the cloud was
+         *  answering is still never uploaded. */
+        const pushedNow: { id: string; remoteId: string; pos: PdfPos[] }[] = []
         for (const item of candidates) {
           // fileHash and each createAnnotation are awaits: re-read before
           // every upload and only push a mark that still exists locally and
@@ -165,10 +169,13 @@ export function registerMarksIpc() {
               page: p.page
             }))
           })
-          if (created?.id) {
-            saveAnnotations(markPushed(loadAnnotations(), item.id, created.id, still.pos))
-            out.pushed += 1
-          }
+          if (created?.id) pushedNow.push({ id: item.id, remoteId: created.id, pos: still.pos })
+        }
+        if (pushedNow.length) {
+          // The final read-and-write is one synchronous block, so the other
+          // papers in the pool cannot clobber the ids just recorded.
+          saveAnnotations(markPushedMany(loadAnnotations(), pushedNow))
+          out.pushed += pushedNow.length
         }
       } catch (e) {
         out.skipped.push(docId + ': ' + String(e))

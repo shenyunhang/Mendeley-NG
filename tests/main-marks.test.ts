@@ -280,6 +280,23 @@ describe('annotations:syncAtStart', () => {
     expect(stub.state.annotations.find((a) => a.id === 'L1')?.remoteId).toBe('R1')
   })
 
+  it('records several uploads with one full-table write, not one per mark', async () => {
+    const pos = [{ page: 3, x: 1, y: 2, w: 3, h: 4 }]
+    stub.state.annotations = [
+      ann({ id: 'L1', pos }),
+      ann({ id: 'L2', pos }),
+      ann({ id: 'L3', pos })
+    ]
+    stub.state.hashByDoc.set('d1', 'sha1-hash')
+    const r = (await invoke('annotations:syncAtStart')) as { pushed: number }
+    expect(r.pushed).toBe(3)
+    expect(stub.state.created).toHaveLength(3)
+    // ids, the post-pull merge, one fresh read per upload, one before the write
+    expect(stub.state.annotationReads).toBe(1 + 1 + 3 + 1)
+    expect(stub.state.savedAnnotations).toHaveLength(1)
+    expect(stub.state.annotations.map((a) => a.remoteId)).toEqual(['R1', 'R2', 'R3'])
+  })
+
   it('does not push when the cloud has no filehash for the paper', async () => {
     stub.state.annotations = [
       ann({ id: 'L1', pos: [{ page: 3, x: 1, y: 2, w: 3, h: 4 }] })

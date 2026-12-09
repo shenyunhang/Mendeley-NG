@@ -1,6 +1,8 @@
 import { ipcMain } from 'electron'
 import fs from 'node:fs'
 
+const fsp = fs.promises
+
 import { ensureClient } from '../library'
 import { lookup, resolveIdentifier } from '../lookup'
 import { attachPdfsAsync, matchPdfFiles, parseName, readPdfNames } from '../pdfindex'
@@ -224,7 +226,7 @@ export function registerDocsIpc() {
       // another round trip to the cloud
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR
-      fs.mkdirSync(dir, { recursive: true })
+      await fsp.mkdir(dir, { recursive: true })
       const wanted = pdfNameFor(doc, name, cfg.pdfNameTemplate)
       // Two papers can legitimately want the same file name. Overwriting the
       // first PDF with the second used to leave one paper pointing at the

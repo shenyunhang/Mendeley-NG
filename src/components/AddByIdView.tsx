@@ -164,7 +164,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
         <span>{t('按标识符添加')}</span>
         <span className="grow" />
         {progress && (
-          <span style={{ color: 'var(--fg-dim)' }} role="status">
+          <span className="pane-head-stat" role="status">
             {t('{done} / {total}', { done: progress.done, total: progress.total })}
           </span>
         )}
@@ -178,7 +178,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           </button>
         )}
         {found.length > 0 && (
-          <span style={{ color: 'var(--fg-dim)' }}>
+          <span className="pane-head-stat">
             {t('已选 {n} 条', { n: picked.length })}
           </span>
         )}
@@ -208,7 +208,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
             '\n10.1109/CVPR.2016.90\n1602.04938'
           }
         />
-        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+        <div className="cand-actions">
           <button
             className="primary"
             disabled={busy || !text.trim()}
@@ -217,7 +217,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           >
             {progress?.phase === 'resolve' ? t('查询中…') : t('查询')}
           </button>
-          <span style={{ color: 'var(--fg-dim)', fontSize: '0.733rem' }}>
+          <span className="cand-hint">
             {t('DOI 先查 Mendeley 自己的目录，再退到 Crossref')}
           </span>
         </div>
@@ -245,8 +245,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
               return (
                 <label
                   key={ci}
-                  className="cand-row"
-                  style={dup ? { opacity: 0.45 } : undefined}
+                  className={dup ? 'cand-row cand-dup' : 'cand-row'}
                 >
                   <input
                     type="checkbox"

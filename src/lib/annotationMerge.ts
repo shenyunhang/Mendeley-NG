@@ -107,3 +107,29 @@ export function markPushed(
 ): Annotation[] {
   return current.map((a) => (a.id === id ? { ...a, remoteId, pos } : a))
 }
+
+/**
+ * The same rule for a whole paper's uploads, against one fresh read.
+ *
+ * `annotations:syncAtStart` used to call `markPushed` after every single
+ * `createAnnotation`. Each call re-read the annotation table, rewrote the
+ * whole file synchronously and invalidated the read cache, so a page with
+ * twenty highlights did twenty full-file writes while the main process was
+ * already busy starting the window. Collecting the successes and applying
+ * them once keeps the answer identical: a mark deleted while the uploads
+ * were in flight is absent from `current` and simply stays absent, and a
+ * mark that gained a remote id another way is still overwritten by the id
+ * this pass actually created, exactly as repeated `markPushed` calls did.
+ */
+export function markPushedMany(
+  current: Annotation[],
+  pushed: readonly { id: string; remoteId: string; pos: PdfPos[] }[]
+): Annotation[] {
+  if (!pushed.length) return current
+  const byId = new Map<string, { remoteId: string; pos: PdfPos[] }>()
+  for (const p of pushed) byId.set(p.id, { remoteId: p.remoteId, pos: p.pos })
+  return current.map((a) => {
+    const hit = byId.get(a.id)
+    return hit ? { ...a, remoteId: hit.remoteId, pos: hit.pos } : a
+  })
+}

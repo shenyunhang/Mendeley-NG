@@ -1,4 +1,5 @@
-import { BATCH_PROGRESS_STEPS } from './budgets'
+import { BATCH_LANES, BATCH_PROGRESS_STEPS } from './budgets'
+import { parallelInOrder } from './parallelInOrder'
 
 /**
  * Run one cloud call per item and say afterwards what actually happened.
@@ -9,8 +10,15 @@ import { BATCH_PROGRESS_STEPS } from './budgets'
  * "this thing does not work".  There is no transaction across PATCHes, so
  * partial success is the ordinary case and not an accident.
  *
+ * The calls go through a bounded, order-preserving pool. Awaiting them one
+ * at a time made a hundred-item batch a hundred round trips end to end; a
+ * bare Promise.all would fire the whole batch at once and race the cloud's
+ * rate limit. The pool keeps `failedItems` in the order they were asked for,
+ * which is what callers use to retry exactly the rows that did not make it.
+ *
  * Progress is reported in at most twenty steps, because setting state once
- * per document re-renders the table once per document.
+ * per document re-renders the table once per document. Completions arrive in
+ * whatever order the cloud answers, so the counter is completion-driven.
  *
  * Nothing here touches React or the DOM: the caller owns the progress state.
  * It used to live inside App.tsx, which made it look like part of the
@@ -22,23 +30,33 @@ export async function runBatch<T>(
   run: (t: T) => Promise<void>,
   onProgress: (done: number, total: number) => void
 ): Promise<{ ok: number; failed: string[]; failedItems: T[] }> {
-  const failed: string[] = []
+  if (!items.length) return { ok: 0, failed: [], failedItems: [] }
+  const every = Math.max(1, Math.floor(items.length / BATCH_PROGRESS_STEPS))
+  let done = 0
+  const results = await parallelInOrder<T, { item: T; failed: boolean }>(
+    items,
+    BATCH_LANES,
+    async (item) => {
+      let failed = false
+      try {
+        await run(item)
+      } catch {
+        // one failure must not abandon the rest of the batch
+        failed = true
+      } finally {
+        done += 1
+        if (done % every === 0 || done === items.length) onProgress(done, items.length)
+      }
+      return { item, failed }
+    }
+  )
   // Names are for the message shown to the reader. They are not identities:
   // two papers can share a title, so a caller that needs to know exactly
   // which rows succeeded must use the items themselves.
-  const failedItems: T[] = []
-  let ok = 0
-  const every = Math.max(1, Math.floor(items.length / BATCH_PROGRESS_STEPS))
-  for (let i = 0; i < items.length; i++) {
-    try {
-      await run(items[i]!)
-      ok++
-    } catch {
-      // one failure must not abandon the rest of the batch
-      failed.push(name(items[i]!))
-      failedItems.push(items[i]!)
-    }
-    if (i % every === 0 || i === items.length - 1) onProgress(i + 1, items.length)
+  const failedItems = results.filter((r) => r.failed).map((r) => r.item)
+  return {
+    ok: items.length - failedItems.length,
+    failed: failedItems.map(name),
+    failedItems
   }
-  return { ok, failed, failedItems }
 }

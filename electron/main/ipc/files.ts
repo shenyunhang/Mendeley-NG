@@ -134,7 +134,10 @@ export function registerFilesIpc() {
       if (!doc) return { ok: false, error: '本地库里没有这篇文献，请先同步' }
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR
-      fs.mkdirSync(dir, { recursive: true })
+      // The handler is already async after two cloud round trips; creating
+      // the folder must not pin the main process to a filesystem syscall
+      // while the download is being committed.
+      await fsp.mkdir(dir, { recursive: true })
       const wanted = pdfNameFor(doc, meta.file_name, cfg.pdfNameTemplate)
       // The write claims the free name atomically; a concurrent download that
       // won the race makes this one fall through to the next candidate.

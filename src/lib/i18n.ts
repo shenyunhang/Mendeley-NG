@@ -125,7 +125,7 @@ const EN: Record<string, string> = {
   '导入文件…': 'Import files…',
   '按标识符添加…': 'Add by identifier…',
   '设置…': 'Settings…',
-  '导入 token…': 'Import token…',
+  '导入授权文件…': 'Import an authorization file…',
   '启动时自动检查并在后台下载新版本，装好后询问是否重启':
     'New versions are checked and downloaded in the background at startup; you will be asked when to restart',
   '项目主页 ↗': 'Project page ↗',
@@ -343,7 +343,7 @@ const EN: Record<string, string> = {
     'Add an entry by DOI / arXiv id / title, no PDF needed',
   '主题、字号、PDF 目录、命名模板、全文索引':
     'Theme, font size, PDF folder, name template, full-text index',
-  '选择 get-token 生成的 token.json': 'Choose the token.json produced by get-token',
+  '选择已有的授权文件（token.json）': 'Choose an existing authorization file (token.json)',
   '导入 token 失败：': 'Failed to import token: ',
   '未选择文件': 'No file chosen',
   '在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志':
@@ -547,6 +547,8 @@ const EN: Record<string, string> = {
     'Nothing was imported. Check that the files can be read, then drag them in again',
   '上一次导入还没完成': 'The previous import is still running',
   '选择导入文件失败': 'Could not choose files to import',
+  '索引操作失败': 'The full-text index command failed',
+  '恢复字段失败': 'Could not restore every field',
   '导入授权文件失败': 'Could not import the authorization file',
   '打开全部标注失败': 'Could not open the annotation list',
   '打开回收站失败': 'Could not open the trash',

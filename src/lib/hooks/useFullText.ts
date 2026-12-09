@@ -31,7 +31,7 @@ import {
  *  groups the hits in FullTextView on every unrelated App state change. */
 const NO_HITS: FtHit[] = []
 
-export function useFullText(active: boolean) {
+export function useFullText(active: boolean, onError: (error: unknown) => void) {
   const [ftQuery, setFtQuery] = useState('')
   /**
    * An answer is kept with the word that produced it. The old plain array
@@ -97,22 +97,25 @@ export function useFullText(active: boolean) {
       // report progress) no edge will ever arrive, so end the search's wait
       // here instead of leaving "not found" over a library that has changed.
       if (!s.building) setFtEpoch((e) => e + 1)
-    }).catch((_e: unknown) => {
+    }).catch((e: unknown) => {
       // The progress subscription owns the index state and will answer with
-      // what the index is really doing.  What must not happen is an unhandled
-      // rejection from a button the reader pressed.
+      // what the index is really doing. The reader still needs one line: a
+      // refused build used to look exactly like a button that did nothing.
+      onError(e)
     })
-  }, [])
+  }, [onError])
 
   const cancel = useCallback(() => {
     window.api.ftCancel().then((s) => {
       setFtStat(s)
       wasBuilding.current = false
       setFtEpoch((e) => e + 1)
-    }).catch((_e: unknown) => {
-      // As above: the next progress event is the authority on the index.
+    }).catch((e: unknown) => {
+      // As above: the next progress event is the authority on the index,
+      // but a refused stop must not be silent.
+      onError(e)
     })
-  }, [])
+  }, [onError])
 
   /** The index goes, and the hits go with it: they are hits into text that is
    *  no longer there, and leaving them up reads as a search that worked. */
@@ -124,11 +127,12 @@ export function useFullText(active: boolean) {
       // answer === null means "still searching" to the view; without a new
       // epoch the search effect would never re-ask and that phase would hang.
       setFtEpoch((e) => e + 1)
-    }).catch((_e: unknown) => {
+    }).catch((e: unknown) => {
       // The hits stay up until a progress event proves the index changed;
       // a failed clear must not quietly blank a working search either.
+      onError(e)
     })
-  }, [])
+  }, [onError])
 
   // The search runs in the main process against the whole corpus, so it is
   // debounced: typing a word should not start one scan per keystroke.

@@ -37,6 +37,15 @@ describe('the details pane is not rebuilt by a search keystroke', () => {
     expect(panel).toContain('documentFieldsToPatch(dirtyFieldEdits, allFields, doc)')
   })
 
+  it('the form follows an external change to the same paper but keeps unsaved edits', () => {
+    const panel = read('src/components/DetailsPanel.tsx')
+    expect(panel).toContain('function formFromDoc(doc: Doc)')
+    expect(panel).toContain('}, [doc])')
+    expect(panel).toContain('!sameForm(formRef.current, owner.form)')
+    expect(panel).toContain('formOwner.current = { id: doc.id, form: next, tags: nextTags }')
+    expect(panel).not.toContain('}, [doc.id])')
+  })
+
   it('hands the pane four stable callbacks instead of inline arrows', () => {
     const app = read('src/App.tsx')
     for (const name of [

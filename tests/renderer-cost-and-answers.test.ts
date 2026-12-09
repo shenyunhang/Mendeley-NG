@@ -201,4 +201,17 @@ describe('the last hardcoded Chinese strings are whole dictionary keys', () => {
     expect((read('src/components/AddByIdView.tsx').match(/className="(?:primary )?mini-btn"/g) ?? []).length)
       .toBe(3)
   })
+
+  it('the identifier view uses the shared pane rhythm instead of inline chrome', () => {
+    const view = read('src/components/AddByIdView.tsx')
+    const css = read('src/styles/first-run.css')
+    expect((view.match(/className="pane-head-stat"/g) ?? [])).toHaveLength(2)
+    expect(view).toContain('className="cand-actions"')
+    expect(view).toContain('className="cand-hint"')
+    expect(view).toContain("className={dup ? 'cand-row cand-dup' : 'cand-row'}")
+    expect(view).not.toContain("fontSize: '0.733rem'")
+    expect(css).toContain('.cand-actions {')
+    expect(css).toContain('flex-wrap: wrap')
+    expect(css).toContain('.cand-dup {')
+  })
 })

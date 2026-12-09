@@ -819,15 +819,20 @@ export async function ftBuild(
     for (let i = 0; i < queue.length; i += width) {
       if (cancelled) break
       const batch = queue.slice(i, i + width)
-      // the cheap checks stay serial: stat and "already indexed" cost a
-      // fraction of a millisecond, and doing them up front is what keeps the
-      // lane below filled with PDFs that actually need reading
+      // The cheap checks still come before the expensive reads, and still
+      // leave the lane below filled only with PDFs that need reading. Asking
+      // the filesystem once per PDF with a synchronous syscall put a disk
+      // round trip on the main process for every paper in the queue; one
+      // Promise.all keeps the same order without that stall.
       const todo: { d: Doc; st: fs.Stats }[] = []
-      for (const d of batch) {
-        let st: fs.Stats
-        try {
-          st = fs.statSync(d.localPdf as string)
-        } catch {
+      const stats = await Promise.all(
+        batch.map(async (d) => ({
+          d,
+          st: await fsp.stat(d.localPdf as string).catch(() => null)
+        }))
+      )
+      for (const { d, st } of stats) {
+        if (!st) {
           progress.done++
           // A file that is not there counts as unread, and has to be said:
           // if every path in the library is stale the run finishes having
@@ -989,13 +994,14 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
     const width = lanes()
     for (let i = 0; i < want.length; i += width) {
       const todo: { d: Doc; st: fs.Stats }[] = []
-      for (const d of want.slice(i, i + width)) {
-        let st: fs.Stats
-        try {
-          st = fs.statSync(d.localPdf as string)
-        } catch {
-          continue
-        }
+      const stats = await Promise.all(
+        want.slice(i, i + width).map(async (d) => ({
+          d,
+          st: await fsp.stat(d.localPdf as string).catch(() => null)
+        }))
+      )
+      for (const { d, st } of stats) {
+        if (!st) continue
         const prev = m.entries[d.id]
         // An append needs the stricter rule: a renamed or re-attached paper is
         // a different file even when its moment and size happen to agree.

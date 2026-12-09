@@ -228,6 +228,46 @@ describe('batch runner moved out of the component', () => {
     expect(result).toEqual({ ok: 0, failed: [], failedItems: [] })
     expect(progress).toBe(0)
   })
+
+  it('keeps three cloud calls in flight instead of one long queue', async () => {
+    let inFlight = 0
+    let peak = 0
+    const result = await runBatch(
+      Array.from({ length: 30 }, (_, i) => i),
+      String,
+      async () => {
+        inFlight++
+        peak = Math.max(peak, inFlight)
+        // A resolved Promise is still a microtask boundary, so the other
+        // lanes get to start before this one finishes.
+        await Promise.resolve()
+        inFlight--
+      },
+      () => {}
+    )
+    expect(result.ok).toBe(30)
+    expect(peak).toBeGreaterThan(1)
+    expect(peak).toBeLessThanOrEqual(3)
+  })
+
+  it('reports every completion once, in input order for the failures', async () => {
+    const done: number[] = []
+    const result = await runBatch(
+      ['a', 'b', 'c', 'd', 'e'],
+      (x) => `paper-${x}`,
+      async (x) => {
+        // out-of-order completion must not change the answer's order
+        if (x === 'a') await Promise.resolve()
+        if (x === 'b' || x === 'd') throw new Error('refused')
+      },
+      (n) => done.push(n)
+    )
+    expect(result.failed).toEqual(['paper-b', 'paper-d'])
+    expect(result.failedItems).toEqual(['b', 'd'])
+    expect(result.ok).toBe(3)
+    expect(done[done.length - 1]).toBe(5)
+    expect(new Set(done).size).toBe(done.length)
+  })
 })
 
 /** The other shared-rule extraction: App used to inline the same comparator

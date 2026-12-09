@@ -1225,6 +1225,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   卸载时移除监听。新词都进 i18n 词典，`tests/pane-recovery.test.ts` 兼查状态机、
   接线、英文文案与 `.pane-error` 的 8px / 26px 基线。
 
+- **批量云操作与本地表写入都有上界**：`src/lib/batch.ts` 的 `runBatch` 走
+  `parallelInOrder(items, BATCH_LANES=3)`，失败项仍按输入顺序交回（调用点拿它重试），
+  进度由**完成数**驱动、最多 `BATCH_PROGRESS_STEPS` 步且最后一步是总数；别改回逐条
+  `await run(items[i])`，也不要用裸 `Promise.all`。`annotations:syncAtStart` 的每次上传
+  仍在循环里重新读表确认标注没被删，但成功结果收进 `pushedNow`，一篇文献只用
+  `markPushedMany(loadAnnotations(), pushedNow)` 整表写一次；三个 worker 各自的那次
+  读与写仍在同一同步块内，所以不会互相覆盖。
+- **IPC 与后台批次里不留同步建目录/查文件**：`pdf:download` 与 `doc:importPdf` 用
+  `await fsp.mkdir`，`fulltext.ts` 两处建索引批次的文件检查用一次
+  `Promise.all(batch.map(fsp.stat))`，结果仍按队列顺序决定 `todo` 与 `skipped`，
+  偏移表保持单调。`AddByIdView` 的两个循环是**故意串行**的：目录服务对突发限流，
+  别为了「看起来并发更快」把 `parallelInOrder` 套上去；那里靠进度条与「停止」兜底。
+- **按下按钮失败要出声，界面不能比云端乐观**：`useFullText(active, onError)` 的
+  build / cancel / clear 三处 catch 都把错误交给 App 的 `reportIndexFailure`，
+  索引状态仍由进度订阅决定、原文只进 console；`revertFields` 只把云端真正接受的
+  字段写回本地，失败另给一条可操作文案。详情面板的 `formOwner` 记着表单上次由哪份
+  `doc` 生成，同一 id 的行被星标、保存或重挂 PDF 换掉时：没有本地编辑就刷新表单，
+  有编辑就保留输入并推进基线，避免按钮与输入框各说各话。
+- **界面 chrome 复用同一套节奏**：`AddByIdView` 的计数、查询行与提示收进
+  `.pane-head-stat` / `.cand-actions` / `.cand-hint` / `.cand-dup`，8px 间距、
+  `var(--fs-sm)` 与窄栏换行；`.empty` 的紧凑变体仍靠内联 padding 作为
+  `.empty:not([style])` 的显式退出，别改成 class。设置菜单里的授权文件入口不再写
+  `token` / `get-token` 这类脚本黑话，冒烟的中文菜单判据随之更新。
+
 ### 8.10 通用
 
 - `file://` 页面用 Electron 的 `clipboard` 模块，不用 `navigator.clipboard`。
