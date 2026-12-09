@@ -44,7 +44,10 @@ describe('every clipped string still has a way to be read', () => {
     ['src/components/FullTextView.tsx', 'title={`${s.name} · ${t(s.why)}`}'],
     ['src/components/DetailsPanel.tsx', 'className="source-link"'],
     ['src/components/DetailsPanel.tsx', 'title={link.url}'],
-    ['src/components/DetailsPanel.tsx', 'className="all-fields-name" title={f.name}']
+    ['src/components/DetailsPanel.tsx', 'className="all-fields-name" title={f.name}'],
+    ['src/components/DupesView.tsx', 'className="pane-head-stat" title={headStat}'],
+    ['src/components/DupesView.tsx', 'className="pane-warn" title={titleOnlyWarn}'],
+    ['src/components/TrashView.tsx', 'className="pane-head-stat" title={headStat}']
   ]
 
   for (const [file, needle] of sites) {

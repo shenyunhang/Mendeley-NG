@@ -38,6 +38,9 @@ const DOC_TIMEOUT_MS = 20_000
 const SNIPPET_HALF = 80
 /** Nobody reads more than this many hits, or this many from one paper. */
 const MAX_HITS = 200
+/** The renderer does not render the reasons, so do not ship thousands of
+ *  "no References" strings across the IPC boundary for a whole library. */
+export const MAX_REFS_SKIPPED = 30
 const MAX_HITS_PER_DOC = 8
 
 /** A build reads every local PDF and can take minutes; only one may run. */
@@ -486,7 +489,12 @@ export async function buildRefsIndex(
       await advance()
       return reason
     })
-    for (const reason of reasons) if (reason) skipped.push(reason)
+    for (const reason of reasons) {
+      // Keep the first ones: a library where every PDF has no References
+      // section is common, and the answer is still useful as a sample.
+      if (!reason || skipped.length >= MAX_REFS_SKIPPED) continue
+      skipped.push(reason)
+    }
 
     // Papers trashed, deleted or detached since the last build must not keep
     // answering searches with text that no longer belongs to the library.

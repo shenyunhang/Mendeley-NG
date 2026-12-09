@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../../shared/types'
 import {
   humanBytes,
@@ -71,6 +71,13 @@ export function useExport({
    */
   const [leaveRun, setLeaveRun] = useState<{ done: number; total: number } | null>(null)
   const [leaveStopping, setLeaveStopping] = useState(false)
+  /** A second 「带走整个库」 while the first is choosing a folder, planning
+   *  the PDFs or copying them used to overwrite the main process's single
+   *  `activeLeaveRun`, so the first run became impossible to stop and two
+   *  progress subscriptions wrote the same bar. The ref, not state, closes
+   *  the door synchronously on the second click. */
+  const leaveBusyRef = useRef(false)
+  const [leaveBusy, setLeaveBusy] = useState(false)
   const cancelLeave = async () => {
     setLeaveStopping(true)
     try {
@@ -279,11 +286,19 @@ export function useExport({
    *  can reject.  One boundary for all of them, so a broken export says so
    *  instead of leaving an unhandled rejection behind a silent button. */
   const leaveLibrary = async () => {
+    // The menu item is disabled while this runs; the ref is the second line
+    // of defence for a click already in flight, so a silent return is right.
+    if (leaveBusyRef.current) return
+    leaveBusyRef.current = true
+    setLeaveBusy(true)
     try {
       await leaveLibraryInner()
     } catch (e) {
       clearBatch()
       setErr(friendlyError(e, t('导出失败'), t))
+    } finally {
+      leaveBusyRef.current = false
+      setLeaveBusy(false)
     }
   }
 
@@ -305,6 +320,7 @@ export function useExport({
     leaveLibrary,
     leaveRun,
     leaveStopping,
+    leaveBusy,
     cancelLeave,
     canExportNotes,
     canExportAnnotations

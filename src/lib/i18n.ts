@@ -362,6 +362,8 @@ const EN: Record<string, string> = {
   '当前这些文献没有任何标注': 'None of these papers have annotations',
   '书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处导入不了':
     'Bibliography (BibTeX + RIS + EndNote XML), notes, annotations and PDFs written to one folder in one go, with a readme saying what each file is and which two cannot be imported elsewhere',
+  '上一次导出还在进行，可以在进度条上停止它':
+    'The previous export is still running; you can stop it from the progress bar',
   '把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)':
     'Copy the formatted citation of the selected papers to the clipboard  (Ctrl+Shift+C)',
   '把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）':
@@ -954,6 +956,13 @@ const EN: Record<string, string> = {
   '正在加入文件夹': 'Adding to folder',
   '正在移出文件夹': 'Removing from folder',
   '正在移入回收站': 'Moving to Trash',
+  '正在撤销': 'Undoing',
+  '已撤销': 'Undone',
+  '把每篇索引页数改成 {pages}？': 'Change the page budget to {pages}?',
+  '现有的全文索引会丢掉，要重新建一次才能搜到 PDF 正文。书目、笔记和标注不受影响。':
+    'The existing full-text index will be discarded and has to be built again before PDF text can be searched. Bibliography entries, notes and annotations are unaffected.',
+  '改页数并重建': 'Change and rebuild',
+  '先不改': 'Keep the current value',
   '批量修改': 'Batch edit',
   '已彻底删除': 'Permanently deleted',
   '已下载': 'Downloaded',

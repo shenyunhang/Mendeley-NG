@@ -243,6 +243,12 @@ export function usePdfFind(o: {
   const focusFrame = useRef<number | null>(null)
   useEffect(() => () => {
     if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current)
+    // Closing the reader does not change `docKey`, and the debounce effect's
+    // cleanup only cancels when the word changes. Without this, a hundred-page
+    // walk keeps calling getTextContent on an unmounted pane, publishing
+    // hits to dead state and holding the whole paper's TextRuns in the cache.
+    scan.current?.cancel()
+    textCache.current.clear()
   }, [])
 
   useEffect(() => {

@@ -1703,6 +1703,41 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `role="alert"` 的纯播报；页内高亮 `.ann-hit` 与列宽 `.col-grip` 都能用键盘
   操作（方向键 ±16 / Shift ±48、Home 复位）。`--star-off` 在两套主题下对
   `--surface-2` 都要 ≥3:1（WCAG 1.4.11），未加星的 `☆` 是控件不是装饰。
+- **撤销也是一次批量操作**：`setFlagsFor` 与批量改字段的两条 undo 都走
+  `runBatch` 的 3 通道池、按 id 取回原值（`undoValues` Map）、用
+  `reportBatch('已撤销', …)` 报部分失败，末尾再 `loadLibrary()` 重读。
+  早先的裸 `Promise.all` + `.catch(() => null)` 既绕开限流也吞掉所有失败，
+  `useUndo` 的 `onError` 因此永远不响。撤销仍按 `useUndo` 的约定先出栈再跑，
+  失败靠横幅具名列出，不自动重放已经移动过的云端状态。
+- **写盘失败不能同时报成功**：`usePdfAnnotations.commitHighlight` 现在认
+  `enqueueWrite` 的 boolean，落盘失败返回 `null`，`PdfViewer` 的
+  `setJustMade` 就不会给出「已高亮 · 撤销」。`posFor` 把同一页的 `sizeOf`
+  提到矩形循环外，多行高亮不再一矩形一次 `getPage`。
+- **整库导出一次只有一轮**：`useExport` 用 `leaveBusyRef` 同步挡第二次，
+  `leaveBusy` 让工具栏菜单项变 disabled 并给出「上一次导出还在进行」的理由；
+  主进程 `activeLeaveRun` 只有一个，早先第二轮会覆盖它使第一轮无法停止。
+  `EXPORT_LIBRARY_MESSAGE_VISIBLE_MS` 在此文件仍只有一个调用点（冒烟的具名
+  时长护栏按出现次数计数），所以拒绝第二次点击是静默的。
+- **改索引页数要问一次**：`changeFtPages` 在 `actionGuard.run` 之前先走
+  `askConfirm`（问题在共享动作闸门之外，免得一个对话框锁住其它命令），
+  `vars.pages` 用 `formatFullTextPageBudget` 给「全部」或页数，确认后才写配置。
+  取消时 Settings 的 `pagesDirty` 由 true 变 false 触发既有 effect 回填旧值。
+  冒烟的 `answerBudgetConfirm()` 轮询 `.confirm-modal` 并点
+  `.modal-acts button.danger`，两处预算提交都要走它，否则 veil 会挡住后续链。
+- **主进程只读路径缓存与 payload**：`ipc/system.ts` 的 `libraryPdfGuard()` 按
+  库快照身份 + `pdfDir` + 1 秒 TTL 缓存 `knownSet`，形状仍是
+  `libraryPdfGuard()(p)`；`refsindex` 的 `skipped` 用 `MAX_REFS_SKIPPED = 30`
+  截断（渲染端根本不消费它），保序不变。手动同步后的补齐 PDF 直接复用
+  `doSync` 交回的 `r.docs`，只有启动静默路径仍读 `loadLibrary()`。
+- **卸载即停**：`usePdfFind` 的卸载 effect 与 `focusFrame` 清理放在一起，
+  取消在途扫描并清 `textCache`；`docKey` 变化和换词只管各自的场景。
+  `readerOpenDoc` 把 `folderId` / `folders` 放进 `readerFolderRef`，依赖收窄到
+  `[docs, openPaper]`，选文件夹不再重绘 memo 化的整个阅读器。
+- **放下查重组不再靠整组变淡**：`.dupe-gone` 去掉 `opacity`（浅色主题下
+  `--fg-dim` 掉到约 2.1:1），改用 `.dupe-head` 的 3px 左边线配合已有的
+  「撤销『不是重复』」按钮表达状态。`.row-menu-item` 补 26px 下限与
+  `.danger` 语义色，`.notes-row` / `.cand-row` 补与 `.row:active` 一致的按下回执；
+  `DupesView` / `TrashView` 最长的几条截断句带同源 `title`。
 
 ---
 

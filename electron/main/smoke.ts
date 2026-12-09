@@ -4622,7 +4622,7 @@ export async function runSmoke() {
     // The handler is a stable callback now (the reader is memoised), so the
     // block lives beside the other reader props rather than in the JSX prop.
     const openBlock = (appText.match(
-      /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[docs, openPaper, folderId, folders\]\)/
+      /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[docs, openPaper\]\)/
     ) ?? [])[0] ?? ''
     expect(
       'the citation-open handler itself moves the folder and clears a saved search',
@@ -10441,6 +10441,23 @@ export async function runSmoke() {
   await w.webContents.executeJavaScript(
     '(()=>{if(window.__offUpd)window.__offUpd();return 1})()'
   )
+  // Changing the page budget discards the full-text index. Confirming is part
+  // of the path now, so both budget commits below press the named button
+  // after the veil has armed instead of waiting for a config that never moved.
+  const answerBudgetConfirm = async () => {
+    let open = false
+    for (let i = 0; i < 30 && !open; i++) {
+      open = await w.webContents.executeJavaScript(
+        '!!document.querySelector(".confirm-modal")'
+      )
+      if (!open) await new Promise((r) => setTimeout(r, 100))
+    }
+    expect('changing the page budget asks before voiding the index', open, {})
+    await w.webContents.executeJavaScript(
+      '(()=>{const b=document.querySelector(".confirm-modal .modal-acts button.danger");'
+      + 'if(!b)return 0;b.click();return 1})()'
+    )
+  }
   await w.webContents.executeJavaScript(
     '(()=>{const m=document.querySelector(".settings");'
     + 'const inp=[...m.querySelectorAll("input")].find(i=>i.type!=="checkbox");if(!inp)return 0;'
@@ -10450,6 +10467,10 @@ export async function runSmoke() {
     // synthetic blur would be swallowed
     + 'inp.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()'
   )
+  // A budget change voids the existing index, so the sheet asks before it
+  // writes. Answer that question rather than assuming the Enter reached the
+  // config; the veil has a short arm delay, so poll for the box.
+  await answerBudgetConfirm()
   await new Promise((r) => setTimeout(r, 700))
   const cfgAfter = await w.webContents.executeJavaScript(
     '(async()=>{const c=await window.api.getConfig();return JSON.stringify({ftPages:c.ftPages??null})})()'
@@ -10498,6 +10519,7 @@ export async function runSmoke() {
     + 'set.call(inp,"999");inp.dispatchEvent(new Event("input",{bubbles:true}));'
     + 'inp.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()'
   )
+  await answerBudgetConfirm()
   const clampedField = String(
     (await until(
       '(async()=>{const m=document.querySelector(".settings");'

@@ -75,17 +75,19 @@ export default function TrashView({
   const limit = shownLimit(page, deferredQuery, rows.length)
   const more = nextPage(page, deferredQuery, rows.length)
 
+  // This is the longest sentence in the pane head and the first to be cut in
+  // a narrow right column; the tooltip keeps its two instructions readable.
+  const headStat = t('{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹', {
+    shown: rows.length,
+    total: docs.length
+  })
+
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
         <span>{t('回收站')}</span>
         <span className="grow" />
-        <span className="pane-head-stat">
-          {t('{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹', {
-            shown: rows.length,
-            total: docs.length
-          })}
-        </span>
+        <span className="pane-head-stat" title={headStat}>{headStat}</span>
         {onPurgeAll && (
           <button
             className="danger pane-head-btn"

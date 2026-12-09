@@ -193,13 +193,12 @@ export function usePdfAnnotations(o: {
   /** Positions for `a` in PDF points, deriving them from rects if needed. */
   const posFor = async (a: Annotation): Promise<PdfPos[]> => {
     if (a.pos && a.pos.length) return a.pos
-    const out: PdfPos[] = []
-    for (const r of a.rects) {
-      const s = await o.sizeOf(a.page)
-      if (!s) continue
-      out.push(rectToPos(r, a.page, s))
-    }
-    return out
+    // Every rect of one annotation lives on the same page. Asking for that
+    // page's size inside the loop made a multi-line highlight pay one pdf.js
+    // `getPage` round trip per rectangle while the write queue was held.
+    const s = await o.sizeOf(a.page)
+    if (!s) return []
+    return a.rects.map((r) => rectToPos(r, a.page, s))
   }
 
   /**
@@ -232,7 +231,12 @@ export function usePdfAnnotations(o: {
       created: new Date().toISOString()
     }
     const docId = o.docId
-    await enqueueWrite((all) => [...all, a], docId)
+    // `enqueueWrite` reports the failure and keeps the queue usable, but it
+    // resolves rather than throwing. Returning the id anyway used to select a
+    // mark that never reached disk and offer 「已高亮 · 撤销」 for it, so the
+    // same annotation was described as both saved and failed.
+    const saved = await enqueueWrite((all) => [...all, a], docId)
+    if (!saved) return null
     if (docIdRef.current === docId) setSel(a.id)
     return a.id
   }

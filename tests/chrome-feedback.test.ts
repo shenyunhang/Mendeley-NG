@@ -125,6 +125,21 @@ describe('the unstarred glyph meets the non-text contrast floor', () => {
       .toBeGreaterThanOrEqual(3)
   })
 
+  it('a put-aside duplicate group keeps its small text above the AA floor', () => {
+    const css = read('src/styles/base.css')
+    const split = css.indexOf(":root[data-theme='light']")
+    // Removing whole-group opacity leaves the head on --panel-head and the
+    // rows on --panel; both have to carry --fg-dim at small sizes.
+    for (const theme of [css.slice(0, split), css.slice(split)]) {
+      for (const surface of ['panel-head', 'panel']) {
+        expect(ratio(token(theme, 'fg-dim'), token(theme, surface))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    const overlays = read('src/styles/overlays.css')
+    expect(overlays.slice(overlays.indexOf('.dupe-gone '), overlays.indexOf('/* the sort card')))
+      .not.toContain('opacity')
+  })
+
   it('the success colour carries text and the hollow PDF dot in the light theme', () => {
     const css = read('src/styles/base.css')
     const split = css.indexOf(":root[data-theme='light']")

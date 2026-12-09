@@ -110,15 +110,18 @@ export default function DupesView({
   const [page, setPage] = useState<ResultPage>(() => firstPage(key))
   const limit = shownLimit(page, key, listedGroups.length)
   const more = nextPage(page, key, listedGroups.length)
+  // Both sentences clip to an ellipsis in a narrow pane. The tooltip carries
+  // the whole sentence, including the part that says where the other copies
+  // go and why a title-only match may be two different files.
+  const headStat = t('{n} 组 · 合并会保留最完整的一条，其余移入回收站', { n: open.length })
+  const titleOnlyWarn = t('仅标题相同，可能是不同文件（如多份 rebuttal）')
 
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
         <span>{t('查重')}</span>
         <span className="grow" />
-        <span className="pane-head-stat">
-          {t('{n} 组 · 合并会保留最完整的一条，其余移入回收站', { n: open.length })}
-        </span>
+        <span className="pane-head-stat" title={headStat}>{headStat}</span>
         {put.length > 0 && (
           <button
             className={'pane-head-btn' + (showIgnored ? ' primary' : '')}
@@ -146,9 +149,7 @@ export default function DupesView({
                 <span className="badge">{t(REASON_KEY[g.reason])}</span>
                 <span className="pane-head-stat">{t('{n} 条', { n: g.docs.length })}</span>
                 {g.reason === 'title' && (
-                  <span className="pane-warn">
-                    {t('仅标题相同，可能是不同文件（如多份 rebuttal）')}
-                  </span>
+                  <span className="pane-warn" title={titleOnlyWarn}>{titleOnlyWarn}</span>
                 )}
                 <span className="grow" />
                 <button

@@ -379,6 +379,9 @@
 .cand-row:focus-visible {
   background: var(--cand-hover);
 }
+.cand-row:active:not([aria-disabled='true']) {
+  background: var(--btn-hover);
+}
 .setup button.copyable:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--accent-ring);

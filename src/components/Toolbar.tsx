@@ -54,6 +54,9 @@ interface Props {
   canExportAnnotations: boolean
   /** All of it at once, into one folder: the way out, as one action. */
   onLeave: () => void
+  /** A second export cannot be started while one is choosing a folder,
+   *  planning or copying: the main process only tracks one run at a time. */
+  leaveBusy: boolean
 
   /**
    * Reading is one of the two things the program is for, so it has a button
@@ -392,7 +395,10 @@ export default function Toolbar(p: Props) {
               p.target.length === 0 || p.target.length === p.docs.length
                 ? t('带走整个库…')
                 : t('带走这 {n} 篇…', { n: p.target.length }),
-            title: t('书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处导入不了'),
+            disabled: p.leaveBusy,
+            title: p.leaveBusy
+              ? t('上一次导出还在进行，可以在进度条上停止它')
+              : t('书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处导入不了'),
             run: p.onLeave
           }
         ]}

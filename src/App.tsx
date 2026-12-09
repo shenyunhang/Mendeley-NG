@@ -13,7 +13,7 @@ import type {
   UpdateState
 } from '../shared/types'
 import { AUTH_TIMEOUT_MESSAGE, DEFAULT_PDF_TEMPLATE, PROJECT_URL } from '../shared/types'
-import { clampFullTextPages } from '../shared/fullTextPages'
+import { clampFullTextPages, formatFullTextPageBudget } from '../shared/fullTextPages'
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
 import { runBatch } from './lib/batch'
@@ -1936,23 +1936,37 @@ export default function App() {
     if (reattached.length) setLib((l) => (l ? { ...l, docs: reattached } : l))
   })
 
-  /** The full-text page budget.  Written straight away: dropping the index is
-   *  the point, and a setting that only takes effect after a restart reads as
-   *  a setting that did nothing. */
-  const changeFtPages = (n: number) => actionGuard.run('修改全文检索页数', async () => {
+  /** The full-text page budget.  Dropping the index is the point, and a
+   *  setting that only takes effect after a restart reads as one that did
+   *  nothing; but it is also the most expensive thing in Settings, and a
+   *  single blur of the number field used to void hundreds of megabytes of
+   *  built index. The question goes before the gate so an open dialog does
+   *  not hold the one shared action gate against unrelated commands. */
+  const changeFtPages = async (n: number) => {
     const next = clampFullTextPages(n)
-    setFtPages(next)
-    await writeConfig({ ftPages: next })
-    // A status read failing must not turn an already-saved page budget into
-    // an unhandled rejection; keep the last known status in that case.
-    const stat = await window.api
-      .ftStatus()
-      .catch((e) => {
-        console.warn('[ft] status unavailable', String(e))
-        return null
-      })
-    if (stat) setFtStat(stat)
-  })
+    if (next === ftPages) return
+    const go = await askConfirm({
+      title: '把每篇索引页数改成 {pages}？',
+      vars: { pages: formatFullTextPageBudget(next, translator('全部')) },
+      body: '现有的全文索引会丢掉，要重新建一次才能搜到 PDF 正文。书目、笔记和标注不受影响。',
+      ok: '改页数并重建',
+      cancel: '先不改'
+    })
+    if (!go) return
+    return actionGuard.run('修改全文检索页数', async () => {
+      setFtPages(next)
+      await writeConfig({ ftPages: next })
+      // A status read failing must not turn an already-saved page budget into
+      // an unhandled rejection; keep the last known status in that case.
+      const stat = await window.api
+        .ftStatus()
+        .catch((e) => {
+          console.warn('[ft] status unavailable', String(e))
+          return null
+        })
+      if (stat) setFtStat(stat)
+    })
+  }
 
   const { bodyRef, dragLeft, dragRight, setLeft, setRight } = usePaneWidths({
     leftW,
@@ -2320,10 +2334,13 @@ export default function App() {
    * the result banner and the two flashes, and keeps the bar visible so the
    * reader can still stop a download they did not ask for.
    */
-  const fetchMissingPdfsAfterSync = async (quiet: boolean) => {
+  const fetchMissingPdfsAfterSync = async (quiet: boolean, syncedDocs?: Doc[]) => {
     if (!syncPdfsOnSync) return
-    const fresh = await window.api.loadLibrary()
-    const docs = fresh && !('error' in fresh) ? fresh.docs : []
+    // A manual sync already holds the rows the main process just wrote; asking
+    // `library:load` again cloned the whole library across the boundary for
+    // the same answer. The startup pull has no such rows, so it still reads.
+    const fresh = syncedDocs ? null : await window.api.loadLibrary()
+    const docs = syncedDocs ?? (fresh && !('error' in fresh) ? fresh.docs : [])
     const need = needsPdf(docs)
     if (need.length) await batchDownload(need, quiet)
   }
@@ -2331,7 +2348,7 @@ export default function App() {
   const syncAndFetchPdfs = async (full = false) => {
     const r = await doSync(full)
     if (!r || 'error' in r) return
-    await fetchMissingPdfsAfterSync(false)
+    await fetchMissingPdfsAfterSync(false, r.docs)
   }
 
   const syncAfterAuthorization = () => {
@@ -2397,16 +2414,17 @@ export default function App() {
       pushUndo(translator('{label} {n} 条', { label: translator(label), n }), async () => {
         // The forward batch used a bounded pool; an undo that fires every
         // PATCH at once would race the same rate limit on a large selection.
-        await runBatch(
+        const back = await runBatch(
           changed,
           (d) => d.title || d.id,
           async (d) => { await window.api.patchDoc(d.id, prev.get(d.id)!) },
-          () => {}
+          (done, total) => batchProgress('正在撤销', done, total)
         )
+        reportBatch('已撤销', back.ok, back.failed)
         // re-read rather than merging: the PATCH response does not always echo
         // every flag, and a row that still shows the old value looks like the
         // undo failed when it did not
-        const r = await window.api.loadLibrary().catch(() => null)
+        const r = await window.api.loadLibrary()
         if (r && !('error' in r) && r.docs) setLib(r)
       })
     }
@@ -2519,20 +2537,28 @@ export default function App() {
       (done, total) => batchProgress('批量修改', done, total)
     )
     reportBatch('已修改', n, failed)
+    // A Map, not `list.indexOf(d)` inside the undo worker: titles repeat, ids
+    // do not, and the forward batch's own answer already uses ids for this.
+    const undoValues = new Map(list.map((d, i) => [d.id, prev[i] ?? null]))
     if (n) {
       const undoLabel = translator('批量修改 {n} 条的{what}', {
         n,
         what: translator(field === 'tags' ? '标签' : '字段')
       })
       pushUndo(undoLabel, async () => {
-        await Promise.all(
-          list.map((d, i) =>
-            window.api
-              .patchDoc(d.id, { [field]: prev[i] ?? null })
-              .catch(() => null)
-          )
+        const back = await runBatch(
+          list,
+          (d) => d.title || d.id,
+          async (d) => {
+            await window.api.patchDoc(d.id, { [field]: undoValues.get(d.id) ?? null })
+          },
+          (done, total) => batchProgress('正在撤销', done, total)
         )
-        const r = await window.api.loadLibrary().catch(() => null)
+        // Undo is a batch like any other: swallowing every rejection and
+        // saying nothing used to leave the table showing edited values while
+        // the reader believed the edit had been taken back.
+        reportBatch('已撤销', back.ok, back.failed)
+        const r = await window.api.loadLibrary()
         if (r && !('error' in r) && r.docs) setLib(r)
       })
     }
@@ -2727,6 +2753,7 @@ export default function App() {
     leaveLibrary,
     leaveRun,
     leaveStopping,
+    leaveBusy,
     cancelLeave,
     canExportNotes,
     canExportAnnotations
@@ -2932,6 +2959,11 @@ export default function App() {
       l ? { ...l, docs: l.docs.map((x) => (x.id === id ? { ...x, localPdf: p } : x)) } : l
     )
   }, [setLib])
+  /** Picking or renaming a folder used to change `onOpenDoc` and redraw the
+   *  whole memoised reader even though the paper on screen had not changed.
+   *  The folder context is read through a ref at click time instead. */
+  const readerFolderRef = useRef({ folderId, folders })
+  readerFolderRef.current = { folderId, folders }
   const readerOpenDoc = useCallback((id: string) => {
     const d = docs.find((x) => x.id === id)
     // Opening a link out of the paper keeps the paper it came from on
@@ -2941,9 +2973,10 @@ export default function App() {
     // a folder that may not even contain the paper now on screen.
     // `folderId` is both the highlight and the list filter, so moving it
     // keeps what is shown and what is selected the same thing (171).
-    setFolderId(folderForOpenedDoc(d, folderId, folders))
+    const { folderId: current, folders: treeNow } = readerFolderRef.current
+    setFolderId(folderForOpenedDoc(d, current, treeNow))
     setActiveSearch(null)
-  }, [docs, openPaper, folderId, folders])
+  }, [docs, openPaper])
 
   const reader = selected ? (
     <PdfViewer
@@ -3015,6 +3048,7 @@ export default function App() {
         onExportAnnotations={() => void exportAnnotations()}
         canExportAnnotations={canExportAnnotations}
         onLeave={() => void leaveLibrary()}
+        leaveBusy={leaveBusy}
         docs={docs}
         filtered={filtered}
         target={target}

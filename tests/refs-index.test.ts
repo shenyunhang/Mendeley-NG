@@ -307,6 +307,22 @@ describe('buildRefsIndex', () => {
     expect(Object.keys(saved.entries).sort()).toEqual(['c1', 'c2', 'c3', 'norefs-a', 'norefs-b'])
   })
 
+  it('does not ship thousands of unconsumed skip reasons across IPC', async () => {
+    const ids = Array.from({ length: 40 }, (_, i) => 'norefs-' + String(i).padStart(2, '0'))
+    const docs = ids.map(doc)
+    for (const d of docs) fs.writeFileSync(d.localPdf, 'x')
+    m.loadLibrary.mockReturnValue({ docs, folders: [], syncedAt: '' })
+
+    const r = await mod.buildRefsIndex()
+    expect(r.total).toBe(40)
+    expect(r.indexed).toBe(0)
+    expect(r.skipped).toHaveLength(mod.MAX_REFS_SKIPPED)
+    // still the first papers in library order, not whichever worker won
+    expect(r.skipped.map((s) => s.split(':')[0]))
+      .toEqual(ids.slice(0, mod.MAX_REFS_SKIPPED))
+    expect(r.skipped[0]).toContain('未找到 References')
+  })
+
   it('stats and checkpoints off the main thread', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/refsindex.ts'), 'utf8')
     expect(src).toContain('await fsp.stat(file)')

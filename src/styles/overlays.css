@@ -266,11 +266,15 @@
   display: flex;
   gap: 2px;
 }
-/* a group put aside as "not a duplicate": dimmed rather than removed, because
-   it is only ever shown on purpose, and a reader who is looking at it is
-   looking at it to undo the decision */
-.dupe-gone {
-  opacity: 0.55;
+/* a group put aside as "not a duplicate": kept in the list rather than
+   removed, because it is only ever shown on purpose, and a reader who is
+   looking at it is looking at it to undo the decision. Whole-group opacity
+   used to blend the heading, counts and buttons below WCAG AA in the light
+   theme; a left rule and the group's own 「撤销『不是重复』」 button say the
+   same thing without touching any text colour or surface. */
+.dupe-gone .dupe-head {
+  border-left: 3px solid var(--accent);
+  padding-left: 7px;
 }
 /* the sort card: one row per key, the whole row is the press.  A row that
    only pressed on a small arrow would be a row the reader has to aim at. */
@@ -513,6 +517,11 @@ button.star:active:not(:disabled) {
 }
 .notes-row:focus-visible {
   background: var(--bg-3);
+}
+/* these rows are composite controls with a keyboard path, so a press needs
+   the same visible receipt as .row:active rather than only a hover wash */
+.notes-row:active {
+  background: var(--btn-hover);
 }
 .row:focus-visible {
   background: var(--hover);
