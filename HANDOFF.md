@@ -388,6 +388,18 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 配置写盘在渲染层统一走 `src/lib/configWrite.ts` 的 `writeConfig`。它把**错误对象**
   交给 App 注册的 reporter，由 App 用当前语言拼出可操作的一行；原始异常在这里只进
   console。不让「内存已更新、磁盘没写进去」无声发生，也不让英文模式看到中文报错。
+- 搜索框的历史词存在 `config.json` 的 `recentSearches`，最新在前、最多 12 条、每条
+  不超过 120 字。规则在 `src/lib/recentSearches.ts`，`safeConfigPatch` 另有独立的
+  形状与上限校验；`useConfig` 启动时清洗，App 在词静止
+  `RECENT_SEARCH_SETTLE_MS` 后才写一次，清空时也会取消在途计时器。输入框用原生
+  `<datalist>` 提供建议，不新增浮层，因此不进 Esc 栈、不需要焦点陷阱；不要在它
+  上面叠自定义下拉，那会把键盘与 Esc 的单一所有权拆成两份。
+- 同步与回收站恢复的 PDF 匹配不再在主线程读盘：`pdfindex.ts` 的
+  `readPdfNames()` 用 `fsp.readdir({ withFileTypes: true })` 排除同名目录，
+  `matchPdfFiles()` 是纯规则，队列头只做后者；`library.ts` / `trash:list` 用
+  `attachPdfsAsync()`。`keepLocalPdfPathsAsync()` 把「旧路径还在不在」的去重问题
+  交给 8 条通道的异步 `fsp.access`，答案仍由原来的同步规则施加。同步的
+  `attachPdfs()` 只留给自检与测试，不要在 handler 里再调用它。
 - `reading:set` 每次先 `loadReading()` 再合并再 `saveReading()`，不留进程内快照。
   曾经缓存一份在 handler 闭包里，外部（第二个窗口、恢复、手改）一写就过期，
   下一次 set 会把旧页码写回去，而 `reading:load` 读的是文件、两边答案不一致。

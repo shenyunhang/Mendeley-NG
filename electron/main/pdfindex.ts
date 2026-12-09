@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Doc } from '../../shared/types'
 
@@ -37,22 +38,45 @@ export function parseName(name: string): ParsedName {
   return { file: name, full: name, title, year, authors: parts[0] }
 }
 
-interface MatchResult {
+export interface MatchResult {
   matched: number
   total: number
   unmatchedFiles: string[]
 }
 
-/** Attach localPdf paths onto docs in place.  Two passes: exact
- *  (normalised title + year), then title-only for whatever is left, which
- *  rescues records whose year is missing or off by one. */
-export function attachPdfs(docs: Doc[], pdfDir: string): MatchResult {
-  if (!pdfDir || !fs.existsSync(pdfDir)) {
-    return { matched: 0, total: 0, unmatchedFiles: [] }
+const NO_MATCH: MatchResult = { matched: 0, total: 0, unmatchedFiles: [] }
+
+/**
+ * The directory listing is the only disk work in a match, and a Mendeley
+ * folder holds thousands of PDFs. `readdirSync` inside the sync path (or
+ * inside the library write queue's synchronous mutator) stalled the main
+ * process on every pull and every re-match. Read it once, asynchronously,
+ * and hand the names to the pure rule below. A missing or unreadable folder
+ * is an empty answer, not a thrown exception: a sync must still finish with
+ * the metadata it pulled.
+ */
+export async function readPdfNames(pdfDir: string): Promise<string[]> {
+  if (!pdfDir) return []
+  try {
+    // `withFileTypes` is what keeps a directory called "something.pdf" out:
+    // a bare name filter would offer it as a PDF to open.
+    const entries = await fsp.readdir(pdfDir, { withFileTypes: true })
+    return entries
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
+      .map((e) => e.name)
+  } catch {
+    return []
   }
-  const files = fs
-    .readdirSync(pdfDir)
-    .filter((f) => f.toLowerCase().endsWith('.pdf'))
+}
+
+/**
+ * Attach localPdf paths onto docs in place. Two passes: exact (normalised
+ * title + year), then title-only for whatever is left, which rescues records
+ * whose year is missing or off by one. No IO: the caller supplies the list
+ * of names, so a queued write can match without touching the disk again.
+ */
+export function matchPdfFiles(docs: Doc[], pdfDir: string, files: string[]): MatchResult {
+  if (!pdfDir || !files.length) return NO_MATCH
   const parsed = files.map(parseName)
 
   const byTitleYear = new Map<string, string>()
@@ -85,5 +109,30 @@ export function attachPdfs(docs: Doc[], pdfDir: string): MatchResult {
     matched: used.size,
     total: files.length,
     unmatchedFiles: files.filter((f) => !used.has(f)).slice(0, 200)
+  }
+}
+
+/** The async form for callers that are not inside a queued write. */
+export async function attachPdfsAsync(docs: Doc[], pdfDir: string): Promise<MatchResult> {
+  return matchPdfFiles(docs, pdfDir, await readPdfNames(pdfDir))
+}
+
+/**
+ * The synchronous form is kept for the smoke run's pure checks and tests.
+ * Production IPC handlers use `readPdfNames()` + `matchPdfFiles()` instead.
+ */
+export function attachPdfs(docs: Doc[], pdfDir: string): MatchResult {
+  if (!pdfDir || !fs.existsSync(pdfDir)) return NO_MATCH
+  try {
+    return matchPdfFiles(
+      docs,
+      pdfDir,
+      fs
+        .readdirSync(pdfDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
+        .map((e) => e.name)
+    )
+  } catch {
+    return NO_MATCH
   }
 }

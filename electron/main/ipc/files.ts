@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
-import { attachPdfs } from '../pdfindex'
+import { matchPdfFiles, readPdfNames } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync } from '../fulltext'
 import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
@@ -104,10 +104,15 @@ export function registerFilesIpc() {
    *  the settings while the list still pointed at the old one. */
   ipcMain.handle('pdf:reattach', async () => {
     const cfg = loadConfig()
+    const pdfDir = cfg.pdfDir || DEFAULT_PDF_DIR
+    // Read the folder before entering the queue: its mutator is one
+    // synchronous block at the queue head, and a readdirSync of thousands of
+    // files there would hold every other write and progress event hostage.
+    const names = await readPdfNames(pdfDir)
     let rows: Doc[] = []
     await queueLibraryWrite((lib) => {
       rows = lib.docs.map((d) => ({ ...d, localPdf: undefined }))
-      attachPdfs(rows, cfg.pdfDir || DEFAULT_PDF_DIR)
+      matchPdfFiles(rows, pdfDir, names)
       lib.docs = rows
     })
     return rows

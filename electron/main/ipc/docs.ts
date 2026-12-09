@@ -3,7 +3,7 @@ import fs from 'node:fs'
 
 import { ensureClient } from '../library'
 import { lookup, resolveIdentifier } from '../lookup'
-import { attachPdfs, parseName } from '../pdfindex'
+import { attachPdfsAsync, matchPdfFiles, parseName, readPdfNames } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
@@ -45,7 +45,7 @@ export function registerDocsIpc() {
     // library uses runs here: without it "open this paper" in the bin would
     // always land on the details, even for a file sitting on this disk.
     const cfg = loadConfig()
-    if (cfg.pdfDir) attachPdfs(docs, cfg.pdfDir)
+    if (cfg.pdfDir) await attachPdfsAsync(docs, cfg.pdfDir)
     return docs
   })
 
@@ -61,19 +61,21 @@ export function registerDocsIpc() {
     // restore is a local edit, not a completed pull, so the incremental
     // watermark must not move.
     let doc: Doc = { ...restored }
+    // The queued mutator is a synchronous block, so the folder listing is
+    // read here rather than inside it. A row that already names a PDF simply
+    // skips the pure match below; the listing is async and cheap either way.
+    const pdfDir = loadConfig().pdfDir
+    const names = pdfDir ? await readPdfNames(pdfDir) : []
     await queueLibraryWrite((lib) => {
       const i = lib.docs.findIndex((d) => d.id === id)
       doc = i >= 0 ? { ...lib.docs[i], ...restored } : { ...restored }
       // Trashing never removes the local PDF, but a bare cloud record has no
       // localPdf. Match it by title the same way the bin list does, so the
       // restored paper opens offline on the first click again.
-      if (!doc.localPdf) {
-        const pdfDir = loadConfig().pdfDir
-        if (pdfDir) {
-          const row = { ...doc }
-          attachPdfs([row], pdfDir)
-          doc = row
-        }
+      if (!doc.localPdf && pdfDir) {
+        const row = { ...doc }
+        matchPdfFiles([row], pdfDir, names)
+        doc = row
       }
       lib.docs = i >= 0
         ? lib.docs.map((d, n) => (n === i ? doc : d))

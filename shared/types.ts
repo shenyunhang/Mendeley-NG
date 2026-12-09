@@ -305,6 +305,10 @@ export interface AppConfig {
   /** Which of those tabs was on screen. An id that is no longer in
    *  openPaperIds is ignored by the restore, which falls back to the first. */
   activePaperId?: string
+  /** Search terms used recently, newest first. The input offers them as
+   *  suggestions so a phrase that took some finding is one press away on the
+   *  next start. Bounded and sanitised on the way in; see recentSearches.ts. */
+  recentSearches?: string[]
 }
 
 /**

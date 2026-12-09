@@ -117,7 +117,8 @@ vi.mock('../electron/main/fulltext', () => ({
 }))
 
 vi.mock('../electron/main/pdfindex', () => ({
-  attachPdfs: (docs: Doc[]) => docs,
+  matchPdfFiles: (docs: Doc[]) => docs,
+  readPdfNames: async () => [],
   // The naming parser is its own pure rule with its own tests. Keep the
   // returned title empty so this handler has no patch to apply; what is under
   // test here is the local copy, not the metadata guess.

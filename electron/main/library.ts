@@ -1,12 +1,12 @@
-import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import { Mendeley, findToken, type Token } from './mendeley'
-import { attachPdfs } from './pdfindex'
+import { attachPdfsAsync } from './pdfindex'
 import { loadConfig, readLibraryForUpdate, saveConfig, saveLibraryFromSync } from './store'
 import { status } from './window'
 import { protectLocalAdditions, reconcileSyncWrite } from '../../shared/libraryReconcile'
 import {
   keepKnownFolderMemberships,
-  keepLocalPdfPaths,
+  keepLocalPdfPathsAsync,
   mergeChangedIntoCache
 } from '../../shared/librarySync'
 import { createSyncQueue } from '../../shared/syncQueue'
@@ -130,11 +130,23 @@ async function pull(full: boolean) {
     }
 
     status({ phase: 'pdf', done: 0, total: 0, message: '匹配本地 PDF' })
-    pdf = attachPdfs(docs, cfg.pdfDir)
+    pdf = await attachPdfsAsync(docs, cfg.pdfDir)
   }
 
   // Even a full pull cannot tell us where a PDF was stored on this machine.
-  if (prev) keepLocalPdfPaths(prev.docs, docs, (p) => fs.existsSync(p))
+  // Both the folder listing above and the per-path stats below used to be
+  // synchronous, so a pull that was almost entirely network latency still
+  // stalled the main process for a disk's worth of syscalls at the end.
+  if (prev) {
+    await keepLocalPdfPathsAsync(prev.docs, docs, async (p) => {
+      try {
+        await fsp.access(p)
+        return true
+      } catch {
+        return false
+      }
+    })
+  }
 
   // A pull runs for seconds or minutes, and everything it writes comes from
   // the snapshot taken at the top. Re-read the cache now and let one rule

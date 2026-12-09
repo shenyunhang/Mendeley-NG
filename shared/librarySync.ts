@@ -72,3 +72,54 @@ export function keepLocalPdfPaths<
     }
   }
 }
+
+/** Distinct paths the existence question has to be asked about, using the
+ *  same condition `keepLocalPdfPaths` applies its answer to. Two papers can
+ *  point at one file; asking twice costs a disk round trip for nothing. */
+export function localPdfPathsToCheck<
+  T extends Identified & { localPdf?: string | null }
+>(previous: T[], docs: T[]): string[] {
+  const oldById = new Map(previous.map((d) => [d.id, d.localPdf]))
+  const paths = new Set<string>()
+  for (const d of docs) {
+    const old = oldById.get(d.id)
+    if (!d.localPdf && old) paths.add(old)
+  }
+  return [...paths]
+}
+
+/**
+ * The same rule with the disk question asked off the main thread.
+ *
+ * A pull can have hundreds of papers whose cached PDF path no longer matches
+ * a file name in the folder. `fs.existsSync` on every one of them used to
+ * stall the main process for seconds on a cold disk. The questions are now
+ * asked by an injected async check through a small bounded pool, and the
+ * answer is applied by the one synchronous rule above.
+ */
+export async function keepLocalPdfPathsAsync<
+  T extends Identified & { localPdf?: string | null }
+>(
+  previous: T[],
+  docs: T[],
+  exists: (path: string) => Promise<boolean>,
+  lanes = 8
+): Promise<void> {
+  const paths = localPdfPathsToCheck(previous, docs)
+  if (!paths.length) return
+  const alive = new Set<string>()
+  let cursor = 0
+  await Promise.all(
+    Array.from({ length: Math.min(Math.max(1, lanes), paths.length) }, async () => {
+      while (cursor < paths.length) {
+        const p = paths[cursor++]
+        try {
+          if (await exists(p)) alive.add(p)
+        } catch {
+          /* a path the OS refuses to stat counts as a missing file */
+        }
+      }
+    })
+  )
+  keepLocalPdfPaths(previous, docs, (p) => alive.has(p))
+}

@@ -381,6 +381,9 @@ const EN: Record<string, string> = {
     'Search title / authors / journal / abstract / tags / notes  (Ctrl+F)',
   '标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记':
     'Title, authors, journal, citation key, DOI, abstract, type, keywords, tags, and the local notes written on this paper',
+  '聚焦后按 ↓ 选最近用过的搜索词': 'Press ↓ in the box to reuse a recent search term',
+  '清空最近的搜索': 'Clear recent searches',
+  '不再把用过的搜索词显示成建议': 'Stop offering previously used search terms as suggestions',
   '退出全文搜索，回到书目字段': 'Leave full-text search and return to the bibliographic fields',
   '按 PDF 正文搜索，而不是只搜书目字段': 'Search the PDF text rather than only the bibliographic fields',
   // ---- sort menu ----

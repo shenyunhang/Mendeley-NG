@@ -131,7 +131,8 @@ const CONFIG_KEYS = {
   dupeIgnores: true,
   window: true,
   openPaperIds: true,
-  activePaperId: true
+  activePaperId: true,
+  recentSearches: true
 } satisfies Record<keyof AppConfig, true>
 
 const NUMERIC = new Set<string>(['fontSize', 'paneLeft', 'paneRight', 'ftPages'])
@@ -234,6 +235,17 @@ function isSavedViewArray(v: unknown): boolean {
   return Array.isArray(v) && v.every(validSavedView)
 }
 
+/** Recent terms are short non-empty strings, and the list cannot grow past
+ *  the same cap the renderer uses. An oversized hand-edited config is dropped
+ *  rather than truncated here: the writer owns the ordering rule. */
+function isRecentSearches(v: unknown): boolean {
+  return (
+    Array.isArray(v) &&
+    v.length <= 12 &&
+    v.every((s) => isString(s) && s.trim().length >= 2 && s.length <= 120)
+  )
+}
+
 /** Keep only the keys and value shapes a config file can actually hold.
  *  `undefined` is skipped rather than written, because callers that restore
  *  a snapshot legitimately pass it for a key that was never set. */
@@ -262,6 +274,8 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
       if (!isSavedSearchArray(value)) continue
     } else if (key === 'views') {
       if (!isSavedViewArray(value)) continue
+    } else if (key === 'recentSearches') {
+      if (!isRecentSearches(value)) continue
     } else if (key === 'colWidths') {
       if (!validColWidths(value)) continue
     } else if (key === 'sort') {

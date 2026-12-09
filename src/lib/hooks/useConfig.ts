@@ -24,6 +24,7 @@ import {
   type SortKey
 } from '../columns'
 import { DEFAULT_CITE_STYLE, isCiteStyle, type CiteStyle } from '../cite'
+import { restoreRecentSearches } from '../recentSearches'
 import {
   DEFAULT_LEFT_W,
   DEFAULT_RIGHT_PCT,
@@ -58,6 +59,7 @@ const MAX_FONT_SIZE = 24
 export function useConfig() {
   const [pdfDir, setPdfDir] = useState('')
   const [saved, setSaved] = useState<SavedSearch[]>([])
+  const [recentSearches, setRecentSearches] = useState<string[]>([])
   const [views, setViews] = useState<SavedView[]>([])
   const [cols, setCols] = useState<ColKey[]>(() => migrateCols(undefined))
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(DEFAULT_SORT)
@@ -112,6 +114,9 @@ export function useConfig() {
     window.api.getConfig().then((c) => {
       setPdfDir(c.pdfDir)
       setSaved(c.savedSearches ?? [])
+      // The terms come from a file the reader can edit. Keep only the short,
+      // distinct, ordered ones the input can actually offer as suggestions.
+      setRecentSearches(restoreRecentSearches(c.recentSearches))
       setViews(c.views ?? [])
       setCols(migrateCols(c.cols))
       // how the reader left the list is part of how they read it; going back
@@ -230,6 +235,8 @@ export function useConfig() {
     setPdfDir,
     saved,
     setSaved,
+    recentSearches,
+    setRecentSearches,
     views,
     setViews,
     cols,

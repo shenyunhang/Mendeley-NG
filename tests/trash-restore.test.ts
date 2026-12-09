@@ -24,6 +24,7 @@ const stub = vi.hoisted(() => {
     restored: Doc
     attachPdf: string | null
     attachCalls: string[]
+    matchCalls: string[]
     saved: { docs: Doc[]; folders: Folder[] }[]
     syncedWrites: string[]
     fail: string | null
@@ -32,6 +33,7 @@ const stub = vi.hoisted(() => {
     restored: { id: 'back', title: 'Restored paper' },
     attachPdf: null,
     attachCalls: [],
+    matchCalls: [],
     saved: [],
     syncedWrites: [],
     fail: null
@@ -91,13 +93,19 @@ vi.mock('../electron/main/store', () => ({
 }))
 
 vi.mock('../electron/main/pdfindex', () => ({
-  attachPdfs: (docs: Doc[], pdfDir: string) => {
+  // The folder is read once, before the queued write; matching is pure.
+  readPdfNames: async (pdfDir: string) => {
     stub.state.attachCalls.push(pdfDir)
+    return stub.state.attachPdf ? ['restored.pdf'] : []
+  },
+  matchPdfFiles: (docs: Doc[], _pdfDir: string, names: string[]) => {
+    stub.state.matchCalls.push(names.join(','))
     if (stub.state.attachPdf) {
       for (const d of docs) d.localPdf = stub.state.attachPdf
     }
-    return { matched: 0, total: docs.length, unmatchedFiles: [] }
+    return { matched: docs.length, total: names.length, unmatchedFiles: [] }
   },
+  attachPdfsAsync: async (docs: Doc[]) => ({ matched: 0, total: docs.length, unmatchedFiles: [] }),
   parseName: () => ({ title: '', year: undefined })
 }))
 
@@ -122,6 +130,7 @@ beforeEach(() => {
   stub.state.restored = { id: 'back', title: 'Restored paper' }
   stub.state.attachPdf = null
   stub.state.attachCalls = []
+  stub.state.matchCalls = []
   stub.state.saved = []
   stub.state.syncedWrites = []
   stub.state.fail = null
@@ -151,7 +160,10 @@ describe('trash:restore writes the row back to the local library', () => {
     expect(back.title).toBe('Restored paper')
     expect(stub.state.library.docs).toHaveLength(2)
     expect(stub.state.library.docs[1]?.localPdf).toBe('/papers/back.pdf')
-    expect(stub.state.attachCalls).toEqual([])
+    // The folder listing still happens (async, off the main thread), but a
+    // row that already names its PDF is never re-matched.
+    expect(stub.state.attachCalls).toEqual(['/papers'])
+    expect(stub.state.matchCalls).toEqual([])
   })
 
   it('re-attaches the local PDF that trashing never deleted', async () => {
@@ -160,6 +172,7 @@ describe('trash:restore writes the row back to the local library', () => {
     expect(back.localPdf).toBe('/papers/restored.pdf')
     expect(stub.state.library.docs[1]?.localPdf).toBe('/papers/restored.pdf')
     expect(stub.state.attachCalls).toEqual(['/papers'])
+    expect(stub.state.matchCalls).toEqual(['restored.pdf'])
   })
 
   it('does not touch the disk when the cloud restore failed', async () => {

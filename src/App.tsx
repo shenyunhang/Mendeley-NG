@@ -123,6 +123,7 @@ import { usePersistAfterMount } from './lib/hooks/usePersistAfterMount'
 import { setConfigWriteReporter, writeConfig } from './lib/configWrite'
 import { useExport } from './lib/hooks/useExport'
 import { useFlashMessage } from './lib/hooks/useFlashMessage'
+import { rememberRecentSearch, RECENT_SEARCH_SETTLE_MS } from './lib/recentSearches'
 import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
 
 
@@ -217,6 +218,8 @@ export default function App() {
     setPdfDir,
     saved,
     setSaved,
+    recentSearches,
+    setRecentSearches,
     views,
     setViews,
     cols,
@@ -349,6 +352,35 @@ export default function App() {
     // the panel is searched only while it is the one on screen, and that is
     // the view's answer to give, not the search's
   } = useFullText(view.kind === 'fulltext')
+
+  /**
+   * Remember a search once the reader has stopped typing, not on every
+   * keystroke. The same box serves both field search and PDF-body search, so
+   * its value is the term to keep. A ref carries the current list into the
+   * timer: the effect is deliberately not re-run by a history change, and a
+   * stale closure would otherwise overwrite the last term with the first.
+   */
+  const recentSearchesRef = useRef(recentSearches)
+  recentSearchesRef.current = recentSearches
+  const recentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    if (!configHydrated) return
+    const term = (view.kind === 'fulltext' ? ftQuery : query).trim()
+    const timer = setTimeout(() => {
+      recentTimerRef.current = null
+      const previous = recentSearchesRef.current
+      const next = rememberRecentSearch(previous, term)
+      if (next.length === previous.length && next.every((s, i) => s === previous[i])) return
+      recentSearchesRef.current = next
+      setRecentSearches(next)
+      void writeConfig({ recentSearches: next })
+    }, RECENT_SEARCH_SETTLE_MS)
+    recentTimerRef.current = timer
+    return () => {
+      clearTimeout(timer)
+      if (recentTimerRef.current === timer) recentTimerRef.current = null
+    }
+  }, [configHydrated, view.kind, query, ftQuery, setRecentSearches])
 
   /** References are indexed on demand. The first pass reads the last pages of
    *  every local PDF, so it reports progress instead of blocking an invoke. */
@@ -1622,6 +1654,19 @@ export default function App() {
     searchRef.current?.focus()
   }, [setFtQuery])
 
+  /** Forget the suggested terms without touching the word in the box. A
+   *  settle timer already in flight is cancelled too, or it would put the
+   *  very term just cleared back at the top a moment later. */
+  const clearRecentSearches = useCallback(() => {
+    if (recentTimerRef.current !== null) {
+      clearTimeout(recentTimerRef.current)
+      recentTimerRef.current = null
+    }
+    recentSearchesRef.current = []
+    setRecentSearches([])
+    void writeConfig({ recentSearches: [] })
+  }, [setRecentSearches])
+
   /** Typing a new query is not the saved search that was highlighted: the
    *  name in the sidebar must not keep claiming a filter the box no longer
    *  matches. */
@@ -2775,6 +2820,8 @@ export default function App() {
         onQuery={onQuery}
         ftQuery={ftQuery}
         onFtQuery={setFtQuery}
+        recentSearches={recentSearches}
+        onClearRecentSearches={clearRecentSearches}
         onClearSearch={clearSearch}
         onFtStatus={setFtStat}
         filters={filters}

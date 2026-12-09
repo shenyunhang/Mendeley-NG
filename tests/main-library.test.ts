@@ -127,7 +127,7 @@ vi.mock('../electron/main/window', () => ({
 }))
 
 vi.mock('../electron/main/pdfindex', () => ({
-  attachPdfs: (docs: Doc[]) => {
+  attachPdfsAsync: async (docs: Doc[]) => {
     stub.state.attachCalls++
     return { matched: 0, total: docs.length }
   },
@@ -136,8 +136,8 @@ vi.mock('../electron/main/pdfindex', () => ({
 
 const { sync } = await import('../electron/main/library')
 
-/** Await the body before cleaning up: the pull checks the PDF path with
- *  existsSync after its awaits, so a synchronous cleanup would delete the
+/** Await the body before cleaning up: the pull checks PDF paths with an
+ *  async access after its awaits, so a synchronous cleanup would delete the
  *  file before the assertion ever ran. */
 async function withTmpDir<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mendeley-ng-sync-'))

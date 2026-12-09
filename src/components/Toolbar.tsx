@@ -86,6 +86,10 @@ interface Props {
   onScope: (s: SearchScope) => void
   ftQuery: string
   onFtQuery: (q: string) => void
+  /** Settled terms from earlier sessions, offered by the box as suggestions.
+   *  Bounded and sanitised in useConfig, so this is only ever short text. */
+  recentSearches: string[]
+  onClearRecentSearches: () => void
   /** End the search: empty the box and come back out of full-text mode.
    *  Folders and filters are not touched — they are not in this box. */
   onClearSearch: () => void
@@ -189,6 +193,12 @@ export default function Toolbar(p: Props) {
       disabled: !p.canSaveSearch,
       title: t('把当前的文件夹 + 搜索词 + 筛选存成一个虚拟文件夹'),
       run: p.onSaveSearch
+    },
+    {
+      label: t('清空最近的搜索'),
+      disabled: !p.recentSearches.length,
+      title: t('不再把用过的搜索词显示成建议'),
+      run: p.onClearRecentSearches
     },
     { sep: true },
     {
@@ -500,15 +510,28 @@ export default function Toolbar(p: Props) {
             </option>
           ))}
         </select>
+        {/* A native suggestion list, not another floating card: it follows
+            the input's own focus and keyboard, adds no layer to the Esc
+            stack, and is invisible when there is nothing to suggest. */}
+        <datalist id="recent-searches">
+          {p.recentSearches.map((term) => (
+            <option key={term} value={term} />
+          ))}
+        </datalist>
         <input
           className="search"
+          list="recent-searches"
           ref={p.searchRef}
           placeholder={
             p.view.kind === 'fulltext'
               ? t('搜索 PDF 正文（默认读完整篇）  (Ctrl+F)')
               : t('搜索标题 / 作者 / 期刊 / 摘要 / 标签 / 笔记  (Ctrl+F)')
           }
-          title={t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记')}
+          title={
+            t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记') +
+            ' · ' +
+            t('聚焦后按 ↓ 选最近用过的搜索词')
+          }
           value={p.view.kind === 'fulltext' ? p.ftQuery : p.query}
           onChange={(e) => (p.view.kind === 'fulltext' ? p.onFtQuery : p.onQuery)(e.target.value)}
           // room for the ×, so a long term does not run underneath it

@@ -79,7 +79,7 @@ vi.mock('../electron/main/window', () => ({
 }))
 
 vi.mock('../electron/main/pdfindex', () => ({
-  attachPdfs: (docs: Doc[]) => ({ matched: 0, total: docs.length }),
+  attachPdfsAsync: async (docs: Doc[]) => ({ matched: 0, total: docs.length }),
   parseName: () => ({ title: '', year: undefined })
 }))
 
