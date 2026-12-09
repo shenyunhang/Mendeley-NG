@@ -358,6 +358,17 @@ function loadMetaAsync(): Promise<void> {
   return metaLoading
 }
 
+/**
+ * The status door for IPC commands that read the table synchronously right
+ * after being pressed. `ft:status` and `ft:search` already warmed it; a cold
+ * start followed by 建索引 / 取消 / 清空 used to parse a multi-megabyte
+ * offset table inside the handler. Callers await this before anything that
+ * reaches `ftStatus` or `ftVoid`.
+ */
+export function warmFullTextMeta(): Promise<void> {
+  return loadMetaAsync()
+}
+
 
 /** A build owns the meta object it started with. Writing the module-level
  *  variable instead meant that changing the page budget or clearing the

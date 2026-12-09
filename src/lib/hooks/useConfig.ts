@@ -1,4 +1,5 @@
 import { clampToRange } from '../../../shared/clamp'
+import { MAX_FONT_SIZE, MIN_FONT_SIZE, restoredFontSize } from '../../../shared/fontSize'
 import { writeConfig } from '../configWrite'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SavedSearch, SavedView } from '../../../shared/types'
@@ -31,9 +32,9 @@ import {
   clampLeft,
   clampRight
 } from '../panes'
-/** The font sizes the toolbar can step between. */
-const MIN_FONT_SIZE = 11
-const MAX_FONT_SIZE = 24
+/** The font sizes the toolbar can step between, shared with the restore rule
+ *  and with the config write policy so a broken file cannot paint 500px. */
+
 
 /**
  * Everything that is written to disk and read back at startup.
@@ -154,9 +155,12 @@ export function useConfig() {
       // An old config has no language at all; it must keep showing Chinese
       // rather than silently switching the whole interface.
       setLanguage(c.language === 'en' ? 'en' : 'zh')
-      if (c.fontSize) {
-        fontRef.current = c.fontSize
-        setFontSize(c.fontSize)
+      if (c.fontSize !== undefined) {
+        // The stepper already clamps, but a config.json edited by hand or
+        // left half written by an older build did not go through it.
+        const restored = restoredFontSize(c.fontSize)
+        fontRef.current = restored
+        setFontSize(restored)
       }
       setRestoredOpenPapers({
         ids: c.openPaperIds ?? [],

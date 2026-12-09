@@ -1265,6 +1265,24 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   字段写回本地，失败另给一条可操作文案。详情面板的 `formOwner` 记着表单上次由哪份
   `doc` 生成，同一 id 的行被星标、保存或重挂 PDF 换掉时：没有本地编辑就刷新表单，
   有编辑就保留输入并推进基线，避免按钮与输入框各说各话。
+- **冷启动的偏移表由每个入口自己预热**：`ft:status` / `ft:search` 早有
+  `loadMetaAsync`，`ft:build` / `ft:cancel` / `ft:clear` 现在也先
+  `await warmFullTextMeta()` 再进同步的 `ftStatus`。别把这三个 handler 改回同步：
+  冷启动后第一次按「建索引」会在 IPC handler 里同步解析数 MB 偏移表。
+- `annotations:syncAtStart` 篇内上传复用 `parallelInOrder(..., PUSH_CONCURRENCY)`，
+  输入顺序即 `pushedNow` 的顺序；上传前的 `findAnnotation` 仍是紧挨着云请求的那次
+  新读，末尾那次读与写仍在同一同步块内，否则外层三篇文献会互相覆盖刚记下的 id。
+- **长批次与永不答复的 IPC 都有出口**：`src/lib/stoppableBatch.ts` 的
+  `runStoppableBatch` 在 worker 取下一个 index 前问 `shouldStop`，交回连续前缀
+  `answers` 与 `attempted`，未开跑的尾部由调用方原样留在选中列表里；`ImportView`
+  的「停止」和「关闭」都置 `stopRef`，`aliveRef` 只挡本地 setState，云端真正落下的
+  条目仍要 `onImported`。`src/lib/ipcTimeout.ts` 给 `refsStatus()` 三处读取
+  `IPC_STATUS_TIMEOUT_MS` 的天花板；超时走既有的 `refs-error` 横幅与「重试」，
+  `RefsView` 不再教人「关掉面板再打开」。
+- **全文检索失败不是「没找到」**：`createLatestSearch` 的 `onFailure` 只在当前代次
+  报告，`useFullText` 存 `ftError` 并给 `retrySearch`，`FullTextView` 用
+  `.refs-error` 横幅 + `!groups.length && failureText` 分支挡掉「重建索引 / 打开设置」
+  这两条会毁掉有效索引的建议。
 - **界面 chrome 复用同一套节奏**：`AddByIdView` 的计数、查询行与提示收进
   `.pane-head-stat` / `.cand-actions` / `.cand-hint` / `.cand-dup`，8px 间距、
   `var(--fs-sm)` 与窄栏换行；`.empty` 的紧凑变体仍靠内联 padding 作为
@@ -1283,6 +1301,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `DOMParser` 拆在 `src/lib/importText.ts`）。`src/lib/view.ts` 的 `Entry` 必须直接从
   `importText.ts` 取，别经 `import.ts` 的转导出：后者带 `DOMParser`，一旦 `view.ts`
   被列进 `tsconfig.node.json` 白名单，node 工程就报一串 DOM 类型错误。
+- 快捷键清单在 `src/lib/shortcutHelp.ts`，设置页只调 `shortcutRows(t)`：新增按键要
+  同时补清单与字典键，`Ctrl / ⌘ + F` 那行必须写明阅读态改由 PDF 面板截获。
+  `shared/fontSize.ts` 的 `[11,24]` 是步进、恢复与 `safeConfigPatch` 共用的界限；
+  `--ui-fs` 是根字号，越界值会让固定高度的工具栏裁掉所有按钮，别只在步进器夹取。
+- 空库主按钮之外保留「按标识符添加…」直达 `setView({ kind: 'add' })`：没有 PDF、
+  也不想接账号时这是最短第一步。行菜单的「复制 DOI」「打开原文 ↗」与详情面板的
+  来源标签共用 `documentSourceLinks.ts` 的只读规则，字段路径只进 tooltip，
+  可见标签用 `sourceLinkKind()` 翻成「链接 / 网页 / DOI / arXiv」。
 - 需要输入一律用 `AskDialog`；`window.confirm` 可用。
 - 冒烟里取消路径要真点「取消」，别用 `window.confirm = () => false` 打桩。
 - 界面文案双语走 `src/lib/i18n.ts`：**中文原文就是 key**，中文模式逐字返回，英文模式

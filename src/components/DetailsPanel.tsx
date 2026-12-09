@@ -13,7 +13,7 @@ import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabels'
-import { documentSourceLinks } from '../lib/documentSourceLinks'
+import { documentSourceLinks, sourceLinkKind } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldsToPatch } from '../lib/allDocumentFields'
 
 interface Props {
@@ -569,10 +569,11 @@ export default memo(function DetailsPanel({
             onChange={(e) => setForm({ ...form, url: e.target.value })}
           />
           {/* Every source field is its own entry, including two fields that
-              resolve to the same address; the label names the field. `websites`
-              and the identifiers are not `url`, and they stay read-only here:
-              showing a source must never turn an unsaved edit into a write to
-              the cloud. */}
+              resolve to the same address; the tag names the kind of link and
+              the exact JSON field stays one hover away in the tooltip.
+              `websites` and the identifiers are not `url`, and they stay
+              read-only here: showing a source must never turn an unsaved
+              edit into a write to the cloud. */}
           <div className="source-links">
             {sourceLinks.length ? (
               sourceLinks.map((link, index) => (
@@ -591,7 +592,9 @@ export default memo(function DetailsPanel({
                     )
                   }}
                 >
-                  <span className="source-link-kind">{link.label}</span>
+                  <span className="source-link-kind" title={link.label}>
+                    {t(sourceLinkKind(link.origin))}
+                  </span>
                   <span className="source-link-url">{link.url}</span>
                 </a>
               ))
@@ -652,7 +655,7 @@ export default memo(function DetailsPanel({
             />
             {t('已读')}
           </label>
-          <span style={{ color: 'var(--fg-dim)', fontSize: 11 }}>
+          <span style={{ color: 'var(--fg-dim)', fontSize: 'var(--fs-sm)' }}>
             {flagsBusy ? t('保存中…') : t('标签 / 星标 / 已读都存在云端，跟着账号走')}
           </span>
         </div>
@@ -697,7 +700,7 @@ export default memo(function DetailsPanel({
             what it holds, so the form above them reads as a form. */}
         <details className="technical-details">
           <summary>{t('文献编号与本地文件')}</summary>
-          <div style={{ fontSize: 11, color: 'var(--fg-dim)', marginTop: 4 }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--fg-dim)', marginTop: 4 }}>
             id {doc.id}
             {doc.localPdf ? (
               <>
@@ -796,7 +799,7 @@ export default memo(function DetailsPanel({
         {msg && (
           <span
             role="status"
-            style={{ fontSize: 12, color: msg.kind === 'ok' ? 'var(--ok)' : 'var(--err)' }}
+            style={{ fontSize: 'var(--fs-md)', color: msg.kind === 'ok' ? 'var(--ok)' : 'var(--err)' }}
           >
             {msg.text}
           </span>

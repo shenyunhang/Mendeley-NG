@@ -94,7 +94,10 @@ export function parseAny(name: string, text: string): Entry[] {
 export function entryToBody(e: Entry): Record<string, unknown> {
   const body: Record<string, unknown> = {
     type: e.type,
-    title: e.title ?? '(未命名)'
+    // The title is stored in the cloud and travels into exports, so a made-up
+    // fallback must not be Chinese in an English interface (or in a BibTeX
+    // file). The renderer's own missing-title label is '(无标题)' / '(Untitled)'.
+    title: e.title ?? '(Untitled)'
   }
   if (e.authors.length) body.authors = e.authors
   if (e.year) body.year = e.year

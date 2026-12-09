@@ -175,13 +175,21 @@ export default function RefsView({
         </div>
       ) : null}
 
-      {!building && !status ? (
+      {!building && !status && error ? (
+        // The IPC read is given a deadline now. A fault is not a loading
+        // state and its old advice -- close the panel and reopen it -- only
+        // sent the same call into the same stall. The banner above owns the
+        // button; this line says what did not change.
+        <div className="empty">
+          <p>{t('索引状态没读出来。')}</p>
+          <p className="sub">{t('文献和索引都没有改动，点上面的「重试」再读一次即可。')}</p>
+        </div>
+      ) : !building && !status ? (
         // The count comes over IPC. Until it answers, "还没有索引" is a
-        // conclusion about something that has not been looked at yet, and
-        // the reader is left with no button to press.
+        // conclusion about something that has not been looked at yet.
         <div className="empty" role="status">
           <p>{t('正在读取索引状态…')}</p>
-          <p className="sub">{t('如果一直停在这里，关掉这个面板再打开即可重试。')}</p>
+          <p className="sub">{t('读取需要一点时间，长时间没有结果会给出重试按钮。')}</p>
         </div>
       ) : !building && status && !status.total ? (
         <div className="empty">

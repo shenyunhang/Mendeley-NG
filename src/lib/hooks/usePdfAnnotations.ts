@@ -323,7 +323,7 @@ export function usePdfAnnotations(o: {
       o.onMsg(
         hash
           ? statusLine('云端 {n} 条 · 新上传 {pushed} 条', { n: cloudCount, pushed })
-          : statusLine('云端 {n} 条 · 云端无 filehash，本地高亮未上传', { n: cloudCount })
+          : statusLine('云端 {n} 条 · 云端没认出这个文件，本地高亮暂未上传', { n: cloudCount })
       )
     } catch (e) {
       o.onMsg(o.describeFailure

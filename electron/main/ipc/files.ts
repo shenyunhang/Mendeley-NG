@@ -4,7 +4,7 @@ import path from 'node:path'
 import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
 import { matchPdfFiles, readPdfNames } from '../pdfindex'
-import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync } from '../fulltext'
+import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync, warmFullTextMeta } from '../fulltext'
 import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
@@ -167,15 +167,23 @@ export function registerFullTextIpc() {
   // minutes on a large library, so it is started on request and reports
   // progress rather than blocking an invoke for the whole run.
   ipcMain.handle('ft:status', () => ftStatusAsync(ftDocs()))
-  ipcMain.handle('ft:build', (_e, rebuild?: boolean) => startBuild(!!rebuild))
+  // The three commands below end in a synchronous `ftStatus`/`ftVoid`. Warm
+  // the offset table through libuv first, or the first press after a cold
+  // start parses a multi-megabyte file on the main thread inside the handler.
+  ipcMain.handle('ft:build', async (_e, rebuild?: boolean) => {
+    await warmFullTextMeta()
+    return startBuild(!!rebuild)
+  })
   // Stopping a build has to be its own call.  The build is answered
   // immediately and runs in the background, so "cancel" cannot arrive on the
   // same channel as the thing being cancelled.
-  ipcMain.handle('ft:cancel', () => {
+  ipcMain.handle('ft:cancel', async () => {
+    await warmFullTextMeta()
     ftCancel()
     return ftStatus(ftDocs())
   })
-  ipcMain.handle('ft:clear', () => {
+  ipcMain.handle('ft:clear', async () => {
+    await warmFullTextMeta()
     ftClear()
     return ftStatus(ftDocs())
   })

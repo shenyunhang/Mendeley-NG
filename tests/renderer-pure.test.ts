@@ -906,6 +906,43 @@ describe('latestSearch: debounce plus generation guards against stale answers', 
     await tick()
     expect(spy).toHaveBeenCalledWith({ question: 'q', result: 'FALLBACK' })
   })
+
+  it('reports a rejection so the pane can offer a retry instead of a rebuild', async () => {
+    const clock = new ManualClock()
+    const spy = vi.fn()
+    const onFailure = vi.fn()
+    const d = deferred<string>()
+    const ls = createLatestSearch<string, string>(
+      () => d.promise, (a) => spy(a), 'FALLBACK', clock, onFailure
+    )
+    ls.ask('word', 10)
+    clock.fireAll()
+    d.reject(new Error('index read failed'))
+    await tick()
+    expect(spy).toHaveBeenCalledWith({ question: 'word', result: 'FALLBACK' })
+    expect(onFailure).toHaveBeenCalledTimes(1)
+    expect(onFailure.mock.calls[0][1]).toBe('word')
+  })
+
+  it('a superseded lookup cannot raise a stale failure banner', async () => {
+    const clock = new ManualClock()
+    const onFailure = vi.fn()
+    const first = deferred<string>()
+    const second = deferred<string>()
+    let n = 0
+    const ls = createLatestSearch<string, string>(
+      () => (n++ === 0 ? first.promise : second.promise),
+      () => {}, 'FALLBACK', clock, onFailure
+    )
+    ls.ask('one', 10)
+    clock.fireAll()
+    ls.ask('two', 10)
+    clock.fireAll()
+    first.reject(new Error('old'))
+    second.resolve('ok')
+    await tick()
+    expect(onFailure).not.toHaveBeenCalled()
+  })
 })
 
 describe('lazyPages: one read per page per document generation', () => {

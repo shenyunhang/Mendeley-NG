@@ -3,6 +3,7 @@ import { FULL_TEXT_ALL_PAGES, type Doc, type FtHit, type FtStatus } from '../../
 import { isFullTextAllPages } from '../../shared/fullTextPages'
 import { compareDocs, type SortKey } from '../lib/columns'
 import { markAllTerms } from '../lib/match'
+import { friendlyError } from '../lib/actionFailure'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -44,6 +45,10 @@ interface Props {
    *  has to mean the same thing whichever list it is looking at. */
   sort: { key: SortKey; dir: 1 | -1 }
   status: FtStatus | null
+  /** A lookup that rejected. It is not an empty answer: offering a rebuild
+   *  for a read fault would throw away a working index. */
+  error: unknown
+  onRetry: () => void
   onClose: () => void
   onOpen: (d: Doc, page: number) => void
   onBuild: (rebuild: boolean) => void
@@ -68,6 +73,8 @@ export default function FullTextView({
   docs,
   sort,
   status,
+  error,
+  onRetry,
   onClose,
   onOpen,
   onBuild,
@@ -76,6 +83,7 @@ export default function FullTextView({
   onOpenSettings
 }: Props) {
   const t = useI18n()
+  const failureText = error === null ? null : friendlyError(error, t('正文检索失败'), t)
   // A status that has not arrived yet is not a limited index: until it does,
   // the panel must not claim a three-page budget it has no evidence for.
   const everyPage = isFullTextAllPages(status?.pages ?? FULL_TEXT_ALL_PAGES)
@@ -222,6 +230,19 @@ export default function FullTextView({
         </button>
       </div>
 
+      {failureText ? (
+        // The same retry line the references panel uses. It sits above the
+        // list rather than replacing it, so any hits still on screen stay
+        // readable while the reader decides whether to ask again.
+        <div className="refs-error" role="status">
+          <span>{failureText}</span>
+          <span className="grow" />
+          <button className="primary pane-head-btn" onClick={onRetry}>
+            {t('重试')}
+          </button>
+        </div>
+      ) : null}
+
       {building && (
         <div className="batch-bar" role="status" aria-live="polite">
           <span>
@@ -334,6 +355,14 @@ export default function FullTextView({
             <div className="empty">{t('输入要找的词')}</div>
           ) : searching ? (
             <div className="empty">{t('正在查找「{query}」…', { query })}</div>
+          ) : !groups.length && failureText ? (
+            // A broken lookup must not be explained as a limited index: the
+            // advice to rebuild would destroy a perfectly good one.
+            <div className="empty">
+              <p>{t('这次正文检索没能完成。')}</p>
+              <p className="sub">{t('文献和索引都没有改动，点「重试」再查一次即可。')}</p>
+              <button className="ft-empty-action" onClick={onRetry}>{t('重试')}</button>
+            </div>
           ) : !groups.length ? (
             /* An empty answer over an index is not an empty answer over the
                library, and the reader has no way to tell the two apart

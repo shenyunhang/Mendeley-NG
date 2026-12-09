@@ -72,8 +72,8 @@ describe('catalogue vocabulary becomes readable labels', () => {
 describe('the finished import cannot be imported twice', () => {
   it('keeps only the failed rows selected and marks the ones that landed', () => {
     const src = read('src/components/ImportView.tsx')
-    expect(src).toContain('const failedIndexes = picked.filter((_, i) => answers[i] === null)')
-    expect(src).toContain('setPicked(failedIndexes)')
+    expect(src).toContain('const failedIndexes = tried.filter((_, i) => answers[i] === null)')
+    expect(src).toContain('setPicked([...failedIndexes, ...picked.slice(attempted)])')
     expect(src).toContain('setImported((old) => [...old, ...landedIndexes])')
     expect(src).toContain('disabled={busy || importedSet.has(i)}')
     expect(src).toContain("t('已导入')")
@@ -91,11 +91,13 @@ describe('the finished import cannot be imported twice', () => {
 
   it('an unknown index status is a loading state, not a conclusion', () => {
     const src = read('src/components/RefsView.tsx')
-    expect(src).toContain('{!building && !status ? (')
+    expect(src).toContain('{!building && !status && error ? (')
+    expect(src).toContain(') : !building && !status ? (')
     expect(src).toContain("t('正在读取索引状态…')")
     expect(src).not.toContain(": '…'")
     expect(keys.has('正在读取索引状态…')).toBe(true)
-    expect(keys.has('如果一直停在这里，关掉这个面板再打开即可重试。')).toBe(true)
+    expect(keys.has('读取需要一点时间，长时间没有结果会给出重试按钮。')).toBe(true)
+    expect(keys.has('索引状态没读出来。')).toBe(true)
   })
 
   it('the two small close buttons stay on the 26px baseline', () => {

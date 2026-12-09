@@ -15,7 +15,7 @@ import { isSafeExternalUrl } from '../../shared/externalUrl'
  * save patches `url`, while this list keeps showing the saved record until
  * that save succeeds.
  */
-type DocumentSourceLinkOrigin = 'url' | 'websites' | 'doi' | 'arxiv'
+export type DocumentSourceLinkOrigin = 'url' | 'websites' | 'doi' | 'arxiv'
 
 interface DocumentSourceLink {
   url: string
@@ -83,4 +83,38 @@ export function documentSourceLinks(doc: Doc): DocumentSourceLink[] {
   }
 
   return out
+}
+
+/**
+ * The one identifier worth putting on a right-click menu.
+ *
+ * Sending a DOI to a colleague, or opening the publisher's page, is a daily
+ * action in a reference manager. The details pane already shows the resolver
+ * link but only after a tab switch and a scroll to 链接; the row menu already
+ * groups copy commands, so that is where the shortest path belongs. The bare
+ * id is what people paste into a message or a citation box, and the URL is
+ * what the OS shell is allowed to open.
+ */
+/**
+ * What a link *means* to a reader, as a dictionary key.
+ *
+ * `label` is deliberately the JSON field path: two fields that resolve to
+ * the same address must stay distinguishable. Showing `websites[0]` or
+ * `identifiers.arxiv` as the visible tag was a developer's map of the file,
+ * so the field path moves to the tooltip and the tag names the kind.
+ */
+export function sourceLinkKind(origin: DocumentSourceLinkOrigin): string {
+  switch (origin) {
+    case 'url': return '链接'
+    case 'websites': return '网页'
+    case 'doi': return 'DOI'
+    default: return 'arXiv'
+  }
+}
+
+export function documentDoi(doc: Doc): { id: string; url: string } | null {
+  const link = documentSourceLinks(doc).find((l) => l.origin === 'doi')
+  if (!link) return null
+  const id = link.url.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+  return id ? { id, url: link.url } : null
 }

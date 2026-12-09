@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { isSkyMode, type AppConfig } from './types'
+import { isAllowedFontSize } from './fontSize'
 
 /**
  * The trust boundary between the renderer and the file system.
@@ -259,6 +260,9 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
     if (value === null || typeof value === 'function' || typeof value === 'symbol' || typeof value === 'bigint') continue
     if (NUMERIC.has(key)) {
       if (typeof value !== 'number' || !Number.isFinite(value)) continue
+      // fontSize scales the root size of every rem in the window, so a
+      // finite but absurd number is not a safe patch either.
+      if (key === 'fontSize' && !isAllowedFontSize(value)) continue
     } else if (TEXT.has(key)) {
       if (typeof value !== 'string') continue
       if (key === 'theme' && value !== 'dark' && value !== 'light' && value !== 'system') continue

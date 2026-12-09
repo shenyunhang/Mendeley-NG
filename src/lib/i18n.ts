@@ -962,8 +962,8 @@ const EN: Record<string, string> = {
   // ---- annotation sync progress and result ----
   '正在与云端同步…': 'Syncing with the cloud…',
   '云端 {n} 条 · 新上传 {pushed} 条': '{n} in the cloud · {pushed} newly uploaded',
-  '云端 {n} 条 · 云端无 filehash，本地高亮未上传':
-    '{n} in the cloud · no filehash there, so local highlights were not uploaded',
+  '云端 {n} 条 · 云端没认出这个文件，本地高亮暂未上传':
+    '{n} in the cloud · the cloud does not recognise this file, so local highlights were not uploaded yet',
   // ---- index skip reasons: fixed phrases from the indexer ----
   '读超时': 'Reading timed out',
   '没有文本层（扫描件）': 'No text layer (scanned)',
@@ -1093,9 +1093,35 @@ const EN: Record<string, string> = {
   '其他来源': 'Other source',
   '匹配度 {n}': 'Match {n}',
   '已导入': 'Imported',
+  // Long imports and reads that never answer
+  '停下，还没开始导入的条目会留着': 'Stop; entries not started yet stay in the list',
+  '停止导入并关闭': 'Stop the import and close',
+  '已停止，导入了 {n} 条，其余还在列表里':
+    'Stopped after importing {n}; the rest are still in the list',
   '正在读取索引状态…': 'Reading the index status…',
-  '如果一直停在这里，关掉这个面板再打开即可重试。':
-    'If this does not move on, close this panel and open it again to retry.',
+  '索引状态没读出来。': 'The index status could not be read.',
+  '文献和索引都没有改动，点上面的「重试」再读一次即可。':
+    'No paper or index was changed. Press Retry above to read it again.',
+  '读取需要一点时间，长时间没有结果会给出重试按钮。':
+    'This can take a moment; if it takes too long a retry button will appear.',
+  '正文检索失败': 'Full-text search failed',
+  '这次正文检索没能完成。': 'This full-text search did not finish.',
+  '文献和索引都没有改动，点「重试」再查一次即可。':
+    'No paper or index was changed. Press Retry to search again.',
+  // Empty library and quick actions
+  '没有 PDF 也能先建阅读清单：贴一个 DOI 或 arXiv id 就行。':
+    'No PDF needed: paste one DOI or arXiv id to start a reading list.',
+  '复制 DOI': 'Copy DOI',
+  '打开原文 ↗': 'Open the source ↗',
+  '复制 DOI 失败': 'Copy DOI failed',
+  '打开原文失败': 'Open the source failed',
+  '这篇没有 DOI': 'This paper has no DOI',
+  // Shortcut help: the list now matches the handlers in both contexts
+  '聚焦搜索框；阅读时在 PDF 里查找': 'Focus the search box; find in the PDF while reading',
+  '把选中的文献移入回收站': 'Move the selected papers to the trash',
+  '阅读时跳到下一个 / 上一个匹配': 'While reading, jump to the next / previous match',
+  '阅读时翻页': 'Turn the page while reading',
+  'DOI': 'DOI',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

@@ -107,3 +107,8 @@ export const CLOUD_REQUEST_TIMEOUT_MS = 30000
 /** A signed download can carry a large PDF over a slow link, so it gets more
  *  room than a catalogue call without being allowed to hang forever. */
 export const CLOUD_DOWNLOAD_TIMEOUT_MS = 300000
+
+/** An IPC status read that never answers leaves a pane at "正在读取…" with
+ *  no retry button at all. Short enough to be felt as a hiccup, long enough
+ *  that a cold index-file read under a busy disk is not called a failure. */
+export const IPC_STATUS_TIMEOUT_MS = 8000

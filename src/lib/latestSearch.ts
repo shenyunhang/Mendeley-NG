@@ -83,7 +83,14 @@ export function createLatestSearch<Q, R>(
    *  "searching" state, or the view waits forever for an answer that will
    *  never come. */
   empty: R,
-  clock: SearchClock = realSearchClock
+  clock: SearchClock = realSearchClock,
+  /** A rejection is still answered with `empty` so the "searching" state
+   *  ends and no stale hits survive, but "no hits" is a lie about a broken
+   *  index: it offers the reader a rebuild, which would throw away good
+   *  data to fix a read fault. This hook lets the view say what happened
+   *  and offer a retry of the lookup instead. Only the current generation
+   *  reports, so a superseded word cannot raise a stale error banner. */
+  onFailure?: (error: unknown, question: Q) => void
 ): LatestSearch<Q> {
   let generation = 0
   let timer: unknown = null
@@ -112,8 +119,10 @@ export function createLatestSearch<Q, R>(
           (result) => {
             if (mine === generation) render({ question, result })
           },
-          () => {
-            if (mine === generation) render({ question, result: empty })
+          (error) => {
+            if (mine !== generation) return
+            render({ question, result: empty })
+            onFailure?.(error, question)
           }
         )
       }, ms)

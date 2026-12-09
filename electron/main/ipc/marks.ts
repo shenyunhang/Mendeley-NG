@@ -151,14 +151,18 @@ export function registerMarksIpc() {
         /** One full-table write per paper, not one per highlight. The fresh
          *  read stays inside the loop so a mark deleted while the cloud was
          *  answering is still never uploaded. */
-        const pushedNow: { id: string; remoteId: string; pos: PdfPos[] }[] = []
-        for (const item of candidates) {
-          // fileHash and each createAnnotation are awaits: re-read before
-          // every upload and only push a mark that still exists locally and
-          // is still un-pushed. This also stops a deleted mark from being
-          // resurrected on the cloud by a stale snapshot entry.
+        // One paper's highlights are independent cloud calls. The pool keeps
+        // the same bound as `annotations:push`, so a page with twenty marks
+        // is three round trips at a time instead of twenty end to end.
+        // The fresh-read guard still sits immediately before each upload,
+        // and the final read-and-write stays one synchronous block, so two
+        // papers in the outer pool cannot clobber the ids just recorded.
+        const pushed = await parallelInOrder<
+          { id: string; pos: PdfPos[] },
+          { id: string; remoteId: string; pos: PdfPos[] } | null
+        >(candidates, PUSH_CONCURRENCY, async (item) => {
           const still = findAnnotation(item.id)
-          if (!still || still.docId !== docId || still.remoteId || !still.pos?.length) continue
+          if (!still || still.docId !== docId || still.remoteId || !still.pos?.length) return null
           const created = await c.createAnnotation({
             document_id: docId,
             filehash: hash,
@@ -169,8 +173,13 @@ export function registerMarksIpc() {
               page: p.page
             }))
           })
-          if (created?.id) pushedNow.push({ id: item.id, remoteId: created.id, pos: still.pos })
-        }
+          return created?.id
+            ? { id: item.id, remoteId: created.id, pos: still.pos }
+            : null
+        })
+        const pushedNow = pushed.filter(
+          (p): p is { id: string; remoteId: string; pos: PdfPos[] } => p !== null
+        )
         if (pushedNow.length) {
           // The final read-and-write is one synchronous block, so the other
           // papers in the pool cannot clobber the ids just recorded.

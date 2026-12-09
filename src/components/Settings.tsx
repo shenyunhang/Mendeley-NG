@@ -3,6 +3,7 @@ import type { FtStatus, Language, SkyMode, Theme, UpdateState } from '../../shar
 import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
 import { SKY_MODE_LABEL } from '../lib/i18n'
 import { commitPageBudget } from '../lib/pageBudgetCommit'
+import { shortcutRows } from '../lib/shortcutHelp'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateLine } from '../lib/updateText'
 import { useI18n } from '../lib/i18nContext'
@@ -154,19 +155,7 @@ export default function Settings({
   /** Shortcuts that already work, listed where someone who wonders "is there
    *  a faster way" would look. A shortcut nobody can find is a feature that
    *  does not exist. */
-  const shortcuts: [string, string][] = [
-    ['Ctrl / ⌘ + F', t('聚焦搜索框')],
-    ['Ctrl / ⌘ + A', t('全选当前列表')],
-    ['Ctrl / ⌘ + Z', t('撤销上一步')],
-    ['Ctrl / ⌘ + Shift + C', t('复制格式化引文')],
-    ['Ctrl / ⌘ + = / −', t('调整界面字号')],
-    ['↑ / ↓', t('在文献间移动')],
-    ['Home / End', t('跳到列表首尾')],
-    ['Enter', t('打开选中的文献')],
-    ['F2', t('重命名选中的文件夹')],
-    ['Esc', t('关闭当前面板或回到列表')],
-    [t('双击一条文献'), t('打开阅读视图')]
-  ]
+  const shortcuts = shortcutRows(t)
 
   return (
     <div

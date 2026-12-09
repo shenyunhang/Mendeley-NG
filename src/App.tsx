@@ -81,6 +81,7 @@ import {
   DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS,
   FOLDER_NOOP_MESSAGE_VISIBLE_MS,
   IMPORT_FINISHED_MESSAGE_VISIBLE_MS,
+  IPC_STATUS_TIMEOUT_MS,
   OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
   RENAME_RESULT_MESSAGE_VISIBLE_MS,
   REFERENCE_SEARCH_DEBOUNCE_MS
@@ -115,6 +116,8 @@ import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
 import { runAcknowledgedAction } from './lib/openAction'
+import { raceWithTimeout } from './lib/ipcTimeout'
+import { documentDoi } from './lib/documentSourceLinks'
 import { createConfirmQueue, type ConfirmRequest, type Queued as QueuedConfirm } from './lib/confirmQueue'
 import { createActionGuard } from './lib/actionGuard'
 import { useSelection } from './lib/hooks/useSelection'
@@ -353,6 +356,8 @@ export default function App() {
     setFtQuery,
     ftHits,
     ftSearching,
+    ftError,
+    retrySearch,
     ftStat,
     setFtStat,
     build: buildIndex,
@@ -403,6 +408,15 @@ export default function App() {
     const tr = translatorRef.current
     setRefsError(friendlyError(e, tr(whatKey), tr))
   }, [])
+  /** An Electron invoke has no timeout of its own. A status read that never
+   *  answers used to leave the references pane on 正在读取索引状态… forever,
+   *  with the only advice being to close and reopen the pane — which sends
+   *  the same call into the same stall. A ceiling turns "never" into the
+   *  normal failure banner, which already carries the retry button. */
+  const readRefsStatus = useCallback(
+    () => raceWithTimeout(window.api.refsStatus(), IPC_STATUS_TIMEOUT_MS),
+    []
+  )
   const buildRefs = useCallback(async () => {
     // Two entries into the scope, or a second press of 建索引, must not start
     // a second build. The main process has its own gate, but without this one
@@ -417,7 +431,7 @@ export default function App() {
       if ('error' in r) {
         reportRefsFailure(r.error, '建索引失败')
       } else {
-        const s = await window.api.refsStatus()
+        const s = await readRefsStatus()
         if (!('error' in s)) setRefsStatus(s)
         else reportRefsFailure(s.error, '参考文献索引状态读取失败')
       }
@@ -428,7 +442,7 @@ export default function App() {
       setRefsBuilding(false)
       setRefsProgress(null)
     }
-  }, [reportRefsFailure])
+  }, [reportRefsFailure, readRefsStatus])
 
   /** Retry is offered on the panel itself: leaving the scope and coming back
    *  is not an answer a reader should have to discover. It refreshes the
@@ -437,7 +451,7 @@ export default function App() {
     setRefsError(null)
     setRefsErrorDetail(null)
     setRefsRetry((n) => n + 1)
-    void window.api.refsStatus().then((s) => {
+    void readRefsStatus().then((s) => {
       if ('error' in s) {
         reportRefsFailure(s.error, '参考文献索引状态读取失败')
         return
@@ -445,15 +459,14 @@ export default function App() {
       setRefsStatus(s)
       if (s.indexed === 0 && s.total > 0) void buildRefs()
     }).catch((e: unknown) => reportRefsFailure(e, '参考文献索引状态读取失败'))
-  }, [buildRefs, reportRefsFailure])
+  }, [buildRefs, readRefsStatus, reportRefsFailure])
 
   useEffect(() => window.api.onRefsProgress((p) => setRefsProgress(p)), [])
 
   useEffect(() => {
     if (scope !== 'references') return
     let live = true
-    void window.api
-      .refsStatus()
+    void readRefsStatus()
       .then((s) => {
         if (!live) return
         if ('error' in s) {
@@ -471,7 +484,7 @@ export default function App() {
     return () => {
       live = false
     }
-  }, [scope, buildRefs, reportRefsFailure])
+  }, [scope, buildRefs, readRefsStatus, reportRefsFailure])
 
   // A references scope owns the library pane only. Every other view is
   // reached through its own setView call, so the selector is reset here
@@ -1747,11 +1760,20 @@ export default function App() {
             <>
               <p>{translator('本地库还没有文献。')}</p>
               <p className="sub">{translator('拖入 PDF 或点下面的按钮导入，都不需要账号；只有同步云端需要。')}</p>
+              <p className="sub">{translator('没有 PDF 也能先建阅读清单：贴一个 DOI 或 arXiv id 就行。')}</p>
             </>
           )}
           {startView !== 'failed' && (
             <button className="primary" onClick={() => void openImportFiles()}>
               {translator('导入 PDF…')}
+            </button>
+          )}
+          {/* The magic-wand path is the shortest way into this app for a
+              reader with no files and no account. Hiding it in 导入 ▾ made
+              the empty library offer only the two heavier options. */}
+          {startView !== 'failed' && (
+            <button onClick={() => setView({ kind: 'add' })}>
+              {translator('按标识符添加…')}
             </button>
           )}
           {startView !== 'failed' && hasToken !== null && (
@@ -2487,6 +2509,11 @@ export default function App() {
     // menu would offer to unstar a set that is only partly starred
     const starred = list.length > 0 && list.every((d) => !!d.starred)
     const unread = list.some((d) => d.read === false)
+    // The same read-only rule the details pane uses, so an editable `url` or
+    // a websites entry is never mistaken for a DOI.
+    const dois = list
+      .map((d) => documentDoi(d))
+      .filter((x): x is { id: string; url: string } => x !== null)
     return [
       {
         label: label('复制引文'),
@@ -2499,6 +2526,28 @@ export default function App() {
         run: () => void runAcknowledgedAction(
           () => window.api.copyText(list.map((d) => d.title ?? '').join('\n')),
           '复制失败', translator, setErr
+        )
+      },
+      // The identifier people actually paste into a message or a citation
+      // box, and the publisher's page, are one press away here instead of a
+      // trip through 详情 ▸ 链接. Both come from the same read-only rule the
+      // details pane uses, so a saved `url` is never mistaken for a DOI.
+      {
+        label: translator('复制 DOI'),
+        disabled: !dois.length,
+        title: dois.length ? dois.map((x) => x.id).join('\n') : translator('这篇没有 DOI'),
+        run: () => void runAcknowledgedAction(
+          () => window.api.copyText(dois.map((x) => x.id).join('\n')),
+          '复制 DOI 失败', translator, setErr
+        )
+      },
+      {
+        label: translator('打开原文 ↗'),
+        disabled: dois.length !== 1,
+        title: dois.length === 1 ? dois[0]!.url : translator('这篇没有 DOI'),
+        run: () => void runAcknowledgedAction(
+          () => window.api.openExternal(dois[0]!.url),
+          '打开原文失败', translator, setErr
         )
       },
       { sep: true },
@@ -3131,6 +3180,8 @@ export default function App() {
             docs={docs}
             sort={sort}
             status={ftStat}
+            error={ftError}
+            onRetry={retrySearch}
             onClose={() => {
               setView(LIBRARY)
               // Leaving the body search must not leave the selector saying

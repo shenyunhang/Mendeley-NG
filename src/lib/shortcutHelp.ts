@@ -1,0 +1,39 @@
+/**
+ * The shortcut list is the only place a reader can discover a faster path,
+ * so it has to match what the window actually answers.
+ *
+ * It lives here, rather than inline in Settings, because the keys and the
+ * dictionary keys are a pure fact that a test can compare against the
+ * handlers and the dictionary. Two rules came out of that comparison: the
+ * same Ctrl+F means two different things depending on where the focus is,
+ * and the reading view owns a set of paging keys the library never sees.
+ */
+import type { Translator } from './i18n'
+
+type ShortcutRow = [key: string, label: string]
+
+export const SHORTCUTS: readonly ShortcutRow[] = [
+  ['Ctrl / ⌘ + F', '聚焦搜索框；阅读时在 PDF 里查找'],
+  ['Ctrl / ⌘ + A', '全选当前列表'],
+  ['Ctrl / ⌘ + Z', '撤销上一步'],
+  ['Ctrl / ⌘ + Shift + C', '复制格式化引文'],
+  ['Ctrl / ⌘ + = / −', '调整界面字号'],
+  ['↑ / ↓', '在文献间移动'],
+  ['Home / End', '跳到列表首尾'],
+  ['Enter', '打开选中的文献'],
+  ['Delete', '把选中的文献移入回收站'],
+  ['F2', '重命名选中的文件夹'],
+  ['F3 / Shift + F3', '阅读时跳到下一个 / 上一个匹配'],
+  ['PageUp / PageDown / Space', '阅读时翻页'],
+  ['Esc', '关闭当前面板或回到列表'],
+  ['双击一条文献', '打开阅读视图']
+]
+
+/** The key column is hardware notation except the last row, which names a
+ *  gesture. Only that one goes through the translator. */
+export function shortcutRows(t: Translator): [string, string][] {
+  return SHORTCUTS.map(([key, label]) => [
+    key === '双击一条文献' ? t(key) : key,
+    t(label)
+  ])
+}

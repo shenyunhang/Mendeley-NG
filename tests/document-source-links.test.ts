@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { documentSourceLinks } from '../src/lib/documentSourceLinks'
+import { documentDoi, documentSourceLinks, sourceLinkKind } from '../src/lib/documentSourceLinks'
+import { translatedKeys } from '../src/lib/i18n'
 import type { Doc } from '../shared/types'
 import { isSafeExternalUrl as viaPathPolicy } from '../shared/pathPolicy'
 import { isSafeExternalUrl as viaExternalUrl } from '../shared/externalUrl'
@@ -208,5 +209,42 @@ describe('the details pane draws the derived links', () => {
 
   it('the pure rule is listed in the node project whitelist', () => {
     expect(read('tsconfig.node.json')).toContain('src/lib/documentSourceLinks.ts')
+  })
+})
+
+describe('the DOI is a quick action and the link tags are words, not field paths', () => {
+  it('returns the bare id and the resolver URL from the same read-only rule', () => {
+    expect(documentDoi(paper({ identifiers: { doi: 'doi:10.1000/abc' } })))
+      .toEqual({ id: '10.1000/abc', url: 'https://doi.org/10.1000/abc' })
+    expect(documentDoi(paper({ doi: 'https://dx.doi.org/10.1000/xyz' })))
+      .toEqual({ id: '10.1000/xyz', url: 'https://doi.org/10.1000/xyz' })
+    expect(documentDoi(paper({ url: 'https://example.org/paper' }))).toBeNull()
+    expect(documentDoi(paper({}))).toBeNull()
+  })
+
+  it('names each kind as a dictionary key', () => {
+    const keys = new Set(translatedKeys())
+    for (const origin of ['url', 'websites', 'doi', 'arxiv'] as const) {
+      expect(keys.has(sourceLinkKind(origin)), origin).toBe(true)
+    }
+    expect(sourceLinkKind('doi')).toBe('DOI')
+    expect(sourceLinkKind('websites')).toBe('网页')
+  })
+
+  it('the details pane translates the kind and keeps the field path in the tooltip', () => {
+    const src = read('src/components/DetailsPanel.tsx')
+    expect(src).toContain('<span className="source-link-kind" title={link.label}>')
+    expect(src).toContain('{t(sourceLinkKind(link.origin))}')
+    expect(src).not.toContain('<span className="source-link-kind">{link.label}</span>')
+  })
+
+  it('the row menu offers the two DOI actions from the shared rule', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain("import { documentDoi } from './lib/documentSourceLinks'")
+    expect(app).toContain('documentDoi(d)')
+    expect(app).toContain("translator('复制 DOI')")
+    expect(app).toContain("translator('打开原文 ↗')")
+    expect(app).toContain("'复制 DOI 失败', translator, setErr")
+    expect(app).toContain("'打开原文失败', translator, setErr")
   })
 })

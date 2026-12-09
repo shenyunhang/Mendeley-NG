@@ -33,6 +33,9 @@ const NO_HITS: FtHit[] = []
 
 export function useFullText(active: boolean, onError: (error: unknown) => void) {
   const [ftQuery, setFtQuery] = useState('')
+  /** A lookup that rejected is not "no hits". Held as the raw error so the
+   *  view can turn it into one actionable sentence in its own language. */
+  const [ftError, setFtError] = useState<unknown>(null)
   /**
    * An answer is kept with the word that produced it. The old plain array
    * could not say that, and the view would render hits from a word the
@@ -63,7 +66,9 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     search.current = createLatestSearch<string, FtHit[]>(
       (q) => window.api.ftSearch(q),
       setAnswer,
-      []
+      [],
+      undefined,
+      (error) => setFtError(error)
     )
   }
   useEffect(() => () => search.current?.cancel(), [])
@@ -145,8 +150,18 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       search.current?.cancel()
       return
     }
+    // A new question deserves a clean slate; a failure banner for a word the
+    // reader has already replaced must not sit over the next lookup.
+    setFtError(null)
     search.current?.ask(q, FULL_TEXT_QUERY_DEBOUNCE_MS)
   }, [active, ftQuery, ftEpoch])
+
+  /** Retry the very word on screen. The epoch is what makes the search
+   *  effect ask again when neither the word nor the active pane changed. */
+  const retrySearch = useCallback(() => {
+    setFtError(null)
+    setFtEpoch((e) => e + 1)
+  }, [])
 
   const current = ftQuery.trim()
   const matching = answerFor(answer, current)
@@ -165,6 +180,8 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     setFtQuery,
     ftHits,
     ftSearching,
+    ftError,
+    retrySearch,
     ftStat,
     setFtStat,
     build,
