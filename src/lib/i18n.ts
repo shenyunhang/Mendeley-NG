@@ -1151,6 +1151,16 @@ const EN: Record<string, string> = {
   '导入「{title}」': 'Import "{title}"',
   '再显示 {n} 个文件夹…': 'Show {n} more folders…',
   '再显示 {n} 个保存的搜索…': 'Show {n} more saved searches…',
+  // A stoppable reference-index run and a retryable identifier lookup
+  '停下这次索引，已经读过的会留着': 'Stop this build; references already read are kept',
+  '已停止，读过的都留着；下次建索引会接着读。':
+    'Stopped. Everything read so far is kept, and the next build continues from there.',
+  '继续建索引': 'Continue building',
+  '停止索引失败': 'Could not stop the build',
+  '重试这一条': 'Retry this one',
+  '重试中…': 'Retrying…',
+  '只重新查这一个标识符，其它结果和勾选都会保留':
+    'Look up only this identifier again; other results and selections are kept',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

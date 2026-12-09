@@ -1402,6 +1402,12 @@ export default memo(function PdfViewer({
                 if (r?.ok) {
                   setMsg(null)
                   setDownloadNeedsToken(false)
+                  // The button says "import the credential then download".
+                  // Once the credential is in place the only thing missing
+                  // is the download the reader already asked for, so finish
+                  // it instead of making them find the button that just
+                  // reappeared and press it a second time.
+                  void download()
                 } else {
                   setMsg(friendlyError(r?.error, t('导入授权文件失败'), t))
                 }

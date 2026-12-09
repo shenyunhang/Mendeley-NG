@@ -1056,6 +1056,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   已落到云端的文献不会回滚。结果 flash 只调用一次
   `IMPORT_FINISHED_MESSAGE_VISIBLE_MS`，冒烟的 `REPEATS` 表按 3 次计数，
   多写一个分支会让「十三处具名时长」判据变红。
+- **失败项要能单独重试，别让用户重贴一整批**：`AddByIdView` 的 `retryOne(qi)`
+  只重查 `found[qi].query`，原位替换这一行，勾选由
+  `src/lib/retryPicks.ts` 的 `replacePickedForQuery` 按 `qi:` 精确前缀处理
+  （`1:` 不能误伤 `10:`）；`retrying` 单独上锁，失败仍留一行可操作文案。
+  同类道理：`PdfViewer` 里「导入授权文件后再下载」成功后直接 `void download()`，
+  凭据补齐后不该再要一次点击。
 
 ### 8.8 文件夹
 
@@ -1349,8 +1355,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `SearchResults` 用 `export default memo(function …)`，App 侧 `applySearch` /
   `deleteSearch` / `sortBy` / `moveCol` / `changeCols` / `onRowSelect` /
   `clearSelection` / `openRowMenu` / `toggleStar` 与文件夹树的五个回调都是
-  `useCallback`。`folderBatch` 故意仍是普通函数，拖放用 `folderBatchRef`
+  `useCallback`。  `folderBatch` 故意仍是普通函数，拖放用 `folderBatchRef`
   读最新值，别为了让一个 prop 稳定去改动批次门禁的形状。
+  `AddByIdView` 的勾选判断同理：`pickedSet = useMemo(() => new Set(picked), [picked])`，
+  两千条候选行里不要每行都做一次 `picked.includes(k)` 的线性扫描。
 - **两份 PDF 字节写入离主线程**：`shared/uniquePdfPath.ts` 的
   `writeUniquePdfAsync` 用 `fsp.writeFile(..., { flag: 'wx' })` 保住原子认领，
   `doc:importPdf` 与 `pdf:download` 两处 async handler 都 await 它；同步
@@ -1612,6 +1620,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   末尾窗口现读并单独缓存，用途和失效条件都不同。
 - 首次选 `references` 且索引为空时自动建一次，渲染层查询按 250ms 防抖；
   `buildRefsIndex` 的 IPC 是长任务，进度必须显示，别让一次等待看起来像卡死。
+  **自动跑的 build 必须能停**：`refs:cancel` → `cancelRefsBuild()` 置
+  `cancelled`，池在认领下一篇前与 `extract` 的页循环里都查它；停在半途的 PDF
+  **不写空条目**（否则下次按 `mtime+size` 跳过、永远补不回来），停下的运行也不
+  prune 缓存。`buildRefsIndex` 的答复带 `cancelled`，App 用独立的 `refsStopped`
+  出一条中性提示与「继续建索引」，不进红色的 `refsError`。`tests/refs-index.test.ts`
+  与 `tests/reference-stop-and-identifier-retry.test.ts` 锁住前缀保留、worker
+  销毁、续跑与接线。
 - 篇内查找也接这一份归一化：`usePdfFind` 的 `key`、`needle` 与长度判定都用
   `normaliseQuery`，查找框仍显示读者输入的原词。最短词长具名为
   `MIN_FIND_QUERY_LENGTH = 2`（要逐页问 pdf.js 取文本），与 `refsindex.ts` 的

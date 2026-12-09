@@ -126,7 +126,11 @@ const api: Api = {
 
   buildRefsIndex: () =>
     ipcRenderer.invoke('refs:build') as Promise<
-      { total: number; indexed: number; skipped: string[] } | { error: string }
+      { total: number; indexed: number; skipped: string[]; cancelled: boolean } | { error: string }
+    >,
+  cancelRefsIndex: () =>
+    ipcRenderer.invoke('refs:cancel') as Promise<
+      { indexed: number; total: number } | { error: string }
     >,
   searchRefs: (q: string) =>
     ipcRenderer.invoke('refs:search', q) as Promise<RefHit[] | { error: string }>,

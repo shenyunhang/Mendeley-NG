@@ -166,6 +166,10 @@ export default function App() {
    *  question that has not been asked yet. */
   const [refsSearching, setRefsSearching] = useState(false)
   const [refsBuilding, setRefsBuilding] = useState(false)
+  /** A stopped build is not a failed one. The panel offers to continue from
+   *  the papers already read instead of pretending nothing happened. */
+  const [refsStopped, setRefsStopped] = useState(false)
+  const [refsStopping, setRefsStopping] = useState(false)
   const [refsProgress, setRefsProgress] = useState<{ done: number; total: number } | null>(null)
   const [refsStatus, setRefsStatus] = useState<{ indexed: number; total: number } | null>(null)
   const [refsError, setRefsError] = useState<string | null>(null)
@@ -424,6 +428,7 @@ export default function App() {
     if (refsBuildRef.current) return
     refsBuildRef.current = true
     setRefsBuilding(true)
+    setRefsStopped(false)
     setRefsError(null)
     setRefsErrorDetail(null)
     try {
@@ -431,6 +436,7 @@ export default function App() {
       if ('error' in r) {
         reportRefsFailure(r.error, '建索引失败')
       } else {
+        if (r.cancelled) setRefsStopped(true)
         const s = await readRefsStatus()
         if (!('error' in s)) setRefsStatus(s)
         else reportRefsFailure(s.error, '参考文献索引状态读取失败')
@@ -440,9 +446,27 @@ export default function App() {
     } finally {
       refsBuildRef.current = false
       setRefsBuilding(false)
+      setRefsStopping(false)
       setRefsProgress(null)
     }
   }, [reportRefsFailure, readRefsStatus])
+
+  /** Stop the background build without discarding its prefix. The status
+   *  answer of the cancel channel is the same shape as `refs:status`, so one
+   *  read covers both the click and the counter update. */
+  const cancelRefsBuild = useCallback(async () => {
+    if (refsStopping) return
+    setRefsStopping(true)
+    try {
+      const s = await window.api.cancelRefsIndex()
+      if ('error' in s) reportRefsFailure(s.error, '停止索引失败')
+      else setRefsStatus(s)
+    } catch (e) {
+      reportRefsFailure(e, '停止索引失败')
+    } finally {
+      setRefsStopping(false)
+    }
+  }, [refsStopping, reportRefsFailure])
 
   /** Retry is offered on the panel itself: leaving the scope and coming back
    *  is not an answer a reader should have to discover. It refreshes the
@@ -3701,12 +3725,15 @@ export default function App() {
               hits={refsHits}
               docs={docs}
               building={refsBuilding}
+              stopped={refsStopped}
+              stopping={refsStopping}
               searching={refsSearching}
               progress={refsProgress}
               status={refsStatus}
               error={refsError}
               errorDetail={refsErrorDetail}
               onRetry={retryRefs}
+              onCancel={() => void cancelRefsBuild()}
               onBuild={() => void buildRefs()}
               onClose={() => {
                 setView(LIBRARY)

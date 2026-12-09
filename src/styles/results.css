@@ -261,6 +261,25 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* A stopped build is a normal outcome, not an error: the quiet message wash
+   instead of the red one, but the same 8px / 26px baseline and one real
+   command. It wraps on a narrow pane like the batch bar above it. */
+.refs-stopped {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--msg-bg);
+  color: var(--fg-dim);
+  font-size: var(--fs-md);
+}
+.refs-stopped > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .badge {
   font-size: var(--fs-sm);
   padding: 1px 6px;

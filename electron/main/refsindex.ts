@@ -45,6 +45,11 @@ const MAX_HITS_PER_DOC = 8
 
 /** A build reads every local PDF and can take minutes; only one may run. */
 let building = false
+/** Set by `cancelRefsBuild`.  Entering the references scope starts a build on
+ *  its own, so the reader needs a way out that does not mean closing the
+ *  window.  The pool checks it before claiming the next paper and the page
+ *  loop checks it between pages, so a stop does not wait for a 20 s PDF. */
+let cancelled = false
 /** The list the running build is working through. A status poll during a
  *  build used to deep-copy the library and stat every file a second time
  *  just to answer with the same total. */
@@ -228,8 +233,9 @@ interface Extracted {
  * The text is stored whitespace-collapsed, so searchRefs' offsets stay aligned
  * with a lower-cased `includes` scan.
  */
-async function extract(file: string): Promise<Extracted> {
+async function extract(file: string, shouldStop: () => boolean): Promise<Extracted> {
   ensureWorker()
+  const empty: Extracted = { text: '', page: 0, found: false }
   // held in a box so TypeScript does not narrow it to null inside the timer.
   const box: { doc: PdfDoc | null } = { doc: null }
   let stopped = false
@@ -250,12 +256,20 @@ async function extract(file: string): Promise<Extracted> {
       await cleanupDoc(d)
       throw new Error('timed out')
     }
+    if (shouldStop()) {
+      await cleanupDoc(d)
+      return empty
+    }
     box.doc = d
     const first = Math.max(1, d.numPages - TAIL_PAGES + 1)
     let page = 0
     const lines: string[] = []
     let collecting = false
     for (let n = first; n <= d.numPages; n++) {
+      // A cancelled build is not a paper with no references. Returning an
+      // empty section is fine only because the caller checks the same flag
+      // before it writes anything to the cache.
+      if (shouldStop()) return empty
       let rows: string[] = []
       try {
         const p = await d.getPage(n)
@@ -386,9 +400,16 @@ function countIndexed(c: RefsCache): number {
   return Object.values(c.entries).filter((e) => e.text).length
 }
 
+/** Stop the run in progress.  Whatever has been read stays indexed, and the
+ *  answer of `buildRefsIndex` says the run ended early so the panel can offer
+ *  to continue instead of silently pretending the library was finished. */
+export function cancelRefsBuild() {
+  if (building) cancelled = true
+}
+
 export async function buildRefsIndex(
   onProgress?: (p: { done: number; total: number }) => void
-): Promise<{ total: number; indexed: number; skipped: string[] }> {
+): Promise<{ total: number; indexed: number; skipped: string[]; cancelled: boolean }> {
   // A second invoke must not interleave writes into the same in-memory table,
   // push a second stream of progress, or let the first finisher clear the
   // renderer's "building" state while the other is still reading.
@@ -396,10 +417,12 @@ export async function buildRefsIndex(
     return {
       total: activeCandidates?.length ?? 0,
       indexed: countIndexed(await loadCacheAsync()),
-      skipped: ['已有一次索引在跑']
+      skipped: ['已有一次索引在跑'],
+      cancelled: false
     }
   }
   building = true
+  cancelled = false
   const c = await loadCacheAsync()
   const list = await candidatesAsync()
   activeCandidates = list
@@ -449,6 +472,9 @@ export async function buildRefsIndex(
     // same way it did with the serial loop.  Nothing about a paper depends on
     // another paper's entry: every worker writes only `c.entries[d.id]`.
     const reasons = await parallelInOrder(list, BUILD_LANES, async (d) => {
+      // Once stopped, the remaining papers are not "done": the counter has to
+      // stay where it was so the progress bar and the saved prefix agree.
+      if (cancelled) return null
       const file = d.localPdf as string
       let st: fs.Stats
       try {
@@ -466,7 +492,11 @@ export async function buildRefsIndex(
       }
       let reason: string | null = null
       try {
-        const got = await extract(file)
+        const got = await extract(file, () => cancelled)
+        // A stop that landed while pdf.js was reading must not cache an empty
+        // "no References" entry for a paper that was never finished; the next
+        // run has to retry it.
+        if (cancelled) return null
         if (!got.found || !got.text) {
           // Cache the empty result too, so a paper with no list is not re-read
           // on every run; the reason travels back in `skipped`.
@@ -497,10 +527,14 @@ export async function buildRefsIndex(
     }
 
     // Papers trashed, deleted or detached since the last build must not keep
-    // answering searches with text that no longer belongs to the library.
-    const live = new Set(list.map((d) => d.id))
-    for (const id of Object.keys(c.entries)) {
-      if (!live.has(id)) delete c.entries[id]
+    // answering searches with text that no longer belongs to the library. A
+    // stopped run has not seen the whole library, so it leaves the table as
+    // it was and lets the next run prune with a complete candidate list.
+    if (!cancelled) {
+      const live = new Set(list.map((d) => d.id))
+      for (const id of Object.keys(c.entries)) {
+        if (!live.has(id)) delete c.entries[id]
+      }
     }
     step(true)
   } finally {
@@ -511,8 +545,11 @@ export async function buildRefsIndex(
     await save()
     building = false
     activeCandidates = null
+    // `cancelled` stays set until the next build clears it at its start:
+    // `cancelRefsBuild` only acts while `building` is true, so no late call
+    // can stop the run that has not started yet.
   }
-  return { total, indexed: countIndexed(c), skipped }
+  return { total, indexed: countIndexed(c), skipped, cancelled }
 }
 
 export function* searchRefsSteps(query: string): Generator<void, RefHit[], void> {

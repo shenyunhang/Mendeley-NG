@@ -218,7 +218,10 @@ describe('a long action has a way out and a short action says it worked', () => 
     expect(view).toContain('setProgress({ done: i + 1')
     expect(view).toContain('setPicked(failedKeys)')
     expect(view).toContain('describeActionFailure(e, t)')
-    expect((view.match(/finally \{/g) ?? []).length).toBe(2)
+    // resolve, add, and the per-line retry each have their own unlock path.
+    expect(view).toContain('const retryOne = async (qi: number) =>')
+    expect(view).toContain('setRetrying(null)')
+    expect((view.match(/finally \{/g) ?? []).length).toBe(3)
   })
 
   it('the setup guide can be reopened and the update card says what changed', () => {

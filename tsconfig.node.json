@@ -79,6 +79,7 @@
     "src/lib/rectLines.ts",
     "src/lib/recentSearches.ts",
     "src/lib/resultPaging.ts",
+    "src/lib/retryPicks.ts",
     "src/lib/savedSearch.ts",
     "src/lib/searchMatch.ts",
     "src/lib/searchScope.ts",

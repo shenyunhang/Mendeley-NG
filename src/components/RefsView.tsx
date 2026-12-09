@@ -16,7 +16,11 @@ interface Props {
   query: string
   hits: RefHit[]
   docs: Doc[]
+  /** A build can read thousands of PDFs; it is started by entering this pane,
+   *  so it has to be stoppable and resumable from the same bar. */
   building: boolean
+  stopped: boolean
+  stopping: boolean
   /** A lookup is in flight; the old hits are not an answer to the new word. */
   searching: boolean
   progress: { done: number; total: number } | null
@@ -25,6 +29,7 @@ interface Props {
   /** The technical text, one hover away. Never the visible sentence. */
   errorDetail?: string | null
   onRetry: () => void
+  onCancel: () => void
   onBuild: () => void
   onClose: () => void
   onOpen: (d: Doc, page: number) => void
@@ -71,12 +76,15 @@ export default function RefsView({
   hits,
   docs,
   building,
+  stopped,
+  stopping,
   searching,
   progress,
   status,
   error,
   errorDetail,
   onRetry,
+  onCancel,
   onBuild,
   onClose,
   onOpen
@@ -155,6 +163,28 @@ export default function RefsView({
             })}
           </span>
           <span className="ft-current">{t('只读取每篇 PDF 末尾的参考文献段')}</span>
+          <span className="grow" />
+          <button
+            className="danger mini-btn"
+            disabled={stopping}
+            title={t('停下这次索引，已经读过的会留着')}
+            onClick={onCancel}
+          >
+            {t(stopping ? '正在停止…' : '停止')}
+          </button>
+        </div>
+      )}
+
+      {stopped && !building && (
+        // A stop is a decision the reader made, not a fault. Keep the way back
+        // on the same pane so continuing is one press, not a hunt for a
+        // disabled button that only says how far it got.
+        <div className="refs-stopped" role="status">
+          <span>{t('已停止，读过的都留着；下次建索引会接着读。')}</span>
+          <span className="grow" />
+          <button className="pane-head-btn" onClick={onBuild}>
+            {t('继续建索引')}
+          </button>
         </div>
       )}
 

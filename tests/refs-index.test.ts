@@ -323,6 +323,74 @@ describe('buildRefsIndex', () => {
     expect(r.skipped[0]).toContain('未找到 References')
   })
 
+  it('a stopped run keeps what it read, skips the rest and resumes next time', async () => {
+    const ids = Array.from({ length: 9 }, (_, i) => 'c' + i)
+    const docs = ids.map(doc)
+    for (const d of docs) fs.writeFileSync(d.localPdf, 'x')
+    m.loadLibrary.mockReturnValue({ docs, folders: [], syncedAt: '' })
+
+    let release!: () => void
+    let entered!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const started = new Promise<void>((r) => { entered = r })
+    const original = m.getDocument.getMockImplementation()!
+    let calls = 0
+    m.getDocument.mockImplementation((params: unknown) => {
+      entered()
+      calls++
+      return { promise: gate.then(() => (original(params) as { promise: Promise<unknown> }).promise) }
+    })
+
+    const run = mod.buildRefsIndex()
+    await started
+    // The three lanes are already inside extract(), so a stop must also get
+    // them out of the page loop instead of waiting for their 20 s budget.
+    mod.cancelRefsBuild()
+    release()
+    const r = await run
+    expect(r.cancelled).toBe(true)
+    // Only the lanes that had claimed a paper are allowed to reach pdf.js,
+    // and never more than BUILD_LANES of them.
+    expect(calls).toBeGreaterThan(0)
+    expect(calls).toBeLessThanOrEqual(3)
+    expect(calls).toBeLessThan(ids.length)
+    expect(r.indexed).toBe(0)
+    // A paper abandoned mid-read is NOT "no References": caching an empty
+    // entry would make the next build skip it forever.
+    expect(JSON.parse(fs.readFileSync(cachePath, 'utf-8')).entries).toEqual({})
+    expect(m.docs).toHaveLength(calls)
+    for (const d of m.docs) expect(d.destroy).toHaveBeenCalledTimes(1)
+
+    m.getDocument.mockImplementation(original)
+    const again = await mod.buildRefsIndex()
+    expect(again.cancelled).toBe(false)
+    expect(again.indexed).toBe(ids.length)
+    expect(m.getDocument).toHaveBeenCalledTimes(calls + ids.length)
+  })
+
+  it('a stop with no run in flight does not poison the next build', async () => {
+    const a = doc('d1')
+    fs.writeFileSync(a.localPdf, 'x')
+    m.loadLibrary.mockReturnValue({ docs: [a], folders: [], syncedAt: '' })
+    mod.cancelRefsBuild()
+    const r = await mod.buildRefsIndex()
+    expect(r.cancelled).toBe(false)
+    expect(r.indexed).toBe(1)
+    expect(m.docs[0].destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('the stop channel is its own IPC call and reports the same status', () => {
+    const ipc = fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/refs.ts'), 'utf8')
+    expect(ipc).toContain("ipcMain.handle('refs:cancel'")
+    expect(ipc).toContain('cancelRefsBuild()')
+    expect(ipc).toContain('return await refsStatusAsync()')
+    const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/refsindex.ts'), 'utf8')
+    expect(src).toContain('export function cancelRefsBuild()')
+    expect(src).toContain('if (cancelled) return null')
+    expect(src).toContain('const got = await extract(file, () => cancelled)')
+    expect(src).toContain('if (shouldStop()) return empty')
+  })
+
   it('stats and checkpoints off the main thread', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/refsindex.ts'), 'utf8')
     expect(src).toContain('await fsp.stat(file)')

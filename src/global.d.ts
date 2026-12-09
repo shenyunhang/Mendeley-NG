@@ -96,8 +96,10 @@ export interface Api {
   onFtProgress: (cb: (s: FtStatus) => void) => () => void
   /** Build / refresh the trailing-References index and report progress. */
   buildRefsIndex: () => Promise<
-    { total: number; indexed: number; skipped: string[] } | { error: string }
+    { total: number; indexed: number; skipped: string[]; cancelled: boolean } | { error: string }
   >
+  /** Stop a reference-index run; papers already read stay indexed. */
+  cancelRefsIndex: () => Promise<{ indexed: number; total: number } | { error: string }>
   searchRefs: (q: string) => Promise<RefHit[] | { error: string }>
   refsStatus: () => Promise<{ indexed: number; total: number } | { error: string }>
   onRefsProgress: (cb: (p: { done: number; total: number }) => void) => () => void

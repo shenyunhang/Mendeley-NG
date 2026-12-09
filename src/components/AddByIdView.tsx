@@ -5,6 +5,7 @@ import { candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels
 import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
+import { replacePickedForQuery } from '../lib/retryPicks'
 
 interface Props {
   docs: Doc[]
@@ -57,6 +58,10 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     total: number
     phase: 'resolve' | 'add'
   } | null>(null)
+  /** One failed identifier is worth retrying on its own. Re-running the whole
+   *  paste for a single timeout on a weak network made the failures the most
+   *  expensive rows in the list to recover from. */
+  const [retrying, setRetrying] = useState<number | null>(null)
   const stopRef = useRef(false)
   // Two hundred pasted queries can bring back two thousand candidate rows.
   // Drawing all of them on every checkbox press made the result pane the
@@ -71,6 +76,11 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
   const index = useMemo(() => buildCandidateIndex(docs), [docs])
 
   const key = (qi: number, ci: number) => `${qi}:${ci}`
+  // Two thousand candidate rows asking `picked.includes(k)` on every render
+  // is a linear scan inside a loop: one checkbox press redraws the whole
+  // window with a few hundred thousand string comparisons. The membership
+  // set is built once per selection change instead.
+  const pickedSet = useMemo(() => new Set(picked), [picked])
   const toggle = (k: string) =>
     setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))
 
@@ -111,6 +121,27 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       // 查询中… forever. The dialog is usable again whatever happened.
       setBusy(false)
       setProgress(null)
+    }
+  }
+
+  /** Replace one row in place. The `qi:ci` pickup keys name a position in
+   *  `found`, so a retry must keep that position and only clear the picks
+   *  belonging to it; otherwise the selection silently moves to another DOI. */
+  const retryOne = async (qi: number) => {
+    const q = found[qi]?.query
+    if (!q || busy || retrying !== null) return
+    setRetrying(qi)
+    try {
+      const cands = await window.api.resolveIdentifier(q)
+      const first = cands.findIndex((c) => !alreadyHave(c, index))
+      setFound((prev) => prev.map((f, i) => (i === qi ? { query: q, cands } : f)))
+      setPicked((prev) => replacePickedForQuery(prev, qi, first))
+    } catch (e) {
+      console.warn('[mendeley-ng] retry identifier:', q, failureDetail(e))
+      const text = describeActionFailure(e, t)
+      setFound((prev) => prev.map((f, i) => (i === qi ? { query: q, cands: [], error: text } : f)))
+    } finally {
+      setRetrying(null)
     }
   }
 
@@ -233,7 +264,19 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
               <span className="grow" />
               <span className="badge">{t('{n} 条结果', { n: f.cands.length })}</span>
             </div>
-            {f.error && <div className="err">{f.error}</div>}
+            {f.error && (
+              <div className="err">
+                <span className="err-text">{f.error}</span>
+                <button
+                  className="mini-btn"
+                  disabled={busy || retrying !== null}
+                  title={t('只重新查这一个标识符，其它结果和勾选都会保留')}
+                  onClick={() => void retryOne(qi)}
+                >
+                  {t(retrying === qi ? '重试中…' : '重试这一条')}
+                </button>
+              </div>
+            )}
             {!f.cands.length && !f.error && (
               <div className="empty" style={{ padding: '0.3rem 0.6rem' }}>
                 {t('没查到，试试直接粘贴标题')}
@@ -249,7 +292,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
                 >
                   <input
                     type="checkbox"
-                    checked={picked.includes(k)}
+                    checked={pickedSet.has(k)}
                     disabled={busy}
                     onChange={() => toggle(k)}
                   />

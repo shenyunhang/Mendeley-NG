@@ -200,8 +200,10 @@ describe('the last hardcoded Chinese strings are whole dictionary keys', () => {
     expect(app()).toContain("className=\"pane-head-btn\"")
     expect(app()).not.toContain("fontSize: '0.733rem'")
     expect(read('src/components/AddByIdView.tsx')).toContain('className="mini-btn"')
+    // The fourth mini button is the retry beside one failed identifier; it
+    // uses the same 26px baseline as the head actions.
     expect((read('src/components/AddByIdView.tsx').match(/className="(?:primary )?mini-btn"/g) ?? []).length)
-      .toBe(3)
+      .toBe(4)
   })
 
   it('the identifier view uses the shared pane rhythm instead of inline chrome', () => {

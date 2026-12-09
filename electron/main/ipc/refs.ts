@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { buildRefsIndex, refsStatusAsync, searchRefsAsync } from '../refsindex'
+import { buildRefsIndex, cancelRefsBuild, refsStatusAsync, searchRefsAsync } from '../refsindex'
 import { getWin } from '../window'
 
 /**
@@ -12,6 +12,17 @@ export function registerRefsIpc() {
   ipcMain.handle('refs:build', async () => {
     try {
       return await buildRefsIndex((p) => getWin()?.webContents.send('refs:progress', p))
+    } catch (e) {
+      return { error: String(e) }
+    }
+  })
+
+  // Stopping has to be its own channel: `refs:build` is held open for the
+  // whole run, so a cancel cannot travel on the call it is cancelling.
+  ipcMain.handle('refs:cancel', async () => {
+    try {
+      cancelRefsBuild()
+      return await refsStatusAsync()
     } catch (e) {
       return { error: String(e) }
     }
