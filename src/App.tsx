@@ -1342,7 +1342,11 @@ export default function App() {
     writeConfig({ savedSearches: next })
   }
 
-  const applySearch = (s: SavedSearch) => {
+  /** Stable props for the memoised panes: a keystroke in the search box or a
+   *  sync progress tick must not redraw the folder tree, the virtualised
+   *  table or the result cards. These only use setState, module constants and
+   *  other stable callbacks. */
+  const applySearch = useCallback((s: SavedSearch) => {
     // A saved search is a question about the catalogue table. Restoring it
     // has to bring that table back, or the highlighted name and its count
     // describe a list that is not on screen.
@@ -1359,9 +1363,9 @@ export default function App() {
     )
     setActiveSearch(s.id)
     setMulti([])
-  }
+  }, [])
 
-  const deleteSearch = async (id: string) => {
+  const deleteSearch = useCallback(async (id: string) => {
     const s = saved.find((x) => x.id === id)
     const go = await askConfirm({
       title: '删除保存的搜索「{name}」？',
@@ -1374,15 +1378,15 @@ export default function App() {
     setSaved(next)
     if (activeSearch === id) setActiveSearch(null)
     writeConfig({ savedSearches: next })
-  }
+  }, [saved, activeSearch, askConfirm])
 
   /** A view is the column layout and nothing else: saving one must not quietly
    *  change which rows are on screen, which is what folding the sort or the
    *  filter into it would do. */
-  const changeCols = (next: ColKey[]) => {
+  const changeCols = useCallback((next: ColKey[]) => {
     setCols(next)
     writeConfig({ cols: next })
-  }
+  }, [])
 
   /**
    * A press on a column header is a request about how to read the list, and
@@ -1398,14 +1402,14 @@ export default function App() {
    * question nobody asked, and the second press it then costs to put right
    * is the same small betrayal one line up.
    */
-  const sortBy = (k: SortKey) => {
+  const sortBy = useCallback((k: SortKey) => {
     const next: { key: SortKey; dir: 1 | -1 } =
       sort.key === k
         ? { key: k, dir: (sort.dir * -1) as 1 | -1 }
         : { key: k, dir: SORT_DEFAULT_DIR[k] }
     setSort(next)
     writeConfig({ sort: next })
-  }
+  }, [sort])
 
   /**
    * Move one column to a gap between two others.
@@ -1415,7 +1419,7 @@ export default function App() {
    * caller does not have to know which side of the gap the dragged column
    * started on, and the off-by-one that comes with guessing is avoided.
    */
-  const moveCol = (key: ColKey, toIndex: number) => {
+  const moveCol = useCallback((key: ColKey, toIndex: number) => {
     const from = cols.indexOf(key)
     if (from < 0) return
     const at = toIndex > from ? toIndex - 1 : toIndex
@@ -1423,7 +1427,7 @@ export default function App() {
     const next = cols.filter((k) => k !== key)
     next.splice(at, 0, key)
     changeCols(next)
-  }
+  }, [cols, changeCols])
 
   /**
    * One column's width, or null to hand it back to its default track.
@@ -1531,7 +1535,7 @@ export default function App() {
    * clicked index is the anchor for the next range, and it is kept in a ref
    * because it is not something the table should re-render for.
    */
-  const onRowSelect = (
+  const onRowSelect = useCallback((
     d: Doc,
     index: number,
     mod: { shift: boolean; add: boolean }
@@ -1551,7 +1555,7 @@ export default function App() {
     // keeps a tab for it, so moving to another row does not close this one.
     // Passing no page leaves the reader free to restore the last position.
     openPaper(d, null)
-  }
+  }, [filtered, openPaper])
 
   /**
    * A click on the empty part of either list drops the selection, the way a
@@ -1564,13 +1568,13 @@ export default function App() {
    * Nothing happens when there is nothing to clear: an idle click should not
    * re-render a virtualised list of thousands of rows.
    */
-  const clearSelection = () => {
+  const clearSelection = useCallback(() => {
     if (!selId && !pinned && multi.length === 0) return
     setMulti([])
     setSelId(null)
     setPinned(null)
     lastIdx.current = null
-  }
+  }, [selId, pinned, multi.length])
 
   /**
    * Move the selection without opening anything, which is what an arrow key
@@ -2131,6 +2135,61 @@ export default function App() {
       'add'
     )
 
+  /** Stable props for the memoised folder tree.
+   *
+   *  The tree owns 40-row windows, its own drag state and its own rename box,
+   *  so a keystroke in the main search box or a sync progress tick must not
+   *  redraw it. The guarded batch runner is plain by design: a ref hands the
+   *  drop prop its latest value without making that prop a new closure on
+   *  every render. */
+  const folderBatchRef = useRef(folderBatch)
+  folderBatchRef.current = folderBatch
+
+  const selectFolder = useCallback((id: string | null) => {
+    setFolderId(id)
+    setActiveSearch(null)
+  }, [])
+
+  const dropOnFolder = useCallback((fid: string, ids: string[]) => {
+    const droppedIds = new Set(ids)
+    void folderBatchRef.current(docs.filter((d) => droppedIds.has(d.id)), fid, 'add')
+  }, [docs])
+
+  const renameFolder = useCallback((fid: string, name: string) =>
+    void actionGuard.run('重命名文件夹', async () => {
+      const f = await window.api.patchFolder(fid, { name })
+      setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
+      setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
+    }), [])
+
+  const deleteFolder = useCallback(async (fid: string) => {
+    const f = folders.find((x) => x.id === fid)
+    const kids = (tree.subtree.get(fid) ?? [fid]).length - 1
+    const go = await askConfirm({
+      title: kids
+        ? '删除文件夹「{name}」及其 {n} 个子文件夹？'
+        : '删除文件夹「{name}」？',
+      vars: { name: f?.name ?? '', n: kids },
+      body: '其中的文献不会被删除，只是不再属于这个文件夹。',
+      ok: '删除文件夹'
+    })
+    if (!go) return
+    void actionGuard.run('删除文件夹', async () => {
+      await window.api.deleteFolder(fid)
+      const gone = new Set(tree.subtree.get(fid) ?? [fid])
+      setFolders((fs) => fs.filter((x) => !gone.has(x.id)))
+      setLib((l) => (l ? { ...l, folders: l.folders.filter((x) => !gone.has(x.id)) } : l))
+      if (folderId && gone.has(folderId)) setFolderId(null)
+    })
+  }, [folders, tree, askConfirm, folderId])
+
+  const moveFolder = useCallback((fid: string, parentId: string | null) =>
+    void actionGuard.run('移动文件夹', async () => {
+      const f = await window.api.patchFolder(fid, { parent_id: parentId })
+      setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
+      setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
+    }), [])
+
   /**
    * The folder being looked at, if any.  "Take these out of here" is only a
    * meaningful request while there is a here, so every entry point that offers
@@ -2289,6 +2348,21 @@ export default function App() {
     const merged = { ...d, ...updated }
     setLib((l) => (l ? { ...l, docs: l.docs.map((x) => (x.id === d.id ? merged : x)) } : l))
   }, [])
+
+  /** The row menu and the star button are props of a memoised, virtualised
+   *  table. Rebuilding their closures on every unrelated render made the
+   *  memo do no work at all; the visible feedback still names the action. */
+  const openRowMenu = useCallback((d: Doc, e: React.MouseEvent) => {
+    e.preventDefault()
+    setMenu({ x: e.clientX, y: e.clientY, docId: d.id })
+  }, [])
+
+  const toggleStar = useCallback((d: Doc) => {
+    setFlags(d, { starred: !d.starred }).catch((e) => {
+      console.warn('[mendeley-ng] toggle star:', failureDetail(e))
+      setErr(friendlyError(e, translator('改星标失败'), translator))
+    })
+  }, [setFlags, translator])
 
   /** The same patch over a list.  One undo entry for the whole batch: twenty
    *  separate entries for one menu click is not undo, it is twenty chances to
@@ -2706,7 +2780,12 @@ export default function App() {
    *  and a second drag while the first is running must not open a second
    *  queue of reads and uploads. */
   const importing = useRef(false)
-  const { message: importMsg, flash: flashImport, show: showImport } = useFlashMessage()
+  /** A dropped batch of large PDFs can take minutes on a slow link. It used
+   *  to be the one long action in the window with no way out: the only
+   *  choices were waiting through every timeout or closing the window. */
+  const [importRun, setImportRun] = useState<{ done: number; total: number } | null>(null)
+  const importStop = useRef(false)
+  const { message: importMsg, flash: flashImport } = useFlashMessage()
 
   /**
    * One PDF at a time, and only one read of each. The bytes feed both the
@@ -2724,15 +2803,15 @@ export default function App() {
       return
     }
     importing.current = true
+    importStop.current = false
     let ok = 0
     let firstError: unknown = null
     const failed: string[] = []
     try {
       for (let i = 0; i < files.length; i++) {
+        if (importStop.current) break
         const f = files[i]
-        showImport(translator('导入 {done}/{total}：{name}', {
-          done: i + 1, total: files.length, name: f.name
-        }))
+        setImportRun({ done: i + 1, total: files.length })
         try {
           const buf = await f.readBytes()
           const ids = await extractIds(buf)
@@ -2757,14 +2836,18 @@ export default function App() {
           what, detail: describeActionFailure(firstError, translator)
         }))
       }
-      if (ok > 0) {
-        flashImport(
-          ok === 1 && files.length === 1 ? translator('导入完成') : translator('已导入 {n} 篇', { n: ok }),
-          IMPORT_FINISHED_MESSAGE_VISIBLE_MS
-        )
-      }
+      const finished = importStop.current
+        ? translator('已停止，导入了 {n} 篇，剩下的可以重新拖入', { n: ok })
+        : ok === 1 && files.length === 1
+          ? translator('导入完成')
+          : ok > 0
+            ? translator('已导入 {n} 篇', { n: ok })
+            : null
+      if (finished) flashImport(finished, IMPORT_FINISHED_MESSAGE_VISIBLE_MS)
     } finally {
       importing.current = false
+      importStop.current = false
+      setImportRun(null)
     }
   }
 
@@ -3123,48 +3206,15 @@ export default function App() {
             onDeleteSearch={deleteSearch}
             selected={folderId}
             // picking a folder or "all" leaves the saved search
-            onSelect={(id) => {
-              setFolderId(id)
-              setActiveSearch(null)
-            }}
-            onDrop={(fid, ids) => {
-              const droppedIds = new Set(ids)
-              void folderBatch(docs.filter((d) => droppedIds.has(d.id)), fid, 'add')
-            }}
+            onSelect={selectFolder}
+            onDrop={dropOnFolder}
             // Every one of these used to be an async prop with no catch: a
             // rejected IPC call left an unhandled rejection and a window that
             // looked as though the click had never happened.
-            onRename={(fid, name) => void actionGuard.run('重命名文件夹', async () => {
-              const f = await window.api.patchFolder(fid, { name })
-              setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
-              setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
-            })}
+            onRename={renameFolder}
             renameRequest={renameReq}
-            onDelete={async (fid) => {
-              const f = folders.find((x) => x.id === fid)
-              const kids = (tree.subtree.get(fid) ?? [fid]).length - 1
-              const go = await askConfirm({
-                title: kids
-                  ? '删除文件夹「{name}」及其 {n} 个子文件夹？'
-                  : '删除文件夹「{name}」？',
-                vars: { name: f?.name ?? '', n: kids },
-                body: '其中的文献不会被删除，只是不再属于这个文件夹。',
-                ok: '删除文件夹'
-              })
-              if (!go) return
-              void actionGuard.run('删除文件夹', async () => {
-                await window.api.deleteFolder(fid)
-                const gone = new Set(tree.subtree.get(fid) ?? [fid])
-                setFolders((fs) => fs.filter((x) => !gone.has(x.id)))
-                setLib((l) => (l ? { ...l, folders: l.folders.filter((x) => !gone.has(x.id)) } : l))
-                if (folderId && gone.has(folderId)) setFolderId(null)
-              })
-            }}
-            onMove={(fid, parentId) => void actionGuard.run('移动文件夹', async () => {
-              const f = await window.api.patchFolder(fid, { parent_id: parentId })
-              setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
-              setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
-            })}
+            onDelete={deleteFolder}
+            onMove={moveFolder}
           />
         </div>
 
@@ -3523,6 +3573,23 @@ export default function App() {
               <button onClick={() => setMulti([])}>{translator('取消选择')}</button>
             </div>
           )}
+          {importRun && (
+            <div className="batch-bar">
+              <span role="status">
+                {translator('正在导入 PDF {done} / {total}…', {
+                  done: importRun.done, total: importRun.total
+                })}
+              </span>
+              <span className="grow" />
+              <button
+                className="mini-btn"
+                title={translator('停下这次导入，已经导入的文献会留着')}
+                onClick={() => { importStop.current = true }}
+              >
+                {translator('停止')}
+              </button>
+            </div>
+          )}
           {dlRun && (
             <div className="batch-bar">
               <span role="status">
@@ -3623,10 +3690,7 @@ export default function App() {
               multi={multi}
               selectedId={selId}
               empty={emptyState}
-              onContextMenu={(d, e) => {
-                e.preventDefault()
-                setMenu({ x: e.clientX, y: e.clientY, docId: d.id })
-              }}
+              onContextMenu={openRowMenu}
               onSelect={onRowSelect}
               onClearSelection={clearSelection}
             />
@@ -3643,16 +3707,8 @@ export default function App() {
               multi={multi}
               selectedId={selId}
               empty={emptyState}
-              onContextMenu={(d, e) => {
-                e.preventDefault()
-                setMenu({ x: e.clientX, y: e.clientY, docId: d.id })
-              }}
-              onToggleStar={(d) => {
-                setFlags(d, { starred: !d.starred }).catch((e) => {
-                  console.warn('[mendeley-ng] toggle star:', failureDetail(e))
-                  setErr(friendlyError(e, translator('改星标失败'), translator))
-                })
-              }}
+              onContextMenu={openRowMenu}
+              onToggleStar={toggleStar}
               onSelect={onRowSelect}
               onClearSelection={clearSelection}
             />

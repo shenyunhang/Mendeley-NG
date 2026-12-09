@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Doc } from '../../shared/types'
 import {
@@ -59,7 +59,7 @@ interface Props {
   empty?: React.ReactNode
 }
 
-export default function DocTable({
+export default memo(function DocTable({
   docs,
   sort,
   onSort,
@@ -510,4 +510,4 @@ export default function DocTable({
       </div>
     </>
   )
-}
+})

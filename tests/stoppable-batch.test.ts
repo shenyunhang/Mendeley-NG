@@ -8,6 +8,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { runStoppableBatch } from '../src/lib/stoppableBatch'
+import { makeTranslator, translatedKeys } from '../src/lib/i18n'
 
 function repoRoot(): string {
   let dir = process.cwd()
@@ -124,5 +125,34 @@ describe('runStoppableBatch', () => {
     expect(src).toContain('...picked.slice(attempted)')
     expect(src).toContain('describeActionFailure(e, t)')
     expect(src).toContain('role="alert"')
+  })
+})
+
+describe('dropping a batch of PDFs has the same way out', () => {
+  it('checks the stop flag before each file and keeps the papers already imported', () => {
+    const src = read('src/App.tsx')
+    const block = src.slice(src.indexOf('const importPdfFiles = async ('))
+    const run = block.slice(0, block.indexOf('const onDrop = async'))
+    expect(run).toContain('if (importStop.current) break')
+    expect(run).toContain('setImportRun({ done: i + 1, total: files.length })')
+    expect(run).toContain("translator('已停止，导入了 {n} 篇，剩下的可以重新拖入'")
+    expect(run).toContain('setImportRun(null)')
+    expect(run).toContain('importStop.current = false')
+    expect(run).toContain('} finally {')
+    expect(src).toContain("title={translator('停下这次导入，已经导入的文献会留着')}")
+    expect(src).toContain('onClick={() => { importStop.current = true }}')
+  })
+
+  it('the progress line and its stop control are whole dictionary keys', () => {
+    const keys = new Set(translatedKeys())
+    for (const key of [
+      '正在导入 PDF {done} / {total}…',
+      '停下这次导入，已经导入的文献会留着',
+      '已停止，导入了 {n} 篇，剩下的可以重新拖入'
+    ]) {
+      expect(keys.has(key), key).toBe(true)
+    }
+    expect(makeTranslator('en')('已停止，导入了 {n} 篇，剩下的可以重新拖入', { n: 0 }))
+      .toContain('0 papers imported')
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { memo, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from 'react'
 import type { Folder, SavedSearch } from '../../shared/types'
 import { FILTER_LABEL, type ListFilter } from '../lib/filters'
 import { buildTree, isSelfOrDescendant } from '../lib/tree'
@@ -72,7 +72,7 @@ function draggedDocs(dt: DataTransfer): string[] {
   return one ? [one] : []
 }
 
-export default function FolderTree({
+export default memo(function FolderTree({
   folders,
   counts,
   total,
@@ -450,5 +450,5 @@ export default function FolderTree({
       </div>
     </>
   )
-}
+})
 

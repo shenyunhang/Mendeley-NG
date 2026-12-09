@@ -217,3 +217,39 @@ describe('the last hardcoded Chinese strings are whole dictionary keys', () => {
     expect(css).toContain('.cand-dup {')
   })
 })
+
+describe('the three main lists are memoised and handed stable callbacks', () => {
+  it('each list is a memo component rather than a plain default function', () => {
+    for (const [file, name] of [
+      ['src/components/FolderTree.tsx', 'FolderTree'],
+      ['src/components/DocTable.tsx', 'DocTable'],
+      ['src/components/SearchResults.tsx', 'SearchResults']
+    ] as const) {
+      expect(read(file), file).toContain(`export default memo(function ${name}({`)
+    }
+  })
+
+  it('the folder tree has no inline async props left', () => {
+    const source = app()
+    expect(source).toContain('onSelect={selectFolder}')
+    expect(source).toContain('onDrop={dropOnFolder}')
+    expect(source).toContain('onRename={renameFolder}')
+    expect(source).toContain('onDelete={deleteFolder}')
+    expect(source).toContain('onMove={moveFolder}')
+    for (const name of ['selectFolder', 'dropOnFolder', 'renameFolder', 'deleteFolder', 'moveFolder']) {
+      expect(source).toContain(`const ${name} = useCallback(`)
+    }
+    expect(source).not.toContain('onDelete={async (fid) =>')
+    expect(source).not.toContain('onDrop={(fid, ids) =>')
+  })
+
+  it('the table and result cards share named callbacks', () => {
+    const source = app()
+    for (const name of ['onRowSelect', 'clearSelection', 'sortBy', 'moveCol', 'changeCols', 'applySearch', 'deleteSearch', 'openRowMenu', 'toggleStar']) {
+      expect(source).toContain(`const ${name} = useCallback(`)
+    }
+    expect((source.match(/onContextMenu=\{openRowMenu\}/g) ?? [])).toHaveLength(2)
+    expect(source).toContain('onToggleStar={toggleStar}')
+    expect(source).not.toContain('onToggleStar={(d) =>')
+  })
+})

@@ -130,6 +130,11 @@ describe('a timeout is reported as something the reader can act on', () => {
       .toContain('signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)')
     expect(src).toContain('const [byDoi, fromCrossref, fromArxiv] = await Promise.all(')
     expect(src).toContain('const [cr, ax] = await Promise.all(')
+    // Cleartext metadata requests are refused by strict proxies, and the
+    // catch around them reports "no results" instead of "network is blocked".
+    expect(src).not.toContain('http://export.arxiv.org')
+    expect((src.match(/https:\/\/export\.arxiv\.org\/api\/query/g) ?? [])).toHaveLength(2)
+    expect(src).toContain('<id>https?:\\/\\/arxiv\\.org\\/abs\\/')
     // The answer still puts the DOI candidate first before dedupe and scoring.
     expect(src.indexOf('if (byDoi) out.push(byDoi)'))
       .toBeLessThan(src.indexOf('out.push(...fromCrossref, ...fromArxiv)'))

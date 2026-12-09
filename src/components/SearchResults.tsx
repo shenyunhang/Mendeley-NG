@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Doc } from '../../shared/types'
 import { isListBlank } from '../lib/listBlank'
@@ -56,7 +56,7 @@ function Runs({ parts }: { parts: Part[] }) {
  * across many papers, and these are for reading one paper at a time.  It is
  * only drawn while there is a query.
  */
-export default function SearchResults({
+export default memo(function SearchResults({
   docs,
   query,
   nearTerms,
@@ -230,4 +230,4 @@ export default function SearchResults({
       )}
     </div>
   )
-}
+})

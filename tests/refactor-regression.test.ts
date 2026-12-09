@@ -8,7 +8,8 @@ import { collectFileDocumentIds, type FilePageRow } from '../shared/filePages'
 import {
   pdfCandidates,
   uniquePdfPath,
-  writeUniquePdf
+  writeUniquePdf,
+  writeUniquePdfAsync
 } from '../shared/uniquePdfPath'
 
 /**
@@ -190,6 +191,52 @@ describe('atomic PDF name claim', () => {
     // ENOENT is not EEXIST, so it must reach the IPC handler's catch rather
     // than being retried 49 times and reported as "no free name".
     expect(() => writeUniquePdf(missing, 'paper.pdf', Buffer.from('mine'))).toThrow()
+  })
+})
+
+describe('the async PDF claim used by the IPC handlers', () => {
+  const dirFor = (tag: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `mendeley-ng-${tag}-`))
+    return { dir, clean: () => fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  it('claims the name atomically even when two imports race', async () => {
+    const { dir, clean } = dirFor('async-pdf-claim')
+    try {
+      const [first, second] = await Promise.all([
+        writeUniquePdfAsync(dir, 'paper.pdf', Buffer.from('first bytes')),
+        writeUniquePdfAsync(dir, 'paper.pdf', Buffer.from('second bytes'))
+      ])
+      expect(new Set([first, second])).toEqual(
+        new Set([path.join(dir, 'paper.pdf'), path.join(dir, 'paper (2).pdf')])
+      )
+      expect(fs.readFileSync(first!, 'utf-8')).toBe(first === path.join(dir, 'paper.pdf') ? 'first bytes' : 'second bytes')
+      expect(fs.readdirSync(dir)).toHaveLength(2)
+    } finally {
+      clean()
+    }
+  })
+
+  it('agrees with the synchronous rule on the next free name and on giving up', async () => {
+    const { dir, clean } = dirFor('async-pdf-next')
+    try {
+      fs.writeFileSync(path.join(dir, 'paper.pdf'), 'somebody else')
+      const expected = uniquePdfPath(dir, 'paper.pdf')
+      const dest = await writeUniquePdfAsync(dir, 'paper.pdf', Buffer.from('mine'))
+      expect(dest).toBe(expected)
+      expect(fs.readFileSync(dest!, 'utf-8')).toBe('mine')
+      for (const p of pdfCandidates(dir, 'paper.pdf')) {
+        if (!fs.existsSync(p)) fs.writeFileSync(p, 'taken')
+      }
+      expect(await writeUniquePdfAsync(dir, 'paper.pdf', Buffer.from('mine'))).toBeNull()
+    } finally {
+      clean()
+    }
+  })
+
+  it('lets a real write error escape instead of hiding it as a collision', async () => {
+    const missing = path.join(os.tmpdir(), 'mendeley-ng-no-such-dir-' + Date.now())
+    await expect(writeUniquePdfAsync(missing, 'paper.pdf', Buffer.from('mine'))).rejects.toThrow()
   })
 })
 

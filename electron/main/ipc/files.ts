@@ -10,7 +10,7 @@ import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } f
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { Doc } from '../../../shared/types'
 import { claimRenameTargets } from '../../../shared/renameClaims'
-import { writeUniquePdf } from '../../../shared/uniquePdfPath'
+import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 
 const fsp = fs.promises
 const RENAME_CHECK_LANES = 4
@@ -158,7 +158,7 @@ export function registerFilesIpc() {
       const wanted = pdfNameFor(doc, meta.file_name, cfg.pdfNameTemplate)
       // The write claims the free name atomically; a concurrent download that
       // won the race makes this one fall through to the next candidate.
-      const dest = writeUniquePdf(dir, wanted, buf)
+      const dest = await writeUniquePdfAsync(dir, wanted, buf)
       // Every candidate name is taken: skip rather than overwrite a PDF.
       if (!dest) return { ok: false, error: '没有可用的文件名' }
       const attached: Doc = { ...doc, localPdf: dest, file_attached: true }

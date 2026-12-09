@@ -11985,17 +11985,17 @@ export async function runSmoke() {
         // The judge below is stricter, not weaker: the writer must be the
         // single atomic claim, the old check-then-write pair must be gone,
         // and the shared rule must still show why the claim is atomic.
-        docsSrc.includes('writeUniquePdf(dir, wanted, buf)') &&
+        docsSrc.includes('await writeUniquePdfAsync(dir, wanted, buf)') &&
           docsSrc.includes('if (buf.length) {') &&
           docsSrc.includes('doc.localPdf = dest') &&
           !docsSrc.includes('uniquePdfPath(dir, wanted)') &&
           !docsSrc.includes('fs.writeFileSync(dest, buf)') &&
-          filesSrc.includes('writeUniquePdf(dir, wanted, buf)') &&
+          filesSrc.includes('await writeUniquePdfAsync(dir, wanted, buf)') &&
           filesSrc.includes('if (!buf.length)') &&
           filesSrc.includes('if (!dest)') &&
           !filesSrc.includes('uniquePdfPath(dir, wanted)') &&
           !filesSrc.includes('fs.writeFileSync(dest, buf)') &&
-          uniqueSrc.includes("flag: 'wx'") &&
+          uniqueSrc.includes("await fsp.writeFile(candidate, buf, { flag: 'wx' })") &&
           uniqueSrc.includes('pdfCandidates(dir, wanted)'),
         {}
       )

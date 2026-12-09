@@ -74,4 +74,14 @@ describe('the fit buttons re-fit on every press', () => {
     // re-runs once it arrives
     expect(fit).toContain('if (!s || !s.w || !s.h)')
   })
+
+  it('measures annotated pages in batches instead of one reader render per highlight', () => {
+    const viewer = src()
+    const block = viewer.slice(viewer.indexOf('const need = new Set<number>([page])'))
+    const effect = block.slice(0, block.indexOf('// the fitted scale depends'))
+    expect(effect).toContain('await sizeOfBatch(pages.slice(first, first + SIZE_MEASURE_BATCH))')
+    expect(effect).toContain('if (dead) return')
+    expect(effect).not.toContain('await sizeOf(n)')
+    expect(effect).toContain('}, [pdf, anns, page, sizeOfBatch])')
+  })
 })

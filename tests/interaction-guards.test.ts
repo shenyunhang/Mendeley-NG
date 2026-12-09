@@ -71,7 +71,9 @@ describe('a slow or failing action cannot leave the window stuck', () => {
     expect(app).toContain('const importing = useRef(false)')
     expect(app).toContain('if (importing.current)')
     expect(app).toContain('importing.current = false')
-    expect(app).toContain('if (ok > 0)')
+    expect(app).toContain('if (finished) flashImport(finished, IMPORT_FINISHED_MESSAGE_VISIBLE_MS)')
+    expect(app).toContain('importStop.current = false')
+    expect(app).toContain('setImportRun(null)')
   })
 
   it('the confirm box is served by the queue, not one writable slot', () => {

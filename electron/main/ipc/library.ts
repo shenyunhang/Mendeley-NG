@@ -57,7 +57,8 @@ export function registerLibraryIpc(demoMode: boolean) {
     // handler.  Only declared keys with the shape they declare are merged.
     const patch = safeConfigPatch(c)
     const cur = loadConfig()
-    saveConfig({ ...cur, ...patch })
+    const next = { ...cur, ...patch }
+    saveConfig(next)
     // The full-text page budget lives in the index, not just in the config: it
     // has to take effect the moment it is written, or the index on disk keeps
     // describing a corpus nobody is asking about any more.
@@ -65,6 +66,10 @@ export function registerLibraryIpc(demoMode: boolean) {
     // A theme write also recolours the pre-render window background; the
     // in-page window buttons follow the CSS palette on their own.
     if (patch.theme) applyWindowChrome(patch.theme)
-    return loadConfig()
+    // This is exactly the object that was just written. Reading the file
+    // again here cost a third synchronous parse on every theme switch, font
+    // step, column drag and settled search, and could only hand back the
+    // same value the write had.
+    return next
   })
 }

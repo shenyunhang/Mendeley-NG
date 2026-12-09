@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 
 /** Candidate names for `wanted` inside `dir`, in the order they are tried.
@@ -42,6 +43,33 @@ export function writeUniquePdf(
   for (const candidate of pdfCandidates(dir, wanted)) {
     try {
       fs.writeFileSync(candidate, buf, { flag: 'wx' })
+      return candidate
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    }
+  }
+  return null
+}
+
+/**
+ * The same atomic claim, with the disk wait off the main process.
+ *
+ * A PDF can be tens of megabytes. Both IPC callers are already async and have
+ * been careful to await every other filesystem operation; doing the last,
+ * largest write with `writeFileSync` still stopped progress events, window
+ * controls and the rest of the queue for the length of that syscall.
+ * `flag: 'wx'` keeps "is this name free" and "claim it" one operation, so
+ * two concurrent imports still cannot be handed the same path. The
+ * synchronous version above stays for the tests that check the race itself.
+ */
+export async function writeUniquePdfAsync(
+  dir: string,
+  wanted: string,
+  buf: Uint8Array
+): Promise<string | null> {
+  for (const candidate of pdfCandidates(dir, wanted)) {
+    try {
+      await fsp.writeFile(candidate, buf, { flag: 'wx' })
       return candidate
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e

@@ -145,3 +145,18 @@ describe('smoke restores the whole config it was given', () => {
     expect(src).not.toContain('exportDir: undefined')
   })
 })
+
+describe('a settings write does not read the file a third time', () => {
+  it('answers with the exact object it just persisted', () => {
+    const src = read('electron/main/ipc/library.ts')
+    const block = src.slice(
+      src.indexOf("ipcMain.handle('config:set'"),
+      src.indexOf('ipcMain.handle', src.indexOf("ipcMain.handle('config:set'") + 10)
+    )
+    expect(block).toContain('const next = { ...cur, ...patch }')
+    expect(block).toContain('saveConfig(next)')
+    expect(block).toContain('return next')
+    expect(block).not.toContain('return loadConfig()')
+    expect(block).toContain('if (typeof patch.ftPages === \'number\') setFullTextPages(patch.ftPages)')
+  })
+})

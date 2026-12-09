@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -136,6 +137,46 @@ describe('queued library writes', () => {
     await Promise.all([first, pull, last])
     expect(readFile().docs.map((d) => d.id)).toEqual(['cloud', 'after-pull'])
     expect(readFile().syncedAt).toBe('2026-03-03T00:00:00.000Z')
+  })
+})
+
+describe('edits queued in one turn share a single disk write', () => {
+  it('writes the whole 12 MB library once for a batch of small edits', async () => {
+    const write = vi.spyOn(fsp, 'writeFile')
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc(`b${i}`)] })
+      )
+    )
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(readFile().docs.map((d) => d.id)).toEqual(['a', ...Array.from({ length: 20 }, (_, i) => `b${i}`)])
+    expect(readFile().syncedAt).toBe('2026-01-01T00:00:00.000Z')
+  })
+
+  it('a mutator that throws rejects only its own caller inside a batch', async () => {
+    const results = await Promise.allSettled([
+      mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('one')] }),
+      mod.queueLibraryWrite(() => { throw new Error('bad edit') }),
+      mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('three')] })
+    ])
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
+    expect(results[1]).toMatchObject({ reason: expect.objectContaining({ message: 'bad edit' }) })
+    expect(readFile().docs.map((d) => d.id)).toEqual(['a', 'one', 'three'])
+    await mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('after')] })
+    expect(readFile().docs.map((d) => d.id)).toEqual(['a', 'one', 'three', 'after'])
+  })
+
+  it('keeps a pull queued between two batches in the same order as before', async () => {
+    const first = mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('local')] })
+    const pull = mod.saveLibraryFromSync((current) => ({
+      docs: [doc('cloud')],
+      folders: current.folders,
+      trashedIds: [],
+      syncedAt: '2026-03-03T00:00:00.000Z'
+    }))
+    const last = mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('after-pull')] })
+    await Promise.all([first, pull, last])
+    expect(readFile().docs.map((d) => d.id)).toEqual(['cloud', 'after-pull'])
   })
 })
 

@@ -9,7 +9,7 @@ import { attachPdfsAsync, matchPdfFiles, parseName, readPdfNames } from '../pdfi
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
-import { writeUniquePdf } from '../../../shared/uniquePdfPath'
+import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import type { Doc } from '../../../shared/types'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
@@ -234,7 +234,7 @@ export function registerDocsIpc() {
       // rather than clobber one. The claim is atomic, so two concurrent
       // imports cannot both be handed the same free name.
       if (buf.length) {
-        const dest = writeUniquePdf(dir, wanted, buf)
+        const dest = await writeUniquePdfAsync(dir, wanted, buf)
         if (dest) {
           doc.localPdf = dest
           doc.file_attached = true

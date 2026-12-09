@@ -1050,6 +1050,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **删除标注是全库唯一没有回收站的动作**，必须有自己的门禁：`deletingAnn`
   在 `NotesView` 上禁用所有「删除」按钮（`saveAnnotations` 是整表重写，两次并发会
   把第一次删掉的行写回来），读表和写表各自一条具名可操作失败文案，原文只进 console。
+- **拖入的一批 PDF 也要有出口**：`importPdfFiles` 的循环在每篇之前问
+  `importStop.current`，`importRun` 状态画 `.batch-bar` 的「正在导入 PDF {done} / {total}…」
+  与「停止」；`finally` 复位三个标志。停止时回报已导入的篇数并说明剩下的可以重新拖入，
+  已落到云端的文献不会回滚。结果 flash 只调用一次
+  `IMPORT_FINISHED_MESSAGE_VISIBLE_MS`，冒烟的 `REPEATS` 表按 3 次计数，
+  多写一个分支会让「十三处具名时长」判据变红。
 
 ### 8.8 文件夹
 
@@ -1330,6 +1336,33 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `var(--fs-sm)` 与窄栏换行；`.empty` 的紧凑变体仍靠内联 padding 作为
   `.empty:not([style])` 的显式退出，别改成 class。设置菜单里的授权文件入口不再写
   `token` / `get-token` 这类脚本黑话，冒烟的中文菜单判据随之更新。
+
+- **同一轮的库编辑合批落盘**：`store.ts` 的 `queueLibraryWrite` 把同一轮里排队的
+  `mutate` 收进 `pendingEdits`，在**第一次调用时**就占好写链的位置，链头只做一次
+  `libraryForWrite()` + 一次 `atomicWriteLibraryAsync()`。每个 mutator 拿到自己的浅
+  快照，抛错只 reject 自己那个 promise；快照或写盘失败则整批 reject，且这个 job
+  永远不能抛出，否则 `libraryWrites` 吞掉拒绝会让一批 IPC 永久等待。
+  `enqueueLibraryWrite(job, openNewBatch)` 在别人入链时关闭当前批次，否则排在 pull
+  之后的编辑会被并到 pull 之前、被 pull 覆盖。`saveLibraryFromSync` 不参与合批，
+  它要在链头交回真正写入的答案。
+- **三张主列表是 `memo` 组件且 props 稳定**：`FolderTree` / `DocTable` /
+  `SearchResults` 用 `export default memo(function …)`，App 侧 `applySearch` /
+  `deleteSearch` / `sortBy` / `moveCol` / `changeCols` / `onRowSelect` /
+  `clearSelection` / `openRowMenu` / `toggleStar` 与文件夹树的五个回调都是
+  `useCallback`。`folderBatch` 故意仍是普通函数，拖放用 `folderBatchRef`
+  读最新值，别为了让一个 prop 稳定去改动批次门禁的形状。
+- **两份 PDF 字节写入离主线程**：`shared/uniquePdfPath.ts` 的
+  `writeUniquePdfAsync` 用 `fsp.writeFile(..., { flag: 'wx' })` 保住原子认领，
+  `doc:importPdf` 与 `pdf:download` 两处 async handler 都 await 它；同步
+  `writeUniquePdf` 只留给单测与冒烟的并发认领实测。冒烟里
+  `writeUniquePdf(dir, wanted, buf)` 的接线判据已换成 `await writeUniquePdfAsync(...)`。
+- **对外元数据查询一律 https**：`lookup.ts` 的两条 arXiv Atom 查询用
+  `https://export.arxiv.org`，Atom 返回的 `<id>` 仍可能是 http 形式，正则必须认
+  `https?://arxiv.org/abs/`。明文出口被代理拦下时，`catch` 里的「查无结果」
+  会变成误导；`config:set` 也直接交回刚写入的 `next`，不再第三次同步读盘。
+- **带标注的开档按批测量页尺寸**：`PdfViewer` 收集标注页后用
+  `SIZE_MEASURE_BATCH` 分批 `sizeOfBatch`，和连续列共用一次 `setSizes` 的规则；
+  `dead` 仍在批间挡住换文档前的迟到任务，逐页 `await sizeOf(n)` 不应回来。
 
 ### 8.10 通用
 

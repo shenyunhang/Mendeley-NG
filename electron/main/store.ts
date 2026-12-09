@@ -323,7 +323,13 @@ export function saveLibrary(docs: Doc[], folders: Folder[]) {
  */
 let libraryWrites: Promise<void> = Promise.resolve()
 
-function enqueueLibraryWrite<T>(job: () => Promise<T>): Promise<T> {
+function enqueueLibraryWrite<T>(job: () => Promise<T>, openNewBatch = true): Promise<T> {
+  // Anything that takes its own place in the chain closes the current edit
+  // batch first. Otherwise an edit queued *after* a pull would be merged into
+  // the batch *before* it and the pull would overwrite it, silently reversing
+  // the order the callers asked for. The batch already scheduled keeps its
+  // own captured array, so closing here only stops later edits joining it.
+  if (openNewBatch) pendingEdits = null
   const run = libraryWrites.then(job)
   // Keep the chain itself untyped-void so a job's answer cannot leak into the
   // next one's captured state, but still hand that answer back to the caller.
@@ -363,21 +369,77 @@ function libraryForWrite(): Library {
     : { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
 }
 
+/** One caller's edit, waiting for the next turn of the write chain. */
+interface QueuedEdit {
+  mutate: (lib: Library) => void
+  resolve: () => void
+  reject: (error: unknown) => void
+}
+
+/**
+ * Edits that arrived before the chain reached its next turn.
+ *
+ * A batch of stars or field edits used to pay one full 12 MB
+ * `JSON.stringify` + `fsp.writeFile` + `fsp.rename` per row, even though all
+ * of them are queued in the same tick. The batch still reserves its place in
+ * the single chain at the moment of the *first* call, so a pull queued after
+ * it keeps the same ordering as before; only the disk work is shared.
+ */
+let pendingEdits: QueuedEdit[] | null = null
+
 /**
  * The one door for IPC handlers that edit the cached library.
  *
  * The mutator runs at the queue head with a fresh snapshot, not with a copy
  * captured before the cloud request. That is what lets the handler await the
  * network *and* the disk without a lost update: two folder moves queued at
- * once each see the other's result when their turn comes.
+ * once each see the other's result when their turn comes. Callers queued in
+ * the same turn share one snapshot read and one atomic write, and each still
+ * gets its own answer: a mutator that throws rejects only its own promise and
+ * cannot discard the edits around it.
  */
 export function queueLibraryWrite(mutate: (lib: Library) => void): Promise<void> {
-  return enqueueLibraryWrite(async () => {
-    const lib = libraryForWrite()
-    mutate(lib)
-    // A local edit is not a completed pull, so the incremental watermark must
-    // not move; the fresh snapshot already carries the one on disk.
-    await atomicWriteLibraryAsync(lib)
+  if (!pendingEdits) {
+    const batch: QueuedEdit[] = []
+    pendingEdits = batch
+    void enqueueLibraryWrite(async () => {
+      // Close only this batch. Edits that arrived while the chain was busy
+      // already opened their own batch further down the chain; the `if`
+      // keeps them open and the `false` below keeps this job from closing
+      // them either.
+      if (pendingEdits === batch) pendingEdits = null
+      const failed = new Map<number, unknown>()
+      try {
+        let lib = libraryForWrite()
+        let changed = false
+        for (let i = 0; i < batch.length; i++) {
+          // Each mutator gets its own shallow snapshot. Callers replace rows
+          // rather than edit them in place, so a mutator that throws halfway
+          // through cannot leave a half-applied edit in the shared library.
+          const next = { docs: [...lib.docs], folders: [...lib.folders], syncedAt: lib.syncedAt }
+          try {
+            batch[i].mutate(next)
+            lib = next
+            changed = true
+          } catch (error) {
+            failed.set(i, error)
+          }
+        }
+        // A local edit is not a completed pull, so the incremental watermark
+        // must not move; the fresh snapshot already carries the one on disk.
+        if (changed) await atomicWriteLibraryAsync(lib)
+      } catch (error) {
+        // A bad snapshot or a failed disk write is every caller's failure,
+        // and this promise must never reject: the chain swallowing it would
+        // otherwise leave a whole batch of IPC handlers waiting forever.
+        for (const job of batch) job.reject(error)
+        return
+      }
+      batch.forEach((job, i) => (failed.has(i) ? job.reject(failed.get(i)) : job.resolve()))
+    }, false)
+  }
+  return new Promise<void>((resolve, reject) => {
+    pendingEdits?.push({ mutate, resolve, reject })
   })
 }
 

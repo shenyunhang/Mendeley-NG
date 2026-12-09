@@ -38,7 +38,7 @@ import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
-import { useContinuousPages } from '../lib/hooks/useContinuousPages'
+import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
 import { pageInWindow } from '../lib/pageWindow'
 import { usePdfFind } from '../lib/hooks/usePdfFind'
 import { usePdfLinks } from '../lib/hooks/usePdfLinks'
@@ -560,22 +560,28 @@ export default memo(function PdfViewer({
     sc.scrollTop += r.top + a.fy * r.height - a.y
   }, [scale, continuous])
 
-  // make sure every page that carries an annotation has its size known
+  // Make sure every page that carries an annotation has its size known.
+  // A heavily highlighted paper used to walk those pages one `getPage` and
+  // one `setSizes` at a time: hundreds of worker round trips and hundreds of
+  // reader renders before the sidebar could show a single highlight. The
+  // same 16-page batches as the continuous column share one commit per batch,
+  // and the `dead` check still stops a batch started before a document swap.
   useEffect(() => {
     if (!pdf) return
     let dead = false
     const need = new Set<number>([page])
     for (const a of anns) for (const p of a.pos || []) need.add(p.page)
+    const pages = [...need].sort((x, y) => x - y)
     ;(async () => {
-      for (const n of need) {
+      for (let first = 0; first < pages.length; first += SIZE_MEASURE_BATCH) {
         if (dead) return
-        await sizeOf(n)
+        await sizeOfBatch(pages.slice(first, first + SIZE_MEASURE_BATCH))
       }
     })()
     return () => {
       dead = true
     }
-  }, [pdf, anns, page, sizeOf])
+  }, [pdf, anns, page, sizeOfBatch])
 
   // the fitted scale depends on the viewport, which changes with the window,
   // the font size knob and the pane split; a ResizeObserver is what keeps it

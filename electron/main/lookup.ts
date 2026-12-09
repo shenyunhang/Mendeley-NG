@@ -125,7 +125,7 @@ async function crossrefByTitle(title: string, year?: number | null): Promise<Can
  *  ever needs title, authors, year and the id, which keeps that safe. */
 async function arxivByTitle(title: string): Promise<Candidate[]> {
   const u =
-    'http://export.arxiv.org/api/query?max_results=5&search_query=ti:' +
+    'https://export.arxiv.org/api/query?max_results=5&search_query=ti:' +
     encodeURIComponent('"' + title + '"')
   let xml: string
   try {
@@ -143,7 +143,9 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
   for (const e of entries) {
     const t = decodeXml((e.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())
     if (!acceptable(title, t)) continue
-    const id = e.match(/<id>http:\/\/arxiv\.org\/abs\/([^<]+)<\/id>/)?.[1]
+    // The Atom feed still answers with an http id even when queried over
+    // https, so both spellings must resolve to the same arXiv identifier.
+    const id = e.match(/<id>https?:\/\/arxiv\.org\/abs\/([^<]+)<\/id>/)?.[1]
     const published = e.match(/<published>([^<]+)<\/published>/)?.[1]
     const authors = [...e.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => {
       const parts = m[1].trim().split(/\s+/)
@@ -246,7 +248,7 @@ async function arxivById(id: string): Promise<MetaCandidate[]> {
   let xml: string
   try {
     const r = await fetch(
-      `http://export.arxiv.org/api/query?id_list=${encodeURIComponent(clean)}`,
+      `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(clean)}`,
       { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS) }
     )
     if (!r.ok) return []
