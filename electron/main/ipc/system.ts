@@ -9,7 +9,7 @@ import { getWin } from '../window'
 import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../../../shared/pathPolicy'
 import { isPdfImportFileName, type PickedImportFile } from '../../../shared/importFileRules'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
-import type { LeaveProgress } from '../../../shared/types'
+import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
 
 const fsp = fs.promises
 
@@ -37,6 +37,16 @@ const LEAVE_COPY_LANES = 4
 const LEAVE_YIELD_EVERY = 16
 /** A destination that keeps colliding must not spin the copy loop forever. */
 const MAX_COPY_SUFFIX = 50
+
+/** Filter names and dialog titles are display strings crossing the IPC
+ *  boundary. Cap them so a bad value cannot hand the OS a megabyte-long
+ *  label; the Chinese defaults keep self-checks and older callers working. */
+const MAX_DIALOG_LABEL = 80
+function dialogLabel(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_DIALOG_LABEL
+    ? value
+    : fallback
+}
 
 /** The run a stop press belongs to. A module-level boolean let a second
  *  export clear the first one's cancel, and one press stopped both. */
@@ -411,7 +421,7 @@ export function registerSystemIpc(demoMode = false) {
    */
   ipcMain.handle(
     'dialog:saveText',
-    async (_e, name: string, text: string, kind: string, ext: string) => {
+    async (_e, name: string, text: string, kind: string, ext: string, title?: string) => {
       if (!getWin()) return { canceled: true }
       const cfg = loadConfig()
       // Both come from the renderer.  Neither is a path the dialog has to
@@ -422,7 +432,7 @@ export function registerSystemIpc(demoMode = false) {
       const safeName = path.basename(String(name ?? '').replace(/\\/g, '/')) || 'export.txt'
       const safeExt = /^[a-z0-9]{1,8}$/i.test(String(ext ?? '')) ? String(ext) : 'txt'
       const r = await dialog.showSaveDialog(getWin()!, {
-        title: `导出为 ${kind}`,
+        title: dialogLabel(title, `导出为 ${kind}`),
         defaultPath: path.join(cfg.exportDir || app.getPath('downloads'), safeName),
         filters: [{ name: kind, extensions: [safeExt] }],
         properties: ['showOverwriteConfirmation']
@@ -440,7 +450,7 @@ export function registerSystemIpc(demoMode = false) {
     }
   )
 
-  ipcMain.handle('dialog:openFiles', async () => {
+  ipcMain.handle('dialog:openFiles', async (_e, labels?: DialogFilterLabels) => {
     const referenceFormats = ['bib', 'bibtex', 'ris', 'xml', 'enw', 'txt']
     const r = await dialog.showOpenDialog({
       properties: ['openFile', 'multiSelections'],
@@ -448,9 +458,11 @@ export function registerSystemIpc(demoMode = false) {
         // One dialog for both kinds: a reader often has a .bib and the PDFs
         // it refers to in the same folder. The narrower filters are there so
         // a folder of hundreds of PDFs can still be narrowed to one kind.
-        { name: '参考文献与 PDF', extensions: [...referenceFormats, 'pdf'] },
-        { name: 'PDF', extensions: ['pdf'] },
-        { name: '参考文献', extensions: referenceFormats }
+        // The OS draws these words, so the renderer sends its own translated
+        // ones instead of leaving an English interface with Chinese filters.
+        { name: dialogLabel(labels?.all, '参考文献与 PDF'), extensions: [...referenceFormats, 'pdf'] },
+        { name: dialogLabel(labels?.pdf, 'PDF'), extensions: ['pdf'] },
+        { name: dialogLabel(labels?.references, '参考文献'), extensions: referenceFormats }
       ]
     })
     if (r.canceled || !r.filePaths.length) return { files: [], skipped: [] }

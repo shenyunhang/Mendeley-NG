@@ -98,7 +98,9 @@ export function useExport({
       const kind = fmt === 'bib' ? 'BibTeX' : fmt === 'ris' ? 'RIS' : 'EndNote XML'
       const text =
         fmt === 'bib' ? toBibtex(target) : fmt === 'ris' ? toRis(target) : toEndnoteXml(target)
-      const r = await window.api.saveText(`library.${fmt}`, text, kind, fmt)
+      const r = await window.api.saveText(
+        `library.${fmt}`, text, kind, fmt, t('导出为 {kind}', { kind })
+      )
       if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
       else if (r.path) {
         flashBatch(
@@ -131,7 +133,8 @@ export function useExport({
         'notes.md',
         toNotesMarkdown(withNotes, noteMap, t),
         t('笔记（Markdown）'),
-        'md'
+        'md',
+        t('导出为 {kind}', { kind: t('笔记（Markdown）') })
       )
       if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
       else if (r.path) {
@@ -182,7 +185,8 @@ export function useExport({
         'annotations.md',
         toAnnotationsMarkdown(target, picked, docs, t),
         t('标注（Markdown）'),
-        'md'
+        'md',
+        t('导出为 {kind}', { kind: t('标注（Markdown）') })
       )
       if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
       else if (r.path) {

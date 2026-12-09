@@ -151,7 +151,7 @@ describe('the main process does less work for the same answers', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('const readerFolderRef = useRef({ folderId, folders })')
     expect(app).toContain('readerFolderRef.current = { folderId, folders }')
-    expect(app).toContain('}, [docs, openPaper])')
+    expect(app).toContain('}, [docsById, openPaper])')
   })
 
   it('closing the reader ends an in-flight find walk', () => {

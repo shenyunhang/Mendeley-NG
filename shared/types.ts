@@ -346,6 +346,20 @@ export const OAUTH_REDIRECT = 'http://localhost:8080/'
 export const AUTH_TIMEOUT_MESSAGE = 'authorization timed out'
 export const AUTH_TIMEOUT_MS = 600_000
 
+/** Closing the authorization window is a choice, not a failure. Main and the
+ *  setup sheet compare this exact sentinel so the sheet can stay quiet
+ *  instead of putting an error under fields the reader closed on purpose. */
+export const AUTH_CANCELLED_MESSAGE = 'authorization cancelled'
+
+/** Native file dialogs are drawn by the OS, outside the renderer's translator.
+ *  The renderer sends the words it already translated; main keeps its Chinese
+ *  defaults for callers that do not pass any (self-checks, older wiring). */
+export interface DialogFilterLabels {
+  all: string
+  pdf: string
+  references: string
+}
+
 /** Where the project lives.  The menu, the settings panel and the smoke run
  *  all name it, and three copies of an address is three chances for one of
  *  them to be the old one. */

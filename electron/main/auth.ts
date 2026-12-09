@@ -20,7 +20,7 @@
  * instructions people got stuck on.
  */
 import { BrowserWindow } from 'electron'
-import { AUTH_TIMEOUT_MESSAGE, AUTH_TIMEOUT_MS, OAUTH_REDIRECT } from '../../shared/types'
+import { AUTH_CANCELLED_MESSAGE, AUTH_TIMEOUT_MESSAGE, AUTH_TIMEOUT_MS, OAUTH_REDIRECT } from '../../shared/types'
 import { exchangeCode, saveToken, type Token } from './mendeley'
 import { resetClient } from './library'
 import { getWin } from './window'
@@ -137,7 +137,7 @@ export async function authorize(
       overrideBrowserWindowOptions: { autoHideMenuBar: true }
     }))
 
-    win.on('closed', () => finish({ ok: false, error: '取消了授权' }))
+    win.on('closed', () => finish({ ok: false, error: AUTH_CANCELLED_MESSAGE }))
 
     win.loadURL(authorizeUrl(id)).catch((e) => finish({ ok: false, error: String(e) }))
   })

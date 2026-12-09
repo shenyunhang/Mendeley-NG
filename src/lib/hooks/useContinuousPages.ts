@@ -202,7 +202,7 @@ export function useContinuousPages(o: {
   useEffect(() => {
     if (!pdf || !continuous) return
     let dead = false
-    ;(async () => {
+    void (async () => {
       for (let first = 1; first <= numPages; first += SIZE_MEASURE_BATCH) {
         if (dead) return
         const batch: number[] = []
@@ -210,8 +210,12 @@ export function useContinuousPages(o: {
           batch.push(n)
         }
         await o.sizeOfBatch(batch)
+        // `dead` cannot cancel the batch already in flight, so check again
+        // before the next one and let a rejected measurement be a warning
+        // rather than an unhandled rejection from an anonymous IIFE.
+        if (dead) return
       }
-    })()
+    })().catch((e: unknown) => console.warn('[mendeley-ng] continuous page sizes:', e))
     return () => {
       dead = true
     }

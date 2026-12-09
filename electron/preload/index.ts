@@ -3,6 +3,7 @@ import type {
   Annotation,
   AppConfig,
   CloudAnnotation,
+  DialogFilterLabels,
   Doc,
   Folder,
   FtHit,
@@ -51,8 +52,8 @@ const api: Api = {
     }>,
   /** Ask where to put an export, then write it.  `canceled` means the reader
    *  closed the dialog, which is not an error. */
-  saveText: (name: string, text: string, kind: string, ext: string) =>
-    ipcRenderer.invoke('dialog:saveText', name, text, kind, ext) as Promise<{
+  saveText: (name: string, text: string, kind: string, ext: string, title?: string) =>
+    ipcRenderer.invoke('dialog:saveText', name, text, kind, ext, title) as Promise<{
       path?: string
       canceled?: boolean
       error?: string
@@ -173,8 +174,8 @@ const api: Api = {
     ipcRenderer.invoke('reading:set', docId, page) as Promise<{ ok: boolean }>,
   createDoc: (body: Record<string, unknown>) =>
     ipcRenderer.invoke('doc:create', body) as Promise<Doc>,
-  openRefFiles: () =>
-    ipcRenderer.invoke('dialog:openFiles') as Promise<PickedImportFiles>,
+  openRefFiles: (labels?: DialogFilterLabels) =>
+    ipcRenderer.invoke('dialog:openFiles', labels) as Promise<PickedImportFiles>,
   lookupMeta: (docId: string) =>
     ipcRenderer.invoke('meta:lookup', docId) as Promise<MetaCandidate[]>,
   resolveIdentifier: (value: string) =>

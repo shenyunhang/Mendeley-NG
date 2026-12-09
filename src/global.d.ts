@@ -11,6 +11,7 @@ import type {
   Annotation,
   AppConfig,
   CloudAnnotation,
+  DialogFilterLabels,
   Doc,
   Folder,
   FtHit,
@@ -47,7 +48,8 @@ export interface Api {
     name: string,
     text: string,
     kind: string,
-    ext: string
+    ext: string,
+    title?: string
   ) => Promise<{ path?: string; canceled?: boolean; error?: string }>
   pickDir: (title: string) => Promise<string | null>
   pdfPlan: (files: string[]) => Promise<{
@@ -127,7 +129,7 @@ export interface Api {
   createDoc: (body: Record<string, unknown>) => Promise<Doc>
   /** A bibliography file comes back as text for the preview; a PDF comes
    *  back as bytes because the server reads its metadata, not the renderer. */
-  openRefFiles: () => Promise<PickedImportFiles>
+  openRefFiles: (labels?: DialogFilterLabels) => Promise<PickedImportFiles>
   lookupMeta: (docId: string) => Promise<MetaCandidate[]>
   resolveIdentifier: (value: string) => Promise<MetaCandidate[]>
   importPdf: (

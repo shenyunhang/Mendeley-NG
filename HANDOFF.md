@@ -1378,6 +1378,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `ftAdd` 自己先 `await loadMetaAsync()` 再取 `loadMeta()`，否则冷启动第一次导入
   会在主进程主线程同步 parse 数 MB 偏移表，窗口在刚按下导入后立刻失去响应。
   `tests/fulltext-progress.test.ts` 用 `readFileSync` / `fsp.readFile` 实测这条路径。
+- **导入预览与保存搜索徽标不重复走全库**：`src/lib/importDuplicateIndex.ts` 把
+  DOI 与折好的标题各建一次 `Set`，`ImportView` 用 `useMemo` 持有索引，逐条只问
+  `isDuplicateIn`；旧写法在 `useState` 的惰性初始器里对每条没有 DOI 的 entry 把
+  全库标题重新归一化一遍。`src/lib/import.ts` 只重导出 `isDuplicate`，规则本身
+  留在无 DOM 的模块里，两个 tsconfig 都能读。`src/lib/savedCounts.ts` 反过来
+  遍历：规则按保存搜索准备一次，docs 走一趟、内层累加计数，去掉 S 份
+  `docs.filter` 中间数组；答案仍是每个 id 一条、含 0 的 Map。
+- **App 的 id → 行是一张 Map**：`docsById` 取代 `menuTargets` / `readerOpenDoc` /
+  菜单标题里的 `docs.find`。菜单打开时 App 每次重渲染原本要做四次全库线性扫描，
+  菜单标题现在在 render 开头用 `menuHead` 算一次；冒烟与
+  `failure-visibility-and-guard-cost.test.ts` 的 `readerOpenDoc` deps 判据认
+  `[docsById, openPaper]`。
+- **两处测量循环要接 `catch`**：`useContinuousPages` 与 `PdfViewer` 的匿名
+  `sizeOfBatch` 循环都是 `void (async () => {})().catch(...)`，`await` 后再查一次
+  `dead`；只看批前标志会留下卸载后在途的批次，reject 则只落到全局兜底横幅。
+  批量导入与批量下载里被折叠成「失败 N 条」的 per-item `catch` 现在把原始原因
+  写进 console，界面文案不变。
 
 ### 8.10 通用
 
@@ -1399,6 +1416,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   也不想接账号时这是最短第一步。行菜单的「复制 DOI」「打开原文 ↗」与详情面板的
   来源标签共用 `documentSourceLinks.ts` 的只读规则，字段路径只进 tooltip，
   可见标签用 `sourceLinkKind()` 翻成「链接 / 网页 / DOI / arXiv」。
+- **原生文件对话框的文案由渲染端送过去**：`dialog:openFiles` 收可选的
+  `DialogFilterLabels`（`shared/types.ts`），`dialog:saveText` 多收可选 `title`；
+  OS 画的过滤器名与标题不经过 `t()`，英文界面必须让 App 用 `translator()`、
+  `useExport` 用 `t('导出为 {kind}')` 显式传。`system.ts` 的 `dialogLabel` 限长
+  80 并保留中文默认值，自检与旧调用方不带参数照样工作。
+- **关掉授权窗口不是故障**：`AUTH_CANCELLED_MESSAGE` 与超时哨兵一样放
+  `shared/types.ts`，`auth.ts` 的 `closed` 分支和 App 的判断都引用它；别再用中文
+  字面量跨进程比对，任何一边改文案都会让用户主动的取消变成红色失败句。
+- 查重合并的 `onMerge` 类型必须是 `Promise<void>`：`DupesView` 自己 `catch` 成
+  `.refs-error` 横幅（原文只进 console 与 title），`finally` 只解 `busy`，别让
+  处理器外的拒绝落到 App 的全局通用兜底。
 - 需要输入一律用 `AskDialog`；`window.confirm` 可用。
 - 冒烟里取消路径要真点「取消」，别用 `window.confirm = () => false` 打桩。
 - 界面文案双语走 `src/lib/i18n.ts`：**中文原文就是 key**，中文模式逐字返回，英文模式

@@ -565,19 +565,22 @@ export default memo(function PdfViewer({
   // one `setSizes` at a time: hundreds of worker round trips and hundreds of
   // reader renders before the sidebar could show a single highlight. The
   // same 16-page batches as the continuous column share one commit per batch,
-  // and the `dead` check still stops a batch started before a document swap.
+  // and the `dead` check after each await stops a batch started before a
+  // document swap. A rejected measurement is logged, not an unhandled
+  // rejection from the anonymous loop.
   useEffect(() => {
     if (!pdf) return
     let dead = false
     const need = new Set<number>([page])
     for (const a of anns) for (const p of a.pos || []) need.add(p.page)
     const pages = [...need].sort((x, y) => x - y)
-    ;(async () => {
+    void (async () => {
       for (let first = 0; first < pages.length; first += SIZE_MEASURE_BATCH) {
         if (dead) return
         await sizeOfBatch(pages.slice(first, first + SIZE_MEASURE_BATCH))
+        if (dead) return
       }
-    })()
+    })().catch((e: unknown) => console.warn('[mendeley-ng] annotation page sizes:', failureDetail(e)))
     return () => {
       dead = true
     }

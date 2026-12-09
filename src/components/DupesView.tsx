@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { pickKeeper, type DupeGroup } from '../lib/dupes'
+import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -20,7 +21,7 @@ interface Props {
   onIgnore: (ids: string[]) => void
   onRestore: (ids: string[]) => void
   onClose: () => void
-  onMerge: (g: DupeGroup, keeper: Doc) => void
+  onMerge: (g: DupeGroup, keeper: Doc) => Promise<void>
   /** Open one of the papers being compared.
    *
    *  Deciding which of two entries to keep is a decision about the papers,
@@ -79,6 +80,11 @@ export default function DupesView({
   const t = useI18n()
   const [keep, setKeep] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
+  /** A merge is async. Declaring the prop as `void` and awaiting it in a
+   *  `try/finally` let anything outside the handler's own catches escape as
+   *  an unhandled rejection, with only the app-wide generic line to show
+   *  for it. */
+  const [mergeError, setMergeError] = useState<{ text: string; detail: string } | null>(null)
   const [showIgnored, setShowIgnored] = useState(false)
 
   const idsOf = (g: DupeGroup) => g.docs.map((d) => d.id)
@@ -136,6 +142,18 @@ export default function DupesView({
           {t('返回库')}
         </button>
       </div>
+      {mergeError && (
+        // A fault is a line above the groups, not a replacement for them:
+        // the other decisions on screen are still worth making. The raw
+        // exception is only a tooltip and a console line.
+        <div className="refs-error" role="alert" title={mergeError.detail}>
+          <span>{mergeError.text}</span>
+          <span className="grow" />
+          <button className="mini-btn" onClick={() => setMergeError(null)}>
+            {t('忽略')}
+          </button>
+        </div>
+      )}
       <div className="folders">
         {listedGroups.slice(0, limit).map((g) => {
           const keeper = keeperOf(g)
@@ -168,8 +186,15 @@ export default function DupesView({
                   disabled={busy === g.key}
                   onClick={async () => {
                     setBusy(g.key)
+                    setMergeError(null)
                     try {
                       await onMerge(g, keeper)
+                    } catch (e) {
+                      console.warn('[mendeley-ng] merge:', failureDetail(e))
+                      setMergeError({
+                        text: describeActionFailure(e, t),
+                        detail: failureDetail(e)
+                      })
                     } finally {
                       setBusy(null)
                     }

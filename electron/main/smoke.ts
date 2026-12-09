@@ -4622,7 +4622,7 @@ export async function runSmoke() {
     // The handler is a stable callback now (the reader is memoised), so the
     // block lives beside the other reader props rather than in the JSX prop.
     const openBlock = (appText.match(
-      /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[docs, openPaper\]\)/
+      /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[docsById, openPaper\]\)/
     ) ?? [])[0] ?? ''
     expect(
       'the citation-open handler itself moves the folder and clears a saved search',
@@ -11631,7 +11631,7 @@ export async function runSmoke() {
         'name, count, restored filters and type all come from the same field',
         appSrc.includes('filters: [...filters]') &&
           appSrc.includes('s.filters?.filter(') &&
-          appSrc.includes('savedSearchMatches(') &&
+          appSrc.includes('countSavedSearches({') &&
           typesSrc.includes('filters?: string[]'),
         {}
       )

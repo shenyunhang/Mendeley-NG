@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Doc } from '../../shared/types'
-import { entryToBody, isDuplicate, type Entry } from '../lib/import'
+import { entryToBody, type Entry } from '../lib/import'
+import { buildImportDuplicateIndex, isDuplicateIn } from '../lib/importDuplicateIndex'
 import { IMPORT_LANES } from '../lib/budgets'
 import { runStoppableBatch } from '../lib/stoppableBatch'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
@@ -46,8 +47,12 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
   const stopRef = useRef(false)
   const aliveRef = useRef(true)
   useEffect(() => () => { aliveRef.current = false }, [])
+  /** One normalising walk over the library, then one O(1) lookup per entry.
+   *  Building the sets inside the state initialiser used to repeat the whole
+   *  library once per entry, on the main thread, before the first row drew. */
+  const duplicateIndex = useMemo(() => buildImportDuplicateIndex(docs), [docs])
   const [skip] = useState<Set<number>>(() =>
-    new Set(entries.map((e, i) => (isDuplicate(e, docs) ? i : -1)).filter((i) => i >= 0))
+    new Set(entries.map((e, i) => (isDuplicateIn(e, duplicateIndex) ? i : -1)).filter((i) => i >= 0))
   )
   const [picked, setPicked] = useState<number[]>(() =>
     entries.map((_, i) => i).filter((i) => !skip.has(i))
@@ -84,7 +89,11 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
         async (i, index) => {
           try {
             return await window.api.createDoc(entryToBody(entries[i]!))
-          } catch {
+          } catch (e) {
+            // A 401, a quota and an invalid field all look the same in the
+            // "失败 N 条" banner, so the specific reason at least has to be
+            // recoverable from the console.
+            console.warn('[mendeley-ng] createDoc:', failureDetail(e))
             return null
           } finally {
             if (aliveRef.current && (index % every === 0 || index === picked.length - 1)) {

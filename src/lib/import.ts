@@ -1,9 +1,9 @@
-import type { Doc } from '../../shared/types'
 import { parseBibtex, parseRis, safeType } from './importText'
 import { splitPersonName } from './splitPersonName'
 import type { Entry } from './importText'
 export type { Entry } from './importText'
 export { parseBibtex, parseRis } from './importText'
+export { isDuplicate } from './importDuplicateIndex'
 
 /** The text formats are parsed in importText.ts, which has no DOM in it,
  *  so the main-process smoke run can check a BibTeX round trip without
@@ -117,13 +117,6 @@ export function entryToBody(e: Entry): Record<string, unknown> {
   return body
 }
 
-/** Is this entry already in the library?  Same rule as duplicate detection. */
-export function isDuplicate(e: Entry, docs: Doc[]): boolean {
-  const doi = e.doi?.trim().toLowerCase()
-  if (doi) return docs.some((d) => (d.identifiers?.doi ?? d.doi ?? '').toLowerCase() === doi)
-  const title = (e.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '')
-  if (!title) return false
-  return docs.some(
-    (d) => (d.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '') === title
-  )
-}
+/** Duplicate detection lives in importDuplicateIndex.ts so the main-process
+ *  smoke run can check it without pulling DOMParser into its compilation.
+ *  The rule is unchanged: DOI first, then a folded title. */

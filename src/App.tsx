@@ -12,7 +12,12 @@ import type {
   SavedView,
   UpdateState
 } from '../shared/types'
-import { AUTH_TIMEOUT_MESSAGE, DEFAULT_PDF_TEMPLATE, PROJECT_URL } from '../shared/types'
+import {
+  AUTH_CANCELLED_MESSAGE,
+  AUTH_TIMEOUT_MESSAGE,
+  DEFAULT_PDF_TEMPLATE,
+  PROJECT_URL
+} from '../shared/types'
 import { clampFullTextPages, formatFullTextPageBudget } from '../shared/fullTextPages'
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
@@ -20,7 +25,7 @@ import { runBatch } from './lib/batch'
 import { BATCH_PROGRESS_STEPS, DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOWNLOAD_LANES } from './lib/budgets'
 import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
-import { savedSearchMatches } from './lib/savedSearch'
+import { countSavedSearches } from './lib/savedCounts'
 import { computeLibrarySearch } from './lib/librarySearch'
 import { makeTranslator, translate } from './lib/i18n'
 import { I18nProvider } from './lib/i18nContext'
@@ -32,7 +37,6 @@ import {
   type SearchScope
 } from './lib/searchScope'
 import {
-  allowNearFor,
   compactForComparison,
   foldSeparators
 } from './lib/searchMatch'
@@ -960,6 +964,10 @@ export default function App() {
   }, [bumpFont, closeTopOnEscape, deferUpdatePrompt, folderId, showUpdatePrompt, view.kind])
 
   const docs = lib?.docs ?? EMPTY_LIBRARY_DOCS
+  /** The row menu asks "which paper is this?" several times in one render,
+   *  and the reader's link handler asks it once per click. A linear `find`
+   *  there is a full-library walk on every keystroke while a menu is open. */
+  const docsById = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs])
 
   /**
    * What the box says and what the library is filtered by are allowed to be
@@ -1525,28 +1533,19 @@ export default function App() {
     writeConfig({ views: next })
   }
 
-  const savedCounts = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const s of saved) {
-      const ids = s.folderId ? new Set(tree.subtree.get(s.folderId) ?? [s.folderId]) : null
-      // Computed once per saved search, not once per paper.
-      const allowNear = allowNearFor(haystack.values(), normaliseQuery(s.query))
-      m.set(
-        s.id,
-        docs.filter((d) =>
-          savedSearchMatches(
-            d,
-            s,
-            (k) => FILTER_TEST[k as ListFilter],
-            haystack,
-            ids,
-            { foldedHay, allowNear }
-          )
-        ).length
-      )
-    }
-    return m
-  }, [saved, docs, tree, haystack, foldedHay])
+  /** One walk over the library answers every saved-search badge, instead of
+   *  one `docs.filter` per saved search on every sync, import or star toggle. */
+  const savedCounts = useMemo(
+    () => countSavedSearches({
+      docs,
+      saved,
+      subtree: tree.subtree,
+      testFor: (k) => FILTER_TEST[k as ListFilter],
+      haystack,
+      foldedHay
+    }),
+    [saved, docs, tree, haystack, foldedHay]
+  )
 
   // The anchor is an index into the current list, so anything that reshapes
   // the list invalidates it. Without this, clicking row 100 in a wide list
@@ -2322,7 +2321,10 @@ export default function App() {
             const r = await window.api.downloadPdf(d.id)
             if (!r.ok || !r.path) throw new Error(r.error ?? '下载失败')
             got.set(d.id, r.path)
-          } catch {
+          } catch (e) {
+            // The banner only names the papers; the reason a particular
+            // download failed still has to be recoverable from the console.
+            console.warn('[mendeley-ng] downloadPdf:', failureDetail(e))
             failed.push(d.title || translator('(无标题)'))
           }
           done++
@@ -2644,7 +2646,7 @@ export default function App() {
     if (multi.length > 1 && multiSet.has(id)) {
       return selectedDocs
     }
-    const d = docs.find((x) => x.id === id)
+    const d = docsById.get(id)
     return d ? [d] : []
   }
 
@@ -2932,7 +2934,13 @@ export default function App() {
    */
   const openImportFiles = async () => {
     try {
-      const { files, skipped } = await window.api.openRefFiles()
+      // The OS draws the filter names, not the renderer, so an English
+      // interface has to carry its own words across the IPC boundary.
+      const { files, skipped } = await window.api.openRefFiles({
+        all: translator('参考文献与 PDF'),
+        pdf: translator('PDF'),
+        references: translator('参考文献')
+      })
       // One unreadable file used to disappear with the rest of the answer:
       // the reader picked ten and saw eight, with nothing saying which two.
       // Name them while the readable ones continue down the same path.
@@ -2992,7 +3000,7 @@ export default function App() {
   const readerFolderRef = useRef({ folderId, folders })
   readerFolderRef.current = { folderId, folders }
   const readerOpenDoc = useCallback((id: string) => {
-    const d = docs.find((x) => x.id === id)
+    const d = docsById.get(id)
     // Opening a link out of the paper keeps the paper it came from on
     // its own tab instead of replacing it.
     if (d) openPaper(d, null)
@@ -3003,7 +3011,7 @@ export default function App() {
     const { folderId: current, folders: treeNow } = readerFolderRef.current
     setFolderId(folderForOpenedDoc(d, current, treeNow))
     setActiveSearch(null)
-  }, [docs, openPaper])
+  }, [docsById, openPaper])
 
   const reader = selected ? (
     <PdfViewer
@@ -3024,6 +3032,16 @@ export default function App() {
       onOpenDoc={readerOpenDoc}
     />
   ) : null
+
+  /** Ask once, not once per ternary branch: an open row menu used to do
+   *  several full-library searches in the very same render. */
+  const menuHead = (() => {
+    if (!menu) return ''
+    const targets = menuTargets(menu.docId)
+    return targets.length > 1
+      ? translator('{n} 条选中', { n: targets.length })
+      : (docsById.get(menu.docId)?.title ?? '').slice(0, 40)
+  })()
 
   return (
     <I18nProvider translator={translator}>
@@ -3481,9 +3499,11 @@ export default function App() {
             busy={busy}
             onAuthorize={async (clientId, clientSecret) => {
               const r = await window.api.authorize(clientId, clientSecret)
-              // "取消了授权" is what closing the window says, and a reader who
-              // closed it knows they closed it; putting it in red under the
-              // fields would read as a failure of something they did right
+              // Closing the authorization window is the reader's own choice,
+              // not a failure of something they did right; putting it in red
+              // under the fields would read as one. The sentinel is shared
+              // with main so a wording change on either side cannot turn a
+              // deliberate close into a generic error.
               if (r?.ok) {
                 await syncAfterAuthorization()
                 return null
@@ -3491,7 +3511,7 @@ export default function App() {
               if (r?.error === AUTH_TIMEOUT_MESSAGE) {
                 return translator('授权等待超时，请再试一次。')
               }
-              return r?.error && r.error !== '取消了授权'
+              return r?.error && r.error !== AUTH_CANCELLED_MESSAGE
                 ? describeActionFailure(r.error, translator)
                 : null
             }}
@@ -3957,11 +3977,7 @@ export default function App() {
         <RowMenu
           x={menu.x}
           y={menu.y}
-          head={
-            menuTargets(menu.docId).length > 1
-              ? translator('{n} 条选中', { n: menuTargets(menu.docId).length })
-              : (docs.find((d) => d.id === menu.docId)?.title ?? '').slice(0, 40)
-          }
+          head={menuHead}
           items={rowMenuItems(menu.docId)}
           onClose={() => setMenu(null)}
         />

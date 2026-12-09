@@ -35,6 +35,10 @@ const stub = vi.hoisted(() => {
   const openDialogResult: { value: { canceled: boolean; filePaths: string[] } } = {
     value: { canceled: true, filePaths: [] }
   }
+  /** The OS-side filter names and dialog titles are the words the renderer
+   *  sent, not main's Chinese defaults. */
+  const openDialogOptions: { value: Record<string, unknown> } = { value: {} }
+  const saveDialogOptions: { value: Record<string, unknown> } = { value: {} }
   // The store is stubbed so export source validation can be driven from the
   // test: a normal export supplies doc.localPdf paths, so `knownPdfs` is the
   // set of registered attachments. pdfDir is deliberately empty so acceptance
@@ -43,7 +47,10 @@ const stub = vi.hoisted(() => {
     knownPdfs: [] as string[],
     pdfDir: ''
   }
-  return { handlers, clipboardText, calls, openExternalImpl, revealImpl, openDialogResult, store }
+  return {
+    handlers, clipboardText, calls, openExternalImpl, revealImpl,
+    openDialogResult, openDialogOptions, saveDialogOptions, store
+  }
 })
 
 vi.mock('electron', () => ({
@@ -79,8 +86,14 @@ vi.mock('electron', () => ({
     }
   },
   dialog: {
-    showOpenDialog: async () => stub.openDialogResult.value,
-    showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+    showOpenDialog: async (opts: Record<string, unknown>) => {
+      stub.openDialogOptions.value = opts
+      return stub.openDialogResult.value
+    },
+    showSaveDialog: async (opts: Record<string, unknown>) => {
+      stub.saveDialogOptions.value = opts
+      return { canceled: true, filePath: undefined }
+    }
   },
   BrowserWindow: class {},
   screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) }
@@ -609,6 +622,23 @@ describe('dialog:openFiles', () => {
 
   it('stays silent when the picker is cancelled', async () => {
     expect(await invoke('dialog:openFiles')).toEqual({ files: [], skipped: [] })
+  })
+
+  it('draws the OS filter names in the interface language', async () => {
+    await invoke('dialog:openFiles', {
+      all: 'References and PDFs', pdf: 'PDF', references: 'References'
+    })
+    expect(stub.openDialogOptions.value.filters).toEqual([
+      { name: 'References and PDFs', extensions: ['bib', 'bibtex', 'ris', 'xml', 'enw', 'txt', 'pdf'] },
+      { name: 'PDF', extensions: ['pdf'] },
+      { name: 'References', extensions: ['bib', 'bibtex', 'ris', 'xml', 'enw', 'txt'] }
+    ])
+  })
+
+  it('falls back to the sane defaults for missing or oversized labels', async () => {
+    await invoke('dialog:openFiles', { all: 'x'.repeat(500), pdf: '', references: 'References' })
+    const filters = stub.openDialogOptions.value.filters as { name: string }[]
+    expect(filters.map((f) => f.name)).toEqual(['参考文献与 PDF', 'PDF', 'References'])
   })
 
   it('returns text for bibliographies and untouched bytes for PDFs', async () => {

@@ -164,6 +164,8 @@ const EN: Record<string, string> = {
   '复制引文': 'Copy citation',
   '笔记（Markdown）': 'Notes (Markdown)',
   '标注（Markdown）': 'Annotations (Markdown)',
+  '导出为 {kind}': 'Export as {kind}',
+  '参考文献与 PDF': 'References and PDFs',
   '带走整个库…': 'Take the whole library…',
   '带走这 {n} 篇…': 'Take these {n} papers…',
   'BibTeX': 'BibTeX',
