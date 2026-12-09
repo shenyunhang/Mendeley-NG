@@ -291,7 +291,7 @@ describe('keyboard and pointer agree on what a control does', () => {
   it('the folder filter narrows saved searches too and drags do not flicker', () => {
     const src = read('src/components/FolderTree.tsx')
     expect(src).toContain('const visibleSaved = useMemo(')
-    expect(src).toContain('{visibleSaved.length ? (')
+    expect(src).toContain('{shownSaved.length ? (')
     expect(src).toContain('!rows.length && !visibleSaved.length')
     expect(src).toContain('if (dragOver !== f.id) setDragOver(f.id)')
     expect(src).toContain('e.currentTarget.contains(e.relatedTarget)')

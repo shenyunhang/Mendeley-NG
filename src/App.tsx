@@ -12,7 +12,7 @@ import type {
   SavedView,
   UpdateState
 } from '../shared/types'
-import { DEFAULT_PDF_TEMPLATE, PROJECT_URL } from '../shared/types'
+import { AUTH_TIMEOUT_MESSAGE, DEFAULT_PDF_TEMPLATE, PROJECT_URL } from '../shared/types'
 import { clampFullTextPages } from '../shared/fullTextPages'
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
@@ -579,6 +579,12 @@ export default function App() {
    *  whether there is anything to carry.  The reader writes them on its own,
    *  so the export itself reads the store again instead of trusting this. */
   const [anns, setAnns] = useState<Annotation[]>([])
+  /** One delete at a time: saveAnnotations rewrites the whole table, so an
+   *  overlapping delete would put the row the first one removed back. */
+  const [deletingAnn, setDeletingAnn] = useState(false)
+  /** A ref, not just state: two presses in the same frame share the render's
+   *  closure, and the confirm queue would let the second one through. */
+  const deletingAnnRef = useRef(false)
   const searchRef = useRef<HTMLInputElement>(null)
   // The two cards that hang off the bar are placed against these, not against
   // their own parents: the bar may scroll sideways, and a box that scrolls on
@@ -2351,7 +2357,15 @@ export default function App() {
   }
 
   const deleteAnnotation = async (id: string) => {
-    const all = await window.api.loadAnnotations()
+    if (deletingAnnRef.current) return
+    let all: Annotation[]
+    try {
+      all = await window.api.loadAnnotations()
+    } catch (e) {
+      console.warn('[mendeley-ng] read annotations:', failureDetail(e))
+      setErr(friendlyError(e, translator('读取标注失败'), translator))
+      return
+    }
     const gone = all.find((a) => a.id === id)
     // An annotation is the one thing here that is gone for good: there is no
     // trash for it, and deleting it also deletes it in the cloud.  Everything
@@ -2369,14 +2383,27 @@ export default function App() {
       ok: '删除标注'
     })
     if (!go) return
-    const next = all.filter((a) => a.id !== id)
-    await window.api.saveAnnotations(next)
-    setAnns(next)
-    setView((v) => (v.kind === 'annotations' ? { ...v, anns: next } : v))
-    // the cloud copy is deleted after the local one is safely written, and a
-    // failure there leaves a stray cloud highlight rather than a lost local one
-    if (gone?.remoteId) {
-      await window.api.deleteRemoteAnnotation(gone.remoteId).catch((e) => reportFailure(FAILURE.cloudHighlightRemoval, e))
+    // The confirmation itself is asynchronous, so the gate has to be taken
+    // after it rather than at the top of the press.
+    if (deletingAnnRef.current) return
+    deletingAnnRef.current = true
+    setDeletingAnn(true)
+    try {
+      const next = all.filter((a) => a.id !== id)
+      await window.api.saveAnnotations(next)
+      setAnns(next)
+      setView((v) => (v.kind === 'annotations' ? { ...v, anns: next } : v))
+      // the cloud copy is deleted after the local one is safely written, and a
+      // failure there leaves a stray cloud highlight rather than a lost local one
+      if (gone?.remoteId) {
+        await window.api.deleteRemoteAnnotation(gone.remoteId).catch((e) => reportFailure(FAILURE.cloudHighlightRemoval, e))
+      }
+    } catch (e) {
+      console.warn('[mendeley-ng] delete annotation:', failureDetail(e))
+      setErr(friendlyError(e, translator('删除标注失败'), translator))
+    } finally {
+      deletingAnnRef.current = false
+      setDeletingAnn(false)
     }
   }
 
@@ -3225,6 +3252,7 @@ export default function App() {
               openPaper(d, p)
             }}
             onDelete={(id) => void deleteAnnotation(id)}
+            deleting={deletingAnn}
             onErr={setErr}
             onCopy={(a, d) =>
               window.api.copyText(
@@ -3276,21 +3304,48 @@ export default function App() {
               // fill only what the keeper is missing, so merging never
               // overwrites a good field with a worse one
               const patch = mergeMissingFields(keeper, others)
-              const updated = Object.keys(patch).length
-                ? await window.api.patchDoc(keeper.id, patch)
-                : keeper
+              const hadPatch = Object.keys(patch).length > 0
               // remember what the keeper looked like, so undoing the merge can
               // put it back rather than only resurrecting the losers
               const prev: Record<string, unknown> = {}
               for (const f of Object.keys(patch)) prev[f] = fieldOf(keeper, f)
-              for (const o of others) {
-                const r = await window.api.trashDoc(o.id)
-                if (!r.ok) {
-                  setErr(translator('合并没能完成：「{title}」没有被移入回收站。', {
-                    title: o.title || translator('无标题')
-                  }))
-                  return
+              /** Only the steps that really went through are put back.  A
+               *  merge touches two places — the cloud fields of the keeper and
+               *  the trash state of every loser — and it used to abort in
+               *  between with a red line saying nothing had changed, leaving
+               *  a patched keeper and half a group in the trash with no undo
+               *  entry at all. */
+              const trashed: Doc[] = []
+              let patched = false
+              const rollback = () => async () => {
+                if (patched) await revertFields(keeper.id, prev)
+                for (const o of trashed) await readmit(o)
+                setView((v) => (v.kind === 'dupes' ? { ...v, groups: [...v.groups, g] } : v))
+              }
+              const failWithUndo = (line: string, reason?: unknown) => {
+                if (reason !== undefined) console.warn('[mendeley-ng] merge:', failureDetail(reason))
+                setErr(line)
+                if (patched || trashed.length) pushUndo(translator('撤销未完成的合并'), rollback())
+              }
+              let updated: Doc
+              try {
+                updated = hadPatch ? await window.api.patchDoc(keeper.id, patch) : keeper
+                patched = hadPatch
+                for (const o of others) {
+                  const r = await window.api.trashDoc(o.id)
+                  if (!r.ok) {
+                    failWithUndo(translator('合并没能完成：「{title}」没有被移入回收站。已改动的部分可以撤销。', {
+                      title: o.title || translator('无标题')
+                    }))
+                    return
+                  }
+                  trashed.push(o)
                 }
+              } catch (e) {
+                failWithUndo(translator('合并没能完成：{reason}已改动的部分可以撤销。', {
+                  reason: friendlyError(e, translator('合并'), translator)
+                }), e)
+                return
               }
               const gone = new Set(others.map((o) => o.id))
               setLib((l) =>
@@ -3306,11 +3361,7 @@ export default function App() {
               setView((v) =>
                 v.kind === 'dupes' ? { ...v, groups: v.groups.filter((x) => x.key !== g.key) } : v
               )
-              pushUndo(translator('合并 {n} 条', { n: others.length }), async () => {
-                await revertFields(keeper.id, prev)
-                for (const o of others) await readmit(o)
-                setView((v) => (v.kind === 'dupes' ? { ...v, groups: [...v.groups, g] } : v))
-              })
+              pushUndo(translator('合并 {n} 条', { n: others.length }), rollback())
             }}
           />
         ) : setup ? (
@@ -3325,6 +3376,9 @@ export default function App() {
               if (r?.ok) {
                 await syncAfterAuthorization()
                 return null
+              }
+              if (r?.error === AUTH_TIMEOUT_MESSAGE) {
+                return translator('授权等待超时，请再试一次。')
               }
               return r?.error && r.error !== '取消了授权'
                 ? describeActionFailure(r.error, translator)

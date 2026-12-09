@@ -74,11 +74,13 @@ describe('the details form is usable without a mouse or a screen', () => {
   })
 
   it('a candidate row can be applied from the keyboard', () => {
-    const row = panel().slice(panel().indexOf('className="cand-row"')).slice(0, 500)
+    const row = panel().slice(panel().indexOf('className="cand-row"')).slice(0, 800)
     expect(row).toContain('role="button"')
     expect(row).toContain('tabIndex={0}')
     expect(row).toContain("e.key === 'Enter' || e.key === ' '")
-    expect(row).toContain('aria-label={t(')
+    expect(row).toContain('aria-disabled={saving}')
+    expect(row).toContain('aria-busy={saving}')
+    expect(row).toContain("aria-label={saving ? t('保存中…') : t('用候选元数据补全：{title}'")
     expect(makeTranslator('en')('用候选元数据补全：{title}', { title: 'A Paper' }))
       .toBe('Fill in metadata from: A Paper')
   })

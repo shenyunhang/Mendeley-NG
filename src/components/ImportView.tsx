@@ -175,6 +175,7 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
           >
             <input
               type="checkbox"
+              aria-label={t('导入「{title}」', { title: e.title || t('(无标题)') })}
               checked={pickedSet.has(i)}
               disabled={busy || importedSet.has(i)}
               onChange={() => toggle(i)}

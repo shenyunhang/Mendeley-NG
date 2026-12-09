@@ -33,6 +33,8 @@ import type { SystemTheme } from '../../shared/types'
  * megabytes.  A newly attached paper still appears within a second.
  */
 const KNOWN_PDF_TTL_MS = 1000
+/** One local read has no business holding a pdf.js range request forever. */
+const PDF_SERVE_TIMEOUT_MS = 30_000
 let knownPdfs = { at: 0, keys: new Set<string>() }
 /** The same brief cache for the root. pdf.js asks for several chunks per
  *  page, and every one of those used to read config.json synchronously. */
@@ -103,7 +105,7 @@ app.whenReady().then(async () => {
   // scheme is not a second file API: only the library's own PDFs may be
   // fetched, so a renderer that somehow learned an arbitrary absolute path
   // cannot read token.json, a browser profile, or anything else on the disk.
-  protocol.handle('mendeley', (req) => {
+  protocol.handle('mendeley', async (req) => {
     const u = new URL(req.url)
     if (u.hostname !== 'pdf') return new Response('not found', { status: 404 })
     let p: string
@@ -121,7 +123,19 @@ app.whenReady().then(async () => {
     // pathToFileURL, not a hand-built `file:///`: it quotes spaces, `#` and
     // `%` and handles drive letters, UNC paths and POSIX roots alike. The
     // same helper is what pdf.js already uses for its worker in fulltext.ts.
-    return net.fetch(pathToFileURL(p).href)
+    // A slow network share, a locked file or a vanished path used to leave the
+    // range request pending with neither an answer nor a rejection, so pdf.js
+    // sat on "loading" with nothing to render and no way to retry.  A deadline
+    // turns that into a status the reader can act on, and a plain Response
+    // keeps a Node or filesystem error out of the window.
+    try {
+      return await net.fetch(pathToFileURL(p).href, {
+        signal: AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)
+      })
+    } catch (e) {
+      console.warn('[mendeley-ng] cannot serve library PDF:', String(e))
+      return new Response('pdf unavailable', { status: 504 })
+    }
   })
 
   if (demoMode) {

@@ -347,7 +347,11 @@ export default memo(function DetailsPanel({
   }
 
   const applyCandidate = async (c: MetaCandidate, ownerId: string) => {
-    if (!scope.current.isCurrent(ownerId, at)) return
+    // Two candidate rows pressed in a row used to PATCH the same document
+    // twice, with the last answer to arrive winning and no "saving" sign on
+    // either row.  The main save button shares this gate, which is the point:
+    // a typed edit and a candidate write must not race for the same fields.
+    if (saving || !scope.current.isCurrent(ownerId, at)) return
     setSaving(true)
     try {
       const updated = await window.api.patchDoc(ownerId, c.patch)
@@ -382,7 +386,9 @@ export default memo(function DetailsPanel({
               className="cand-row"
               role="button"
               tabIndex={0}
-              aria-label={t('用候选元数据补全：{title}', { title: c.title })}
+              aria-disabled={saving}
+              aria-busy={saving}
+              aria-label={saving ? t('保存中…') : t('用候选元数据补全：{title}', { title: c.title })}
               onClick={() => applyCandidate(c, candOwnerId)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {

@@ -116,6 +116,7 @@ export default function SetupGuide({
               <input
                 className="setup-id"
                 placeholder={t('应用编号')}
+                aria-label={t('应用编号')}
                 title={t('注册应用页面上 Client ID 那一行')}
                 spellCheck={false}
                 autoComplete="off"
@@ -126,6 +127,7 @@ export default function SetupGuide({
                 className="setup-id"
                 type="password"
                 placeholder={t('应用密钥')}
+                aria-label={t('应用密钥')}
                 title={t('注册应用页面上 Secret 那一行')}
                 spellCheck={false}
                 autoComplete="off"

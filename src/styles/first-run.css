@@ -214,6 +214,13 @@
 .cand-row:hover {
   background: var(--cand-hover);
 }
+.cand-row[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.cand-row[aria-disabled='true']:hover {
+  background: transparent;
+}
 .cand-row .t {
   flex: 1;
   overflow: hidden;

@@ -1042,6 +1042,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 空态必须给下一步，而不只是解释：书目字段搜不到时「用这个词搜 PDF 正文」直接带着词
   进全文面板，筛选把列表清空时「只清空筛选」保留搜索词与文件夹，
   「清空这些条件」才是全清。
+- **查重合并是两步破坏性操作，半途失败也要给撤销**：`onMerge` 先 PATCH 留下的那条、
+  再逐条把其余移入回收站。`patched` / `trashed` 只记录真正成功的步骤，任一步
+  `reject` 或 `{ok:false}` 都报一句「已改动的部分可以撤销」并 `pushUndo` 同一个
+  `rollback()`；成功路径也走它，不再另写一遍 `revertFields` + `readmit`。
+  别把旧的那句「文献库没有改动」通用横幅用在这里。
+- **删除标注是全库唯一没有回收站的动作**，必须有自己的门禁：`deletingAnn`
+  在 `NotesView` 上禁用所有「删除」按钮（`saveAnnotations` 是整表重写，两次并发会
+  把第一次删掉的行写回来），读表和写表各自一条具名可操作失败文案，原文只进 console。
 
 ### 8.8 文件夹
 
@@ -1302,6 +1310,21 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   下次再试），按输入顺序把 `remoteId` / `pos` 贴回；持锁语义、`const saved` 与结果句
   不变。进度按 `SYNC_PROGRESS_STEPS=10` 分档报「已处理 {done}/{total} 条」，避免每条
   高亮都重渲染一次阅读器。
+- **正文语料的写链也离主线程**：`fulltext.dat` 的打开、写入、截断、关闭全走
+  `fsp.FileHandle`，`appendEntry` 改 async 由 `ftBuild` / `ftAdd` 按批次顺序 await；
+  偏移表与字节锚点仍在同一处一起推进，所以中断后截断与二分查找的规则不变。
+  `ftClear()` 是同步命令、仍保留一次同步清空，不要顺手改成 fire-and-forget。
+- **挂起的路径各有自己的时钟**：`updater` 的 `checkForUpdates` 与 `downloadUpdate`
+  用 `raceWithTimeout` 限 30 秒 / 5 分钟，否则 `activeCheck` 会永久占用单一槽位；
+  `mendeley://pdf` 的 `net.fetch` 带 `AbortSignal.timeout` 且把拒绝转成 504；
+  授权窗口有 `AUTH_TIMEOUT_MS` 第四条出路，`AUTH_TIMEOUT_MESSAGE` 在
+  `shared/types.ts` 里由主进程和引导卡共用，引导卡给专属文案而不是通用失败句。
+  `IpcTimeoutError` 的消息里那个 ASCII `timeout` 是分类依据，删掉会让超时从
+  「检查连接」退化成「请稍后重试」。
+- **左栏也进窗口化**：`FolderTree` 的文件夹行与保存的搜索各开一个 40 项窗口，
+  结尾是 `.ft-more-pager` 里的真按钮；`rovingId` 与 F2 改名请求只认 `shownRows`，
+  否则焦点停靠点或输入框会指向没画出来的行。`.folders .ft-more-pager` 用
+  8px 节奏与 26px 热区，别套宽面板的 padding。
 - **界面 chrome 复用同一套节奏**：`AddByIdView` 的计数、查询行与提示收进
   `.pane-head-stat` / `.cand-actions` / `.cand-hint` / `.cand-dup`，8px 间距、
   `var(--fs-sm)` 与窄栏换行；`.empty` 的紧凑变体仍靠内联 padding 作为

@@ -340,6 +340,12 @@ export const DEFAULT_FT_PAGES = FULL_TEXT_ALL_PAGES
  */
 export const OAUTH_REDIRECT = 'http://localhost:8080/'
 
+/** The one authorization failure that is a wait, not a network or account
+ *  problem. Main and the setup sheet must agree on the exact string: the
+ *  sheet turns it into its own actionable line instead of a generic one. */
+export const AUTH_TIMEOUT_MESSAGE = 'authorization timed out'
+export const AUTH_TIMEOUT_MS = 600_000
+
 /** Where the project lives.  The menu, the settings panel and the smoke run
  *  all name it, and three copies of an address is three chances for one of
  *  them to be the old one. */

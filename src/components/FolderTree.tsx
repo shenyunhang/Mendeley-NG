@@ -6,6 +6,14 @@ import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
 import { useI18n } from '../lib/i18nContext'
 import type { Translator } from '../lib/i18n'
+import {
+  firstPage,
+  nextPage,
+  pagingKey,
+  remainingCount,
+  shownLimit,
+  type ResultPage
+} from '../lib/resultPaging'
 
 /** The tooltip names the same conditions as the name, the count and the
  *  restored filters: the saved filters, not the old starred flag. Filter
@@ -87,6 +95,12 @@ export default function FolderTree({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  /** A library can carry hundreds of folders and saved searches, and each
+   *  row owns a twisty, two buttons and six event handlers.  Drawing the
+   *  whole tree on every keystroke of the main search box was the last
+   *  catalogue-sized list in the window without a paging rule. */
+  const [page, setPage] = useState<ResultPage>(() => firstPage(''))
+  const [savedPage, setSavedPage] = useState<ResultPage>(() => firstPage(''))
 
   const tree = useMemo(() => buildTree(folders), [folders])
 
@@ -126,6 +140,18 @@ export default function FolderTree({
     return (saved ?? []).filter((s) => !q || queryMatches(normaliseQuery(s.name), q, true))
   }, [saved, filter])
 
+  // Both windows reset during render when their answer changes, the same
+  // rule the other catalogue-sized panes use: an effect would draw the old
+  // full-sized window once before clearing it.
+  const folderKey = pagingKey(filter, rows.length, collapsed.size)
+  const limit = shownLimit(page, folderKey, rows.length)
+  const more = nextPage(page, folderKey, rows.length)
+  const shownRows = rows.slice(0, limit)
+  const savedKey = pagingKey(filter, visibleSaved.length)
+  const savedLimit = shownLimit(savedPage, savedKey, visibleSaved.length)
+  const savedMore = nextPage(savedPage, savedKey, visibleSaved.length)
+  const shownSaved = visibleSaved.slice(0, savedLimit)
+
   // The request arrives from a key press handled somewhere else, so it is
   // answered here rather than in the event: the box belongs to a row and only
   // this component knows which row that is.  A folder currently filtered out
@@ -135,7 +161,7 @@ export default function FolderTree({
     if (!renameRequest) return
     const f = folders.find((x) => x.id === renameRequest.id)
     if (!f) return
-    if (!rows.some((r) => r.folder.id === f.id)) return
+    if (!shownRows.some((r) => r.folder.id === f.id)) return
     setDraft(f.name)
     setEditing(f.id)
     // `rows` is deliberately not a dependency: it is derived state, and
@@ -150,7 +176,7 @@ export default function FolderTree({
   const rovingId =
     activeSearch && saved?.some((s) => s.id === activeSearch)
       ? `s:${activeSearch}`
-      : selected && rows.some((r) => r.folder.id === selected)
+      : selected && shownRows.some((r) => r.folder.id === selected)
         ? `f:${selected}`
         : 'all'
 
@@ -239,7 +265,7 @@ export default function FolderTree({
           <span className="n">{total}</span>
         </div>
 
-        {rows.map(({ folder: f, depth }) => {
+        {shownRows.map(({ folder: f, depth }) => {
           const kids = tree.children.get(f.id) ?? []
           const dragging = dragOver === f.id
           return (
@@ -307,6 +333,7 @@ export default function FolderTree({
                 <input
                   className="rename"
                   autoFocus
+                  aria-label={t('给「{name}」改名', { name: f.name })}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onBlur={() => commitRename(f.id)}
@@ -349,10 +376,18 @@ export default function FolderTree({
           )
         })}
 
-        {visibleSaved.length ? (
+        {more && (
+          <div className="ft-more-pager">
+            <button className="ft-empty-action" onClick={() => setPage(more)}>
+              {t('再显示 {n} 个文件夹…', { n: remainingCount(page, folderKey, rows.length) })}
+            </button>
+          </div>
+        )}
+
+        {shownSaved.length ? (
           <>
             <div className="group-head">{t('保存的搜索')}</div>
-            {visibleSaved.map((s) => (
+            {shownSaved.map((s) => (
               <div
                 key={s.id}
                 className={'folder-row' + (activeSearch === s.id ? ' sel' : '')}
@@ -379,6 +414,15 @@ export default function FolderTree({
                 </span>
               </div>
             ))}
+            {savedMore && (
+              <div className="ft-more-pager">
+                <button className="ft-empty-action" onClick={() => setSavedPage(savedMore)}>
+                  {t('再显示 {n} 个保存的搜索…', {
+                    n: remainingCount(savedPage, savedKey, visibleSaved.length)
+                  })}
+                </button>
+              </div>
+            )}
           </>
         ) : null}
 

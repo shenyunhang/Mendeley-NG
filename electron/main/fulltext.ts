@@ -439,7 +439,7 @@ async function applyDeferred(): Promise<boolean> {
   voidedPages = 0
   blob = null
   try {
-    fs.writeFileSync(dataFile(), '')
+    await fsp.writeFile(dataFile(), '')
   } catch {
     /* nothing to truncate */
   }
@@ -582,20 +582,22 @@ interface Anchor {
  *  step, otherwise a meta written midway through a run describes bytes that
  *  are not on disk and every hit behind that point points into another paper.
  *  One writer makes that invariant impossible to break in one call site only. */
-function appendEntry(
-  out: number,
+async function appendEntry(
+  out: fsp.FileHandle,
   m: Meta,
   d: Doc,
   st: fs.Stats,
   g: Got,
   anchor: Anchor
-): Anchor {
+): Promise<Anchor> {
   const buf = Buffer.from(g.text, 'utf8')
   // written at an explicit position rather than appended: append always goes
   // to the end of the file, and the byte anchor has just been brought back to
   // the end of the recorded text, which are not the same thing after an
-  // interrupted run
-  fs.writeSync(out, buf, 0, buf.length, anchor.byteAt)
+  // interrupted run.  A paper's text can be tens of megabytes; a synchronous
+  // write put that whole syscall on the main thread for every paper in the
+  // queue, so the handle is opened once and each write goes through libuv.
+  await out.write(buf, 0, buf.length, anchor.byteAt)
   // A replaced entry keeps the count the same, so the sorted lookup has to
   // be dropped here rather than relying on its key alone.
   sortedCache = null
@@ -758,7 +760,7 @@ export async function ftBuild(
   const budget = pages
   const queue = docs.filter((d) => d.localPdf)
   progress = { done: 0, total: queue.length, current: '' }
-  let out = -1
+  let out: fsp.FileHandle | null = null
   /** First message that said the reader itself would not start. */
   let readerErr: string | null = null
   /** Papers this run actually got text out of. */
@@ -803,8 +805,9 @@ export async function ftBuild(
     // `building` set for the rest of the session.  Every later press of
     // "建索引" then returned immediately and did nothing, with the bar stuck
     // on "索引中", and the reader had no way to tell that from a long run.
-    const had = fs.existsSync(dataFile())
-    const size = had ? fs.statSync(dataFile()).size : 0
+    const stat = await fsp.stat(dataFile()).catch(() => null)
+    const had = stat !== null
+    const size = stat?.size ?? 0
     // Cutting the file back to what the entry table can account for is what
     // makes a run that was interrupted survivable.  `saveMeta` runs every few
     // batches, so quitting during a six-minute build leaves text written past
@@ -815,15 +818,17 @@ export async function ftBuild(
     // reports itself complete and then finds nothing.  Truncating costs one
     // re-read of a handful of papers and removes the whole class of failure.
     if (!rebuild && had && fresh.bytes <= size) {
-      out = fs.openSync(dataFile(), 'r+')
-      fs.ftruncateSync(out, fresh.bytes)
+      out = await fsp.open(dataFile(), 'r+')
+      await out.truncate(fresh.bytes)
       at = endOf(fresh)
     } else {
       // no file, or one whose table cannot be trusted: start again
       fresh.entries = {}
       fresh.bytes = 0
-      out = fs.openSync(dataFile(), 'w')
+      out = await fsp.open(dataFile(), 'w')
     }
+    /** Narrowed once: the handle cannot change for the rest of the run. */
+    const handle = out
     byteAt = fresh.bytes
 
     const width = lanes()
@@ -882,7 +887,7 @@ export async function ftBuild(
           }
           continue
         }
-        const next = appendEntry(out, fresh, d, st, g, { at, byteAt })
+        const next = await appendEntry(handle, fresh, d, st, g, { at, byteAt })
         at = next.at
         byteAt = next.byteAt
         wrote++
@@ -900,12 +905,13 @@ export async function ftBuild(
       await new Promise((r) => setImmediate(r))
     }
   } finally {
-    if (out >= 0) {
+    if (out) {
       try {
-        fs.closeSync(out)
+        await out.close()
       } catch {
         /* already gone */
       }
+      out = null
     }
     building = false
     cancelled = false
@@ -976,7 +982,7 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
   const budget = pages
   let at = endOf(m)
   let byteAt = m.bytes
-  let out = -1
+  let out: fsp.FileHandle | null = null
   let added = 0
   /** Whether a deferred clear was applied at the end of this append. */
   let clearedWhileAdding = false
@@ -987,16 +993,19 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
     // no anchor behind it cannot be appended to at all.  The open and stat used
     // to sit before this `try`; one failure there left `busy` set for the rest
     // of the session, so they live inside the run now and `finally` clears it.
-    const had = fs.existsSync(dataFile())
-    const size = had ? fs.statSync(dataFile()).size : 0
-    out = fs.openSync(dataFile(), had && m.bytes <= size ? 'r+' : 'w')
-    if (had && m.bytes <= size) fs.ftruncateSync(out, m.bytes)
+    const stat = await fsp.stat(dataFile()).catch(() => null)
+    const had = stat !== null
+    const size = stat?.size ?? 0
+    out = await fsp.open(dataFile(), had && m.bytes <= size ? 'r+' : 'w')
+    if (had && m.bytes <= size) await out.truncate(m.bytes)
     else {
       m.entries = {}
       m.bytes = 0
       at = 0
       byteAt = 0
     }
+    /** Narrowed once: the handle cannot change for the rest of the append. */
+    const handle = out
     // An import can hand this a whole folder of new papers.  Reading them one
     // at a time made the newest paper wait for every PDF before it, which is
     // exactly the delay ftAdd was written to remove.  The same bounded batch
@@ -1028,7 +1037,7 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
         const { d, st } = todo[k]!
         const g = got[k]!
         if (!g.text.trim()) continue
-        const next = appendEntry(out, m, d, st, g, { at, byteAt })
+        const next = await appendEntry(handle, m, d, st, g, { at, byteAt })
         at = next.at
         byteAt = next.byteAt
         added++
@@ -1038,12 +1047,13 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
       await new Promise((r) => setImmediate(r))
     }
   } finally {
-    if (out >= 0) {
+    if (out) {
       try {
-        fs.closeSync(out)
+        await out.close()
       } catch {
         /* already gone */
       }
+      out = null
     }
     // The corpus is held in memory as one string.  Appending invalidates it,
     // and without this a search straight after an import would read the text

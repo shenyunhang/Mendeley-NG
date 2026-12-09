@@ -1,5 +1,6 @@
 import { app, ipcMain } from 'electron'
 import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
+import { IpcTimeoutError, raceWithTimeout } from '../../src/lib/ipcTimeout'
 
 // One definition, in shared/types, re-exported so callers that imported it
 // from here keep working.  Two interfaces with the same name drift: the field
@@ -223,11 +224,27 @@ function reportUpdateError(e: unknown): void {
  * rejection that arrived without an `error` event; the usual reporter is
  * that event, via `reportUpdateError`.
  */
+/**
+ * A ceiling on the two promises electron-updater does not bound itself.
+ * Its HttpExecutor has no deadline of its own: a DNS answer that never
+ * arrives, a socket that stalls mid-manifest or a transfer that stops sending
+ * bytes leaves `checkForUpdates()` or `downloadUpdate()` pending forever.
+ * For a check that also pins `activeCheck`, so every later press adopts the
+ * same dead promise and the manual button stops answering at all.  The loser
+ * of the race keeps its handler, so the late answer cannot escape as an
+ * unhandled rejection; it just belongs to a cycle that already moved on.
+ */
+export const UPDATE_CHECK_TIMEOUT_MS = 30_000
+export const UPDATE_DOWNLOAD_TIMEOUT_MS = 300_000
+
 function startDownload(): void {
   if (downloadInFlight || downloaded) return
   downloadInFlight = true
-  void autoUpdater
-    .downloadUpdate()
+  void raceWithTimeout(
+    autoUpdater.downloadUpdate(),
+    UPDATE_DOWNLOAD_TIMEOUT_MS,
+    () => new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)
+  )
     .catch((e: unknown) => reportUpdateError(e))
     .finally(() => {
       downloadInFlight = false
@@ -244,7 +261,11 @@ function startDownload(): void {
 async function runCheck(): Promise<CheckResult> {
   try {
     updateAvailable = false
-    const r = await autoUpdater.checkForUpdates()
+    const r = await raceWithTimeout(
+      autoUpdater.checkForUpdates(),
+      UPDATE_CHECK_TIMEOUT_MS,
+      () => new IpcTimeoutError(UPDATE_CHECK_TIMEOUT_MS)
+    )
     const available = r?.isUpdateAvailable ?? false
     if (isQuietCycle() && !available) reportTerminal({ phase: 'idle' })
     return { version: r?.updateInfo?.version ?? null, available }

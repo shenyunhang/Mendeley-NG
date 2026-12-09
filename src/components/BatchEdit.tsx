@@ -122,7 +122,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
         </div>
         <div className="be-row">
           <span className="be-key">{t('字段')}</span>
-          <select value={op} onChange={(e) => { setOp(e.target.value as BatchOp); setVal('') }}>
+          <select aria-label={t('字段')} value={op} onChange={(e) => { setOp(e.target.value as BatchOp); setVal('') }}>
             {OPS.map((o) => (
               <option key={o.key} value={o.key}>
                 {t(o.label)}
@@ -133,7 +133,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
         <div className="be-row">
           <span className="be-key">{t('值')}</span>
           {def.options ? (
-            <select value={val} onChange={(e) => setVal(e.target.value)}>
+            <select aria-label={t('值')} value={val} onChange={(e) => setVal(e.target.value)}>
               <option value="">{t('请选择…')}</option>
               {def.options.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -145,6 +145,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
             <input
               ref={ref}
               value={val}
+              aria-label={t('值')}
               placeholder={def.placeholder ? t(def.placeholder) : undefined}
               onChange={(e) => setVal(e.target.value)}
               onKeyDown={(e) => {

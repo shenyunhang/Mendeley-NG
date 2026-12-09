@@ -22,6 +22,9 @@ interface Props {
   /** Select the document and open its reader at the page. */
   onOpen: (d: Doc, page: number) => void
   onDelete: (id: string) => void
+  /** A delete rewrites the whole annotation table, so a second press while
+   *  one is in flight would resurrect the row the first one removed. */
+  deleting: boolean
   /** Resolves to whether the clipboard accepted the text, so one press can
    *  answer "Copied" or tell the reader why it did not. */
   onCopy: (a: Annotation, d: Doc | undefined) => Promise<boolean>
@@ -75,6 +78,7 @@ export default function NotesView({
   onClose,
   onOpen,
   onDelete,
+  deleting,
   onCopy,
   onErr
 }: Props) {
@@ -259,6 +263,9 @@ export default function NotesView({
                   <button
                     className="notes-act danger"
                     title={tr('删除这条标注')}
+                    aria-label={tr('删除这条标注')}
+                    disabled={deleting}
+                    aria-busy={deleting}
                     onClick={(e) => {
                       e.stopPropagation()
                       onDelete(a.id)

@@ -30,6 +30,22 @@
   font-size: var(--fs-sm);
 }
 
+/* Both windowed lists end with a real press.  The left pane can be narrow,
+   so the pager borrows the row's 8px rhythm and the shared 26px hit-area
+   floor instead of the wider full-text pane's padding. */
+.folders .ft-more-pager {
+  padding: 8px;
+  border-bottom: 0;
+}
+.folders .ft-more-pager .ft-empty-action {
+  margin-top: 0;
+  min-height: 26px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-sm);
+}
+
 /* Keep the selected wash when a row is focused, and make a press readable. */
 .folder-row:not(.sel):focus-visible {
   background: var(--bg-3);

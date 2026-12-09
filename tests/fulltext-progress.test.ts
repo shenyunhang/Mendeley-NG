@@ -234,3 +234,31 @@ it('建索引前的文件检查也走异步门', () => {
   expect((src.match(/await fsp\.stat\(d\.localPdf as string\)/g) ?? [])).toHaveLength(2)
   expect((src.match(/for \(const \{ d, st \} of stats\)/g) ?? [])).toHaveLength(2)
 })
+
+it('正文语料的打开、写入、截断与关闭都不再占用主线程', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/fulltext.ts'), 'utf8')
+  for (const call of ['fs.openSync(', 'fs.writeSync(', 'fs.closeSync(', 'fs.ftruncateSync(', 'fs.statSync(dataFile(', 'fs.existsSync(dataFile(']) {
+    expect(src, call).not.toContain(call)
+  }
+  expect((src.match(/await fsp\.open\(dataFile\(\)/g) ?? [])).toHaveLength(3)
+  expect((src.match(/await out\.truncate\(/g) ?? [])).toHaveLength(2)
+  expect((src.match(/await out\.close\(\)/g) ?? [])).toHaveLength(2)
+  expect(src).toContain('await out.write(buf, 0, buf.length, anchor.byteAt)')
+  expect((src.match(/await appendEntry\(handle/g) ?? [])).toHaveLength(2)
+  expect((src.match(/await fsp\.stat\(dataFile\(\)\)\.catch\(\(\) => null\)/g) ?? [])).toHaveLength(2)
+})
+
+it('异步句柄写入后追加与搜索仍按原顺序对得上', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-handle-'))
+  vi.resetModules()
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const local = Array.from({ length: 5 }, (_, i) => ({ id: `d${i}`, localPdf: path.join(dir, `${i}.pdf`) }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+  const finished = await ft.ftBuild(local.slice(0, 3), () => {})
+  expect(finished.indexed).toBe(3)
+  expect((await ft.ftSearchAsync('corpus')).map((h) => h.docId)).toEqual(['d0', 'd1', 'd2'])
+  // An r+ reopen has to truncate at the byte anchor, not append behind it.
+  expect(await ft.ftAdd(local.slice(3), ['d3', 'd4'])).toBe(2)
+  expect((await ft.ftSearchAsync('corpus')).map((h) => h.docId)).toEqual(['d0', 'd1', 'd2', 'd3', 'd4'])
+})

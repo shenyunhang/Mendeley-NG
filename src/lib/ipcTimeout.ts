@@ -19,7 +19,10 @@
  */
 export class IpcTimeoutError extends Error {
   constructor(public readonly ms: number) {
-    super(`IPC 未在 ${ms} ms 内答复`)
+    // The ASCII marker is deliberate: the shared failure classifier matches
+    // English causes, so a timeout has to say "timeout" to reach the
+    // "check the connection" line instead of the generic "try again later".
+    super(`IPC 未在 ${ms} ms 内答复 (timeout)`)
     this.name = 'IpcTimeoutError'
   }
 }

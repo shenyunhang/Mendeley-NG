@@ -553,6 +553,8 @@ const EN: Record<string, string> = {
   '恢复字段失败': 'Could not restore every field',
   '导入授权文件失败': 'Could not import the authorization file',
   '打开全部标注失败': 'Could not open the annotation list',
+  '读取标注失败': 'Could not read the annotations',
+  '删除标注失败': 'Could not delete the highlight',
   '打开回收站失败': 'Could not open the trash',
   // Export menu when a filter leaves nothing on screen.
   '当前筛选结果为空，没有书目可以导出': 'The current filter has no records to export',
@@ -927,6 +929,11 @@ const EN: Record<string, string> = {
   '修改文件夹归属失败': 'Could not change which folders this paper belongs to',
   '合并没能完成：「{title}」没有被移入回收站。':
     'The merge did not finish: "{title}" was not moved to Trash.',
+  '合并没能完成：「{title}」没有被移入回收站。已改动的部分可以撤销。':
+    'The merge did not finish: "{title}" was not moved to Trash. You can undo what changed.',
+  '合并没能完成：{reason}已改动的部分可以撤销。':
+    'The merge did not finish: {reason} You can undo what changed.',
+  '撤销未完成的合并': 'Undo the unfinished merge',
   '批量修改 {n} 条的{what}': 'Batch edit of {what} for {n} entries',
   '把 {n} 条{what}文件夹': '{what} {n} entries to or from a folder',
   '{label} {n} 条': '{label} {n} entries',
@@ -1127,6 +1134,11 @@ const EN: Record<string, string> = {
   '阅读时跳到下一个 / 上一个匹配': 'While reading, jump to the next / previous match',
   '阅读时翻页': 'Turn the page while reading',
   'DOI': 'DOI',
+  '授权等待超时，请再试一次。': 'The sign-in window timed out. Please try again.',
+  '给「{name}」改名': 'Rename "{name}"',
+  '导入「{title}」': 'Import "{title}"',
+  '再显示 {n} 个文件夹…': 'Show {n} more folders…',
+  '再显示 {n} 个保存的搜索…': 'Show {n} more saved searches…',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

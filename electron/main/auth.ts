@@ -20,7 +20,7 @@
  * instructions people got stuck on.
  */
 import { BrowserWindow } from 'electron'
-import { OAUTH_REDIRECT } from '../../shared/types'
+import { AUTH_TIMEOUT_MESSAGE, AUTH_TIMEOUT_MS, OAUTH_REDIRECT } from '../../shared/types'
 import { exchangeCode, saveToken, type Token } from './mendeley'
 import { resetClient } from './library'
 import { getWin } from './window'
@@ -73,9 +73,19 @@ export async function authorize(
     const finish = (r: AuthResult) => {
       if (settled) return
       settled = true
+      clearTimeout(timer)
       if (!win.isDestroyed()) win.close()
       resolve(r)
     }
+    /** A login page that never loads, or a window left open while the reader
+     *  walks away, used to keep the invoke pending with no answer at all: the
+     *  setup sheet sat on "授权中…" forever.  The clock is the fourth way out
+     *  of the promise, alongside swap, close and loadURL failing. */
+    const timer = setTimeout(
+      () => finish({ ok: false, error: AUTH_TIMEOUT_MESSAGE }),
+      AUTH_TIMEOUT_MS
+    )
+    timer.unref?.()
 
     const swap = async (code: string): Promise<AuthResult> => {
       try {
