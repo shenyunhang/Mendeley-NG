@@ -59,6 +59,7 @@
     "src/lib/librarySearch.ts",
     "src/lib/libraryOrder.ts",
     "src/lib/listBlank.ts",
+    "src/lib/localLookupTimeout.ts",
     "src/lib/match.ts",
     "src/lib/menuNav.ts",
     "src/lib/mergeFields.ts",

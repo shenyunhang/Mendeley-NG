@@ -262,3 +262,55 @@ it('异步句柄写入后追加与搜索仍按原顺序对得上', async () => {
   expect(await ft.ftAdd(local.slice(3), ['d3', 'd4'])).toBe(2)
   expect((await ft.ftSearchAsync('corpus')).map((h) => h.docId)).toEqual(['d0', 'd1', 'd2', 'd3', 'd4'])
 })
+
+it('后台追加在冷启动经 libuv 读偏移表，不占用主线程', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-cold-add-'))
+  vi.resetModules()
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const local = Array.from({ length: 3 }, (_, i) => ({
+    id: `cold${i}`,
+    localPdf: path.join(dir, `cold${i}.pdf`)
+  }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+  // An index from a previous session, with a cold in-process table. This is
+  // the exact shape `warmFullTextMeta()` handles for the IPC commands; an
+  // import reaches ftAdd from the background, with no such door in front.
+  fs.writeFileSync(path.join(dir, 'fulltext.json'), JSON.stringify({
+    version: 2, pages: 0, bytes: 0, entries: {}
+  }))
+  const syncReads = vi.spyOn(fs, 'readFileSync')
+  const asyncReads = vi.spyOn(fsp, 'readFile')
+  const isMeta = (c: unknown[]) => String(c[0]).endsWith('fulltext.json')
+  expect(await ft.ftAdd(local, local.map((d) => d.id))).toBe(3)
+  expect(asyncReads.mock.calls.filter(isMeta)).toHaveLength(1)
+  expect(syncReads.mock.calls.filter(isMeta)).toHaveLength(0)
+  expect(await ft.ftSearchAsync('corpus')).toHaveLength(3)
+})
+
+it('追加用集合判成员，全库 ids 不再逐篇线性查找', async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-add-set-'))
+  vi.resetModules()
+  const ft = await import('../electron/main/fulltext')
+  ft.initFullText(dir)
+  const local = Array.from({ length: 4 }, (_, i) => ({
+    id: `s${i}`,
+    localPdf: path.join(dir, `s${i}.pdf`)
+  }))
+  for (const d of local) fs.writeFileSync(d.localPdf, 'fixture')
+  // A production caller hands the ids of the whole library, duplicated here
+  // to prove membership is by identity and not by occurrence count.
+  const noise = Array.from({ length: 6000 }, (_, i) => `elsewhere${i}`)
+  const ids = [...noise, ...local.map((d) => d.id), ...noise]
+  expect(await ft.ftAdd(local, ids)).toBe(4)
+  expect(await ft.ftAdd(local, ids)).toBe(0)
+  expect(ft.ftStatus(local).indexed).toBe(4)
+
+  const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/fulltext.ts'), 'utf8')
+  const append = src.slice(src.indexOf('export async function ftAdd'))
+  expect(append).toContain('const wanted = new Set(ids)')
+  expect(append).toContain('wanted.has(d.id)')
+  expect(append).toContain('new Set(pending.map((p) => p.id))')
+  expect(append).not.toContain('ids.includes(d.id)')
+  expect(append).toContain('await loadMetaAsync()')
+})

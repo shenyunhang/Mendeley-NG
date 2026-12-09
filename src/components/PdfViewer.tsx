@@ -1565,8 +1565,7 @@ export default memo(function PdfViewer({
           {t('云同步标注')}
         </button>
         <span
-          className="pdf-hint"
-          style={{ color: 'var(--fg-dim)', marginLeft: 8 }}
+          className="pdf-hint dim-text"
           title={justMade ? t('已高亮') : hint}
         >
           {justMade ? (
@@ -1627,7 +1626,7 @@ export default memo(function PdfViewer({
 
       {selected && (
         <div className="ann-box">
-          <span style={{ color: 'var(--fg-dim)' }}>{t('颜色')}</span>
+          <span className="dim-text">{t('颜色')}</span>
           {PALETTE.map((c) => (
             <button
               key={c}

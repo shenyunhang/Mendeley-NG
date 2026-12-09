@@ -661,7 +661,7 @@ export default memo(function DetailsPanel({
             />
             {t('已读')}
           </label>
-          <span style={{ color: 'var(--fg-dim)', fontSize: 'var(--fs-sm)' }}>
+          <span className="dim-text small">
             {flagsBusy ? t('保存中…') : t('标签 / 星标 / 已读都存在云端，跟着账号走')}
           </span>
         </div>
@@ -706,7 +706,7 @@ export default memo(function DetailsPanel({
             what it holds, so the form above them reads as a form. */}
         <details className="technical-details">
           <summary>{t('文献编号与本地文件')}</summary>
-          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--fg-dim)', marginTop: 4 }}>
+          <div className="dim-text small" style={{ marginTop: 4 }}>
             id {doc.id}
             {doc.localPdf ? (
               <>

@@ -967,17 +967,41 @@ export async function ftBuild(
  */
 export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
   if (!dir) return 0
-  const want = docs.filter((d) => d.localPdf && ids.includes(d.id))
+  // Every production caller hands the ids of the whole library, so a linear
+  // `includes` per document made one append cost N² string comparisons before
+  // a single PDF was opened. A set answers the same question in one pass.
+  const wanted = new Set(ids)
+  const want = docs.filter((d) => d.localPdf && wanted.has(d.id))
   if (!want.length) return 0
   // Queued rather than dropped.  Both a build and an append hold the text
   // file, and both drain this list when they are done, so a paper that
   // arrived in the middle of either is indexed a moment later instead of
   // never.
   if (busy) {
-    for (const d of want) if (!pending.some((p) => p.id === d.id)) pending.push(d)
+    const queuedIds = new Set(pending.map((p) => p.id))
+    for (const d of want) {
+      if (queuedIds.has(d.id)) continue
+      queuedIds.add(d.id)
+      pending.push(d)
+    }
     return 0
   }
   busy = true
+  // The three IPC commands warm the offset table before they answer, but an
+  // append also starts in the background after an import or a template
+  // rename, with no IPC door in front of it. On a cold main process that path
+  // parsed a multi-megabyte table with readFileSync inside the append, so the
+  // window went deaf right after the reader imported a paper. The async door
+  // shares one in-flight read and refuses an answer from an older generation.
+  try {
+    await loadMetaAsync()
+  } catch {
+    // The door swallows a bad read itself, but an unexpected rejection must
+    // not leave `busy` set for the rest of the session: no build or append
+    // would ever start again.
+    busy = false
+    return 0
+  }
   const m = loadMeta()
   const budget = pages
   let at = endOf(m)

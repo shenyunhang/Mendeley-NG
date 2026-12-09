@@ -260,7 +260,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
         {found.slice(0, limit).map((f, qi) => (
           <div key={qi} className="dupe-group">
             <div className="dupe-head">
-              <span className="t">{f.query}</span>
+              <span className="t" title={f.query}>{f.query}</span>
               <span className="grow" />
               <span className="badge">{t('{n} 条结果', { n: f.cands.length })}</span>
             </div>

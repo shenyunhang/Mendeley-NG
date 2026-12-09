@@ -117,6 +117,7 @@ import { describeSyncFailure, libraryStartView, type ManualSyncError } from './l
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
 import { runAcknowledgedAction } from './lib/openAction'
 import { raceWithTimeout } from './lib/ipcTimeout'
+import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
 import { documentDoi } from './lib/documentSourceLinks'
 import { createConfirmQueue, type ConfirmRequest, type Queued as QueuedConfirm } from './lib/confirmQueue'
 import { createActionGuard } from './lib/actionGuard'
@@ -410,7 +411,7 @@ export default function App() {
     console.warn('[mendeley-ng] references:', whatKey, failureDetail(e))
     setRefsErrorDetail(failureDetail(e))
     const tr = translatorRef.current
-    setRefsError(friendlyError(e, tr(whatKey), tr))
+    setRefsError(describeLookupFailure(e, tr(whatKey), tr))
   }, [])
   /** An Electron invoke has no timeout of its own. A status read that never
    *  answers used to leave the references pane on 正在读取索引状态… forever,
@@ -539,8 +540,10 @@ export default function App() {
     let live = true
     setRefsSearching(true)
     const t = setTimeout(() => {
-      void window.api
-        .searchRefs(q)
+      // The pane holds `refsSearching` until this settles. A ceiling turns a
+      // channel that never answers into the ordinary failure banner, which
+      // already carries the retry button, instead of a permanent "正在查找…".
+      void lookupWithTimeout(window.api.searchRefs(q))
         .then((r) => {
           if (!live || normaliseQuery(query) !== q) return
           setRefsSearching(false)

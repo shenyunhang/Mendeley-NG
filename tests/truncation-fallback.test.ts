@@ -38,6 +38,7 @@ describe('every clipped string still has a way to be read', () => {
     ['src/components/NotesView.tsx', 'className="notes-text" title={shownAnnotationLabel(a, tr)}'],
     ['src/components/RowMenu.tsx', 'className="row-menu-head" title={head}'],
     ['src/components/AddByIdView.tsx', 'className="t" title={c.title}'],
+    ['src/components/AddByIdView.tsx', 'className="t" title={f.query}'],
     ['src/components/Settings.tsx', 'title={nameTemplate || DEFAULT_PDF_TEMPLATE}'],
     ['src/components/ColumnPicker.tsx', 'title={`${v.name} · ${v.cols'],
     ['src/components/PdfViewer.tsx', "title={justMade ? t('已高亮') : hint}"],
@@ -80,5 +81,33 @@ describe('long prose gets lines, and cards stop clipping silently', () => {
     expect(results).not.toMatch(/\.res-row\s*\{[^}]*overflow:\s*hidden/)
     const base = read('src/styles/base.css')
     expect(base).toMatch(/--res-h:\s*6\.4rem/)
+  })
+})
+
+describe('quiet labels share one theme token, and long group heads give way', () => {
+  it('the dim colour lives in one CSS rule instead of inline copies', () => {
+    expect(codeOnly(read('src/styles/base.css'))).toContain('color: var(--fg-dim);')
+    expect(read('src/styles/base.css')).toContain('.dim-text.small')
+    for (const file of [
+      'src/components/FilterMenu.tsx',
+      'src/components/PdfViewer.tsx',
+      'src/components/DetailsPanel.tsx',
+      'src/components/Settings.tsx'
+    ]) {
+      expect(read(file), file).not.toContain("style={{ color: 'var(--fg-dim)'")
+    }
+    expect(read('src/components/FilterMenu.tsx')).toContain('className="dim-text"')
+    expect(read('src/components/PdfViewer.tsx')).toContain('className="pdf-hint dim-text"')
+    expect(read('src/components/DetailsPanel.tsx')).toContain('className="dim-text small"')
+    expect(codeOnly(read('src/styles/pdf.css'))).toMatch(/\.pdf-hint\s*\{[^}]*margin-left:\s*8px/)
+    expect(read('src/styles/settings.css')).toContain('#settings-ft-pages')
+    expect(read('src/components/Settings.tsx')).not.toContain('style={{ width: 88 }}')
+  })
+
+  it('a pasted title cannot push the result count out of the card', () => {
+    const css = codeOnly(read('src/styles/tree-actions.css'))
+    expect(css).toMatch(/\.dupe-head \.t\s*\{[^}]*min-width:\s*0/)
+    expect(css).toMatch(/\.dupe-head \.t\s*\{[^}]*text-overflow:\s*ellipsis/)
+    expect(css).toMatch(/\.dupe-head \.t\s*\{[^}]*white-space:\s*nowrap/)
   })
 })

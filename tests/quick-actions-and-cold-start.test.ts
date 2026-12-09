@@ -87,7 +87,10 @@ describe('a broken config cannot paint an unreadable window', () => {
     expect(hook).toContain('restoredFontSize(c.fontSize)')
     expect(hook).toContain('fontRef.current = restored')
     const panel = read('src/components/DetailsPanel.tsx')
-    expect(panel).toContain("fontSize: 'var(--fs-sm)'")
+    // The quiet label took its small size from the shared token class, so a
+    // font preference reaches it without a second inline copy of the token.
+    expect(panel).toContain('className="dim-text small"')
+    expect(read('src/styles/base.css')).toContain('font-size: var(--fs-sm);')
     expect(panel).toContain("fontSize: 'var(--fs-md)'")
     expect(panel).not.toContain('fontSize: 11')
   })

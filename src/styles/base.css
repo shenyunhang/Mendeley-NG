@@ -161,6 +161,16 @@
   min-width: 0;
 }
 
+/* Quiet labels and counts all use the same theme token. Inline copies of
+   `color: var(--fg-dim)` could not follow a contrast or light-theme change,
+   and rebuilt a style object on every render. */
+.dim-text {
+  color: var(--fg-dim);
+}
+.dim-text.small {
+  font-size: var(--fs-sm);
+}
+
 html,
 body,
 #root {

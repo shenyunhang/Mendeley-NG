@@ -7,6 +7,7 @@ import {
   type LatestSearch,
   type SearchAnswer
 } from '../latestSearch'
+import { lookupWithTimeout } from '../localLookupTimeout'
 
 /**
  * Full-text search, as a state of its own.
@@ -64,7 +65,10 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   const search = useRef<LatestSearch<string> | null>(null)
   if (search.current === null) {
     search.current = createLatestSearch<string, FtHit[]>(
-      (q) => window.api.ftSearch(q),
+      // An IPC invoke has no deadline of its own. Without this ceiling a
+      // channel that never answers leaves `matching === null` forever, which
+      // the view renders as "正在查找…" with no failure line and no retry.
+      (q) => lookupWithTimeout(window.api.ftSearch(q)),
       setAnswer,
       [],
       undefined,

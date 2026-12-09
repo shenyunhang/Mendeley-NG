@@ -112,3 +112,8 @@ export const CLOUD_DOWNLOAD_TIMEOUT_MS = 300000
  *  no retry button at all. Short enough to be felt as a hiccup, long enough
  *  that a cold index-file read under a busy disk is not called a failure. */
 export const IPC_STATUS_TIMEOUT_MS = 8000
+
+/** A phrase scan over the whole corpus is real work and gets more room than a
+ *  status read, but it is still bounded: a lost channel on either local index
+ *  used to leave its pane at "正在查找…" with no retry button at all. */
+export const IPC_LOOKUP_TIMEOUT_MS = 20000

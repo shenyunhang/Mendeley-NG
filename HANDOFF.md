@@ -1371,6 +1371,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **带标注的开档按批测量页尺寸**：`PdfViewer` 收集标注页后用
   `SIZE_MEASURE_BATCH` 分批 `sizeOfBatch`，和连续列共用一次 `setSizes` 的规则；
   `dead` 仍在批间挡住换文档前的迟到任务，逐页 `await sizeOf(n)` 不应回来。
+- **后台追加也要走异步偏移表门**：`ftAdd` 的三个生产调用点都传全库 ids，
+  所以 `ids.includes(d.id)` 是 O(N²) 字符串比较，`pending.some` 又是一层 O(k²)；
+  现在 `wanted` / `queuedIds` 两个 `Set` 一次建好。更要紧的是 `ftops.indexAddedMany`
+  在导入或模板改名后从后台直接调 `ftAdd`，前面没有 `warmFullTextMeta()`：
+  `ftAdd` 自己先 `await loadMetaAsync()` 再取 `loadMeta()`，否则冷启动第一次导入
+  会在主进程主线程同步 parse 数 MB 偏移表，窗口在刚按下导入后立刻失去响应。
+  `tests/fulltext-progress.test.ts` 用 `readFileSync` / `fsp.readFile` 实测这条路径。
 
 ### 8.10 通用
 
@@ -1440,11 +1447,28 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `runAcknowledgedAction(action, whatKey, t, report)` 同时管两种失败，原始
   `ENOENT` 只进 console，`what` 传**字典 key** 而不是先翻好的句子，
   两个面板通过 `onErr={setErr}` 接到窗口那一条错误行。别再写
-  `void window.api.*()` 而不接结果。
+  `void window.api.*()` 而不接结果。`pdf:reveal` 特别地先 `await fsp.access(p)`
+  再调 `shell.showItemInFolder`：后者各平台都返回 void，PDF 被挪走时往往既不抛错
+  也不做任何事，旧实现因此一直回 `{ok:true}`，三个「显示文件」入口全在假报成功；
+  现在 OS 拒绝与同步抛错也都收成 `{ok:false, error}`，`ENOENT` 只进 console。
+- **两份本地索引的查询都要有天花板**：`src/lib/localLookupTimeout.ts` 的
+  `lookupWithTimeout` 给 `ft:search`（`useFullText` 的 `run`）与 `refs:search`
+  套 `IPC_LOOKUP_TIMEOUT_MS=20000`（比状态读长，因为扫全库语料是真活）。
+  通道永不答复时前者会一直停在「正在查找…」、后者一直占着 `refsSearching`，
+  两个面板都没有失败横幅与重试按钮。`LocalLookupTimeoutError` 故意不带
+  `timeout` 字样，免得共享分类器把它误判成网络故障；
+  `describeLookupFailure` 对它与 `IpcTimeoutError` 都回同一句「重试一次，仍不行再
+  重建索引」，普通故障仍走 `friendlyError`。`latestSearch` 的代次守卫继续挡迟到答案。
 - `.grow` 是全局 flex 占位（`base.css`），之前只在 `.toolbar` 下定义，pane 头、
   对话框动作行与查重头里的同名 span 全是哑的：按钮挤在标题旁边而不是靠右。
   筛选框统一 `.pane-search` / `.notes-filter`，清除 × 复用 `.search-clear` 的
-  26px 热区；小型动作不低于 26px 高。内联的 `style={{ flex: 1 }}` 占位、
+  26px 热区；小型动作不低于 26px 高。安静标签与计数统一用 `base.css` 的
+  `.dim-text`（叠 `.small` 取 `--fs-sm`）：散在组件里的
+  `style={{ color: 'var(--fg-dim)' }}` 跟不上主题对比度调整，还每次 render
+  新建 style 对象；`.pdf-hint` 的 8px 左间距与页数输入框的 88px 宽也回到各自
+  的 CSS 分片。`.dupe-head .t` 必须带 `min-width: 0` + 截断 + 同源 `title`，
+  粘一整句标题当查询词时不能把结果数徽标挤出卡片。
+  内联的 `style={{ flex: 1 }}` 占位、
   `style={{ marginTop: 10 }}` 空态间距和菜单锚点的内联定位都已收进
   `.grow` / `.ft-empty-action` / `.menu-btn`，不要再复制一份。
 - **窄窗口靠换行而不是裁切**：`.pane-head` 与 `.batch-bar` 允许 `flex-wrap`，

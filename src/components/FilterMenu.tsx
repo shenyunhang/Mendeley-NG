@@ -82,7 +82,7 @@ export default function FilterMenu({
               {t(it.label)}
             </label>
             <span className="grow" />
-            <span style={{ color: 'var(--fg-dim)' }}>{counts[it.key]}</span>
+            <span className="dim-text">{counts[it.key]}</span>
           </div>
         ))}
       </div>

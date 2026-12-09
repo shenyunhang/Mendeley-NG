@@ -3,7 +3,7 @@ import { FULL_TEXT_ALL_PAGES, type Doc, type FtHit, type FtStatus } from '../../
 import { isFullTextAllPages } from '../../shared/fullTextPages'
 import { compareDocs, type SortKey } from '../lib/columns'
 import { markAllTerms } from '../lib/match'
-import { friendlyError } from '../lib/actionFailure'
+import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -83,7 +83,9 @@ export default function FullTextView({
   onOpenSettings
 }: Props) {
   const t = useI18n()
-  const failureText = error === null ? null : friendlyError(error, t('正文检索失败'), t)
+  const failureText = error === null
+    ? null
+    : describeLookupFailure(error, t('正文检索失败'), t)
   // A status that has not arrived yet is not a limited index: until it does,
   // the panel must not claim a three-page budget it has no evidence for.
   const everyPage = isFullTextAllPages(status?.pages ?? FULL_TEXT_ALL_PAGES)

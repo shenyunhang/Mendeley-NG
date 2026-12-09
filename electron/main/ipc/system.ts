@@ -516,15 +516,30 @@ export function registerSystemIpc(demoMode = false) {
   // read it in an external reader.  Both go through shell rather than child
   // processes, so the file manager and the default PDF handler are the ones the
   // user already chose.
-  ipcMain.handle('pdf:reveal', (_e, p: string) => {
+  ipcMain.handle('pdf:reveal', async (_e, p: string) => {
     if (!p) return { ok: false, error: 'no path' }
     // The same trust boundary as pdf:openExternal: a renderer-supplied path
     // must not turn "show in folder" into a way to locate an arbitrary file
     // on the machine. Only library PDFs may be revealed.
     const allowed = libraryPdfGuard()(p)
     if (!allowed) return { ok: false, error: 'path is not a library PDF' }
-    shell.showItemInFolder(p)
-    return { ok: true }
+    // showItemInFolder answers void on every platform, and on most of them a
+    // PDF that was moved or deleted makes it do nothing at all without an
+    // exception. The channel used to answer { ok: true } in that case, so the
+    // three "显示文件" buttons reported success while nothing happened. The
+    // stat goes through libuv, and the OS error string still reaches the
+    // shared classifier as a file failure, never the visible line itself.
+    try {
+      await fsp.access(p)
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+    try {
+      shell.showItemInFolder(p)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
   })
 
   ipcMain.handle('pdf:openExternal', async (_e, p: string) => {

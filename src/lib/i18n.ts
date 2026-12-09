@@ -715,6 +715,8 @@ const EN: Record<string, string> = {
   '建索引失败': 'Could not build the index',
   '参考文献索引状态读取失败': 'Could not read the references index status',
   '参考文献查询失败': 'References search failed',
+  '本地索引查询没能完成，请重试一次；仍然没有答复再重建索引。':
+    'The local index lookup did not finish. Retry once, and rebuild the index if it still does not answer.',
   '重试': 'Retry',
   '打开项目主页失败': 'Could not open the project page',
   '复制列表失败': 'Could not copy the list',

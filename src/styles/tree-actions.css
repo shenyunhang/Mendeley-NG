@@ -252,6 +252,15 @@ button.danger:hover:not(:disabled) {
   background: var(--panel-head);
   font-size: var(--fs-md);
 }
+/* A pasted title can be a very long identifier. Without min-width: 0 the
+   flex item's min-content is the whole string, so it pushed the result count
+   out of the card and widened the pane instead of giving way to it. */
+.dupe-head .t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* ---- shared polish: keyboard-reachable row actions ---- */
 /* The row itself can hold focus, and :focus-within includes the row, so the
    edit/delete buttons appear for a keyboard reader just as they do on hover. */

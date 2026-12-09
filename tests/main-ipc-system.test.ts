@@ -26,6 +26,9 @@ const stub = vi.hoisted(() => {
   const openExternalImpl: { fn: (url: string) => Promise<void> } = {
     fn: () => Promise.resolve()
   }
+  // Drives the OS-refused branch of pdf:reveal, which answers void on success
+  // and throws when the file manager cannot be reached.
+  const revealImpl: { fn: (p: string) => void } = { fn: () => {} }
   // `dialog:openFiles` reads whatever paths the picker returned. Keeping the
   // answer in the stub lets the channel be exercised against real temporary
   // files instead of only against a cancelled dialog.
@@ -40,7 +43,7 @@ const stub = vi.hoisted(() => {
     knownPdfs: [] as string[],
     pdfDir: ''
   }
-  return { handlers, clipboardText, calls, openExternalImpl, openDialogResult, store }
+  return { handlers, clipboardText, calls, openExternalImpl, revealImpl, openDialogResult, store }
 })
 
 vi.mock('electron', () => ({
@@ -72,6 +75,7 @@ vi.mock('electron', () => ({
     },
     showItemInFolder: (p: string) => {
       stub.calls.showItemInFolder.push(p)
+      stub.revealImpl.fn(p)
     }
   },
   dialog: {
@@ -152,6 +156,7 @@ beforeEach(() => {
   // No source is a library PDF unless a test registers it explicitly.
   stub.store.knownPdfs = []
   stub.store.pdfDir = ''
+  stub.revealImpl.fn = () => {}
 })
 
 describe('the harness', () => {
@@ -566,6 +571,32 @@ describe('the small system channels', () => {
       expect(r.error).toContain('library PDF')
       // The refused path must not have been handed to the shell.
       expect(stub.calls.showItemInFolder).toEqual([pdf])
+    })
+  })
+
+  it('reports a PDF that has moved instead of answering ok', async () => {
+    await withTmpDir(async (dir) => {
+      const moved = path.join(dir, 'moved-away.pdf')
+      stub.store.knownPdfs = [moved]
+      stub.calls.showItemInFolder.length = 0
+      const r = (await invoke('pdf:reveal', moved)) as { ok: boolean; error: string }
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain('ENOENT')
+      // showItemInFolder answers void and does nothing on a missing path, so
+      // the pre-check is the only thing that can tell the reader why.
+      expect(stub.calls.showItemInFolder).toEqual([])
+    })
+  })
+
+  it('turns an OS refusal into a verdict the renderer can report', async () => {
+    await withTmpDir(async (dir) => {
+      const pdf = path.join(dir, 'paper.pdf')
+      fs.writeFileSync(pdf, 'x')
+      stub.store.knownPdfs = [pdf]
+      stub.revealImpl.fn = () => { throw new Error('file manager refused') }
+      const r = (await invoke('pdf:reveal', pdf)) as { ok: boolean; error: string }
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain('file manager refused')
     })
   })
 })

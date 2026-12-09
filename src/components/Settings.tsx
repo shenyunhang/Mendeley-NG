@@ -323,7 +323,6 @@ export default function Settings({
           <input
             id="settings-ft-pages"
             type="text"
-            style={{ width: 88 }}
             aria-label={t('每篇索引页数')}
             aria-describedby="settings-ft-pages-note"
             value={pages}

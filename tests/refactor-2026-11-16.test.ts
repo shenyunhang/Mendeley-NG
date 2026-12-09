@@ -176,7 +176,11 @@ describe('source-string guards for the optimisation pass', () => {
     const app = read('src/App.tsx')
     expect(app).toContain("reportRefsFailure(e, '参考文献查询失败')")
     expect(app).toContain("reportRefsFailure(e, '参考文献索引状态读取失败')")
-    expect(app).toContain('setRefsError(friendlyError(e, tr(whatKey), tr))')
+    expect(app).toContain('setRefsError(describeLookupFailure(e, tr(whatKey), tr))')
+    // A hung local lookup is not a network failure: the shared reporter
+    // answers with the retry/rebuild sentence in the interface language.
+    expect(app).toContain('lookupWithTimeout(window.api.searchRefs(q))')
+    expect(read('src/lib/localLookupTimeout.ts')).toContain('error instanceof IpcTimeoutError')
     // The raw exception is a tooltip, not the visible sentence.
     expect(app).not.toContain("setRefsError('参考文献查询失败：'")
     expect(app).not.toContain("setRefsError('参考文献索引状态读取失败：'")

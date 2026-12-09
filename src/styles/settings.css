@@ -32,6 +32,11 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* A page budget is at most three characters plus the word for "all", so the
+   field stays narrow instead of taking the whole control column. */
+#settings-ft-pages {
+  width: 88px;
+}
 /* the paths are long and the dialog is fixed-width, so they are clipped to the
    end, which is the part that distinguishes two directories */
 .set-path {
