@@ -431,7 +431,7 @@ export function registerSystemIpc(demoMode = false) {
         { name: '参考文献', extensions: referenceFormats }
       ]
     })
-    if (r.canceled || !r.filePaths.length) return []
+    if (r.canceled || !r.filePaths.length) return { files: [], skipped: [] }
     // A picked folder of PDFs can be tens of megabytes in one dialog. Reading
     // them all with readFileSync froze the main process and the window behind
     // it before the first file even reached the renderer; a bare Promise.all
@@ -440,7 +440,7 @@ export function registerSystemIpc(demoMode = false) {
     const picked = await parallelInOrder(
       r.filePaths,
       PICKED_FILE_LANES,
-      async (p): Promise<PickedImportFile | null> => {
+      async (p): Promise<PickedImportFile | { skipped: string }> => {
         const name = path.basename(p)
         try {
           if (isPdfImportFileName(name)) {
@@ -458,12 +458,20 @@ export function registerSystemIpc(demoMode = false) {
         } catch {
           // A file that vanished or cannot be read while the dialog was open
           // must not reject the whole handler: the rest of the picked files
-          // still import.
-          return null
+          // still import. Its name goes back with the answer so the reader
+          // knows which ones to check and pick again instead of assuming
+          // everything they selected arrived.
+          return { skipped: name }
         }
       }
     )
-    return picked.filter((f): f is PickedImportFile => f !== null)
+    const files: PickedImportFile[] = []
+    const skipped: string[] = []
+    for (const item of picked) {
+      if ('skipped' in item) skipped.push(item.skipped)
+      else files.push(item)
+    }
+    return { files, skipped }
   })
 
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {

@@ -23,7 +23,7 @@ import type {
   SystemTheme,
   UpdateState
 } from '../shared/types'
-import type { PickedImportFile } from '../shared/importFileRules'
+import type { PickedImportFiles } from '../shared/importFileRules'
 
 export interface Api {
   loadLibrary: () => Promise<Library | { error: string } | null>
@@ -125,7 +125,7 @@ export interface Api {
   createDoc: (body: Record<string, unknown>) => Promise<Doc>
   /** A bibliography file comes back as text for the preview; a PDF comes
    *  back as bytes because the server reads its metadata, not the renderer. */
-  openRefFiles: () => Promise<PickedImportFile[]>
+  openRefFiles: () => Promise<PickedImportFiles>
   lookupMeta: (docId: string) => Promise<MetaCandidate[]>
   resolveIdentifier: (value: string) => Promise<MetaCandidate[]>
   importPdf: (

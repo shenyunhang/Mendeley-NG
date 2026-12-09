@@ -280,16 +280,20 @@
   background: transparent;
 }
 .swatch {
-  width: 1.15rem;
-  height: 1.15rem;
-  padding: 0;
-  border: 1px solid var(--sep);
+  /* A 26px box on the project's 8px rhythm, with the colour kept as a small
+     chip by clipping the inline background to the content box. The eight
+     swatches sit beside 删除; a 18px target makes that press easy to miss. */
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  background-clip: content-box;
+  border: 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
   outline-offset: 1px;
 }
 .swatch:hover {
-  border-color: var(--fg-dim);
+  box-shadow: inset 0 0 0 1px var(--fg-dim);
 }
 
 /* A citation in the body.  Nothing is drawn for one until the pointer is on
@@ -337,7 +341,8 @@
 }
 .cite-open {
   flex: none;
-  padding: 1px 6px;
+  min-height: 26px;
+  padding: 4px 8px;
   font-size: var(--fs-sm);
 }
 /* ---- shared polish ---- */

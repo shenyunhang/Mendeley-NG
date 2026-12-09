@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { Annotation } from '../shared/types'
 
 /**
  * `store.ts` now keeps the parsed library behind a file-identity check.
@@ -193,7 +194,7 @@ describe('ensureLibrary for first writes', () => {
 
   it('persists the pull start as the cursor even after the clock has moved on', async () => {
     const cursor = '2026-01-01T02:03:04.000Z'
-    await mod.saveLibraryFromSync(docs(2), [], cursor)
+    await mod.saveLibraryFromSync(() => ({ docs: docs(2), folders: [], trashedIds: [], syncedAt: cursor }))
     expect(mod.loadLibrarySnapshot()?.syncedAt).toBe(cursor)
   })
 
@@ -202,5 +203,54 @@ describe('ensureLibrary for first writes', () => {
     expect(a.docs).toHaveLength(40)
     writeLib(3)
     expect(mod.ensureLibrary().docs).toHaveLength(3)
+  })
+})
+
+describe('one annotation row after an await', () => {
+  const annFile = () => path.join(m.dir, 'library', 'annotations.json')
+  const rows = (n: number): Annotation[] => Array.from({ length: n }, (_, i) => ({
+    id: `a-${i}`,
+    docId: `d-${i}`,
+    page: 1,
+    type: 'highlight',
+    color: '#4a90d9',
+    rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }],
+    created: '2026-01-01T00:00:00.000Z',
+    pos: [{ page: 1, x: 1, y: 2, w: 3, h: 4 }]
+  }))
+
+  it('finds one row by id without cloning the whole table', () => {
+    fs.writeFileSync(annFile(), JSON.stringify(rows(200)), 'utf8')
+    const spy = vi.spyOn(JSON, 'parse')
+    const hit = mod.findAnnotation('a-137')
+    expect(hit?.docId).toBe('d-137')
+    expect(mod.findAnnotation('missing')).toBeUndefined()
+    // The stamp check made one parse; 200 more calls do not parse anything.
+    for (let i = 0; i < 200; i++) mod.findAnnotation('a-137')
+    expect(spy.mock.calls.length).toBe(1)
+    expect(spy.mock.calls[0]?.[0]).toBe(fs.readFileSync(annFile(), 'utf8'))
+  })
+
+  it('hands out a copy and still sees a write made during the await', () => {
+    fs.writeFileSync(annFile(), JSON.stringify(rows(3)), 'utf8')
+    const hit = mod.findAnnotation('a-1')!
+    hit.remoteId = 'edited-in-memory'
+    expect(mod.findAnnotation('a-1')?.remoteId).toBeUndefined()
+    // A different process (or this one's save) changes the file stamp; the
+    // next lookup must answer from the new table, not the cached one.
+    const changed = rows(3)
+    changed[1] = { ...changed[1]!, remoteId: 'R1' }
+    fs.writeFileSync(annFile(), JSON.stringify(changed), 'utf8')
+    const future = new Date(Date.now() + 4000)
+    fs.utimesSync(annFile(), future, future)
+    expect(mod.findAnnotation('a-1')?.remoteId).toBe('R1')
+  })
+
+  it('a save drops the index so the next lookup reads the written row', () => {
+    const list = rows(2)
+    mod.saveAnnotations(list)
+    expect(mod.findAnnotation('a-0')?.id).toBe('a-0')
+    mod.saveAnnotations([])
+    expect(mod.findAnnotation('a-0')).toBeUndefined()
   })
 })

@@ -22,6 +22,18 @@ export interface PickedImportPdf {
   bytes: ArrayBuffer
 }
 
+/**
+ * What one dialog returns. `skipped` are the basenames that disappeared or
+ * could not be read while the picker was open. Dropping them silently used to
+ * make "I picked ten files" turn into eight imported papers with no explanation;
+ * the names travel as an answer rather than as an error so the readable ones
+ * still import and the reader can tell exactly which ones to retry.
+ */
+export interface PickedImportFiles {
+  files: PickedImportFile[]
+  skipped: string[]
+}
+
 export function isPdfImportFileName(name: string): boolean {
   return /\.pdf$/i.test(name)
 }

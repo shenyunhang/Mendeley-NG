@@ -96,10 +96,27 @@ vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadLibrary: () => stub.state.library,
   readLibraryForUpdate: () => stub.state.library,
-  saveLibraryFromSync: (docs: Doc[], folders: { id: string }[], syncedAt: string) => {
+  // The real writer runs the reconcile at the head of the queue against a
+  // fresh snapshot; the stub does the same so the pull's answer is the one
+  // that "landed on disk".
+  saveLibraryFromSync: async (
+    reconcile: (current: Library) => {
+      docs: Doc[]
+      folders: { id: string }[]
+      trashedIds: string[]
+      syncedAt: string
+    }
+  ) => {
+    const now = stub.state.library ?? { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
+    const answer = reconcile({
+      docs: [...now.docs],
+      folders: [...now.folders],
+      syncedAt: now.syncedAt ?? new Date(0).toISOString()
+    })
     stub.state.calls.push('library')
-    stub.state.savedLibraries.push({ docs, folders })
-    stub.state.library = { docs, folders, syncedAt }
+    stub.state.savedLibraries.push({ docs: answer.docs, folders: answer.folders })
+    stub.state.library = { docs: answer.docs, folders: answer.folders, syncedAt: answer.syncedAt }
+    return { docs: answer.docs, folders: answer.folders, trashedIds: answer.trashedIds }
   },
   loadConfig: () => stub.state.config,
   saveConfig: (c: Record<string, unknown>) => {

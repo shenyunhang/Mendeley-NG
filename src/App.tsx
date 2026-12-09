@@ -17,7 +17,7 @@ import { clampFullTextPages } from '../shared/fullTextPages'
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
 import { runBatch } from './lib/batch'
-import { DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOWNLOAD_LANES } from './lib/budgets'
+import { BATCH_PROGRESS_STEPS, DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOWNLOAD_LANES } from './lib/budgets'
 import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
 import { savedSearchMatches } from './lib/savedSearch'
@@ -2017,13 +2017,17 @@ export default function App() {
     )
     // only what actually landed, so a paper that failed is not recorded as
     // moved and then shown as undoable
-    const moved = todo.filter((d) => !failed.includes(d.title || d.id)).map((d) => d.id)
+    const failedLabels = new Set(failed)
+    const moved = todo.filter((d) => !failedLabels.has(d.title || d.id)).map((d) => d.id)
+    // A whole-library folder batch can touch thousands of rows. Membership
+    // tests against an array made both this map and its undo quadratic.
+    const movedSet = new Set(moved)
     setLib((l) =>
       l
         ? {
             ...l,
             docs: l.docs.map((d) =>
-              moved.includes(d.id)
+              movedSet.has(d.id)
                 ? {
                     ...d,
                     folder_uuids:
@@ -2043,16 +2047,30 @@ export default function App() {
         what: translator(verb === '加入' ? '加入' : '移出')
       })
       pushUndo(undoLabel, async () => {
-        for (const id of moved) {
-          if (op === 'add') await window.api.removeFromFolder(folderId, id).catch((e) => reportFailure(FAILURE.undoFolderRemove, e))
-          else await window.api.addToFolder(folderId, id).catch((e) => reportFailure(FAILURE.undoFolderAdd, e))
-        }
+        // Undo is a batch of the same cloud calls as the forward action, so
+        // it goes through the same bounded pool instead of one round trip per
+        // paper end to end.
+        await runBatch(
+          moved,
+          (id) => id,
+          async (id) => {
+            try {
+              if (op === 'add') await window.api.removeFromFolder(folderId, id)
+              else await window.api.addToFolder(folderId, id)
+            } catch (e) {
+              if (op === 'add') reportFailure(FAILURE.undoFolderRemove, e)
+              else reportFailure(FAILURE.undoFolderAdd, e)
+              throw e
+            }
+          },
+          () => {}
+        )
         setLib((l) =>
           l
             ? {
                 ...l,
                 docs: l.docs.map((d) =>
-                  moved.includes(d.id)
+                  movedSet.has(d.id)
                     ? {
                         ...d,
                         folder_uuids:
@@ -2163,6 +2181,11 @@ export default function App() {
       }
       const queue = need.slice()
       const lanes = Math.min(quiet ? STARTUP_DOWNLOAD_LANES : DOWNLOAD_LANES, queue.length)
+      // Progress lives at the App root, so one setState per completed file
+      // re-renders the whole window once per file. The path flush is already
+      // batched; the bar uses the same twenty-step ceiling as every cloud
+      // batch, with a final update so it always ends at the true total.
+      const progressEvery = Math.max(1, Math.floor(need.length / BATCH_PROGRESS_STEPS))
       const work = async () => {
         for (;;) {
           const d = queue.shift()
@@ -2175,7 +2198,9 @@ export default function App() {
             failed.push(d.title || '(无标题)')
           }
           done++
-          setDlRun({ done, total: need.length, quiet })
+          if (done % progressEvery === 0 || done === need.length) {
+            setDlRun({ done, total: need.length, quiet })
+          }
           if (done % DOWNLOAD_FLUSH_EVERY === 0) flush()
         }
       }
@@ -2268,8 +2293,13 @@ export default function App() {
       const changedIdsSet = new Set(changedIds)
       const changed = list.filter((d) => changedIdsSet.has(d.id))
       pushUndo(translator('{label} {n} 条', { label: translator(label), n }), async () => {
-        await Promise.all(
-          changed.map((d) => window.api.patchDoc(d.id, prev.get(d.id)!).catch(() => null))
+        // The forward batch used a bounded pool; an undo that fires every
+        // PATCH at once would race the same rate limit on a large selection.
+        await runBatch(
+          changed,
+          (d) => d.title || d.id,
+          async (d) => { await window.api.patchDoc(d.id, prev.get(d.id)!) },
+          () => {}
         )
         // re-read rather than merging: the PATCH response does not always echo
         // every flag, and a row that still shows the old value looks like the
@@ -2689,7 +2719,17 @@ export default function App() {
    */
   const openImportFiles = async () => {
     try {
-      const files = await window.api.openRefFiles()
+      const { files, skipped } = await window.api.openRefFiles()
+      // One unreadable file used to disappear with the rest of the answer:
+      // the reader picked ten and saw eight, with nothing saying which two.
+      // Name them while the readable ones continue down the same path.
+      if (skipped.length) {
+        const names = skipped.slice(0, 3).join('、') +
+          (skipped.length > 3 ? `… +${skipped.length - 3}` : '')
+        setErr(translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。', {
+          n: skipped.length, names
+        }))
+      }
       const { pdfs, bibliographies } = splitPickedImportFiles(files)
       if (pdfs.length) await importPickedPdfs(pdfs)
       if (!bibliographies.length) return
@@ -3011,7 +3051,10 @@ export default function App() {
               setFolderId(id)
               setActiveSearch(null)
             }}
-            onDrop={(fid, ids) => void folderBatch(docs.filter((d) => ids.includes(d.id)), fid, 'add')}
+            onDrop={(fid, ids) => {
+              const droppedIds = new Set(ids)
+              void folderBatch(docs.filter((d) => droppedIds.has(d.id)), fid, 'add')
+            }}
             // Every one of these used to be an async prop with no catch: a
             // rejected IPC call left an unhandled rejection and a window that
             // looked as though the click had never happened.

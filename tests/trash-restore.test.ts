@@ -80,8 +80,12 @@ vi.mock('../electron/main/store', () => ({
     stub.state.saved.push({ docs: lib.docs, folders: lib.folders })
     stub.state.library = lib
   },
-  saveLibraryFromSync: (_docs: Doc[], _folders: Folder[], syncedAt: string) => {
-    stub.state.syncedWrites.push(syncedAt)
+  saveLibraryFromSync: async (
+    reconcile: (current: Library) => { syncedAt: string; docs: Doc[]; folders: Folder[]; trashedIds: string[] }
+  ) => {
+    const answer = reconcile({ ...stub.state.library })
+    stub.state.syncedWrites.push(answer.syncedAt)
+    return answer
   },
   loadAnnotations: () => [],
   saveAnnotations: () => {},

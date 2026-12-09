@@ -4791,19 +4791,22 @@ export async function runSmoke() {
       { trashCalls: (libSrc.match(/listTrash\(\)/g) ?? []).length }
     )
     expect(
-      'the sync reconciles before writing and returns the reconciled list',
-      libSrc.includes('const finalDocs = reconcileSyncWrite(') &&
+      'the sync reconciles at the write-queue head and returns what it wrote',
+      libSrc.includes('const written = await saveLibraryFromSync((current) => {') &&
+        libSrc.includes('const finalDocs = reconcileSyncWrite(') &&
         libSrc.includes('const finalFolders = reconcileSyncWrite(') &&
+        libSrc.includes('current: current.docs') &&
+        libSrc.includes('current: current.folders') &&
         fromSyncCalls(libSrc) === 1 &&
-        libSrc.includes('syncWatermark(pullStartedAt, current?.syncedAt ?? prev?.syncedAt, Date.now())') &&
-        libSrc.includes('return { docs: finalDocs, folders: finalFolders, trashedIds: [...reconcileTrash] }'),
+        libSrc.includes('syncWatermark(pullStartedAt, current.syncedAt, Date.now())') &&
+        libSrc.includes('return { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash }'),
       { reconcile: (libSrc.match(/reconcileSyncWrite\(/g) ?? []).length }
     )
     expect(
       'local writes keep the watermark and only a real sync advances it',
       /prev\?\.syncedAt \?\? new Date\(0\)\.toISOString\(\)/.test(storeSrc) &&
         (storeSrc.match(/export async function saveLibraryFromSync/g) ?? []).length === 1 &&
-        storeSrc.includes('atomicWriteLibraryAsync({ docs, folders, syncedAt: pullStartedAt })') &&
+        storeSrc.includes('const answer = reconcile(libraryForWrite())') &&
         storeSrc.includes('await atomicWriteLibraryAsync(lib)') &&
         storeSrc.includes('fsp.writeFile(tmp, text'),
       { bytes: storeSrc.length }
@@ -6664,7 +6667,7 @@ export async function runSmoke() {
             `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
             + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
             + `set.call(i,${JSON.stringify(String(wantLinks.extPage))});`
-            + `i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()`
+            + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
           )
           await new Promise((r) => setTimeout(r, 2500))
         }
@@ -6939,7 +6942,7 @@ export async function runSmoke() {
               `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
                 + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
                 + `set.call(i,${JSON.stringify(String(cand.page))});`
-                + `i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()`
+                + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
             )
             await new Promise((r) => setTimeout(r, 2500))
             // Which link is pressed is read out of the page rather than carried
@@ -7142,7 +7145,7 @@ export async function runSmoke() {
       `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
         + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
         + `set.call(i,${JSON.stringify(String(wantCites.on))});`
-        + `i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()`
+        + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
     )
     await new Promise((r) => setTimeout(r, 1200))
     // The list is read in the background once the paper is open, so what is
@@ -7288,7 +7291,7 @@ export async function runSmoke() {
         `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
           + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
           + `set.call(i,${JSON.stringify(String(wantCites.refPage))});`
-          + `i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()`
+          + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
       )
       await new Promise((r) => setTimeout(r, 2000))
       const onRef = JSON.parse(await w.webContents.executeJavaScript(HOT))
@@ -7369,7 +7372,7 @@ export async function runSmoke() {
       + 'const barEl=()=>document.querySelector(".pdf-bar input");'
       + 'const setP=(n)=>{const i=barEl();if(!i)return;'
       + 'const s=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;'
-      + 's.call(i,String(n));i.dispatchEvent(new Event("input",{bubbles:true}));};'
+      + 's.call(i,String(n));i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));};'
       + 'rows[0].click();await wait(3000);'
       + 'if(!barEl())return JSON.stringify({error:"reader did not open on a local-PDF row"});'
       + 'setP(3);await wait(1500);'
@@ -7792,7 +7795,7 @@ export async function runSmoke() {
     w.webContents.executeJavaScript(
       `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
       + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
-      + `set.call(i,"${n}");i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()`
+      + `set.call(i,"${n}");i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
     )
   await gotoPage(1)
   // A fixed sleep is not enough on a busy desktop: the jump has to finish
@@ -7961,7 +7964,7 @@ export async function runSmoke() {
   await w.webContents.executeJavaScript(
     `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
       + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
-      + `set.call(i,"1");i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()`
+      + `set.call(i,"1");i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
   )
   await new Promise((r) => setTimeout(r, 1500))
   log('click 查找', await clickBar('查找'))

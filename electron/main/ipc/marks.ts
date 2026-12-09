@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { ensureClient } from '../library'
 import {
+  findAnnotation,
   loadAnnotations,
   loadNotes,
   loadReading,
@@ -156,9 +157,8 @@ export function registerMarksIpc() {
           // every upload and only push a mark that still exists locally and
           // is still un-pushed. This also stops a deleted mark from being
           // resurrected on the cloud by a stale snapshot entry.
-          const fresh = loadAnnotations()
-          const still = fresh.find((a) => a.id === item.id && a.docId === docId)
-          if (!still || still.remoteId || !still.pos?.length) continue
+          const still = findAnnotation(item.id)
+          if (!still || still.docId !== docId || still.remoteId || !still.pos?.length) continue
           const created = await c.createAnnotation({
             document_id: docId,
             filehash: hash,

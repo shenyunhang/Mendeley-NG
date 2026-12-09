@@ -62,9 +62,23 @@ vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadLibrary: () => stub.state.library,
   readLibraryForUpdate: () => stub.state.library,
-  saveLibraryFromSync: (_docs: Doc[], folders: Folder[], syncedAt: string) => {
-    stub.state.savedFolders.push(folders)
-    stub.state.library = { docs: [], folders, syncedAt }
+  saveLibraryFromSync: async (
+    reconcile: (current: { docs: Doc[]; folders: Folder[]; syncedAt: string }) => {
+      docs: Doc[]
+      folders: Folder[]
+      trashedIds: string[]
+      syncedAt: string
+    }
+  ) => {
+    const now = stub.state.library ?? { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
+    const answer = reconcile({
+      docs: [...now.docs],
+      folders: [...now.folders],
+      syncedAt: now.syncedAt ?? new Date(0).toISOString()
+    })
+    stub.state.savedFolders.push(answer.folders)
+    stub.state.library = { docs: answer.docs, folders: answer.folders, syncedAt: answer.syncedAt }
+    return { docs: answer.docs, folders: answer.folders, trashedIds: answer.trashedIds }
   },
   loadConfig: () => ({ pdfDir: '/tmp/pdfs' }),
   saveConfig: () => {},

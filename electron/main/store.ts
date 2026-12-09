@@ -323,9 +323,11 @@ export function saveLibrary(docs: Doc[], folders: Folder[]) {
  */
 let libraryWrites: Promise<void> = Promise.resolve()
 
-function enqueueLibraryWrite(job: () => Promise<void>): Promise<void> {
+function enqueueLibraryWrite<T>(job: () => Promise<T>): Promise<T> {
   const run = libraryWrites.then(job)
-  libraryWrites = run.catch(() => {})
+  // Keep the chain itself untyped-void so a job's answer cannot leak into the
+  // next one's captured state, but still hand that answer back to the caller.
+  libraryWrites = run.then(() => {}, () => {})
   return run
 }
 
@@ -379,11 +381,39 @@ export function queueLibraryWrite(mutate: (lib: Library) => void): Promise<void>
   })
 }
 
-/** Only a completed pull is allowed to advance the incremental watermark. */
-export async function saveLibraryFromSync(docs: Doc[], folders: Folder[], pullStartedAt: string) {
-  await enqueueLibraryWrite(() =>
-    atomicWriteLibraryAsync({ docs, folders, syncedAt: pullStartedAt })
-  )
+export interface SyncWriteAnswer {
+  docs: Doc[]
+  folders: Folder[]
+  trashedIds: string[]
+  syncedAt: string
+}
+
+/**
+ * Only a completed pull is allowed to advance the incremental watermark, and
+ * only a reconcile run at the head of this queue is allowed to decide what the
+ * pull writes.
+ *
+ * The pull used to compute its three-way answer after a final read, then enqueue
+ * a write of that fixed answer. A local edit that landed in the one disk-IO
+ * window between the read and the queue head was overwritten by the answer
+ * computed before it existed. Running `reconcile` inside the job, against the
+ * fresh `libraryForWrite()` snapshot, makes read, decide and write one atomic
+ * step on the same chain as every local edit. The answer that was actually
+ * written goes back to the caller so the status line and the renderer cannot
+ * claim a different library than the one on disk.
+ */
+export async function saveLibraryFromSync(
+  reconcile: (current: Library) => SyncWriteAnswer
+): Promise<Omit<SyncWriteAnswer, 'syncedAt'>> {
+  return enqueueLibraryWrite(async () => {
+    const answer = reconcile(libraryForWrite())
+    await atomicWriteLibraryAsync({
+      docs: answer.docs,
+      folders: answer.folders,
+      syncedAt: answer.syncedAt
+    })
+    return { docs: answer.docs, folders: answer.folders, trashedIds: answer.trashedIds }
+  })
 }
 
 /**
@@ -398,7 +428,7 @@ export async function saveLibraryFromSync(docs: Doc[], folders: Folder[], pullSt
  * every read. Every write drops the entry explicitly, and rows are returned
  * as copies so an edit a caller never saves cannot reach the next reader.
  */
-let annCache: { stamp: string | null; rows: Annotation[] } | null = null
+let annCache: { stamp: string | null; rows: Annotation[]; byId: Map<string, Annotation> } | null = null
 
 function cloneAnnotation(a: Annotation): Annotation {
   const out: Annotation = { ...a }
@@ -407,18 +437,41 @@ function cloneAnnotation(a: Annotation): Annotation {
   return out
 }
 
-export function loadAnnotations(): Annotation[] {
+/** The stamp-checked rows, shared with the read cache. Callers must not edit
+ *  them; `loadAnnotations` hands out copies, and `findAnnotation` copies the
+ *  one row it answers with. */
+function annotationRows(): Annotation[] {
   const stamp = fileStamp(annFile())
-  if (annCache?.stamp === stamp) return annCache.rows.map(cloneAnnotation)
+  if (annCache?.stamp === stamp) return annCache.rows
   const raw = readTableJson(annFile())
   if (raw === undefined) {
-    annCache = { stamp, rows: [] }
+    annCache = { stamp, rows: [], byId: new Map() }
     return []
   }
   if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
   const rows = raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
-  annCache = { stamp, rows }
-  return rows.map(cloneAnnotation)
+  annCache = { stamp, rows, byId: new Map(rows.map((a) => [a.id, a])) }
+  return rows
+}
+
+export function loadAnnotations(): Annotation[] {
+  return annotationRows().map(cloneAnnotation)
+}
+
+/**
+ * One row after an await, without cloning the whole table to find it.
+ *
+ * The start-up annotation pass asks this once per highlight before every
+ * upload: `loadAnnotations()` + `find()` made that pass allocate and compare
+ * one full table per mark, synchronously on the main process, even though the
+ * cache had already removed the JSON parse. The stamp check stays in
+ * `annotationRows()`, so a hand edit or another process's write during the
+ * await is still seen before the upload.
+ */
+export function findAnnotation(id: string): Annotation | undefined {
+  annotationRows()
+  const hit = annCache?.byId.get(id)
+  return hit ? cloneAnnotation(hit) : undefined
 }
 
 /** Document-level notes.  Mendeley has no /notes endpoint — it answers 404

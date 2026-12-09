@@ -127,6 +127,9 @@ export default memo(function DetailsPanel({
     keywords: ''
   })
   const [saving, setSaving] = useState(false)
+  /** One flag patch in flight. A controlled checkbox that does not move until
+   *  the cloud answers invites a second press and two racing PATCHes. */
+  const [flagsBusy, setFlagsBusy] = useState(false)
   /** The colour follows the outcome, not the first character of a sentence:
    *  guessing from a Chinese success prefix painted every English one red. */
   const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
@@ -292,8 +295,10 @@ export default memo(function DetailsPanel({
    *  The response is trusted over the local guess because Mendeley normalises
    *  tags, and an emptied list comes back absent rather than as []. */
   const setFlags = async (patch: Partial<Doc>) => {
+    if (flagsBusy) return
     const id = doc.id
     setMsg(null)
+    setFlagsBusy(true)
     try {
       const updated = await window.api.patchDoc(id, patch)
       if (!scope.current.isCurrent(id, at)) return
@@ -303,6 +308,8 @@ export default memo(function DetailsPanel({
         console.warn('[mendeley-ng] save flags:', failureDetail(e))
         setMsg({ text: friendlyError(e, t('保存失败'), t), kind: 'err' })
       }
+    } finally {
+      setFlagsBusy(false)
     }
   }
 
@@ -626,11 +633,12 @@ export default memo(function DetailsPanel({
             <button onClick={() => void notes.save(doc.id)}>{t('笔记未保存，重试')}</button>
           )}
         </div>
-        <div className="flag-row">
+        <div className="flag-row" aria-busy={flagsBusy}>
           <label>
             <input
               type="checkbox"
               checked={!!doc.starred}
+              disabled={flagsBusy}
               onChange={(e) => setFlags({ starred: e.target.checked })}
             />
             {t('星标')}
@@ -639,12 +647,13 @@ export default memo(function DetailsPanel({
             <input
               type="checkbox"
               checked={doc.read !== false}
+              disabled={flagsBusy}
               onChange={(e) => setFlags({ read: e.target.checked })}
             />
             {t('已读')}
           </label>
           <span style={{ color: 'var(--fg-dim)', fontSize: 11 }}>
-            {t('标签 / 星标 / 已读都存在云端，跟着账号走')}
+            {flagsBusy ? t('保存中…') : t('标签 / 星标 / 已读都存在云端，跟着账号走')}
           </span>
         </div>
         <div className="field">

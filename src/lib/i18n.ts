@@ -547,6 +547,8 @@ const EN: Record<string, string> = {
     'Nothing was imported. Check that the files can be read, then drag them in again',
   '上一次导入还没完成': 'The previous import is still running',
   '选择导入文件失败': 'Could not choose files to import',
+  '有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。':
+    '{n} files could not be read and were skipped: {names}. Check that they are still there and readable, then choose them again.',
   '索引操作失败': 'The full-text index command failed',
   '恢复字段失败': 'Could not restore every field',
   '导入授权文件失败': 'Could not import the authorization file',

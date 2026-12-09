@@ -147,8 +147,12 @@ describe('the reader scroll and the main-process guards stay cheap', () => {
     const src = read('electron/main/store.ts')
     expect(src).toContain('fileStamp(annFile())')
     expect(src).toContain('annCache = null')
-    expect(src).toContain('rows.map(cloneAnnotation)')
+    expect(src).toContain('return annotationRows().map(cloneAnnotation)')
+    expect(src).toContain('const hit = annCache?.byId.get(id)')
     expect(src).toContain('assertAnnotationTable()')
+    // The per-upload fresh read is one row, not another full-table clone.
+    expect(read('electron/main/ipc/marks.ts')).toContain('const still = findAnnotation(item.id)')
+    expect(read('electron/main/ipc/marks.ts')).not.toContain('const fresh = loadAnnotations()')
   })
 
   it('the protocol handler caches a key set and the configured root', () => {

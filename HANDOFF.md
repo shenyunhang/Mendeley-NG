@@ -367,7 +367,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   快照身份 + `CANDIDATE_MAX_AGE_MS` 缓存：库一写就是新对象，PDF 自己在盘上消失
   也有时间上限兜住；build 仍逐篇 `statSync`，不会拿缓存的猜测去建索引。
   `loadAnnotations()` 同样按纳秒文件戳缓存解析结果、返回行副本、写后失效，
-  但 `assertAnnotationTable()` 必须读真实文件，写守卫不能走缓存。
+  但 `assertAnnotationTable()` 必须读真实文件，写守卫不能走缓存。缓存里另有一张
+  `byId` 索引，`findAnnotation(id)` 只克隆命中的那一行；`annotations:syncAtStart`
+  每次上传前用它复查标注是否还在，不要再退回 `loadAnnotations()` + `find()`——
+  那会变成每条高亮一次整表分配与线性比较，全在主进程同步执行。
   `npm run perf` 的 `library:load` 连读六次从 115.1ms 降到 17.2ms（5733 篇，
   隔离 userData 实跑），启动 IPC 总阻塞从 536.7ms 降到 223.2ms。
 - 原子写盘统一走 `shared/atomicJson.ts` 的 tmp + rename。`token.json` 等凭据与
@@ -378,13 +381,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   才安全。队列头才读新鲜快照、跑 mutator、`JSON.stringify`，所以两次编辑不会互相
   覆盖，失败的任务也不会毒化队列；`libraryCache` 在 rename 后显式作废。
   mutator 必须**替换**行而不是原地改行，因为数组里的行与只读缓存共享对象。
-  `saveLibraryFromSync()` 也进同一条队列，`library.ts` 会 await 它再发 `done`；
-  同步的 `loadLibrary()` / `ensureLibrary()` / `saveLibrary()` 留给自检与测试；
-  真实 handler 不再用它们。同步的三方对账仍在 `library.ts` 的拉取尾部完成，
-  之后才排进同一条队列；因此「对账读完、队列里上一次本地写盘完成」之间那一个
-  磁盘 IO 窗口内落下的本地编辑会被这次写入覆盖。窗口只有一个 `fsp.writeFile`
-  到 `fsp.rename` 的量级，比拉取本身的网络期窄得多；要彻底消掉它，得把
-  `reconcileSyncWrite` 也搬进队列头，并连带改冒烟里的接线断言。
+  `saveLibraryFromSync(reconcile)` 也进同一条队列，`library.ts` 会 await 它再发
+  `done`；同步的 `loadLibrary()` / `ensureLibrary()` / `saveLibrary()` 留给自检与测试，
+  真实 handler 不再用它们。三方对账由 `library.ts` 把规则作为回调交给
+  `saveLibraryFromSync`，在队列头拿 `libraryForWrite()` 的新鲜快照执行：读、决策、
+  写是同一条链上的一步，不存在「对账读完、上一次本地写盘完成」之间的 IO 窗口。
+  回调要返回 `docs` / `folders` / `trashedIds` / `syncedAt`，store 把真正写入的答案
+  回给调用方，状态行与渲染端拿到的就是落盘的那一份，不能各说各话。
 - 配置写盘在渲染层统一走 `src/lib/configWrite.ts` 的 `writeConfig`。它把**错误对象**
   交给 App 注册的 reporter，由 App 用当前语言拼出可操作的一行；原始异常在这里只进
   console。不让「内存已更新、磁盘没写进去」无声发生，也不让英文模式看到中文报错。
@@ -394,6 +397,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `RECENT_SEARCH_SETTLE_MS` 后才写一次，清空时也会取消在途计时器。输入框用原生
   `<datalist>` 提供建议，不新增浮层，因此不进 Esc 栈、不需要焦点陷阱；不要在它
   上面叠自定义下拉，那会把键盘与 Esc 的单一所有权拆成两份。
+- `dialog:openFiles` 回的是 `shared/importFileRules.ts` 的 `PickedImportFiles`
+  （`files` + `skipped`），不是裸数组。选中的文件在对话框开着时消失或读不动，
+  主进程用 `{ skipped: name }` 记名而不让整个 handler 失败；App 把名字接进
+  错误横幅，其余文件照常走同一条导入路径。`global.d.ts` / preload / App 三处
+  共用这一个形状。
+- 面板里的批量动作统一以 `BATCH_PROGRESS_STEPS` 为进度上限：下载条每完成
+  一项就 `setDlRun` 会重渲染整个窗口，现在按二十步推进并补末步；本地路径仍按
+  `DOWNLOAD_FLUSH_EVERY` 攒批。文件夹批量的成功集与拖放 id 集一律用 `Set`，
+  两条撤销路径都走 `runBatch` 的有界池，不要退回裸 `for await` 或裸 `Promise.all`。
+- 更新命令的失败是 **resolved verdict**：`checkUpdate` 回 `{ error }`、
+  `installUpdate` 回 `{ ok: false }`。「更多」菜单与设置页一样要读这两个形状，
+  只挂 `.catch()` 会让真实的失败静默。
+- `PdfViewer` 页码框用 `pageDraft` 存输入中的字符串，Enter 或失焦才 `goPage`；
+  受控数字会让输入「123」触发三次 pdf.js 重绘、三次阅读位置写入与三次滚动。
+  `DetailsPanel` 的星标 / 已读共用一个 `flagsBusy` 门并在门内显示「保存中…」，
+  避免受控复选框不动时读者连点、连发互相竞态的 PATCH。
+- `.swatch` 是 26px 热区 + `background-clip: content-box` 的小色块，
+  `.cite-open` 是 26px 下限与 `4px 8px` 内距；两者都沿用 8px 节奏与
+  `:focus-visible`，不要为了省几像素把热区缩回去。
 - 同步与回收站恢复的 PDF 匹配不再在主线程读盘：`pdfindex.ts` 的
   `readPdfNames()` 用 `fsp.readdir({ withFileTypes: true })` 排除同名目录，
   `matchPdfFiles()` 是纯规则，队列头只做后者；`library.ts` / `trash:list` 用

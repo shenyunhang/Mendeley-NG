@@ -148,38 +148,6 @@ async function pull(full: boolean) {
     })
   }
 
-  // A pull runs for seconds or minutes, and everything it writes comes from
-  // the snapshot taken at the top. Re-read the cache now and let one rule
-  // decide what may be written: a paper trashed while this was in flight
-  // must not be resurrected, a paper imported locally must not be dropped,
-  // and anything in the cloud trash must not come back at all.
-  const current = readLibraryForUpdate()
-  // `trashedIds` was read before the network calls. A paper restored (or
-  // created) locally meanwhile is in `current` but not in `started`, so the
-  // stale trash answer must not filter it out as a local addition. The same
-  // protected set goes back to the renderer, which runs the same rule over
-  // its in-memory copy.
-  const reconcileTrash = protectLocalAdditions(trashedIds, prev?.docs ?? [], current?.docs ?? null)
-  const finalDocs = reconcileSyncWrite({
-    started: prev?.docs ?? [],
-    proposed: docs,
-    current: current?.docs ?? null,
-    trashedIds: reconcileTrash
-  })
-  // Folders are a cloud-wide answer fetched at the top, but the same pull ran
-  // for seconds while the reader may have created, renamed or deleted a folder
-  // locally. Running them through the same three-way reconcile keeps those
-  // in-flight local edits instead of overwriting the table with the snapshot
-  // taken before the network calls. Folders have no trash channel, so the
-  // deleted-id set is empty; a full-pull cloud deletion is still respected
-  // because a row that was in `started` but is gone from `proposed` is not a
-  // local addition.
-  const finalFolders = reconcileSyncWrite({
-    started: prev?.folders ?? [],
-    proposed: folders,
-    current: current?.folders ?? null,
-    trashedIds: new Set<string>()
-  })
   // Read again rather than carrying the `cfg` from the top of the function:
   // a sync runs for seconds, and everything the reader changed while it ran —
   // a column pressed, a pane dragged, a sort chosen — would be written back
@@ -190,16 +158,57 @@ async function pull(full: boolean) {
   // throw, and that must abort the pull before library.json is overwritten,
   // otherwise a partially committed pull leaves no `done` status behind.
   saveConfig({ ...loadConfig(), lastSync: new Date().toISOString() })
-  // `current` is the file about to be overwritten; its stamp is the one a
-  // "never go backwards" rule must protect (a local edit during the pull
-  // keeps the old stamp, but a queued pull may have advanced it).
-  // The 12 MB write is queued rather than done inside this handler, so a
-  // `done` status is only sent once the file really holds the new rows.
-  await saveLibraryFromSync(
-    finalDocs,
-    finalFolders,
-    syncWatermark(pullStartedAt, current?.syncedAt ?? prev?.syncedAt, Date.now())
-  )
+  // A pull runs for seconds or minutes, and everything it writes comes from
+  // the snapshot taken at the top. The three-way reconcile now runs at the
+  // head of the same write queue as every local edit, against that head's
+  // fresh snapshot: a paper trashed while this was in flight must not be
+  // resurrected, a paper imported locally must not be dropped, and an edit
+  // made in the last disk-IO window before the write must not be overwritten.
+  // The 12 MB write is queued, so `done` is only sent once the file really
+  // holds the answer returned here.
+  const written = await saveLibraryFromSync((current) => {
+    // `trashedIds` was read before the network calls. A paper restored (or
+    // created) locally meanwhile is in `current` but not in `started`, so the
+    // stale trash answer must not filter it out as a local addition. The same
+    // protected set goes back to the renderer, which runs the same rule over
+    // its in-memory copy.
+    const reconcileTrash = protectLocalAdditions(
+      trashedIds,
+      prev?.docs ?? [],
+      current.docs
+    )
+    const finalDocs = reconcileSyncWrite({
+      started: prev?.docs ?? [],
+      proposed: docs,
+      current: current.docs,
+      trashedIds: reconcileTrash
+    })
+    // Folders are a cloud-wide answer fetched at the top, but the same pull
+    // ran for seconds while the reader may have created, renamed or deleted a
+    // folder locally. Running them through the same three-way reconcile keeps
+    // those in-flight local edits instead of overwriting the table with the
+    // snapshot taken before the network calls. Folders have no trash channel,
+    // so the deleted-id set is empty; a full-pull cloud deletion is still
+    // respected because a row that was in `started` but is gone from
+    // `proposed` is not a local addition.
+    const finalFolders = reconcileSyncWrite({
+      started: prev?.folders ?? [],
+      proposed: folders,
+      current: current.folders,
+      trashedIds: new Set<string>()
+    })
+    // `current.syncedAt` is the stamp of the file about to be overwritten; it
+    // is the one a "never go backwards" rule must protect (a local edit
+    // during the pull keeps the old stamp, but a queued pull may have
+    // advanced it).
+    return {
+      docs: finalDocs,
+      folders: finalFolders,
+      trashedIds: [...reconcileTrash],
+      syncedAt: syncWatermark(pullStartedAt, current.syncedAt, Date.now())
+    }
+  })
+  const { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash } = written
   status({
     phase: 'done',
     done: finalDocs.length,
@@ -208,8 +217,8 @@ async function pull(full: boolean) {
     // renderer does not display it: `summary` is what lets the same answer
     // be written in the interface language.
     message: since
-      ? `增量同步：改动 ${changed.length} 条，回收站对账 ${reconcileTrash.size} 条，共 ${finalDocs.length} 条文献`
-      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${reconcileTrash.size} 条`,
+      ? `增量同步：改动 ${changed.length} 条，回收站对账 ${reconcileTrash.length} 条，共 ${finalDocs.length} 条文献`
+      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${reconcileTrash.length} 条`,
     summary: {
       kind: since ? 'incremental' : 'full',
       changed: changed.length,
@@ -217,14 +226,14 @@ async function pull(full: boolean) {
       folders: finalFolders.length,
       pdfMatched: pdf.matched,
       pdfTotal: pdf.total,
-      trash: reconcileTrash.size
+      trash: reconcileTrash.length
     }
   })
   // The renderer runs the same three-way rule over its in-memory copy, and
   // used to have no deletion channel at all. Hand it the very set the main
   // reconcile used, so a row the cloud trash removed cannot be appended
   // again as a "local addition" on the other side of the IPC boundary.
-  return { docs: finalDocs, folders: finalFolders, trashedIds: [...reconcileTrash] }
+  return { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash }
 }
 
 /**

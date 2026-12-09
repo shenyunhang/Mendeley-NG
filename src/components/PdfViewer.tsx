@@ -132,6 +132,12 @@ export default memo(function PdfViewer({
   const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [numPages, setNumPages] = useState(0)
   const [page, setPage] = useState(1)
+  /** What the page box shows while it is being typed in. The page itself is
+   *  a clamped number: writing "123" into a controlled number used to fire
+   *  three full pdf.js renders, three reading-position writes and three
+   *  scrolls, and a cleared or "0" intermediate state was impossible. */
+  const [pageDraft, setPageDraft] = useState('1')
+  useEffect(() => setPageDraft(String(page)), [page])
   const [scale, setScale] = useState(1.3)
   const [zoomMode, setZoomMode] = useState<ZoomMode>('fit-width')
   const [tick, setTick] = useState(0)
@@ -799,6 +805,16 @@ export default memo(function PdfViewer({
     const want = clampToRange(n, 1, numPages || 1)
     setPage(want)
     if (continuous) scrollToPage(want)
+    return want
+  }
+
+  /** One jump per completed edit, on Enter or when the box loses focus. */
+  const commitPageDraft = () => {
+    const n = parseInt(pageDraft, 10)
+    // goPage answers the clamped page, so the draft shown afterwards is the
+    // same number the reader actually landed on.
+    if (Number.isFinite(n)) setPageDraft(String(goPage(n)))
+    else setPageDraft(String(page))
   }
 
   /**
@@ -1418,12 +1434,14 @@ export default memo(function PdfViewer({
         </button>
         <input
           style={{ width: 58 }}
-          value={page}
+          value={pageDraft}
+          inputMode="numeric"
           aria-label={t('页码输入框')}
-          onChange={(e) => {
-            const n = parseInt(e.target.value, 10)
-            if (!Number.isFinite(n)) return
-            goPage(n)
+          onChange={(e) => setPageDraft(e.target.value)}
+          onBlur={commitPageDraft}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commitPageDraft(); e.currentTarget.blur() }
+            else if (e.key === 'Escape') { setPageDraft(String(page)); e.currentTarget.blur() }
           }}
         />
         <span>

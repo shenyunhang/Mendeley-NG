@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { PickedImportFile } from '../shared/importFileRules'
+import type { PickedImportFiles } from '../shared/importFileRules'
 
 /**
  * Behaviour cover for the main-process IPC boundary.
@@ -577,7 +577,7 @@ describe('dialog:openFiles', () => {
   })
 
   it('stays silent when the picker is cancelled', async () => {
-    expect(await invoke('dialog:openFiles')).toEqual([])
+    expect(await invoke('dialog:openFiles')).toEqual({ files: [], skipped: [] })
   })
 
   it('returns text for bibliographies and untouched bytes for PDFs', async () => {
@@ -589,19 +589,20 @@ describe('dialog:openFiles', () => {
       fs.writeFileSync(pdf, raw)
       stub.openDialogResult.value = { canceled: false, filePaths: [bib, pdf] }
 
-      const answer = (await invoke('dialog:openFiles')) as PickedImportFile[]
-      expect(answer).toHaveLength(2)
-      expect(answer[0]).toEqual({
+      const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
+      expect(answer.skipped).toEqual([])
+      expect(answer.files).toHaveLength(2)
+      expect(answer.files[0]).toEqual({
         name: 'refs.bib',
         text: '@article{a, title={One}}'
       })
-      expect(answer[0]?.bytes).toBeUndefined()
-      expect(answer[1]?.name).toBe('Paper.PDF')
-      expect(answer[1]?.text).toBeUndefined()
-      expect(answer[1]?.bytes?.byteLength).toBe(raw.length)
+      expect(answer.files[0]?.bytes).toBeUndefined()
+      expect(answer.files[1]?.name).toBe('Paper.PDF')
+      expect(answer.files[1]?.text).toBeUndefined()
+      expect(answer.files[1]?.bytes?.byteLength).toBe(raw.length)
       // A PDF read as UTF-8 would have turned 0xff into a replacement
       // character. The exact bytes are what create-from-file has to receive.
-      expect(Buffer.from(answer[1]!.bytes!)).toEqual(raw)
+      expect(Buffer.from(answer.files[1]!.bytes!)).toEqual(raw)
     })
   })
 
@@ -610,10 +611,11 @@ describe('dialog:openFiles', () => {
       const pdf = path.join(dir, 'empty.pdf')
       fs.writeFileSync(pdf, Buffer.alloc(0))
       stub.openDialogResult.value = { canceled: false, filePaths: [pdf] }
-      const answer = (await invoke('dialog:openFiles')) as PickedImportFile[]
-      expect(answer).toHaveLength(1)
-      expect(answer[0]?.bytes?.byteLength).toBe(0)
-      expect(answer[0]?.text).toBeUndefined()
+      const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
+      expect(answer.skipped).toEqual([])
+      expect(answer.files).toHaveLength(1)
+      expect(answer.files[0]?.bytes?.byteLength).toBe(0)
+      expect(answer.files[0]?.text).toBeUndefined()
     })
   })
 
@@ -622,8 +624,9 @@ describe('dialog:openFiles', () => {
       const text = path.join(dir, 'paper.pdf.txt')
       fs.writeFileSync(text, 'notes about a pdf', 'utf-8')
       stub.openDialogResult.value = { canceled: false, filePaths: [text] }
-      const answer = (await invoke('dialog:openFiles')) as PickedImportFile[]
-      expect(answer).toEqual([{ name: 'paper.pdf.txt', text: 'notes about a pdf' }])
+      const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
+      expect(answer.skipped).toEqual([])
+      expect(answer.files).toEqual([{ name: 'paper.pdf.txt', text: 'notes about a pdf' }])
     })
   })
 
@@ -633,8 +636,9 @@ describe('dialog:openFiles', () => {
       fs.writeFileSync(good, '@article{a}', 'utf-8')
       const vanished = path.join(dir, 'gone.bib')
       stub.openDialogResult.value = { canceled: false, filePaths: [vanished, good] }
-      const answer = (await invoke('dialog:openFiles')) as PickedImportFile[]
-      expect(answer).toEqual([{ name: 'refs.bib', text: '@article{a}' }])
+      const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
+      expect(answer.files).toEqual([{ name: 'refs.bib', text: '@article{a}' }])
+      expect(answer.skipped).toEqual(['gone.bib'])
     })
   })
 })

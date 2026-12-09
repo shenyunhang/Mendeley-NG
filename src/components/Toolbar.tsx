@@ -301,11 +301,20 @@ export default function Toolbar(p: Props) {
           })
         : t('启动时自动检查并在后台下载新版本，装好后询问是否重启'),
       run: () => {
-        const what = p.upd?.phase === 'downloaded' ? t('安装更新') : t('检查更新')
-        const call = p.upd?.phase === 'downloaded'
-          ? window.api.installUpdate()
-          : window.api.checkUpdate()
-        void call.catch((e) => p.onErr(friendlyError(e, what, t)))
+        // Neither channel rejects on failure: checkUpdate resolves with
+        // `{ error }`, installUpdate with `{ ok: false }`. A bare .catch()
+        // therefore left the most common outcome of this menu item silent,
+        // while the Settings entry already showed the actionable line.
+        const installing = p.upd?.phase === 'downloaded'
+        const what = t(installing ? '安装更新' : '检查更新')
+        const call = installing
+          ? window.api.installUpdate().then((r) => (r.ok ? null : r))
+          : window.api.checkUpdate().then((r) => r.error ?? null)
+        void call
+          .then((failure) => {
+            if (failure) p.onErr(friendlyError(failure, what, t))
+          })
+          .catch((e) => p.onErr(friendlyError(e, what, t)))
       }
     },
     {

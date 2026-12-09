@@ -66,9 +66,39 @@ describe('queued library writes', () => {
     await mod.queueLibraryWrite((lib) => { lib.folders = [...lib.folders, { id: 'f2', name: 'New' }] })
     expect(readFile().syncedAt).toBe('2026-01-01T00:00:00.000Z')
     const cursor = '2026-02-02T00:00:00.000Z'
-    await mod.saveLibraryFromSync([doc('pulled')], [], cursor)
+    await mod.saveLibraryFromSync(() => ({ docs: [doc('pulled')], folders: [], trashedIds: [], syncedAt: cursor }))
     expect(readFile().syncedAt).toBe(cursor)
     expect(readFile().docs.map((d) => d.id)).toEqual(['pulled'])
+  })
+
+  it('a pull reconcile sees the local edit that landed while it waited in the queue', async () => {
+    const first = mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('local')] })
+    let seen: string[] = []
+    const pull = mod.saveLibraryFromSync((current) => {
+      seen = current.docs.map((d) => d.id)
+      return {
+        docs: current.docs,
+        folders: current.folders,
+        trashedIds: [],
+        syncedAt: '2026-03-03T00:00:00.000Z'
+      }
+    })
+    const answer = await Promise.all([first, pull]).then(([, r]) => r)
+    // The old shape reconciled outside the queue and enqueued a fixed answer;
+    // `local` would have been in neither `seen` nor the written file.
+    expect(seen).toEqual(['a', 'local'])
+    expect(answer.docs.map((d) => d.id)).toEqual(['a', 'local'])
+    expect(readFile().docs.map((d) => d.id)).toEqual(['a', 'local'])
+    expect(readFile().syncedAt).toBe('2026-03-03T00:00:00.000Z')
+  })
+
+  it('a reconcile that throws reports it without writing or poisoning the queue', async () => {
+    await expect(
+      mod.saveLibraryFromSync(() => { throw new Error('bad reconcile') })
+    ).rejects.toThrow('bad reconcile')
+    await mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('after')] })
+    expect(readFile().docs.map((d) => d.id)).toEqual(['a', 'after'])
+    expect(readFile().syncedAt).toBe('2026-01-01T00:00:00.000Z')
   })
 
   it('a failed job reports the failure and does not poison a later write', async () => {
@@ -96,7 +126,12 @@ describe('queued library writes', () => {
 
   it('the queue serialises with a pull that arrives between two edits', async () => {
     const first = mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('local')] })
-    const pull = mod.saveLibraryFromSync([doc('cloud')], [], '2026-03-03T00:00:00.000Z')
+    const pull = mod.saveLibraryFromSync((current) => ({
+      docs: [doc('cloud')],
+      folders: current.folders,
+      trashedIds: [],
+      syncedAt: '2026-03-03T00:00:00.000Z'
+    }))
     const last = mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('after-pull')] })
     await Promise.all([first, pull, last])
     expect(readFile().docs.map((d) => d.id)).toEqual(['cloud', 'after-pull'])
@@ -109,7 +144,7 @@ describe('the write path leaves the main thread free', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/store.ts'), 'utf8')
     expect(src).toContain('await fsp.writeFile(tmp, text')
     expect(src).toContain('await fsp.rename(tmp, file)')
-    expect(src).toContain('libraryWrites = run.catch(() => {})')
+    expect(src).toContain('libraryWrites = run.then(() => {}, () => {})')
     const docsIpc = fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/docs.ts'), 'utf8')
     const filesIpc = fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/files.ts'), 'utf8')
     for (const src of [docsIpc, filesIpc]) {

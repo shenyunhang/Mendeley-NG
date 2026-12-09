@@ -12,6 +12,7 @@ import {
   splitPickedImportFiles,
   type PickedImportFile
 } from '../shared/importFileRules'
+import { translatedKeys } from '../src/lib/i18n'
 
 function rootUp(): string {
   let dir = process.cwd()
@@ -115,7 +116,20 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
   })
 
   it('the contract names the shared file shape once', () => {
-    expect(read('src/global.d.ts')).toContain('Promise<PickedImportFile[]>')
-    expect(read('electron/preload/index.ts')).toContain('Promise<PickedImportFile[]>')
+    expect(read('src/global.d.ts')).toContain('Promise<PickedImportFiles>')
+    expect(read('electron/preload/index.ts')).toContain('Promise<PickedImportFiles>')
+  })
+
+  it('an unreadable picked file is named back to the reader', () => {
+    const system = read('electron/main/ipc/system.ts')
+    expect(system).toContain('return { skipped: name }')
+    expect(system).toContain("if ('skipped' in item) skipped.push(item.skipped)")
+    expect(system).toContain('return { files, skipped }')
+    const app = read('src/App.tsx')
+    expect(app).toContain('const { files, skipped } = await window.api.openRefFiles()')
+    expect(app).toContain("translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。'")
+    expect(translatedKeys()).toContain(
+      '有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。'
+    )
   })
 })
