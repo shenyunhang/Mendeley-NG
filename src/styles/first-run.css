@@ -244,6 +244,22 @@
   outline: none;
   box-shadow: inset 0 0 0 1px var(--accent-ring);
 }
+/* One page can fail to draw while the rest of the paper is fine. This banner
+   carries real commands, so it is not given the dismissible line's pointer
+   cursor or its click-to-close behaviour. */
+.pdf-msg.paint-fail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 8%, var(--msg-bg));
+}
+.pdf-msg.paint-fail > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .ann-box {
   display: flex;
   align-items: center;

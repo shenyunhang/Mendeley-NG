@@ -10,10 +10,20 @@ import {
   type ForDocument
 } from '../documentScope'
 import { friendlyError } from '../actionFailure'
+import { parallelInOrder } from '../parallelInOrder'
 
 /** One stable empty list, so a paper with no marks does not hand a new array
  *  to every memo that depends on `anns` on every render. */
 const NO_ANNOTATIONS: Annotation[] = []
+
+/** The manual sync holds this paper's write queue while it talks to the
+ *  cloud, so the uploads are bounded but not serial: twenty local-only
+ *  highlights used to be twenty round trips end to end with the queue held
+ *  the whole time. Three is the same ceiling the start-up pass uses. */
+const SYNC_PUSH_LANES = 3
+/** A status line costs one render of the reader, so an upload of hundreds
+ *  of highlights reports at most ten intermediate steps plus the result. */
+const SYNC_PROGRESS_STEPS = 10
 
 /**
  * The annotations of one paper: highlights, their notes, and the cloud's copy
@@ -295,20 +305,48 @@ export function usePdfAnnotations(o: {
         // local-only ones survive; anything we knew from the cloud but that
         // the cloud no longer lists was deleted elsewhere, so it is dropped
         const localOnly = mine.filter((a) => !a.remoteId)
-        hash = await window.api.fileHash(docId)
-        for (const a of localOnly) {
-          if (!hash) break
-          const items = await posFor(a)
-          if (!items.length) continue
-          try {
-            const created = await window.api.pushAnnotations(docId, hash, items)
-            if (created[0]?.id) {
-              a.remoteId = created[0].id
-              a.pos = items
-              pushed++
-            }
-          } catch {
-            /* leave it local-only and try again next time */
+        const docHash = await window.api.fileHash(docId)
+        hash = docHash
+        // Report real cloud round trips, not the loop that pastes the answers
+        // back: by the time the pool resolves, every upload has already ended
+        // and a progress line there would jump from zero to finished at once.
+        const total = localOnly.length
+        const progressEvery = Math.max(1, Math.ceil(total / SYNC_PROGRESS_STEPS))
+        let attempted = 0
+        const reportStep = () => {
+          if (attempted < total && attempted % progressEvery === 0) {
+            o.onMsg(statusLine('正在与云端同步… 已处理 {done}/{total} 条', {
+              done: attempted,
+              total
+            }))
+          }
+        }
+        // The pool answers in the order it was asked, so a cloud id cannot
+        // land on the wrong highlight, and no more than three round trips
+        // are in flight while the queue is held.
+        const uploaded = docHash
+          ? await parallelInOrder(localOnly, SYNC_PUSH_LANES, async (a) => {
+              try {
+                const items = await posFor(a)
+                if (!items.length) return null
+                try {
+                  const created = await window.api.pushAnnotations(docId, docHash, items)
+                  return created[0]?.id ? { a, id: created[0].id, items } : null
+                } catch {
+                  /* leave it local-only and try again next time */
+                  return null
+                }
+              } finally {
+                attempted++
+                reportStep()
+              }
+            })
+          : []
+        for (const r of uploaded) {
+          if (r) {
+            r.a.remoteId = r.id
+            r.a.pos = r.items
+            pushed++
           }
         }
         return [

@@ -62,6 +62,10 @@ export function useContinuousPages(o: {
   const [pageWindow, setPageWindow] = useState<PageWindow>(() =>
     pageWindowFor([], numPages)
   )
+  /** The first page whose bitmap could not be drawn. A pdf.js render can
+   *  fail on one damaged page while the rest of the paper is fine; swallowing
+   *  that left a blank box with nothing to do about it. */
+  const [paintFailure, setPaintFailure] = useState<number | null>(null)
   const pageWindowRef = useRef(pageWindow)
   pageWindowRef.current = pageWindow
   const numPagesRef = useRef(numPages)
@@ -101,6 +105,7 @@ export function useContinuousPages(o: {
     forgetPaints()
     gen.current += 1
     jump.current = null
+    setPaintFailure(null)
     setPageWindow(pageWindowFor([], numPagesRef.current, undefined, undefined))
   }, [o.docKey])
 
@@ -167,13 +172,27 @@ export function useContinuousPages(o: {
   const repaintVisible = useCallback(
     (s: number) => {
       for (const n of [...visible.current].sort((a, b) => a - b)) {
-        paintPage(n, s).catch(() => {
-          /* a page that fails to paint stays blank until it is scrolled to */
-        })
+        paintPage(n, s).then(
+          // A later successful paint is the best dismissal there is, so the
+          // banner never asks the reader to retry a page that already drew.
+          () => setPaintFailure((f) => (f === n ? null : f)),
+          (e) => {
+            console.warn('[mendeley-ng] continuous page paint:', n, e)
+            setPaintFailure((f) => (f === null ? n : Math.min(f, n)))
+          }
+        )
       }
     },
     [paintPage]
   )
+
+  /** The banner's two commands. Retrying at the current scale also gives a
+   *  one-off pdf.js failure a second chance without a zoom or a scroll. */
+  const retryPaint = useCallback(() => {
+    setPaintFailure(null)
+    repaintVisible(scaleRef.current)
+  }, [repaintVisible])
+  const dismissPaintFailure = useCallback(() => setPaintFailure(null), [])
 
   // every page has to have a known size before the column can be laid out,
   // because the scroll height is the sum of them. Measure a batch at a time:
@@ -240,6 +259,7 @@ export function useContinuousPages(o: {
   useEffect(() => {
     if (!continuous) return
     forgetPaints()
+    setPaintFailure(null)
     const root = contRef.current
     if (!root) return
     // the column is about to be relaid out at the new size, so ask again on
@@ -347,5 +367,16 @@ export function useContinuousPages(o: {
     scrollFrame.current = 0
   }, [])
 
-  return { contCanvas, contLayer, contRef, visible, pageWindow, scrollToPage, onScroll }
+  return {
+    contCanvas,
+    contLayer,
+    contRef,
+    visible,
+    pageWindow,
+    paintFailure,
+    retryPaint,
+    dismissPaintFailure,
+    scrollToPage,
+    onScroll
+  }
 }

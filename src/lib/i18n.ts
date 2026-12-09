@@ -832,6 +832,9 @@ const EN: Record<string, string> = {
   '导入授权文件后再下载': 'Import the authorisation file, then download',
   'PDF 打开失败。': 'The PDF could not be opened.',
   '重试打开': 'Retry opening',
+  '第 {n} 页没能显示': 'Page {n} could not be displayed',
+  '重试绘制': 'Retry drawing',
+  '忽略': 'Dismiss',
   '上一页': 'Previous page',
   '页码输入框': 'Page number',
   '下一页': 'Next page',
@@ -961,6 +964,8 @@ const EN: Record<string, string> = {
     'Notes for paper {id} were not saved. The draft is still in this window; retry from that paper’s details.',
   // ---- annotation sync progress and result ----
   '正在与云端同步…': 'Syncing with the cloud…',
+  '正在与云端同步… 已处理 {done}/{total} 条':
+    'Syncing with the cloud… {done} of {total} handled',
   '云端 {n} 条 · 新上传 {pushed} 条': '{n} in the cloud · {pushed} newly uploaded',
   '云端 {n} 条 · 云端没认出这个文件，本地高亮暂未上传':
     '{n} in the cloud · the cloud does not recognise this file, so local highlights were not uploaded yet',

@@ -779,6 +779,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   从最靠后的 `References` 标题往前试；热区画在链接层之上。
 - 高亮做成默认关的开关，开启时指针变十字、不记忆它；划下来的那句话一并存下
   （只有矩形的高亮换个地方就没法读）；笔记框始终属于当前选中的那一条。
+- **连续列某一页画失败要出声且能重试**：`useContinuousPages` 的 `repaintVisible`
+  以前用空 `catch` 吞掉非 `RenderingCancelledException`，用户看到的是一页空白，
+  只能滚走再盼着重绘。现在记 `paintFailure`（取最小的失败页），原始异常只进
+  `console.warn`，成功后自动撤掉横幅，换文档或换缩放时清空；`PdfViewer` 给一条
+  `.pdf-msg.paint-fail` 的 `role="alert"` 横幅，带「重试绘制」与「忽略」两个
+  `.mini-btn`。横幅不带 `tabindex`，所以不会继承可关闭状态行的 pointer / hover 样式。
 
 ### 8.3 列表、列与布局
 
@@ -1283,6 +1289,19 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   报告，`useFullText` 存 `ftError` 并给 `retrySearch`，`FullTextView` 用
   `.refs-error` 横幅 + `!groups.length && failureText` 分支挡掉「重建索引 / 打开设置」
   这两条会毁掉有效索引的建议。
+- **批量改名先定名再并发**：`shared/renameClaims.ts` 的 `claimRenameTargets` 在任何 IO
+  之前把目标名按 `path.normalize` + 小写归一，拒绝「已被前面的行认领」与「还是另一篇
+  当前文件名」两种目标。旧串行循环靠 `stat(to)` 紧挨 `rename` 保证不覆盖，答案还依赖
+  行顺序（A→B、B→C 时谁先跑不一样）；现在 `pdf:rename` 的 apply 用
+  `parallelInOrder(..., RENAME_APPLY_LANES)` 4 通道保序落盘，`renamed` / `skipped` /
+  `touched` 都在汇总阶段由保序结果算，跟磁盘时序无关。`RENAME_YIELD_EVERY` 的让出
+  改按尝试数而不是成功数，否则大部分目标重名时整批不让出事件循环。
+- **手动同步标注也走有界并发**：`usePdfAnnotations.syncCloud` 以前在 `enqueueWrite`
+  持锁期间逐条 `await pushAnnotations`，二十条高亮就是二十次端到端往返。现在用
+  `parallelInOrder(..., SYNC_PUSH_LANES=3)`，失败项在 worker 里吸收（留作本地高亮
+  下次再试），按输入顺序把 `remoteId` / `pos` 贴回；持锁语义、`const saved` 与结果句
+  不变。进度按 `SYNC_PROGRESS_STEPS=10` 分档报「已处理 {done}/{total} 条」，避免每条
+  高亮都重渲染一次阅读器。
 - **界面 chrome 复用同一套节奏**：`AddByIdView` 的计数、查询行与提示收进
   `.pane-head-stat` / `.cand-actions` / `.cand-hint` / `.cand-dup`，8px 间距、
   `var(--fs-sm)` 与窄栏换行；`.empty` 的紧凑变体仍靠内联 padding 作为

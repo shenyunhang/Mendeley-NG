@@ -2217,7 +2217,7 @@ export default function App() {
             if (!r.ok || !r.path) throw new Error(r.error ?? '下载失败')
             got.set(d.id, r.path)
           } catch {
-            failed.push(d.title || '(无标题)')
+            failed.push(d.title || translator('(无标题)'))
           }
           done++
           if (done % progressEvery === 0 || done === need.length) {

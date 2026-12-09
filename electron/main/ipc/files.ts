@@ -9,10 +9,12 @@ import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { Doc } from '../../../shared/types'
+import { claimRenameTargets } from '../../../shared/renameClaims'
 import { writeUniquePdf } from '../../../shared/uniquePdfPath'
 
 const fsp = fs.promises
 const RENAME_CHECK_LANES = 4
+const RENAME_APPLY_LANES = 4
 /** Let queued IPC and progress events through during a library-sized rename. */
 const RENAME_YIELD_EVERY = 16
 
@@ -51,29 +53,44 @@ export function registerFilesIpc() {
       const sample = plan.slice(0, 5).map((p) => `${path.basename(p.from)}  ->  ${path.basename(p.to)}`)
       if (!apply) return { total: plan.length, renamed: 0, skipped: 0, sample }
 
+      // Decide the name claims before any IO. The targets left here are
+      // pairwise distinct and are not another paper's current name, so a
+      // bounded pool cannot have two workers see the same name as free. The
+      // pool keeps the answers in the order they were asked, which makes the
+      // counts and the touched map independent of disk timing.
+      const { claims, skipped: claimedSkipped } = claimRenameTargets(plan, path.normalize)
       let renamed = 0
-      let skipped = 0
+      let skipped = claimedSkipped
       /** id -> new path. Rows are replaced inside the queued write, never
        *  edited in place, so the read cache cannot be reached from here. */
       const touched = new Map<string, string>()
-      for (const p of plan) {
-        // a name that is already taken is left alone rather than overwritten:
-        // two papers can legitimately want the same file name
+      const results = await parallelInOrder(claims, RENAME_APPLY_LANES, async (p) => {
+        // a name that appeared since the preview is left alone rather than
+        // overwritten: two papers can legitimately want the same file name
         try {
           await fsp.stat(p.to)
-          skipped++
-          continue
+          return null
         } catch {
           /* the name is free */
         }
         try {
           await fsp.rename(p.from, p.to)
+          return p
+        } catch {
+          return null
+        }
+      })
+      for (let i = 0; i < results.length; i++) {
+        const p = results[i]
+        if (p) {
           touched.set(p.doc.id, p.to)
           renamed++
-        } catch {
+        } else {
           skipped++
         }
-        if (renamed % RENAME_YIELD_EVERY === 0) {
+        // Yield on attempts, not on successes: a batch where most names are
+        // already taken otherwise lets no queued IPC or progress through.
+        if ((i + 1) % RENAME_YIELD_EVERY === 0) {
           await new Promise((r) => setImmediate(r))
         }
       }

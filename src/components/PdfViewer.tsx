@@ -286,6 +286,9 @@ export default memo(function PdfViewer({
     contRef,
     visible,
     pageWindow,
+    paintFailure,
+    retryPaint,
+    dismissPaintFailure,
     scrollToPage,
     onScroll: onContScroll
   } = useContinuousPages({
@@ -1597,6 +1600,16 @@ export default memo(function PdfViewer({
           }}
         >
           {msg}
+        </div>
+      )}
+
+      {/* One damaged page used to leave a blank box with no way out except
+          scrolling away and hoping the next pass drew it. */}
+      {continuous && paintFailure !== null && (
+        <div className="pdf-msg paint-fail" role="alert">
+          <span>{t('第 {n} 页没能显示', { n: paintFailure })}</span>
+          <button className="mini-btn" onClick={retryPaint}>{t('重试绘制')}</button>
+          <button className="mini-btn" onClick={dismissPaintFailure}>{t('忽略')}</button>
         </div>
       )}
 
