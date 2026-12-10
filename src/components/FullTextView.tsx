@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtHit, type FtStatus } from '../../shared/types'
 import { isFullTextAllPages } from '../../shared/fullTextPages'
+import { shownSkipCount } from '../../shared/skipSample'
 import { compareDocs, type SortKey } from '../lib/columns'
 import { markAllTerms } from '../lib/match'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
@@ -148,10 +149,11 @@ export default function FullTextView({
    * has no text layer?  Only the second one is something they can do
    * anything about.
    */
+  const skipTotal = shownSkipCount(status?.skippedTotal, status?.skipped.length ?? 0)
   const skipNote = status?.skipped.length ? (
     <div className="ft-skipped">
       <span>
-        {t('{n} 篇没能进索引，搜不到的词可能就在其中：', { n: status.skipped.length })}
+        {t('{n} 篇没能进索引，搜不到的词可能就在其中：', { n: skipTotal })}
       </span>
       {status.skipped.slice(0, 6).map((s) => (
         // The reason is a fixed phrase written by the indexer, not reader
@@ -162,12 +164,12 @@ export default function FullTextView({
           {s.name} · {t(s.why)}
         </span>
       ))}
-      {status.skipped.length > 6 ? (
+      {skipTotal > 6 ? (
         <span
           className="ft-skip"
           title={status.skipped.map((s) => s.name).join('、')}
         >
-          {t('等 {n} 篇', { n: status.skipped.length })}
+          {t('等 {n} 篇', { n: skipTotal - 6 })}
         </span>
       ) : null}
     </div>

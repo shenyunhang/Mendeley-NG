@@ -84,7 +84,7 @@ import {
   type OpenPaper
 } from './lib/openPapers'
 import { paperForDoubleClick } from './lib/doubleClickRead'
-import { isTreeRowFocus } from './lib/keyboardScope'
+import { isClaimedFocus, isTreeRowFocus } from './lib/keyboardScope'
 import {
   ALL_HAVE_PDF_MESSAGE_VISIBLE_MS,
   ANNOTATION_REFRESH_DEBOUNCE_MS,
@@ -153,7 +153,7 @@ import { useExport } from './lib/hooks/useExport'
 import { useFlashMessage } from './lib/hooks/useFlashMessage'
 import { rememberRecentSearch, RECENT_SEARCH_SETTLE_MS } from './lib/recentSearches'
 import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
-import { leaveViewEffects, libraryKeysActive, viewOwnsEscape } from './lib/viewKeys'
+import { leaveViewEffects, libraryKeysActive, listKeysHaveOwner, viewOwnsEscape } from './lib/viewKeys'
 
 
 /**
@@ -413,6 +413,11 @@ export default function App() {
    */
   const recentSearchesRef = useRef(recentSearches)
   recentSearchesRef.current = recentSearches
+  /** The key listener is rebuilt only when `view.kind` changes. Scope changes
+   *  the middle pane without changing the view, so the current value rides
+   *  along in a ref rather than re-registering a window listener. */
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
   const recentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
     if (!configHydrated) return
@@ -967,14 +972,17 @@ export default function App() {
       // they have to keep doing what they do there, and on a focused button
       // Enter is a click.
       const t = e.target as HTMLElement | null
-      const claimed =
-        !!t &&
-        (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(t.tagName) ||
-          !!t.isContentEditable)
+      // `claimed` also covers divs that answer Enter themselves through an
+      // ARIA role; asking only for tagName let the window answer the same key
+      // a second time with a stale selection.
+      const claimed = isClaimedFocus(e.target)
       // A focused folder row is a div with a roving tab stop, so `claimed`
       // does not see it.  The tree owns arrows, Enter and Space itself; the
       // list must not also move, open or delete a paper from that focus.
-      const inTreeRow = isTreeRowFocus(e.target)
+      // The same guard covers a middle pane that has replaced the table:
+      // `inTreeRow` is the condition's name for "the list keys belong to
+      // something else", and the references panel owns all of them.
+      const inTreeRow = isTreeRowFocus(e.target) || !listKeysHaveOwner(view.kind, scopeRef.current)
       // Ctrl+A is the one shortcut with a meaning inside a text field, and
       // that meaning wins there: what is being asked for is the text that was
       // typed, not every paper in the library.
@@ -998,6 +1006,7 @@ export default function App() {
         // handle below still points at the library while another view owns
         // the middle pane, and selecting rows there is invisible in here.
         if (!libraryKeysActive(view.kind)) return
+        if (!listKeysHaveOwner(view.kind, scopeRef.current)) return
         e.preventDefault()
         const all = filteredRef.current
         if (!all.length) return

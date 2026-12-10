@@ -102,6 +102,14 @@ vi.mock('../electron/main/store', () => ({
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     return [...new Set(stub.state.annotations.map((a) => a.docId))]
   },
+  // The real door is a stamp-checked by-document index built with the same
+  // cache; the stub keeps one read per paper so the behavioural counts stay
+  // about freshness rather than about how the index finds the rows.
+  annotationRowsByDoc: (docId: string) => {
+    stub.state.annotationReads++
+    if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
+    return stub.state.annotations.filter((a) => a.docId === docId).map((a) => ({ ...a }))
+  },
   // The real door is O(1) and stamp-checked; the stub keeps the same count so
   // the "one fresh read per upload" assertion stays about behaviour, not cost.
   findAnnotation: (id: string) => {

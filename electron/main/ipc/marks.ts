@@ -2,8 +2,8 @@ import { ipcMain } from 'electron'
 import { ensureClient } from '../library'
 import {
   annotationDocIds,
+  annotationRowsByDoc,
   findAnnotation,
-  readAnnotationRows,
   readAnnotationRowsAsync,
   loadNotesAsync,
   loadReadingAsync,
@@ -134,16 +134,14 @@ export function registerMarksIpc() {
         // start-up pass over a library with many highlights. `loadAnnotations`
         // cloned every row on top of that; the merge and the upload list
         // only read them, and the write chain re-reads its own fresh copy.
-        const current = readAnnotationRows()
-        // One pass used to be two full-table filters: one for the merge, one
-        // for the upload list. Both ask the same question about the same
-        // snapshot, so a library with thousands of marks no longer walks the
-        // whole table twice for every paper in the start-up pool.
-        const mine: Annotation[] = []
+        // One fresh, stamp-checked read after the await serves the merge,
+        // the write and the upload list. The by-document index is built when
+        // that cache is filled, so each paper in the start-up pool no longer
+        // filters the whole table to find its own handful of marks.
+        const current = annotationRowsByDoc(docId)
+        const mine: Annotation[] = current
         const candidates: { id: string; pos: PdfPos[] }[] = []
         for (const a of current) {
-          if (a.docId !== docId) continue
-          mine.push(a)
           if (!a.remoteId && !!a.pos?.length) candidates.push({ id: a.id, pos: a.pos! })
         }
         const { merged } = mergeCloudAnnotations(

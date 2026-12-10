@@ -1,4 +1,5 @@
 import type { View } from './view'
+import type { SearchScope } from './searchScope'
 
 export type ViewKind = View['kind']
 
@@ -28,6 +29,23 @@ export function viewOwnsEscape(kind: ViewKind): boolean {
 
 export function libraryKeysActive(kind: ViewKind): boolean {
   return kind === 'library'
+}
+
+/**
+ * The library view still owns the window when the middle pane is the
+ * references panel, but the document table is not mounted there. `filteredRef`
+ * and `navRef` are global handles, so a Delete in that panel moved a paper
+ * the reader could not see into the trash, Ctrl+A selected invisible rows,
+ * and Enter on a reference hit was answered a second time with the stale
+ * `selected` — overwriting the pane the hit had just opened.
+ *
+ * Scope is a render value, not a view change, so the key handler reads it
+ * from a ref instead of rebuilding the window listener on every selector
+ * change. This rule is the single answer for both the handler and the
+ * shortcut sheet's tests.
+ */
+export function listKeysHaveOwner(kind: ViewKind, scope: SearchScope): boolean {
+  return libraryKeysActive(kind) && scope !== 'references'
 }
 
 /** What leaving a middle-pane view owes the rest of the window.

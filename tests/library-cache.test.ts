@@ -253,4 +253,37 @@ describe('one annotation row after an await', () => {
     mod.saveAnnotations([])
     expect(mod.findAnnotation('a-0')).toBeUndefined()
   })
+
+  it('answers one paper from the by-document index with the old filter answer', () => {
+    const list = rows(200)
+    // Several marks on the same paper, in file order, and papers with none.
+    list[3] = { ...list[3]!, docId: 'd-7' }
+    list[17] = { ...list[17]!, docId: 'd-7' }
+    list[91] = { ...list[91]!, docId: 'd-7', remoteId: 'R91' }
+    fs.writeFileSync(annFile(), JSON.stringify(list), 'utf8')
+    for (const id of ['d-7', 'd-137', 'd-199', 'not-there']) {
+      expect(mod.annotationRowsByDoc(id).map((a) => a.id)).toEqual(
+        list.filter((a) => a.docId === id).map((a) => a.id)
+      )
+    }
+    // One stamp-checked parse serves the whole start-up pool: no paper walks
+    // or re-parses the table to find its own handful of marks.
+    const spy = vi.spyOn(JSON, 'parse')
+    for (let i = 0; i < 200; i++) mod.annotationRowsByDoc(`d-${i}`)
+    expect(spy.mock.calls.length).toBe(0)
+  })
+
+  it('the by-document index dies with the same stamp and write rules as by-id', () => {
+    fs.writeFileSync(annFile(), JSON.stringify(rows(3)), 'utf8')
+    expect(mod.annotationRowsByDoc('d-1')).toHaveLength(1)
+    const changed = rows(3)
+    changed[1] = { ...changed[1]!, docId: 'd-0' }
+    fs.writeFileSync(annFile(), JSON.stringify(changed), 'utf8')
+    const future = new Date(Date.now() + 4000)
+    fs.utimesSync(annFile(), future, future)
+    expect(mod.annotationRowsByDoc('d-1')).toEqual([])
+    expect(mod.annotationRowsByDoc('d-0')).toHaveLength(2)
+    mod.saveAnnotations([])
+    expect(mod.annotationRowsByDoc('d-0')).toEqual([])
+  })
 })

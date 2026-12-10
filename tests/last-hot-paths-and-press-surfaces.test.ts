@@ -70,10 +70,13 @@ describe('the config and library read doors stop repeating filesystem work', () 
 
   it('the start-up annotation pass reads cached rows instead of cloning the table', () => {
     const src = read('electron/main/ipc/marks.ts')
-    expect(src).toContain('const current = readAnnotationRows()')
+    // The by-document index replaced that one full-table filter per paper;
+    // the stamp check moved into store.annotationRowsByDoc, so the pass still
+    // reads fresh rows after every cloud await without walking the table.
+    expect(src).toContain('const current = annotationRowsByDoc(docId)')
     expect(src).not.toContain('const current = loadAnnotations()')
     expect(src).toContain('await queueAnnotationsTransform(')
-    // one pass feeds both the merge and the upload list
+    // one indexed pass feeds both the merge and the upload list
     expect(src).toContain('for (const a of current) {')
     expect(src).not.toContain('current.filter((a) => a.docId === docId)')
     expect(src).not.toContain('const candidates = current')

@@ -1,4 +1,10 @@
 import { clampToRange } from '../../shared/clamp'
+import { makeSkipSample, recordSkipSample, resetSkipSample } from '../../shared/skipSample'
+import {
+  corpusReadIsCurrent,
+  invalidateCorpusGeneration,
+  makeCorpusGeneration
+} from '../../shared/corpusGeneration'
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -118,7 +124,7 @@ export function setFullTextPages(n: number): boolean {
   const next = clampFullTextPages(n)
   if (next === pages) return false
   pages = next
-  blob = null
+  invalidateCorpus()
   // A build owns the offset table it started with.  Setting the module-level
   // `meta` to null here would detach that object: the build would keep
   // appending text to the file and to its own table while every saveMeta()
@@ -162,6 +168,16 @@ let meta: Meta | null = null
  */
 let metaGeneration = 0
 let blob: string | null = null
+/** Bumped every time the cached corpus is deliberately voided. A libuv read
+ *  of `fulltext.dat` that started before a build finished appending must not
+ *  put its old answer back into `blob` after the invalidation. */
+const corpusGeneration = makeCorpusGeneration()
+
+/** The one door for dropping the cached corpus. */
+function invalidateCorpus() {
+  invalidateCorpusGeneration(corpusGeneration)
+  blob = null
+}
 let building = false
 /** Either a build or an append is writing the text file.  They must not
  *  overlap: both compute the offset they start writing at from the entry
@@ -191,7 +207,7 @@ let progress: { done: number; total: number; current: string } = {
  * whether that is normal — a 1994 scan — or whether pdf.js is broken across
  * the whole library, which is why the reason travels with the name.
  */
-let skipped: { name: string; why: string }[] = []
+const skips = makeSkipSample<{ name: string; why: string }>()
 /** Nobody reads a hundred names; the UI says how many more there were. */
 const MAX_SKIPPED = 30
 
@@ -243,7 +259,12 @@ const lanes = () => clampToRange((os.cpus()?.length ?? 4) - 1, MIN_INDEX_LANES, 
 
 export function initFullText(baseDir: string) {
   dir = baseDir
-  metaGeneration++
+  // `metaFile()` and `dataFile()` are derived from `dir`, so pointing the
+  // module at another data directory must not leave the previous directory's
+  // offset table and corpus in memory: reads would answer with those while
+  // checkpoints quietly wrote to the new files.
+  replaceMeta(null)
+  invalidateCorpus()
   fs.mkdirSync(dir, { recursive: true })
 }
 
@@ -432,12 +453,12 @@ async function applyDeferred(): Promise<boolean> {
   const wasClear = deferred === 'clear'
   deferred = null
   replaceMeta({ version: 2, pages: pages, bytes: 0, entries: {} })
-  skipped = []
+  resetSkipSample(skips)
   reader = null
   legacy = false
   voided = null
   voidedPages = 0
-  blob = null
+  invalidateCorpus()
   try {
     await fsp.writeFile(dataFile(), '')
   } catch {
@@ -460,17 +481,27 @@ function text(): string {
 
 /** The same corpus, read off the event loop on the first async query.
  *  Concurrent callers share one in-flight read. A build or a page-budget
- *  change clears `blob`, so the next caller reads the file it just wrote. */
+ *  change clears `blob`, so the next caller reads the file it just wrote.
+ *  The generation is captured before the read starts: a read that was in the
+ *  thread pool while a build appended to the file answers only its own caller,
+ *  never the shared cache. */
 let reading: Promise<string> | null = null
 async function textAsync(): Promise<string> {
   if (blob != null) return blob
   if (!reading) {
+    const startedAt = corpusGeneration.value
+    const current = () => corpusReadIsCurrent(corpusGeneration, startedAt)
     reading = fsp.readFile(dataFile(), 'utf8')
       .then((s) => {
+        // A stale read answers with whatever newer corpus is cached now, and
+        // with nothing at all if there is none: pairing old bytes with the
+        // new offset table would attribute hits to the wrong papers.
+        if (!current()) return blob ?? ''
         if (blob == null) blob = s
         return blob ?? s
       })
       .catch(() => {
+        if (!current()) return ''
         if (blob == null) blob = ''
         return blob ?? ''
       })
@@ -509,7 +540,8 @@ function statusWithTotal(total: number): FtStatus {
     pages: pages,
     bytes: m.bytes,
     current: progress.current,
-    skipped: skipped.slice(),
+    skipped: skips.rows.slice(),
+    skippedTotal: skips.total,
     reader,
     legacy,
     voided: legacy ? voided : null,
@@ -742,7 +774,7 @@ export async function ftBuild(
   busy = true
   building = true
   cancelled = false
-  skipped = []
+  resetSkipSample(skips)
   reader = null
   // whatever was on disk is being replaced from here on, so the note about
   // it being out of date has served its turn
@@ -854,9 +886,7 @@ export async function ftBuild(
           // if every path in the library is stale the run finishes having
           // read nothing, and "还没有索引" is the last thing that should
           // greet somebody who just watched it finish.
-          if (skipped.length < MAX_SKIPPED) {
-            skipped.push({ name: path.basename(d.localPdf ?? ''), why: '文件不在原处' })
-          }
+          recordSkipSample(skips, { name: path.basename(d.localPdf ?? ''), why: '文件不在原处' }, MAX_SKIPPED)
           continue
         }
         const prev = fresh.entries[d.id]
@@ -882,9 +912,7 @@ export async function ftBuild(
           // nothing at all — one paper failing this way while four thousand
           // others are read is a different thing and is reported per paper.
           if (g.err && isReaderFailure(g.err) && !readerErr) readerErr = g.err
-          if (skipped.length < MAX_SKIPPED) {
-            skipped.push({ name: path.basename(d.localPdf ?? ''), why: g.why })
-          }
+          recordSkipSample(skips, { name: path.basename(d.localPdf ?? ''), why: g.why }, MAX_SKIPPED)
           continue
         }
         const next = await appendEntry(handle, fresh, d, st, g, { at, byteAt })
@@ -916,7 +944,7 @@ export async function ftBuild(
     building = false
     cancelled = false
     progress.current = ''
-    blob = null
+    invalidateCorpus()
     // Only called a broken reader if the run read nothing whatsoever.  A build
     // that got four thousand papers out of five thousand is working, whatever
     // one of them said, and blaming the install would send somebody off to
@@ -1082,7 +1110,7 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
     // The corpus is held in memory as one string.  Appending invalidates it,
     // and without this a search straight after an import would read the text
     // as it was before the paper arrived.
-    if (added) blob = null
+    if (added) invalidateCorpus()
     await saveMeta(m)
     clearedWhileAdding = await applyDeferred()
     busy = false
@@ -1107,12 +1135,12 @@ export function ftClear() {
     return
   }
   replaceMeta({ version: 2, pages: pages, bytes: 0, entries: {} })
-  skipped = []
+  resetSkipSample(skips)
   reader = null
   legacy = false
   voided = null
   voidedPages = 0
-  blob = null
+  invalidateCorpus()
   try {
     fs.writeFileSync(dataFile(), '')
   } catch {

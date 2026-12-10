@@ -66,8 +66,11 @@ describe('isTreeRowFocus', () => {
 describe('the global list shortcuts yield to the folder tree', () => {
   it('App gates list navigation on the tree-row focus rule', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain("import { isTreeRowFocus } from './lib/keyboardScope'")
+    // The import grew a second pure rule when role="button" rows were
+    // taught to claim their own keys; the tree rule itself is unchanged.
+    expect(app).toContain("import { isClaimedFocus, isTreeRowFocus } from './lib/keyboardScope'")
     expect(app).toContain('const inTreeRow = isTreeRowFocus(e.target)')
+    expect(app).toContain('const claimed = isClaimedFocus(e.target)')
     expect(app).toContain(
       'if (libraryKeysActive(view.kind) && !claimed && !inTreeRow && !e.ctrlKey && !e.metaKey && !e.altKey)'
     )
@@ -75,8 +78,12 @@ describe('the global list shortcuts yield to the folder tree', () => {
 
   it('the same listener no longer answers for an unmounted table', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain("import { leaveViewEffects, libraryKeysActive, viewOwnsEscape } from './lib/viewKeys'")
+    // Scope ownership joined the same import when the references panel
+    // replaced the table without leaving the library view.
+    expect(app).toContain("import { leaveViewEffects, libraryKeysActive, listKeysHaveOwner, viewOwnsEscape } from './lib/viewKeys'")
     expect(app).toContain('if (!libraryKeysActive(view.kind)) return')
+    expect(app).toContain('if (!listKeysHaveOwner(view.kind, scopeRef.current)) return')
+    expect(app).toContain('isTreeRowFocus(e.target) || !listKeysHaveOwner(view.kind, scopeRef.current)')
     expect(app).toContain('if (viewOwnsEscape(view.kind)) {')
     expect(app).toContain('folderId, leaveView, showUpdatePrompt, view.kind])')
   })

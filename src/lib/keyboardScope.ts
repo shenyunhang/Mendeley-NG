@@ -12,9 +12,41 @@
  * global handler still owns, and it asks for focus inside the sidebar itself.
  */
 /** Structural, so this pure rule typechecks in the node project without a DOM lib. */
-type ClosestElement = { closest?: (selector: string) => unknown }
+type FocusElement = {
+  tagName?: string
+  isContentEditable?: boolean
+  closest?: (selector: string) => unknown
+}
 
 export function isTreeRowFocus(target: unknown): boolean {
-  const element = target as ClosestElement | null
+  const element = target as FocusElement | null
   return typeof element?.closest === 'function' && !!element.closest('[role="treeitem"]')
+}
+
+/**
+ * Whether the focus itself owns the key that was pressed.
+ *
+ * The library's global shortcuts used to ask only for `tagName`, which is
+ * why a real button claimed Enter but a div with `role="button"` did not:
+ * the row answered Enter, then the window answered it again with a stale
+ * `selected`. A sortable `role="columnheader"` sorted the table and opened
+ * a paper; a candidate-metadata row lost its "saving" feedback when the
+ * window switched the right pane away from under the async write.
+ *
+ * These roles are kept out of the tree rule on purpose: F2 rename is still
+ * answered by the global handler while a folder row has focus, and adding
+ * `treeitem` here would silently take that shortcut away.
+ */
+const CLAIMING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A']
+const CLAIMING_ROLES =
+  '[role="button"], [role="columnheader"], [role="menuitem"], [role="option"], [role="tab"]'
+
+export function isClaimedFocus(target: unknown): boolean {
+  const element = target as FocusElement | null
+  if (!element) return false
+  if (typeof element.tagName === 'string' && CLAIMING_TAGS.includes(element.tagName.toUpperCase())) {
+    return true
+  }
+  if (element.isContentEditable) return true
+  return typeof element.closest === 'function' && !!element.closest(CLAIMING_ROLES)
 }

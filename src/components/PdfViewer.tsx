@@ -1113,6 +1113,10 @@ export default memo(function PdfViewer({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
+          // The reader pane answers Space as "next page" on any key it sees
+          // bubbling up from a div. Selecting a highlight must not also turn
+          // the page out from under the note box that just opened.
+          e.stopPropagation()
           setSel(a.id)
         }
       }}

@@ -405,6 +405,11 @@ export interface FtStatus {
    * how a finished run came to be described as one that never happened.
    */
   skipped: { name: string; why: string }[]
+  /** The real number of papers the last run could not index. `skipped` is a
+   *  bounded sample of them, so quoting `skipped.length` as the count made a
+   *  library-wide failure look like thirty bad files. Optional for statuses
+   *  produced before the count travelled with the sample. */
+  skippedTotal?: number
   /**
    * What pdf.js said when it could not start at all, or null.
    *

@@ -550,7 +550,12 @@ export async function saveLibraryFromSync(
  * every read. Every write drops the entry explicitly, and rows are returned
  * as copies so an edit a caller never saves cannot reach the next reader.
  */
-let annCache: { stamp: string | null; rows: Annotation[]; byId: Map<string, Annotation> } | null = null
+let annCache: {
+  stamp: string | null
+  rows: Annotation[]
+  byId: Map<string, Annotation>
+  byDocId: Map<string, Annotation[]>
+} | null = null
 
 function cloneAnnotation(a: Annotation): Annotation {
   const out: Annotation = { ...a }
@@ -569,7 +574,16 @@ function annotationRowsFromRaw(raw: unknown): Annotation[] {
 }
 
 function rememberAnnotationRows(stamp: string | null, rows: Annotation[]): Annotation[] {
-  annCache = { stamp, rows, byId: new Map(rows.map((a) => [a.id, a])) }
+  const byId = new Map<string, Annotation>()
+  const byDocId = new Map<string, Annotation[]>()
+  for (const a of rows) {
+    byId.set(a.id, a)
+    if (typeof a.docId !== 'string' || !a.docId) continue
+    const mine = byDocId.get(a.docId)
+    if (mine) mine.push(a)
+    else byDocId.set(a.docId, [a])
+  }
+  annCache = { stamp, rows, byId, byDocId }
   return rows
 }
 
@@ -604,6 +618,21 @@ export function loadAnnotations(): Annotation[] {
  *  thousands of highlights. */
 export function readAnnotationRows(): Annotation[] {
   return annotationRows()
+}
+
+/**
+ * The cached rows of one paper, in file order, without walking the table.
+ *
+ * The start-up cloud pass asks this once per annotated paper right after a
+ * network await. Filtering the whole table there was O(papers × highlights):
+ * ten thousand marks over two thousand papers meant twenty million string
+ * comparisons on the main thread, in a synchronous block between requests.
+ * The index is built in the same pass as `byId`, shares its nanosecond stamp
+ * check and is dropped by every write, so the freshness rule does not change.
+ */
+export function annotationRowsByDoc(docId: string): Annotation[] {
+  annotationRows()
+  return annCache?.byDocId.get(docId) ?? []
 }
 
 /** The libuv counterpart of `readAnnotationRows`, for the renderer's read

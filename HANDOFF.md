@@ -370,7 +370,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   但 `assertAnnotationTable()` 必须读真实文件，写守卫不能走缓存。缓存里另有一张
   `byId` 索引，`findAnnotation(id)` 只克隆命中的那一行；`annotations:syncAtStart`
   每次上传前用它复查标注是否还在，不要再退回 `loadAnnotations()` + `find()`——
-  那会变成每条高亮一次整表分配与线性比较，全在主进程同步执行。
+  那会变成每条高亮一次整表分配与线性比较，全在主进程同步执行。同一份缓存里的
+  `byDocId` 让启动同步按文献取行时也不必过滤整表，门是 `annotationRowsByDoc()`。
   `npm run perf` 的 `library:load` 连读六次从 115.1ms 降到 17.2ms（5733 篇，
   隔离 userData 实跑），启动 IPC 总阻塞从 536.7ms 降到 223.2ms。
 - 原子写盘统一走 `shared/atomicJson.ts` 的 tmp + rename。`token.json` 等凭据与
@@ -894,6 +895,18 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   App 的 `leaveView()` 让 Esc 与关闭按钮共用同一个出口：离开全文要复位 body scope，
   离开回收站要清选中，离开重新授权要关引导。快捷键表里
   「关闭当前面板或回到列表」这句现在对得上实现。
+- 「谁拥有这个键」是两道纯规则，不要退回只看 `tagName`：
+  `src/lib/keyboardScope.ts` 的 `isClaimedFocus` 把 `role="button"` /
+  `columnheader` / `menuitem` / `option` / `tab` 与 INPUT/TEXTAREA/SELECT/BUTTON/A
+  一并算作已经认领，所以搜索结果卡、候选元数据行与表头按 Enter 时，window 层不会
+  再用旧 `selected` 答第二次（排序顺手开文献、补全元数据时右栏被切走）。
+  `isTreeRowFocus` 仍单独管文件夹行，且**不进** `isClaimedFocus`，F2 改名才没被收走。
+  `src/lib/viewKeys.ts` 的 `listKeysHaveOwner(kind, scope)` 补上 scope 这一层：
+  `references` 面板替换掉中间那张表却不改 `view.kind`，以前在那里按 Delete 会把看不见的
+  文献移进回收站、Ctrl+A 会选中看不见的行、命中行按 Enter 会被旧 `selected` 覆盖刚开的页签。
+  scope 由 `scopeRef` 读进按键监听，`view.kind` 的依赖数组与两套源码串护栏都不动。
+  `.ann-hit` 的 Enter/Space 另在组件里 `stopPropagation()`：阅读器 `.pdf-pane` 把 Space
+  当翻页，那是 React 父层，window 层的 `claimed` 管不到。
 - `annotations.json` 每次成功落盘由 `store.ts` 推一次 `annotations:changed`
   （主进程侧 250ms 合批），App 用 `onAnnotationsChanged` 订阅并再合批一次
   `loadAnnotations()`，让 `anns` 这份只用于判断导出菜单有没有东西可带的副本跟上
@@ -1213,7 +1226,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `ignoreFailure(FAILURE.startupAnnotationSync)` 与调用点计数都不变。
 - **IPC 边界不重复克隆**：`store.readAnnotationRows()` 直接交回带 stamp 缓存的行
   （`invoke` 本来就会结构化克隆一次），`store.annotationDocIds()` 只取有标注的
-  文献 id，启动同步不再先 clone 整表再经 IPC clone 一次。同步块内
+  文献 id，启动同步不再先 clone 整表再经 IPC clone 一次。
+  `rememberAnnotationRows()` 同一趟 `for` 里另建 `byDocId`，
+  `annotationRowsByDoc(docId)` 先过 stamp 检查再 O(1) 取；
+  `annotations:syncAtStart` 每篇不再 filter 整张表，从 O(文献数 × 标注数) 降到
+  只建一次索引。索引与 `byId` 共用同一份缓存、同一套写后失效规则，
+  `tests/library-cache.test.ts` 有与旧 filter 逐值对照的用例。同步块内
   `saveAnnotations(markPushedMany(loadAnnotations(), pushedNow))` 保持不变。
 - 阅读器打开后的页级背景遍历走 `src/lib/pageWalk.ts`：一批 `PAGE_BATCH_SIZE=8`
   页由 `parallelInOrder` 的 `PAGE_WALK_LANES=4` 条通道读，整批按页码顺序只
@@ -1848,6 +1866,18 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   偏移表，所以冷启动第一次状态轮询与第一次检索都不再在主线程解析 MB 级 JSON。
   `statusWithTotal` 用 `meta.bytes` 与 `sortedEntries` 的计数，
   不再每 300ms 去 stat 367MB 的语料；`publish()` 吞掉关窗后的进度回调。
+  `shared/corpusGeneration.ts` 给语料缓存补上与 `metaGeneration` 对称的代次门：
+  `invalidateCorpus()` 是六处失效点的唯一入口，`textAsync()` 记下读盘开始时的代次，
+  迟到答案只交本次调用者（有新缓存就交新缓存，否则交空串），绝不覆盖 `blob`；
+  否则刚建索引的论文配着旧语料整场搜不到，几十上百 MB 的旧字符串还一直常驻。
+  `initFullText()` 换目录时也走 `replaceMeta(null)` + `invalidateCorpus()`，读的是新目录、
+  写的也是新目录。
+- **封顶的诊断样本要带真实总数**：`shared/skipSample.ts` 收了「计数 + 截断 + 消费端回退」
+  三条规则；`fulltext.ts` 的 `skips` 保留前 `MAX_SKIPPED=30` 条名字与原因，
+  `FtStatus.skippedTotal` 另给真实条数，`FullTextView` 的首句与「等 {n} 篇」都读它，
+  不再把 30 条样本说成 5000 篇里只坏了 30 篇（与 `annotations:syncAtStart` 的
+  `skippedTotal` 同形）。`tests/key-ownership-and-corpus-surfaces.test.ts` 用真目录实测
+  37 篇全失败时的样本与总数。
   `pathPolicy.pdfPathKey()` 给出归一化的键，`mendeley://` 协议处理器与
   `libraryPdfGuard()` 各持一个 `Set`，`pdf:reveal` / `pdf:openExternal` 也复用
   这个守卫而不是传 5743 项的 `knownFiles` 逐项 `resolve`；`knownPdfRoot()`
