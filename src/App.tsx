@@ -16,6 +16,8 @@ import {
   AUTH_CANCELLED_MESSAGE,
   AUTH_TIMEOUT_MESSAGE,
   DEFAULT_PDF_TEMPLATE,
+  MAX_SAVED_SEARCHES,
+  MAX_SAVED_VIEWS,
   PROJECT_URL
 } from '../shared/types'
 import { clampFullTextPages, formatFullTextPageBudget } from '../shared/fullTextPages'
@@ -1402,6 +1404,10 @@ export default function App() {
    *  the folder and the starred filter.  Sort order is deliberately not part
    *  of it — it is a view of the same rows, not part of the question. */
   const saveSearch = () => {
+    if (saved.length >= MAX_SAVED_SEARCHES) {
+      warnSavedLimit(translator('最多保存 {n} 个搜索，先删掉一个再保存', { n: MAX_SAVED_SEARCHES }))
+      return
+    }
     const parts = [
       query.trim() ? `“${query.trim()}”` : '',
       folderId ? folders.find((f) => f.id === folderId)?.name ?? '' : '',
@@ -1420,6 +1426,10 @@ export default function App() {
   }
 
   const addSearch = (name: string) => {
+    if (saved.length >= MAX_SAVED_SEARCHES) {
+      warnSavedLimit(translator('最多保存 {n} 个搜索，先删掉一个再保存', { n: MAX_SAVED_SEARCHES }))
+      return
+    }
     const next: SavedSearch[] = [
       ...saved,
       {
@@ -1559,7 +1569,17 @@ export default function App() {
     configHydrated
   )
 
+  /** Both user-grown config lists are bounded. Refuse the press before the
+   *  naming dialog rather than dropping the new entry after the reader has
+   *  already typed a name, and say what to do instead of answering nothing. */
+  const warnSavedLimit = (message: string) =>
+    flashBatch(message, BATCH_FAILED_MESSAGE_VISIBLE_MS)
+
   const saveView = () => {
+    if (views.length >= MAX_SAVED_VIEWS) {
+      warnSavedLimit(translator('最多保存 {n} 个视图，先删掉一个再保存', { n: MAX_SAVED_VIEWS }))
+      return
+    }
     setAsk({
       title: '给这个视图起个名字',
       initial: translator('{n} 列', { n: cols.length }),

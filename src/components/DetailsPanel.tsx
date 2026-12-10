@@ -688,8 +688,8 @@ export default memo(function DetailsPanel({
               ))}
           </div>
           <select
+            className="field-select"
             aria-label={t('文件夹归属（点击切换，会同步到云端）')}
-            style={{ width: '100%', marginTop: 6 }}
             value=""
             onChange={(e) => {
               if (e.target.value) onToggleFolder(e.target.value, false)
@@ -709,7 +709,7 @@ export default memo(function DetailsPanel({
             what it holds, so the form above them reads as a form. */}
         <details className="technical-details">
           <summary>{t('文献编号与本地文件')}</summary>
-          <div className="dim-text small" style={{ marginTop: 4 }}>
+          <div className="dim-text small">
             id {doc.id}
             {doc.localPdf ? (
               <>
@@ -717,7 +717,7 @@ export default memo(function DetailsPanel({
                 {t('本地 PDF：{path}', { path: doc.localPdf })}
                 <br />
                 <button
-                  className="mini-btn" style={{ marginTop: 4 }}
+                  className="mini-btn"
                   onClick={() =>
                     void runAcknowledgedAction(
                       () => window.api.revealPdf(doc.localPdf!),
@@ -731,7 +731,7 @@ export default memo(function DetailsPanel({
                   {t('在文件夹中显示')}
                 </button>{' '}
                 <button
-                  className="mini-btn" style={{ marginTop: 4 }}
+                  className="mini-btn"
                   onClick={() =>
                     void runAcknowledgedAction(
                       () => window.api.openPdfExternally(doc.localPdf!),

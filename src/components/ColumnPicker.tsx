@@ -89,10 +89,20 @@ export default function ColumnPicker({
         {COLUMNS.map((c) => {
           const on = cols.includes(c.key)
           const i = cols.indexOf(c.key)
+          // The last column cannot be switched off. A checkbox that silently
+          // refuses a click reads as a broken control; a disabled one says
+          // what the boundary is, and the label explains why on hover.
+          const lastOne = on && cols.length === 1
           return (
             <div key={c.key} className="col-row">
-              <label>
-                <input type="checkbox" checked={on} onChange={() => toggle(c.key)} />
+              <label title={lastOne ? t('至少保留一列') : undefined}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={lastOne}
+                  title={lastOne ? t('至少保留一列') : undefined}
+                  onChange={() => toggle(c.key)}
+                />
                 <span>{t(c.label || 'PDF')}</span>
               </label>
               <span className="col-move">

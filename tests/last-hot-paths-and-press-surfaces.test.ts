@@ -73,6 +73,10 @@ describe('the config and library read doors stop repeating filesystem work', () 
     expect(src).toContain('const current = readAnnotationRows()')
     expect(src).not.toContain('const current = loadAnnotations()')
     expect(src).toContain('await queueAnnotationsTransform(')
+    // one pass feeds both the merge and the upload list
+    expect(src).toContain('for (const a of current) {')
+    expect(src).not.toContain('current.filter((a) => a.docId === docId)')
+    expect(src).not.toContain('const candidates = current')
   })
 
   it('the references builder pools its page reads and keeps page order', () => {

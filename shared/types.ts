@@ -369,6 +369,16 @@ export const PROJECT_URL = 'https://github.com/shenyunhang/Mendeley-NG'
  *  dialog can offer it as the starting point and main can fall back to it. */
 export const DEFAULT_PDF_TEMPLATE = '{authors} - {year} - {title}'
 
+/** The two user-grown config lists have a ceiling. Saved searches are matched
+ *  against every paper once per sync or edit, and views are drawn into a
+ *  floating card, so an unbounded hand-edited config is both a rendering cost
+ *  and a silent way to lose the app's responsiveness. Generous enough that
+ *  nobody reaches them by using the app; small enough that a corrupt config
+ *  cannot put thousands of rows on screen. Shared so the validation rule and
+ *  the "cannot save another" message quote the same number. */
+export const MAX_SAVED_SEARCHES = 100
+export const MAX_SAVED_VIEWS = 50
+
 /** Progress and size of the full-text index. */
 export interface FtStatus {
   indexed: number

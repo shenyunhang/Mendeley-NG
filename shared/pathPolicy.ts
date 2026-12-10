@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { isSkyMode, type AppConfig } from './types'
+import { isSkyMode, MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, type AppConfig } from './types'
 import { isAllowedFontSize } from './fontSize'
 
 /**
@@ -229,11 +229,14 @@ function validSavedView(v: unknown): boolean {
   return isPlainObject(v) && isString(v.id) && isString(v.name) && isStringArray(v.cols)
 }
 
+/** An oversized list is dropped rather than truncated here, exactly like
+ *  `isRecentSearches`: the writer owns the ordering rule, and quietly
+ *  cutting someone's saved searches would lose data without saying so. */
 function isSavedSearchArray(v: unknown): boolean {
-  return Array.isArray(v) && v.every(validSavedSearch)
+  return Array.isArray(v) && v.length <= MAX_SAVED_SEARCHES && v.every(validSavedSearch)
 }
 function isSavedViewArray(v: unknown): boolean {
-  return Array.isArray(v) && v.every(validSavedView)
+  return Array.isArray(v) && v.length <= MAX_SAVED_VIEWS && v.every(validSavedView)
 }
 
 /** Recent terms are short non-empty strings, and the list cannot grow past

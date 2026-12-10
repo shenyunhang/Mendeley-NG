@@ -210,6 +210,18 @@ function fileStamp(file: string): string | null {
   }
 }
 
+/** The same stamp on libuv, for the read doors that answer over IPC. The
+ *  cache is shared with `annotationRows()`, so a highlight drawn in the
+ *  renderer and the start-up pass still see one identity of the file. */
+async function fileStampAsync(file: string): Promise<string | null> {
+  try {
+    const s = await fsp.stat(file, { bigint: true })
+    return `${s.mtimeNs}:${s.ctimeNs}:${s.size}`
+  } catch {
+    return null
+  }
+}
+
 function libStamp(): string | null {
   return fileStamp(libFile())
 }
@@ -547,21 +559,39 @@ function cloneAnnotation(a: Annotation): Annotation {
   return out
 }
 
+/** Both the sync and the libuv read door must apply the same trust rules:
+ *  a malformed table is an error, a non-object row is tolerated on read but
+ *  never on write. Sharing the rule keeps the two doors interchangeable. */
+function annotationRowsFromRaw(raw: unknown): Annotation[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
+  return raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
+}
+
+function rememberAnnotationRows(stamp: string | null, rows: Annotation[]): Annotation[] {
+  annCache = { stamp, rows, byId: new Map(rows.map((a) => [a.id, a])) }
+  return rows
+}
+
 /** The stamp-checked rows, shared with the read cache. Callers must not edit
  *  them; `loadAnnotations` hands out copies, and `findAnnotation` copies the
  *  one row it answers with. */
 function annotationRows(): Annotation[] {
   const stamp = fileStamp(annFile())
   if (annCache?.stamp === stamp) return annCache.rows
-  const raw = readTableJson(annFile())
-  if (raw === undefined) {
-    annCache = { stamp, rows: [], byId: new Map() }
-    return []
-  }
-  if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
-  const rows = raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
-  annCache = { stamp, rows, byId: new Map(rows.map((a) => [a.id, a])) }
-  return rows
+  return rememberAnnotationRows(stamp, annotationRowsFromRaw(readTableJson(annFile())))
+}
+
+/** The IPC read door used to call `annotationRows()` synchronously. Every
+ *  queued annotation write drops `annCache`, so the first refresh after a
+ *  highlight parsed a multi-megabyte table on the main process while the
+ *  window was being repainted. The stat, the read and the trust rules now
+ *  run on libuv, and the very same stamp cache is filled once the answer
+ *  arrives, so a second read in the same quiet window still costs nothing. */
+async function annotationRowsAsync(): Promise<Annotation[]> {
+  const stamp = await fileStampAsync(annFile())
+  if (annCache?.stamp === stamp) return annCache.rows
+  return rememberAnnotationRows(stamp, annotationRowsFromRaw(await readTableJsonAsync(annFile())))
 }
 
 export function loadAnnotations(): Annotation[] {
@@ -574,6 +604,14 @@ export function loadAnnotations(): Annotation[] {
  *  thousands of highlights. */
 export function readAnnotationRows(): Annotation[] {
   return annotationRows()
+}
+
+/** The libuv counterpart of `readAnnotationRows`, for the renderer's read
+ *  channels. The start-up cloud pass keeps the synchronous door: its reads
+ *  are deliberately paired with the awaits of the network calls, and it
+ *  already shares the same cache. */
+export async function readAnnotationRowsAsync(): Promise<Annotation[]> {
+  return annotationRowsAsync()
 }
 
 /** Which papers have local marks, without cloning the table to answer.
@@ -619,7 +657,11 @@ export function loadNotes(): Record<string, string> {
   return notesFromRaw(readTableJson(notesFile()))
 }
 
-async function loadNotesAsync(): Promise<Record<string, string>> {
+/** Notes have no process-local cache on purpose: the file is the answer,
+ *  and a second writer may have edited it between two reads. Only the read
+ *  itself moves to libuv, so refocusing the window no longer parses years of
+ *  long text on the main process. */
+export async function loadNotesAsync(): Promise<Record<string, string>> {
   return notesFromRaw(await readTableJsonAsync(notesFile()))
 }
 
@@ -678,6 +720,13 @@ function readingFromRaw(raw: unknown): Record<string, number> {
 
 export function loadReading(): Record<string, number> {
   return readingFromRaw(readTableJson(readFile()))
+}
+
+/** Same answer as `loadReading`, with the file read on libuv. Reading
+ *  position still comes from disk every time rather than a snapshot: an
+ *  old page must never resurrect after another writer saved a new one. */
+export async function loadReadingAsync(): Promise<Record<string, number>> {
+  return readingFromRaw(await readTableJsonAsync(readFile()))
 }
 
 /**

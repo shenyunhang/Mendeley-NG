@@ -280,6 +280,14 @@
   min-height: 26px;
   cursor: pointer;
 }
+/* The one checkbox that cannot be switched off must not offer a pointer
+   target or a press receipt it cannot honour. */
+.col-row label:has(input:disabled) {
+  cursor: default;
+}
+.col-row label:has(input:disabled):active {
+  background: none;
+}
 .col-move {
   display: flex;
   gap: 2px;

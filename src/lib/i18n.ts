@@ -190,6 +190,9 @@ const EN: Record<string, string> = {
   '上移': 'Move up',
   '下移': 'Move down',
   '删除这个视图': 'Delete this view',
+  '至少保留一列': 'Keep at least one column',
+  '最多保存 {n} 个视图，先删掉一个再保存': 'You can save up to {n} views. Delete one first.',
+  '最多保存 {n} 个搜索，先删掉一个再保存': 'You can save up to {n} searches. Delete one first.',
   '按{label}排': 'Sort by {label}',
   // Table, tree, search results
   '没有匹配的文献': 'No matching papers',

@@ -7,7 +7,7 @@ import {
   resolveInside,
   safeConfigPatch
 } from '../shared/pathPolicy'
-import { restoredSkyMode } from '../shared/types'
+import { MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, restoredSkyMode } from '../shared/types'
 
 describe('isPathWithin', () => {
   it('accepts the root itself', () => {
@@ -360,5 +360,21 @@ describe('safeConfigPatch', () => {
     expect(safeConfigPatch({ savedSearches: [{ ...search, filters: [1] }] })).toEqual({})
     expect(safeConfigPatch({ savedSearches: [{ ...search, starred: 'no' }] })).toEqual({})
     expect(safeConfigPatch({ views: [{ ...view, cols: [1] }] })).toEqual({})
+  })
+
+  it('drops an oversized saved-search or view list rather than truncating it', () => {
+    const search = { id: 's1', name: 'n', query: 'q' }
+    const view = { id: 'v1', name: 'compact', cols: ['title'] }
+    expect(MAX_SAVED_SEARCHES).toBe(100)
+    expect(MAX_SAVED_VIEWS).toBe(50)
+    expect(safeConfigPatch({ savedSearches: Array(MAX_SAVED_SEARCHES).fill(search) }))
+      .toEqual({ savedSearches: Array(MAX_SAVED_SEARCHES).fill(search) })
+    expect(safeConfigPatch({ views: Array(MAX_SAVED_VIEWS).fill(view) }))
+      .toEqual({ views: Array(MAX_SAVED_VIEWS).fill(view) })
+    expect(safeConfigPatch({ savedSearches: Array(MAX_SAVED_SEARCHES + 1).fill(search) })).toEqual({})
+    expect(safeConfigPatch({ views: Array(MAX_SAVED_VIEWS + 1).fill(view) })).toEqual({})
+    // an oversized list must not also let other keys through on the same patch
+    expect(safeConfigPatch({ views: Array(MAX_SAVED_VIEWS + 1).fill(view), cols: ['title'] }))
+      .toEqual({ cols: ['title'] })
   })
 })

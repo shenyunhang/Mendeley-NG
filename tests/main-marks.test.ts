@@ -90,6 +90,13 @@ vi.mock('../electron/main/store', () => ({
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     return stub.state.annotations.map((a) => ({ ...a }))
   },
+  // The renderer's read door shares the same cache and trust rules; the stub
+  // keeps the same answer so the failure cases still exercise the handler.
+  readAnnotationRowsAsync: async () => {
+    stub.state.annotationReads++
+    if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
+    return stub.state.annotations.map((a) => ({ ...a }))
+  },
   annotationDocIds: () => {
     stub.state.annotationReads++
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
@@ -140,6 +147,11 @@ vi.mock('../electron/main/store', () => ({
     stub.state.savedReading.push({ ...next })
   },
   loadNotes: () => ({ ...stub.state.notes }),
+  loadNotesAsync: async () => ({ ...stub.state.notes }),
+  loadReadingAsync: async () => {
+    if (stub.state.readingReadError) throw new Error(stub.state.readingReadError)
+    return { ...stub.state.reading }
+  },
   setNoteAsync: async (id: string, text: string) => {
     const value = text.trim()
     if (value) stub.state.notes[id] = value

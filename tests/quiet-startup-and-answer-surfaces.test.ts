@@ -132,11 +132,19 @@ describe('the annotation table is not cloned twice at the IPC wall', () => {
   it('the start-up handler and the load channel take those doors', () => {
     const marks = read('electron/main/ipc/marks.ts')
     expect(marks).toContain('docIds = annotationDocIds()')
-    expect(marks).toContain("ipcMain.handle('annotations:load', () => readAnnotationRows())")
+    expect(marks).toContain("ipcMain.handle('annotations:load', async () => await readAnnotationRowsAsync())")
     expect(marks).not.toContain("loadAnnotations().map((a) => a.docId)")
     // The start-up pass writes one fresh-read transform per paper.
     expect(marks).toContain('queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow))')
     expect(marks).not.toContain('saveAnnotations(')
+  })
+
+  it('the three renderer read doors do not parse the table synchronously', () => {
+    const marks = read('electron/main/ipc/marks.ts')
+    expect(marks).toContain("ipcMain.handle('notes:load', async () => await loadNotesAsync())")
+    expect(marks).toContain("ipcMain.handle('reading:load', async () => await loadReadingAsync())")
+    expect(marks).not.toContain("ipcMain.handle('notes:load', () => loadNotes())")
+    expect(marks).not.toContain("ipcMain.handle('reading:load', () => loadReading())")
   })
 })
 

@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Annotation } from '../shared/types'
 
 const profile = vi.hoisted(() => ({ dir: '' }))
-vi.mock('electron', () => ({ app: { getPath: () => profile.dir } }))
+// A queued annotation write signals the renderer on a 250ms timer. The
+// signal has no windows to reach in a pure-Node test, but the electron mock
+// still has to export the name: the timer can fire after this file's tests
+// are done, when vitest has already torn a partial mock down.
+vi.mock('electron', () => ({
+  app: { getPath: () => profile.dir },
+  BrowserWindow: { getAllWindows: () => [] }
+}))
 
 let store: typeof import('../electron/main/store')
 

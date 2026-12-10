@@ -810,6 +810,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 中文控件被挤会站起来（min-content 是一个字宽），`.toolbar` / `.pdf-bar` 统一
   `flex-wrap: nowrap` + `overflow-x: auto` + `> * { flex: 0 0 auto }`，
   唯一让位的提示句同时给 `min-width: 0`。
+- **最后一列的复选框说得出为什么点不动**：`ColumnPicker` 用 `lastOne = on && cols.length === 1`
+  给 `disabled` 和 `title={t('至少保留一列')}`，`toggle` 的 `if (cols.length === 1) return`
+  守卫保留作状态兜底；`.col-row label:has(input:disabled)` 关掉 pointer 与 `:active` 回执。
+  复选框看起来可点却什么都不做，比禁用一个控件更难归因。
 - 列宽拖动在 `window` 上听 `mousemove`（把手只有 7px）、一帧合并一次、起始宽度用
   `getBoundingClientRect()` 量、落盘值按 `ColumnDef.min` 分列 clamp；拖动规则抽成
   `src/lib/useDragX.ts` 两处共用。列布局至少留一列 `fr`、列头跟着横向滚；
@@ -984,7 +988,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   那行让 `[data-theme=light]` 去翻。同理，`DetailsPanel` 元数据行的固定像素宽度
   已收敛到 `details.css` 的 `.field-row` / `.field--*` / `.folder-chips`，行用
   `flex-wrap: wrap` 与 `min-width: 0`：右栏拖窄时行会重排而不是把四个输入框压到
-  一行，纯动态值（位置、语义色）才留在 inline style。
+  一行，纯动态值（位置、语义色）才留在 inline style。折叠区的静态 4/6px
+  `marginTop` 与下拉的 `width: 100%` 也一起收进 `details.css` 的
+  `.technical-details > div` / `.technical-details .mini-btn` /
+  `.folder-chips + .field-select`，统一按 8px 节奏；inline 静态间距会盖过
+  密度令牌，改主题时调不动。
 - `base.css` 的全局 `::selection` 给选中文字上 `--fg` 色；PDF 文本层 `span.tx`
   平时是 `color: transparent`，字形由 canvas 画，只靠一层半透明 wash 表示选区。
   因此 `.tx-layer span.tx::selection` 必须显式写 `color: transparent`，否则深色
@@ -1565,6 +1573,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   await 同一条链，改成异步会开出「异步 rename 覆盖同步写」的丢更新窗口。
 - **token 刷新落盘在 libuv**：`Mendeley.save()` 改 `await fsp.writeFile`，
   `doRefresh()` await 它；写失败不再静默，给一条具名 console 行，进程内 token 照旧有效。
+- **渲染端三条读门都不在主线程解析整表**：`annotations:load` / `notes:load` /
+  `reading:load` 分别 `await` `readAnnotationRowsAsync()` / `loadNotesAsync()` /
+  `loadReadingAsync()`。`annotationRowsAsync()` 用 `fileStampAsync()` 查同一份
+  `annCache`（含 `byId`），同步版 `annotationRows()` 与它共用
+  `annotationRowsFromRaw()` 和 `rememberAnnotationRows()`，信任规则只有一份：
+  每次写盘都会让缓存失效，所以标注刷新紧跟一次高亮落盘时，这一改才真正省掉
+  几 MB 的同步 `readFileSync` + `JSON.parse`。笔记与阅读位置**仍然每次读盘**，
+  只是读在 libuv；不要在这里加进程内快照。启动标注同步保留同步读门
+  （它的读刻意与网络 await 成对），但 `mine` 与 `candidates` 合成一趟
+  `for (const a of current)`，不再两次全表 `filter`。
+  `tests/async-read-doors-and-last-column.test.ts` 逐值对照两条门。
 
 ### 8.10 通用
 
@@ -1597,6 +1616,15 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 查重合并的 `onMerge` 类型必须是 `Promise<void>`：`DupesView` 自己 `catch` 成
   `.refs-error` 横幅（原文只进 console 与 title），`finally` 只解 `busy`，别让
   处理器外的拒绝落到 App 的全局通用兜底。
+- **用户自己攒起来的两份配置列表有上界**：`MAX_SAVED_SEARCHES=100` /
+  `MAX_SAVED_VIEWS=50` 放 `shared/types.ts`，`pathPolicy.ts` 的
+  `isSavedSearchArray()` / `isSavedViewArray()` 与 App 的 `saveView` /
+  `saveSearch` / `addSearch` 引用同一对常量。超限的整份列表在配置校验里
+  **丢弃而不是截断**（与 `recentSearches` 同规矩，写的一方才拥有排序规则），
+  App 在打开命名对话框之前就用 `warnSavedLimit()` 给一条可操作的提示，
+  共用 `BATCH_FAILED_MESSAGE_VISIBLE_MS`；冒烟的 `REPEATS` 表认这个第三处出现。
+  保存搜索是全库逐篇匹配、视图是浮层一次画完的行数，没有上界的手改配置
+  会同时拖慢渲染与把几百行铺到卡片里。
 - 需要输入一律用 `AskDialog`；`window.confirm` 可用。
 - 冒烟里取消路径要真点「取消」，别用 `window.confirm = () => false` 打桩。
 - 界面文案双语走 `src/lib/i18n.ts`：**中文原文就是 key**，中文模式逐字返回，英文模式

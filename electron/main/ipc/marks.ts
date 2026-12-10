@@ -4,8 +4,9 @@ import {
   annotationDocIds,
   findAnnotation,
   readAnnotationRows,
-  loadNotes,
-  loadReading,
+  readAnnotationRowsAsync,
+  loadNotesAsync,
+  loadReadingAsync,
   queueAnnotationsTransform,
   saveAnnotationsAsync,
   setNoteAsync,
@@ -120,10 +121,20 @@ export function registerMarksIpc() {
         // upload list. It used to read the whole JSON table three times per
         // paper and once per mark, which is the costliest local work in a
         // start-up pass over a library with many highlights. `loadAnnotations`
-        // cloned every row on top of that; the three consumers below only
-        // read them, and the write chain re-reads its own fresh copy.
+        // cloned every row on top of that; the merge and the upload list
+        // only read them, and the write chain re-reads its own fresh copy.
         const current = readAnnotationRows()
-        const mine = current.filter((a) => a.docId === docId)
+        // One pass used to be two full-table filters: one for the merge, one
+        // for the upload list. Both ask the same question about the same
+        // snapshot, so a library with thousands of marks no longer walks the
+        // whole table twice for every paper in the start-up pool.
+        const mine: Annotation[] = []
+        const candidates: { id: string; pos: PdfPos[] }[] = []
+        for (const a of current) {
+          if (a.docId !== docId) continue
+          mine.push(a)
+          if (!a.remoteId && !!a.pos?.length) candidates.push({ id: a.id, pos: a.pos! })
+        }
         const { merged } = mergeCloudAnnotations(
           docId,
           mine,
@@ -147,13 +158,10 @@ export function registerMarksIpc() {
           )
         }
         out.pulled += cloud.length
-        // The upload list is taken from the file, not from the merge snapshot:
-        // a mark deleted (or already pushed) during the awaits above must not
-        // be uploaded. "不 push 旧项" — local-only rows always come from the
-        // current file.
-        const candidates = current
-          .filter((a) => a.docId === docId && !a.remoteId && !!a.pos?.length)
-          .map((a) => ({ id: a.id, pos: a.pos! }))
+        // The upload list comes from the fresh file read, not from the merge
+        // snapshot: local-only rows in `merged` are a copy of that read, so
+        // deriving the list there would add no freshness. `findAnnotation`
+        // below is the guard that keeps a mark deleted mid-await unuploaded.
         if (!candidates.length) return
         const hash = await c.fileHash(docId)
         if (!hash) return
@@ -223,7 +231,10 @@ export function registerMarksIpc() {
 export function registerLocalMarksIpc() {
   // The invoke boundary serializes its answer, so the main process hands back
   // the cached rows instead of cloning them once here and once again there.
-  ipcMain.handle('annotations:load', () => readAnnotationRows())
+  // The read itself is on libuv: every queued write drops the cache, and a
+  // synchronous multi-megabyte parse right after a highlight or a start-up
+  // merge was the last blocking read on the renderer's refresh path.
+  ipcMain.handle('annotations:load', async () => await readAnnotationRowsAsync())
   // 整表覆盖。store 的写守卫在文件已存在但读不动时抛错，这里不吞掉它：
   // IPC 会以失败拒绝，渲染进程才会看到错误而不是一次 `{ok: true}`。
   ipcMain.handle('annotations:save', async (_e, list: Annotation[]) => {
@@ -236,8 +247,10 @@ export function registerLocalMarksIpc() {
     return { ok: true }
   })
 
-  // notes are local only: Mendeley's /notes endpoint does not exist
-  ipcMain.handle('notes:load', () => loadNotes())
+  // notes are local only: Mendeley's /notes endpoint does not exist.
+  // Refocusing the window asks this channel; notes can hold years of long
+  // text, so the read belongs on libuv even though it is never cached.
+  ipcMain.handle('notes:load', async () => await loadNotesAsync())
   // The read-modify-write happens at the head of the destination's write
   // chain, so two papers saved at the same time both survive and the long
   // notes file never blocks the main process.
@@ -250,7 +263,7 @@ export function registerLocalMarksIpc() {
   // debounced write per document left, not one per page turned, so it stays
   // cheap.  Kept in the main process so the renderer cannot lose it by
   // navigating away mid-write.
-  ipcMain.handle('reading:load', () => loadReading())
+  ipcMain.handle('reading:load', async () => await loadReadingAsync())
   ipcMain.handle('reading:set', async (_e, docId: string, page: number) => {
     // Re-read before every write. A process-local snapshot looked cheaper but
     // went stale the moment anything else wrote reading.json: the next set put

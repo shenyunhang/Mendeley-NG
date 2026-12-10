@@ -5595,11 +5595,13 @@ export async function runSmoke() {
       { missing: reads.filter((r) => r.text === null).map((r) => r.file) }
     )
 
-    // The "previous import is still running" warning and the finished flash
-    // are the same decision about how long a flash lasts, so this one name
-    // has two call sites. Every other name has exactly one.
+    // A failed batch and a refused "cannot save another" press share the
+    // same rejection-note duration, and the import gate and the finished
+    // flash share the import one. Both names therefore have two call sites;
+    // every other name has exactly one.
     const REPEATS: Record<string, number> = {
-      IMPORT_FINISHED_MESSAGE_VISIBLE_MS: 3
+      IMPORT_FINISHED_MESSAGE_VISIBLE_MS: 3,
+      BATCH_FAILED_MESSAGE_VISIBLE_MS: 3
     }
     const notWired = reads.flatMap((r, i) => {
       const t = r.text ?? ''

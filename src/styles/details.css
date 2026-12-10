@@ -202,6 +202,16 @@
 }
 .technical-details > div {
   overflow-wrap: anywhere;
+  margin-top: 8px;
+}
+.technical-details .mini-btn {
+  margin-top: 8px;
+}
+/* Static widths and the 8px rhythm belong here, not in inline styles that
+   override the density tokens. */
+.folder-chips + .field-select {
+  width: 100%;
+  margin-top: 8px;
 }
 .meta-actions {
   display: flex;
