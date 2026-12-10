@@ -2,7 +2,7 @@ import { reportFailure, FAILURE } from '../../../shared/failures'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { HIGHLIGHT_UNDO_WINDOW_MS } from '../timing'
 import type { Annotation, PdfPos } from '../../../shared/types'
-import { fromCloudPositions, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
+import { DEFAULT_HIGHLIGHT_COLOR, fromCloudPositions, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
 import {
   createDocumentLoad,
   valueForDocument,
@@ -222,7 +222,7 @@ export function usePdfAnnotations(o: {
       docId: o.docId,
       page: on,
       type: 'highlight',
-      color: '#8ed6f5',
+      color: DEFAULT_HIGHLIGHT_COLOR,
       rects,
       ...(words ? { text: words } : {}),
       // keep the authoritative copy in PDF points so a cloud round trip does
@@ -300,7 +300,7 @@ export function usePdfAnnotations(o: {
             docId,
             page: pos[0]?.page ?? prev?.page ?? 1,
             type: c.type === 'sticky_note' ? 'note' : 'highlight',
-            color: prev?.color ?? '#8ed6f5',
+            color: prev?.color ?? DEFAULT_HIGHLIGHT_COLOR,
             rects: prev?.rects ?? [],
             // Mendeley keeps the rectangles and not the words, so its copy of
             // a highlight made here has no text; taking it would throw away

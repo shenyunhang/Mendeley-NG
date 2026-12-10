@@ -285,6 +285,13 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
+/* Stronger than `.ann-box > *`, which keeps the swatches from shrinking:
+   the note field is the one control meant to give way. Same rule as the
+   toolbar sizes in pdf.css, so the bar has a single place to adjust. */
+.ann-box > .pdf-note-input {
+  flex: 2;
+  min-width: 120px;
+}
 /* Both bars scroll instead of squeezing, so at a narrow pane there is a
    scrollbar inside the bar -- and a full-height one would make the bar jump
    taller at exactly the width where the pane is smallest and the page needs

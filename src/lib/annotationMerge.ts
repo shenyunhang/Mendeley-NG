@@ -1,5 +1,5 @@
 import type { Annotation, CloudAnnotation, PdfPos } from '../../shared/types'
-import { fromCloudPositions } from './pdfgeom'
+import { DEFAULT_HIGHLIGHT_COLOR, fromCloudPositions } from './pdfgeom'
 
 /**
  * The rules for bringing one paper's marks into step with the cloud.
@@ -58,7 +58,7 @@ export function mergeCloudAnnotations(
             docId,
             page: pos[0]?.page ?? 1,
             type: c.type === 'sticky_note' ? 'note' : 'highlight',
-            color: '#8ed6f5',
+            color: DEFAULT_HIGHLIGHT_COLOR,
             rects: [],
             text: c.text,
             note: c.text,

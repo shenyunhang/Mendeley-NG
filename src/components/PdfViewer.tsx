@@ -15,6 +15,7 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { Annotation, Doc } from '../../shared/types'
 import {
+  DEFAULT_HIGHLIGHT_COLOR,
   FIT_PAD,
   PALETTE,
   PGAP,
@@ -220,12 +221,17 @@ export default memo(function PdfViewer({
   // Continuous scrolling is a reading habit, not a per-document decision, so
   // it is remembered like the theme rather than reset on every open.
   useEffect(() => {
+    // The reader is mounted only while a paper is selected. A quick open and
+    // close used to let this preference answer write into an unmounted tree
+    // and report a failure for a window that had already moved on.
+    let dead = false
     window.api
       .getConfig()
       .then((c) => {
-        if (typeof c.pdfContinuous === 'boolean') setContinuous(c.pdfContinuous)
+        if (!dead && typeof c.pdfContinuous === 'boolean') setContinuous(c.pdfContinuous)
       })
-      .catch((e) => reportFailure(FAILURE.continuousPreference, e))
+      .catch((e) => { if (!dead) reportFailure(FAILURE.continuousPreference, e) })
+    return () => { dead = true }
   }, [])
 
   const toggleContinuous = () => {
@@ -1117,7 +1123,7 @@ export default memo(function PdfViewer({
         top: `${d.y * 100}%`,
         width: `${d.w * 100}%`,
         height: `${d.h * 100}%`,
-        background: '#8ed6f5',
+        background: DEFAULT_HIGHLIGHT_COLOR,
         opacity: 0.35,
         pointerEvents: 'none'
       }}
@@ -1511,7 +1517,7 @@ export default memo(function PdfViewer({
           ←
         </button>
         <input
-          style={{ width: 58 }}
+          className="pdf-page-input"
           value={pageDraft}
           inputMode="numeric"
           aria-label={t('页码输入框')}
@@ -1532,7 +1538,7 @@ export default memo(function PdfViewer({
         >
           →
         </button>
-        <span style={{ marginLeft: 8 }} />
+        <span className="pdf-bar-gap" />
         <button
           title={t('缩小（Ctrl + 滚轮也行）')} aria-label={t('缩小')}
           onClick={() => {
@@ -1543,7 +1549,7 @@ export default memo(function PdfViewer({
           −
         </button>
         <span
-          style={{ minWidth: 46, textAlign: 'center' }}
+          className="pdf-zoom-val"
           title={t('按住 Ctrl 滚动滚轮即可缩放')}
         >
           {Math.round(scale * 100)}%
@@ -1727,7 +1733,7 @@ export default memo(function PdfViewer({
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitNote()
             }}
-            style={{ flex: 2, minWidth: 120 }}
+            className="pdf-note-input"
           />
         </div>
       )}

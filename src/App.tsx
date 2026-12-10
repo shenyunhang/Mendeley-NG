@@ -28,6 +28,7 @@ import { BATCH_PROGRESS_STEPS, DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOW
 import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
 import { countSavedSearches } from './lib/savedCounts'
+import { rowMenuFacts } from './lib/rowMenuFacts'
 import { computeLibrarySearch } from './lib/librarySearch'
 import { makeTranslator, translate } from './lib/i18n'
 import { I18nProvider } from './lib/i18nContext'
@@ -2743,8 +2744,21 @@ export default function App() {
     return d ? [d] : []
   }
 
-  const rowMenuItems = (id: string): RowMenuItem[] => {
-    const list = menuTargets(id)
+  /** One identity for the rows behind an open menu. A flash, a status push
+   *  or a keystroke does not change which papers the menu acts on, so the
+   *  facts below should not be rebuilt for them either. */
+  const menuList = useMemo(
+    () => (menu ? menuTargets(menu.docId) : []),
+    [menu, multi.length, multiSet, docsById, selectedDocs]
+  )
+  const menuFacts = useMemo(
+    () => rowMenuFacts(menuList, currentFolder?.id, documentDoi),
+    [menuList, currentFolder?.id]
+  )
+
+  const rowMenuItems = (): RowMenuItem[] => {
+    const list = menuList
+    const { starred, unread, dois, inFolder, localPdf } = menuFacts
     const many = list.length > 1
     // The count belongs in the translated sentence, not glued onto its end:
     // "复制引文（3 条）" is not a dictionary key, so the whole menu stayed
@@ -2754,15 +2768,9 @@ export default function App() {
       many
         ? translator(base + '（{n} 条）', { n: list.length })
         : translator(base)
-    // a batch reads as "on" only when every row is already on, otherwise the
-    // menu would offer to unstar a set that is only partly starred
-    const starred = list.length > 0 && list.every((d) => !!d.starred)
-    const unread = list.some((d) => d.read === false)
-    // The same read-only rule the details pane uses, so an editable `url` or
-    // a websites entry is never mistaken for a DOI.
-    const dois = list
-      .map((d) => documentDoi(d))
-      .filter((x): x is { id: string; url: string } => x !== null)
+    // The counts, the read-only DOI rule and the folder membership all come
+    // from one pass over `list` in `rowMenuFacts`, so an open menu describing
+    // a Ctrl+A selection does not walk the selection six times per render.
     return [
       {
         label: label('复制引文'),
@@ -2815,19 +2823,19 @@ export default function App() {
       // does nothing on click is worse than no entry
       {
         label: translator('在文件夹中显示'),
-        disabled: list.length !== 1 || !list[0]?.localPdf,
-        title: list[0]?.localPdf ?? translator('这篇没有本地 PDF'),
+        disabled: list.length !== 1 || !localPdf,
+        title: localPdf ?? translator('这篇没有本地 PDF'),
         run: () => void runAcknowledgedAction(
-          () => window.api.revealPdf(list[0]!.localPdf!),
+          () => window.api.revealPdf(localPdf!),
           '显示文件失败', translator, setErr
         )
       },
       {
         label: translator('用系统程序打开'),
-        disabled: list.length !== 1 || !list[0]?.localPdf,
-        title: list[0]?.localPdf ?? translator('这篇没有本地 PDF'),
+        disabled: list.length !== 1 || !localPdf,
+        title: localPdf ?? translator('这篇没有本地 PDF'),
         run: () => void runAcknowledgedAction(
-          () => window.api.openPdfExternally(list[0]!.localPdf!),
+          () => window.api.openPdfExternally(localPdf!),
           '打开文件失败', translator, setErr
         )
       },
@@ -2844,7 +2852,7 @@ export default function App() {
                     n: list.length
                   })
                 : translator('移出「{name}」', { name: currentFolder.name }),
-              disabled: !list.some((d) => (d.folder_uuids ?? []).includes(currentFolder.id)),
+              disabled: !inFolder,
               title: translator('从这个文件夹里去掉，文献本身保留'),
               run: () => void folderBatch(list, currentFolder.id, 'remove')
             }
@@ -3155,7 +3163,7 @@ export default function App() {
    *  several full-library searches in the very same render. */
   const menuHead = (() => {
     if (!menu) return ''
-    const targets = menuTargets(menu.docId)
+    const targets = menuList
     return targets.length > 1
       ? translator('{n} 条选中', { n: targets.length })
       : (docsById.get(menu.docId)?.title ?? '').slice(0, 40)
@@ -4106,7 +4114,7 @@ export default function App() {
           x={menu.x}
           y={menu.y}
           head={menuHead}
-          items={rowMenuItems(menu.docId)}
+          items={rowMenuItems()}
           onClose={() => setMenu(null)}
         />
       )}

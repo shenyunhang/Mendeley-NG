@@ -45,6 +45,12 @@ export interface FindHit {
  *  still tell marks apart without any warm swatch. */
 export const PALETTE = ['#8ed6f5', '#5fd6c8', '#74c0fc', '#a99bf5', '#d0bfff']
 
+/** The colour a new mark gets before the reader picks a swatch. It lives in
+ *  the annotation record rather than in CSS, so a shared constant is the only
+ *  way to keep the drag box, a local highlight, a cloud highlight and the
+ *  merge fallback from drifting apart. */
+export const DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]
+
 /**
  * How the zoom is chosen.  `fit-width` and `fit-page` are recomputed from the
  * viewport, so they survive a window resize; any manual zoom step drops back

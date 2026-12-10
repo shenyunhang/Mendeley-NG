@@ -142,8 +142,13 @@ export function useLibrary(
   }, [localReader, readLocal])
 
   useEffect(() => {
-    window.api.appVersion().then(setVersion).catch((e) => ignoreFailure(FAILURE.appVersionCosmetic, e))
-    window.api.hasToken().catch(() => false).then((found) => setHasToken((known) => known ?? found))
+    let dead = false
+    window.api.appVersion()
+      .then((v) => { if (!dead) setVersion(v) })
+      .catch((e) => { if (!dead) ignoreFailure(FAILURE.appVersionCosmetic, e) })
+    window.api.hasToken().catch(() => false).then((found) => {
+      if (!dead) setHasToken((known) => known ?? found)
+    })
     // 手动失败有可操作的提示，启动失败保持安静，不在状态栏另留一条原始错误。
     const offSync = window.api.onSyncStatus((s) => {
       if (syncIdleTimer.current !== null) {
@@ -160,6 +165,7 @@ export function useLibrary(
       }
     })
     return () => {
+      dead = true
       if (syncIdleTimer.current !== null) clearTimeout(syncIdleTimer.current)
       syncIdleTimer.current = null
       offSync()

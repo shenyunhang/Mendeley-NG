@@ -194,7 +194,7 @@ export default function RefsView({
         // panel: the hits already on screen are still worth reading, and an
         // empty pane with one English exception in it gives the reader
         // nothing to do next.
-        <div className="refs-error" role="status" title={errorDetail || undefined}>
+        <div className="refs-error" role="alert" title={errorDetail || undefined}>
           <span>{error}</span>
           <span className="grow" />
           <button

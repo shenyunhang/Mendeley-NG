@@ -1,4 +1,18 @@
 /* ---------- table ---------- */
+/* A virtualised row: position, grid and type scale are static chrome, so
+   only height, translateY and the runtime column tracks stay inline. The
+   probe already reads --row-h to follow --ui-fs; the row's own type now
+   follows the matching --fs-base instead of a copy of its rem value. */
+.doc-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: grid;
+  align-items: center;
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
 .table-wrap {
   flex: 1;
   overflow: auto;

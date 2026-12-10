@@ -51,6 +51,19 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
+/* Three fixed sizes from the reader toolbar (the note field's is beside
+   .ann-box in first-run.css). They were inline px literals in the component
+   while every sibling control took its shape from a sheet. */
+.pdf-page-input {
+  width: 58px;
+}
+.pdf-bar-gap {
+  margin-left: 8px;
+}
+.pdf-zoom-val {
+  min-width: 46px;
+  text-align: center;
+}
 /* The one thing in the bar that does give way, because it is a sentence and
    not a control: losing the end of it costs nothing next to a button standing
    on end.  `min-width: 0` is what lets it shrink at all -- with `nowrap`

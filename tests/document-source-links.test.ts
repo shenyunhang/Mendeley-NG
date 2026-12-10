@@ -241,7 +241,8 @@ describe('the DOI is a quick action and the link tags are words, not field paths
   it('the row menu offers the two DOI actions from the shared rule', () => {
     const app = read('src/App.tsx')
     expect(app).toContain("import { documentDoi } from './lib/documentSourceLinks'")
-    expect(app).toContain('documentDoi(d)')
+    expect(app).toContain('rowMenuFacts(menuList, currentFolder?.id, documentDoi)')
+    expect(read('src/lib/rowMenuFacts.ts')).toContain('doiOf(d)')
     expect(app).toContain("translator('复制 DOI')")
     expect(app).toContain("translator('打开原文 ↗')")
     expect(app).toContain("'复制 DOI 失败', translator, setErr")

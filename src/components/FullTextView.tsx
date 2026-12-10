@@ -237,7 +237,7 @@ export default function FullTextView({
         // The same retry line the references panel uses. It sits above the
         // list rather than replacing it, so any hits still on screen stay
         // readable while the reader decides whether to ask again.
-        <div className="refs-error" role="status">
+        <div className="refs-error" role="alert">
           <span>{failureText}</span>
           <span className="grow" />
           <button className="primary pane-head-btn" onClick={onRetry}>

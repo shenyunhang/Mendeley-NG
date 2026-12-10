@@ -1584,9 +1584,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （它的读刻意与网络 await 成对），但 `mine` 与 `candidates` 合成一趟
   `for (const a of current)`，不再两次全表 `filter`。
   `tests/async-read-doors-and-last-column.test.ts` 逐值对照两条门。
+- **打开的右键菜单不在每次渲染里扫六遍多选集**：`src/lib/rowMenuFacts.ts` 的
+  `rowMenuFacts(list, folderId, doiOf)` 一趟 `for` 同时给出 `starred` / `unread` /
+  `dois`（按输入序）/ `inFolder` / `localPdf`，`doiOf` 注入便于单测数与计数。
+  App 把 `menuList` 按 `[menu, multi.length, multiSet, docsById, selectedDocs]`
+  记忆、把 facts 按 `[menuList, currentFolder?.id]` 记忆，`menuHead` 复用同一份
+  `menuList`；`rowMenuItems()` 不再接 id 参数。旧规则逐值对照在
+  `tests/row-menu-facts-and-lifecycle.test.ts`，别把 `every` / `some` / `map`
+  写回去，Ctrl+A 后一次 flash 或状态推送就会扫几千行。
+- **四处启动期 promise 有 `dead` 门**：`PdfViewer` 的连续阅读偏好、`useConfig`
+  的整份水合（含 `configHydrated` 闸门）、`useLibrary` 的 appVersion / hasToken、
+  `TitleBar` 的 windowMaximized，都在 effect cleanup 里 `dead = true`，await 之后
+  复查再写 state 或上报失败。读者是唯一会真卸载的 `memo` 组件，这四个是最后
+  一批「订阅清理了、初始值 promise 没清理」的地方。
 
 ### 8.10 通用
 
+- 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、
+  本地新建、云端合并兜底与 `annotationMerge` 四处共用，不要写回 `#8ed6f5` 字面量
+  （冒烟用它造标注并比对颜色，改调色板时只需改一处）。
+- 静态尺寸回 CSS，inline 只留运行时值：`.doc-row` 收虚拟行的定位 / 栅格 /
+  `--fs-base`，`DocTable` 只留 `height` / `transform` / `gridTemplateColumns`；
+  工具条的 `.has-clear`、阅读器工具条的 `.pdf-page-input` / `.pdf-bar-gap` /
+  `.pdf-zoom-val` 与 `.ann-box > .pdf-note-input` 同理。改这些宽度时别在 TSX
+  里补 `style`，两套来源会让字号缩放与窄栏换行各走各的。
 - `file://` 页面用 Electron 的 `clipboard` 模块，不用 `navigator.clipboard`。
 - 点空白判断用 `e.target.closest('.row')` 且行类名作参数；Esc / 批量栏只清多选
   保留正在读的论文，点空白才连右栏一起清。

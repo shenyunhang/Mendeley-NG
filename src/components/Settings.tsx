@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FtStatus, Language, SkyMode, Theme, UpdateState } from '../../shared/types'
 import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
-import { SKY_MODE_LABEL } from '../lib/i18n'
+import { LANGUAGE_LABEL, SKY_MODE_LABEL } from '../lib/i18n'
 import { pendingBudgetChange } from '../lib/pageBudgetCommit'
 import { shortcutRows } from '../lib/shortcutHelp'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
@@ -245,7 +245,7 @@ export default function Settings({
             className={language === 'zh' ? 'primary' : ''}
             onClick={() => onLanguage('zh')}
           >
-            中文
+            {LANGUAGE_LABEL.zh}
           </button>
           <button
             data-lang="en"
@@ -253,7 +253,7 @@ export default function Settings({
             className={language === 'en' ? 'primary' : ''}
             onClick={() => onLanguage('en')}
           >
-            English
+            {LANGUAGE_LABEL.en}
           </button>
         </div>
         <div className="set-row">

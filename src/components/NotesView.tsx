@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
@@ -91,6 +91,15 @@ export default function NotesView({
   // for the next one rather than blocking the key.
   const deferredQuery = useDeferredValue(q)
   const { message: copied, flash: flashCopied } = useFlashMessage()
+  // The copy answers asynchronously. One press owns the button until it
+  // lands, so a double click cannot fire two clipboard writes, and leaving
+  // the view mid-write does not resurrect a state on an unmounted tree.
+  const [copying, setCopying] = useState(false)
+  const aliveRef = useRef(false)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
 
   const byId = useMemo(() => {
     const m = new Map<string, Doc>()
@@ -261,14 +270,21 @@ export default function NotesView({
                     <button
                       className="notes-act"
                       title={tr('复制这条标注的文本')}
+                      aria-label={tr('复制这条标注的文本')}
+                      disabled={copying}
+                      aria-busy={copying}
                       onClick={(e) => {
                         e.stopPropagation()
+                        if (copying) return
+                        setCopying(true)
                         void runAcknowledgedAction(
                           () => onCopy(a, doc),
                           '复制失败',
                           tr,
                           onErr
                         ).then((ok) => {
+                          if (!aliveRef.current) return
+                          setCopying(false)
                           if (ok) flashCopied(tr('已复制'), 1800)
                         })
                       }}

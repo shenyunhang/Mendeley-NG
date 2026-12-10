@@ -44,14 +44,17 @@ export function TitleBarControls() {
   const t = useI18n()
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
+    let dead = false
     let off: (() => void) | undefined
     try {
-      void window.api.windowMaximized().then(setMaximized).catch(() => undefined)
+      void window.api.windowMaximized()
+        .then((v) => { if (!dead) setMaximized(v) })
+        .catch(() => undefined)
       off = window.api.onWindowMaximized(setMaximized)
     } catch {
       /* a plain browser preview has no preload bridge */
     }
-    return () => off?.()
+    return () => { dead = true; off?.() }
   }, [])
 
   const toggle = () => windowCommand(() => window.api.windowToggleMaximize())

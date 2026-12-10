@@ -86,6 +86,7 @@
     "src/lib/recentSearches.ts",
     "src/lib/resultPaging.ts",
     "src/lib/retryPicks.ts",
+    "src/lib/rowMenuFacts.ts",
     "src/lib/savedCounts.ts",
     "src/lib/savedSearch.ts",
     "src/lib/searchMatch.ts",

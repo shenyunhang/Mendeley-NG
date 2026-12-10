@@ -78,6 +78,11 @@ html.custom-title-bar .toolbar {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* the × is only there while a term can be cleared, so its room is a state
+   of the box rather than a literal padding in the component */
+.search-wrap > .search.has-clear {
+  padding-right: 24px;
+}
 /* The scope selector sits inside the search box's own flex item. As a
    bar-level child it would add a gap of its own and push the far-end font and
    theme buttons off the row; in here it only costs the input some width. It is

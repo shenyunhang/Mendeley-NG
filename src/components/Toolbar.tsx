@@ -536,7 +536,7 @@ export default function Toolbar(p: Props) {
           ))}
         </datalist>
         <input
-          className="search"
+          className={'search' + (showClear ? ' has-clear' : '')}
           list="recent-searches"
           ref={p.searchRef}
           placeholder={
@@ -551,8 +551,8 @@ export default function Toolbar(p: Props) {
           }
           value={p.view.kind === 'fulltext' ? p.ftQuery : p.query}
           onChange={(e) => (p.view.kind === 'fulltext' ? p.onFtQuery : p.onQuery)(e.target.value)}
-          // room for the ×, so a long term does not run underneath it
-          style={showClear ? { paddingRight: 24 } : undefined}
+          // .has-clear makes room for the ×, so a long term does not run
+          // underneath it; the state belongs in a class, not an inline style
         />
         {showClear && (
           <button

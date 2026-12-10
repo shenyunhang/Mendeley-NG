@@ -352,7 +352,7 @@ export default memo(function DocTable({
                 <div
                   key={d.id}
                   className={
-                    'row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
+                    'row doc-row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
                   }
                   // The window's global keyboard handler owns row navigation;
                   // this row is only made focusable and announced as a row.
@@ -397,18 +397,13 @@ export default memo(function DocTable({
                     }
                     onContextMenu?.(d, e)
                   }}
+                  // Only the three values the virtualiser owns stay inline;
+                  // the static chrome is .doc-row, so the type scale comes
+                  // from --fs-base like the header and the rest of the app.
                   style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
                     height: vi.size,
                     transform: `translateY(${vi.start}px)`,
-                    display: 'grid',
-                    gridTemplateColumns: COLS,
-                    alignItems: 'center',
-                    fontSize: '0.867rem',
-                    cursor: 'pointer'
+                    gridTemplateColumns: COLS
                   }}
                 >
                   {defs.map((c) => {

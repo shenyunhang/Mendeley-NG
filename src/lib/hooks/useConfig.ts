@@ -112,7 +112,12 @@ export function useConfig() {
   } | null>(null)
 
   useEffect(() => {
+    // `configHydrated` is the gate that turns persistence on. If the tree
+    // goes away while the read is in flight, neither the eighteen writes nor
+    // that gate should land after unmount.
+    let dead = false
     window.api.getConfig().then((c) => {
+      if (dead) return
       setPdfDir(c.pdfDir)
       setSaved(c.savedSearches ?? [])
       // The terms come from a file the reader can edit. Keep only the short,
@@ -170,7 +175,8 @@ export function useConfig() {
       // The defaults in state are already a usable config.  A failed read is
       // not a reason to leave persistence disabled forever, and it is not a
       // banner on start-up either.
-    }).finally(() => setConfigHydrated(true))
+    }).finally(() => { if (!dead) setConfigHydrated(true) })
+    return () => { dead = true }
   }, [])
 
   // one knob scales the whole UI, because every size in styles.css is in rem
