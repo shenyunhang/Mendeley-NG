@@ -250,6 +250,57 @@ describe('标注表读取按文件戳复用解析结果', () => {
   })
 })
 
+describe('标注表的读改写都在同一条链上', () => {
+  const mark = (id: string): Annotation => ({ id, docId: 'd1', page: 1, type: 'highlight', color: '#8ed6f5', rects: [], created: 'now' })
+
+  it('并发的链头变换不会互相抹掉刚写入的标注', async () => {
+    const file = seed('annotations.json', [mark('base')])
+    const writes = ['a', 'b', 'c', 'd', 'e'].map((id) =>
+      store.queueAnnotationsTransform((current) => [...current, mark(id)])
+    )
+    await Promise.all(writes)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).map((a: Annotation) => a.id))
+      .toEqual(['base', 'a', 'b', 'c', 'd', 'e'])
+    expect(store.loadAnnotations().map((a) => a.id))
+      .toEqual(['base', 'a', 'b', 'c', 'd', 'e'])
+    expect(fs.existsSync(file + '.queue.tmp')).toBe(false)
+  })
+
+  it('渲染端的整表写与启动期的变换按入链顺序落盘', async () => {
+    const file = seed('annotations.json', [mark('base')])
+    // A whole-table overwrite that joined the chain first cannot land after
+    // a transform that read the fresh file, nor vice versa.
+    const overwrite = store.saveAnnotationsAsync([mark('renderer')])
+    const transform = store.queueAnnotationsTransform((current) => [...current, mark('startup')])
+    await Promise.all([overwrite, transform])
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).map((a: Annotation) => a.id))
+      .toEqual(['renderer', 'startup'])
+  })
+
+  it('链头读到畸形表时拒绝覆盖，原文件逐字节不变，后续写仍可用', async () => {
+    const file = path.join(store.dataDir(), 'annotations.json')
+    const raw = '[{"id":"keep"},null]'
+    fs.writeFileSync(file, raw)
+    await expect(store.queueAnnotationsTransform((current) => [...current, mark('next')]))
+      .rejects.toThrow('含无效标注行')
+    expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+    fs.writeFileSync(file, JSON.stringify([{ id: 'keep' }]))
+    await store.queueAnnotationsTransform((current) => [...current, mark('later')])
+    expect(store.loadAnnotations().map((a) => a.id)).toEqual(['keep', 'later'])
+  })
+
+  it('变换拿到的是行副本，改坏它不会污染读缓存', async () => {
+    seed('annotations.json', [mark('base')])
+    expect(store.loadAnnotations().map((a) => a.id)).toEqual(['base'])
+    await store.queueAnnotationsTransform((current) => {
+      current[0]!.id = 'tampered'
+      expect(store.loadAnnotations()[0]!.id).toBe('base')
+      return [mark('written')]
+    })
+    expect(store.loadAnnotations().map((a) => a.id)).toEqual(['written'])
+  })
+})
+
 describe('宽容的读取器不能让整表覆盖删掉畸形行', () => {
   it('annotations.json 含非对象行时读取仍宽容，但保存拒绝覆盖', () => {
     const file = path.join(store.dataDir(), 'annotations.json')

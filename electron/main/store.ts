@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
 import { atomicWriteJson } from '../../shared/atomicJson'
-import { queueJsonTransform, queueJsonWrite } from '../../shared/jsonWriteQueue'
+import { queueJsonTransform } from '../../shared/jsonWriteQueue'
 
 function dir() {
   const d = path.join(app.getPath('userData'), 'library')
@@ -661,13 +661,18 @@ export function loadReading(): Record<string, number> {
  * fatal 解码读原始表检查一遍，发现畸形行就抛错，绝不覆盖原文件。
  * setNote 不需要这层守卫：loadNotes() 遇到非字符串值本来就会抛错。
  */
-function assertAnnotationTable(): void {
-  const raw = readTableJson(annFile())
+/** Shared by the synchronous write guard and the queued transform: a whole
+ *  table overwrite must never turn a file it cannot fully decode into []. */
+function assertAnnotationRaw(raw: unknown): void {
   if (raw === undefined) return
   if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
   if (raw.some((a) => !a || typeof a !== 'object' || Array.isArray(a))) {
     throw new Error('annotations.json 含无效标注行，原标注未被替换。')
   }
+}
+
+function assertAnnotationTable(): void {
+  assertAnnotationRaw(readTableJson(annFile()))
 }
 
 function assertReadingRaw(raw: unknown): void {
@@ -707,6 +712,9 @@ export async function setReadingAsync(docId: string, page: number): Promise<void
   })
 }
 
+/** Synchronous whole-table write, kept for the write-guard self-checks. Every
+ *  production writer now goes through the per-file chain; see
+ *  `queueAnnotationsTransform` and `saveAnnotationsAsync`. */
 export function saveAnnotations(list: Annotation[]) {
   // 整表覆盖：已有但读不动、或含畸形行的文件不能被当成空表写回。
   // 守卫必须读真实文件，不能走 loadAnnotations 的缓存。
@@ -717,22 +725,59 @@ export function saveAnnotations(list: Annotation[]) {
 }
 
 /**
+ * The single read-modify-write door for the annotation table.
+ *
+ * Every writer for `annotations.json` now goes through the same per-file
+ * chain in `shared/jsonWriteQueue.ts`. The start-up pass used to write the
+ * table synchronously to `<file>.tmp` while the renderer wrote it
+ * asynchronously to `<file>.queue.tmp`; two atomic renames decided the
+ * winner, and a snapshot taken before one of them landed erased whichever
+ * rows the other had just added. Running the mutator at the chain head means
+ * it sees the fresh file on libuv, after every earlier write has landed, and
+ * its own answer is what the next queued write reads. The full-table guard
+ * and the pretty-printed format are unchanged; the nanosecond-stamped read
+ * cache is dropped once the rename is done.
+ */
+export async function queueAnnotationsTransform(
+  mutator: (current: Annotation[]) => Annotation[] | Promise<Annotation[]>
+): Promise<void> {
+  await queueJsonTransform(annFile(), async () => {
+    const raw = await readTableJsonAsync(annFile())
+    assertAnnotationRaw(raw)
+    const current = raw === undefined
+      ? []
+      : (raw as unknown[]).filter((a) => !!a && typeof a === 'object') as Annotation[]
+    const next = await mutator(current.map(cloneAnnotation))
+    if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
+    return next
+  }, 1, '.queue.tmp')
+  annCache = null
+}
+
+/**
  * The renderer's highlight edits go through here. A table with thousands of
  * marks is several megabytes of pretty-printed JSON: stringify, write and
  * rename all ran synchronously on the main process for every new highlight,
  * so drawing a box could freeze the whole window. The shared JSON queue keeps
  * writes for this destination in order and off libuv's blocking path while
- * leaving the format and the `assertAnnotationTable` guard untouched.
+ * leaving the format and the `assertAnnotationTable` guard untouched. This is
+ * a whole-table overwrite of a renderer snapshot, so it shares the chain with
+ * `queueAnnotationsTransform` and cannot land in the middle of one of those
+ * fresh-read merges.
  *
- * The synchronous version stays for the start-up annotation pass, whose
- * read-and-write must be one atomic block. That pass writes `<file>.tmp`
- * itself, so this queue uses a different temp name for the same destination;
- * whichever atomic rename lands last wins, and the reader re-validates the
- * nanosecond stamp before every read, so a late rename is seen.
+ * The synchronous `saveAnnotations` remains for the sync write-guard tests;
+ * no production path calls it any more, so `.tmp` and `.queue.tmp` no longer
+ * race for the same destination.
  */
 export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
-  assertAnnotationTable()
   if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
-  await queueJsonWrite(annFile(), list, 1, '.queue.tmp')
+  // The guard reads the whole table, so it belongs at the chain head on libuv
+  // too: doing it before the await was a multi-megabyte synchronous read on
+  // the main process for every new highlight, and it checked a file that a
+  // queued write could still replace before this one landed.
+  await queueJsonTransform(annFile(), async () => {
+    assertAnnotationRaw(await readTableJsonAsync(annFile()))
+    return list
+  }, 1, '.queue.tmp')
   annCache = null
 }

@@ -210,7 +210,11 @@ describe('the async PDF claim used by the IPC handlers', () => {
       expect(new Set([first, second])).toEqual(
         new Set([path.join(dir, 'paper.pdf'), path.join(dir, 'paper (2).pdf')])
       )
-      expect(fs.readFileSync(first!, 'utf-8')).toBe(first === path.join(dir, 'paper.pdf') ? 'first bytes' : 'second bytes')
+      // Each caller's returned path carries that caller's bytes. Which one
+      // won the unsuffixed name is a race, so the old name-based expectation
+      // flipped under load and read the wrong file's content.
+      expect(fs.readFileSync(first!, 'utf-8')).toBe('first bytes')
+      expect(fs.readFileSync(second!, 'utf-8')).toBe('second bytes')
       expect(fs.readdirSync(dir)).toHaveLength(2)
     } finally {
       clean()

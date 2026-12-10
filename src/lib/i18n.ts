@@ -801,6 +801,9 @@ const EN: Record<string, string> = {
     'Set tags, type, star or read state for every selected paper',
   '停下。已经下载下来的会留着': 'Stop. Downloads that already landed are kept',
   '关闭这篇文献': 'Close this paper',
+  '固定这个标签': 'Keep this tab',
+  '批量修改失败': 'Batch edit failed',
+  '已经改动的部分可以撤销。': 'Changes already made can be undone.',
   // ---- the duplicate browser: whole sentences, so English keeps its word order ----
   '{n} 组 · 合并会保留最完整的一条，其余移入回收站':
     '{n} groups · merging keeps the most complete entry and moves the rest to Trash',

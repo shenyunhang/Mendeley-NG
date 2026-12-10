@@ -221,26 +221,15 @@ export default memo(function DocTable({
     startMove(e)
   }
 
+  // Only the column template is dynamic. The rest of the header chrome lives
+  // in table.css, where the font-size and colour tokens can reach it.
   return (
     <>
       <div
         className="col-head"
         role="row"
         ref={headRef}
-        style={{
-          display: 'grid',
-          gridTemplateColumns: COLS,
-          // slightly deeper than the rows: the header is chrome, not data
-          background: 'var(--panel-head)',
-          borderBottom: '1px solid var(--border)',
-          flex: '0 0 auto',
-          // the header and the rows are two scroll boxes; the one below drives
-          // this one, so a row dragged wider than the pane cannot leave the
-          // two out of step.  hidden rather than auto, because a scrollbar of
-          // its own is a second thing to aim at under a seven-pixel handle
-          overflow: 'hidden',
-          position: 'relative'
-        }}
+        style={{ gridTemplateColumns: COLS }}
       >
         {defs.map((c) => (
           <div
@@ -270,20 +259,11 @@ export default memo(function DocTable({
               if (c.sort) onSort(c.sort)
             }}
             style={{
-              position: 'relative',
-              display: 'flex',
-              alignItems: 'center',
-              padding: '6px 8px',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              letterSpacing: '0.02em',
               color: sort.key === c.sort ? 'var(--accent)' : 'var(--fg-dim)',
               // the sorted column gets a quiet underline instead of relying
               // on colour alone to carry the state
               boxShadow: sort.key === c.sort ? 'inset 0 -2px 0 var(--accent)' : 'none',
-              cursor: c.sort ? 'pointer' : 'default',
-              userSelect: 'none',
-              overflow: 'hidden'
+              cursor: c.sort ? 'pointer' : 'default'
             }}
             title={
               (c.sort
@@ -294,15 +274,7 @@ export default memo(function DocTable({
               })
             }
           >
-            <span
-              style={{
-                flex: 1,
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap'
-              }}
-            >
+            <span className="col-head-label">
               {t(c.label)}
               {c.sort && sort.key === c.sort ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
             </span>

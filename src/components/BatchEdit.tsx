@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
+import { failureDetail, friendlyError } from '../lib/actionFailure'
 
 export type BatchOp = 'tag-add' | 'tag-del' | 'type' | 'starred' | 'read'
 
@@ -76,6 +77,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   const [op, setOp] = useState<BatchOp>('tag-add')
   const [val, setVal] = useState('')
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const dialog = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLInputElement>(null)
   useDialogFocus(dialog, ref)
@@ -103,14 +105,25 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   const picked = def.options ? def.options.some((o) => o.value === val) : val.trim().length > 0
   const ready = !busy && picked
 
+  /** The caller's batch reports partial failures itself, but the tail of its
+   *  promise chain (undo wiring, translation, a library reload) can still
+   *  reject. `finally` used to close the dialog on the way out and hand that
+   *  rejection to the window's generic banner, which claims nothing changed
+   *  even when some rows were already patched. Keep the dialog open, give a
+   *  classified reason and a retry, and say what to do about the partial
+   *  result. */
   const run = async () => {
     if (!ready) return
     setBusy(true)
+    setError('')
     try {
       await onApply(op, val.trim())
+      onClose()
+    } catch (e) {
+      console.warn('[mendeley-ng] batch edit:', failureDetail(e))
+      setError(friendlyError(e, t('批量修改失败'), t))
     } finally {
       setBusy(false)
-      onClose()
     }
   }
 
@@ -155,6 +168,15 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
           )}
         </div>
         <div className="be-hint">{t(def.hint)}</div>
+        {error && (
+          <div className="be-error" role="alert">
+            <span>{error}</span>
+            <span className="dim-text small">{t('已经改动的部分可以撤销。')}</span>
+            <button className="mini-btn" disabled={busy} onClick={() => void run()}>
+              {t('重试')}
+            </button>
+          </div>
+        )}
         <div className="modal-acts">
           <button className="primary" disabled={!ready} onClick={() => void run()}>
             {busy ? t('应用中…') : t('应用到 {n} 条', { n: count })}

@@ -1047,6 +1047,10 @@ export default function App() {
     ? describeSyncFailure(err.reason, docs.length, translator) : null
 
   const tree = useMemo(() => buildTree(folders), [folders])
+  /** The multi-select folder menu is visible while the reader types in the
+   *  search box. Sorting folders is independent of the query, so it belongs
+   *  in one memo instead of an array copy and a collator pass per keystroke. */
+  const sortedFolders = useMemo(() => [...folders].sort(byName), [folders])
 
   /** rollup: a parent also counts and shows what is inside its children */
   const folderCount = useMemo(() => {
@@ -3645,7 +3649,7 @@ export default function App() {
                 title={translator('把选中的文献加入文件夹')}
               >
                 <option value="">{translator('＋ 加入文件夹…')}</option>
-                {[...folders].sort(byName).map((f) => (
+                {sortedFolders.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
                   </option>
@@ -3886,6 +3890,16 @@ export default function App() {
                   >
                     {p.doc.title || translator('(无标题)')}
                   </button>
+                  {p.preview && (
+                    <button
+                      className="paper-tab-pin"
+                      title={translator('固定这个标签')}
+                      aria-label={translator('固定这个标签')}
+                      onClick={() => pinOpenPaper(p.id)}
+                    >
+                      ●
+                    </button>
+                  )}
                   <button
                     className="paper-tab-close"
                     title={translator('关闭这篇文献')}
@@ -3915,7 +3929,9 @@ export default function App() {
             </button>
             <span className="grow" />
             {selected?.citation_key && (
-              <span className="badge">{selected.citation_key}</span>
+              <span className="badge" title={selected.citation_key}>
+                {selected.citation_key.slice(0, 60)}
+              </span>
             )}
           </div>
           <PaneBoundary scope={rightTab + ':' + (selected?.id ?? '')}>

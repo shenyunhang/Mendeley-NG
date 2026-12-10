@@ -136,7 +136,8 @@ describe('the shortest first action and cold-start work', () => {
     expect(block).toContain('PUSH_CONCURRENCY, async (item) =>')
     expect(block).toContain('const still = findAnnotation(item.id)')
     expect(block).toContain('const pushedNow = pushed.filter(')
-    expect(block).toContain('saveAnnotations(markPushedMany(loadAnnotations(), pushedNow))')
+    expect(block).toContain('queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow))')
+    expect((block.match(/queueAnnotationsTransform\(/g) ?? [])).toHaveLength(2)
     expect(block).not.toContain('for (const item of candidates)')
   })
 

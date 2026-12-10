@@ -302,7 +302,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
               </div>
             )}
             {!f.cands.length && !f.error && (
-              <div className="empty" style={{ padding: '0.3rem 0.6rem' }}>
+              <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
                 {t('没查到，试试直接粘贴标题')}
               </div>
             )}

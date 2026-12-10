@@ -111,6 +111,10 @@ button.danger:hover:not(:disabled) {
 .trash-doc-title {
   font-size: var(--fs-xl);
   line-height: 1.45;
+  /* A title imported from BibTeX can be one unbreakable token. It is the
+     largest text in the panel, so without this it pushes the action buttons
+     out of the field instead of wrapping. */
+  overflow-wrap: anywhere;
 }
 .trash-doc-abs {
   line-height: 1.55;

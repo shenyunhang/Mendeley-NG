@@ -7,7 +7,7 @@ import {
   readAnnotationRows,
   loadNotes,
   loadReading,
-  saveAnnotations,
+  queueAnnotationsTransform,
   saveAnnotationsAsync,
   setNoteAsync,
   setReadingAsync
@@ -110,9 +110,9 @@ export function registerMarksIpc() {
     out.docs = docIds.length
     /** Papers are independent, and a start-up pass is judged by how long the
      *  window stays quiet. A small pool keeps the network busy without
-     *  turning one sync into thousands of requests at once. Every read that
-     *  leads to a write is in the same synchronous block as that write, so
-     *  two papers can never clobber each other's file. */
+     *  turning one sync into thousands of requests at once. Writes join the
+     *  shared chain and re-read the table at its head, so two papers, or a
+     *  paper and the reader, can never clobber each other's file. */
     const STARTUP_MARKS_CONCURRENCY = 3
     const syncDoc = async (docId: string) => {
       try {
@@ -138,7 +138,12 @@ export function registerMarksIpc() {
         // With no remote rows the merge changes nothing; skip the write and
         // its read guard instead of rewriting the whole file per paper.
         if (cloudOwned.length) {
-          saveAnnotations(applyMergedAnnotations(current, docId, cloudOwned))
+          // The merge applies cloud-owned rows to the table as it is when
+          // this write reaches the head of the shared chain, not to the
+          // snapshot taken before the cloud answered.
+          await queueAnnotationsTransform((fresh) =>
+            applyMergedAnnotations(fresh, docId, cloudOwned)
+          )
         }
         out.pulled += cloud.length
         // The upload list is taken from the file, not from the merge snapshot:
@@ -158,7 +163,7 @@ export function registerMarksIpc() {
         // the same bound as `annotations:push`, so a page with twenty marks
         // is three round trips at a time instead of twenty end to end.
         // The fresh-read guard still sits immediately before each upload,
-        // and the final read-and-write stays one synchronous block, so two
+        // and the final read-and-write is one queued transform, so two
         // papers in the outer pool cannot clobber the ids just recorded.
         const pushed = await parallelInOrder<
           { id: string; pos: PdfPos[] },
@@ -184,9 +189,11 @@ export function registerMarksIpc() {
           (p): p is { id: string; remoteId: string; pos: PdfPos[] } => p !== null
         )
         if (pushedNow.length) {
-          // The final read-and-write is one synchronous block, so the other
-          // papers in the pool cannot clobber the ids just recorded.
-          saveAnnotations(markPushedMany(loadAnnotations(), pushedNow))
+          // One full-table write per paper. It joins the same chain as the
+          // renderer's highlight edits and the other papers' merges, so the
+          // ids just recorded cannot be erased by a rename that lands after
+          // them with an older snapshot.
+          await queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow))
           out.pushed += pushedNow.length
         }
       } catch (e) {

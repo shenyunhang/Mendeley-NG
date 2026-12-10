@@ -134,8 +134,9 @@ describe('the annotation table is not cloned twice at the IPC wall', () => {
     expect(marks).toContain('docIds = annotationDocIds()')
     expect(marks).toContain("ipcMain.handle('annotations:load', () => readAnnotationRows())")
     expect(marks).not.toContain("loadAnnotations().map((a) => a.docId)")
-    // The synchronous read-and-write block of the start-up pass is untouched.
-    expect(marks).toContain('saveAnnotations(markPushedMany(loadAnnotations(), pushedNow))')
+    // The start-up pass writes one fresh-read transform per paper.
+    expect(marks).toContain('queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow))')
+    expect(marks).not.toContain('saveAnnotations(')
   })
 })
 

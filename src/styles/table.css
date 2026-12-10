@@ -4,10 +4,9 @@
   overflow: auto;
   min-height: 0;
 }
-/* The header cells carry their layout inline (the grid tracks come from
-   column widths).  Only the hover feedback lives here: the header is a
-   control surface, and a column that reacts to the pointer reads as
-   clickable even before its title tooltip appears. */
+/* The header is a control surface: a column that reacts to the pointer reads
+   as clickable even before its title tooltip appears. Only the grid tracks
+   come from column widths at runtime; the rest of the header chrome is CSS. */
 .col-head > div:hover {
   background: var(--hover);
 }
@@ -49,9 +48,38 @@
   opacity: 0.45;
 }
 
+/* The header and the rows are two scroll boxes; the one below drives this
+   one, so a row dragged wider than the pane cannot leave the two out of step.
+   hidden rather than auto, because a scrollbar of its own is a second thing
+   to aim at under a seven-pixel handle. */
+.col-head {
+  display: grid;
+  /* slightly deeper than the rows: the header is chrome, not data */
+  background: var(--panel-head);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+  overflow: hidden;
+  position: relative;
+}
 /* Header cells are sorting controls; they need the same states as the rows. */
 .col-head > div {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+  overflow: hidden;
   transition: background-color var(--t) ease;
+}
+.col-head-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .col-head > div:focus-visible {
   background: var(--hover);

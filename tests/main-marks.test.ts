@@ -103,11 +103,18 @@ vi.mock('../electron/main/store', () => ({
     const hit = stub.state.annotations.find((a) => a.id === id)
     return hit ? { ...hit } : undefined
   },
-  saveAnnotations: (list: Annotation[]) => {
+  // The single chain head: the mutator is handed a fresh copy of the table,
+  // and only its answer is written. The stub keeps one read per transform so
+  // the "one fresh read before the write" assertion stays about behaviour.
+  queueAnnotationsTransform: async (
+    mutator: (current: Annotation[]) => Annotation[] | Promise<Annotation[]>
+  ) => {
+    stub.state.annotationReads++
+    if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     if (stub.state.annotationsWriteError) throw new Error(stub.state.annotationsWriteError)
-    // the real store rewrites the file; a fresh read must see exactly this
-    stub.state.annotations = list.map((a) => ({ ...a }))
-    stub.state.savedAnnotations.push(list)
+    const next = await mutator(stub.state.annotations.map((a) => ({ ...a })))
+    stub.state.annotations = next.map((a) => ({ ...a }))
+    stub.state.savedAnnotations.push(next)
   },
   // The renderer's write is the async queued door; the same failure must
   // reject its promise rather than answer {ok:true} on an unchanged file.

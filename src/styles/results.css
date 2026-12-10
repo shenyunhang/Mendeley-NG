@@ -286,6 +286,13 @@
   border-radius: var(--radius-pill);
   background: var(--bg-3);
   color: var(--fg-dim);
+  /* A citation key is editable reader data; one unbreakable token must not
+     push the pane-head buttons out of the row. The full value is the title. */
+  max-width: 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- shared polish ---- */

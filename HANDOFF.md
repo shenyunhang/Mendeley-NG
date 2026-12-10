@@ -1396,7 +1396,20 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `.pane-head-stat` / `.cand-actions` / `.cand-hint` / `.cand-dup`，8px 间距、
   `var(--fs-sm)` 与窄栏换行；`.empty` 的紧凑变体仍靠内联 padding 作为
   `.empty:not([style])` 的显式退出，别改成 class。设置菜单里的授权文件入口不再写
-  `token` / `get-token` 这类脚本黑话，冒烟的中文菜单判据随之更新。
+  `token` / `get-token` 这类脚本黑话，冒烟的中文菜单判据随之更新。两处紧凑
+  `.empty` 的内联 padding 统一成 `0.4rem 0.6rem`；`.menu-note` 与 `.menu-item`
+  同用 `5px 10px`；`.trash-doc-title` 与 `.badge` 分别用 `overflow-wrap` /
+  `max-width` + `title` 兜住不可断的读者数据；列头静态 chrome 从 TSX 内联搬进
+  `table.css` 的 `.col-head` / `.col-head > div` / `.col-head-label`，只剩列宽模板与
+  排序列的三个动态值留在 JSX。
+- **一次按键只关一层，指针动作都有键盘替身**：`PdfViewer` 的引文热区、引文卡片与
+  可收起的 `.pdf-msg` 三处 Escape 都 `preventDefault()` + `stopPropagation()`，
+  否则 React 事件继续冒泡到 window 的 Esc 监听，关一张卡片会把整个阅读视图也退出。
+  预览标签除双击外多一个 `.paper-tab-pin` 真按钮（26px 热区、`固定这个标签`
+  具名标签）；`App.sortedFolders` 与 `DetailsPanel.folderChoices` 让文件夹排序不再
+  跟着搜索框 / 元数据输入的每次击键重跑。`BatchEdit.run` 只在成功时 `onClose()`，
+  失败留 `.be-error` 的 `role="alert"` 横幅、分类文案、撤销提示与就地重试，
+  原文只进 console；`tests/citation-tabs-and-batch-surfaces.test.ts` 钉住接线。
 
 - **同一轮的库编辑合批落盘**：`store.ts` 的 `queueLibraryWrite` 把同一轮里排队的
   `mutate` 收进 `pendingEdits`，在**第一次调用时**就占好写链的位置，链头只做一次
@@ -1450,12 +1463,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `dead`；只看批前标志会留下卸载后在途的批次，reject 则只落到全局兜底横幅。
   批量导入与批量下载里被折叠成「失败 N 条」的 per-item `catch` 现在把原始原因
   写进 console，界面文案不变。
-- **最后一个用户动作触发的同步整表写**：`annotations:save` 走
-  `store.saveAnnotationsAsync()` → `shared/jsonWriteQueue.ts` 的 `queueJsonWrite`。
-  队列多收可选的 `tmpSuffix`，标注表传 `.queue.tmp`：启动批注同步仍用同步
-  `atomicWriteJson()` 的 `.tmp`，两者同名会在异步写还没写完时截断同一个临时文件。
-  handler 必须 `await` 写盘再回 `{ok:true}`，否则渲染端的读—改—写队列会读到
-  旧文件。`saveAnnotations()` 同步版保留给启动同步与单测（写守卫仍要求同步抛错）。
+- **标注表只有一个赢家**：`annotations:save` 走 `store.saveAnnotationsAsync()`
+  → `shared/jsonWriteQueue.ts` 的 `queueJsonTransform`（写守卫也在链头异步读，
+  不再为每条新高亮在主线程同步读几兆字节）；启动批注同步的两处写与渲染端
+  共用同一条按目标文件串行化的链，改走 `store.queueAnnotationsTransform(mutator)`。
+  变换在**链头**用 `readTableJsonAsync()` 读新表、跑 `assertAnnotationRaw()` 守卫、
+  把行副本交给 `mutator`，只写它交回的答案，落盘后失效 `annCache`。
+  旧形状里启动同步用同步 `atomicWriteJson()` 的 `.tmp`、渲染端用 `.queue.tmp`，
+  两次原子 rename 谁后落谁赢，早先拍下的快照会抹掉对方刚加的行；现在入链顺序
+  即落盘顺序，且这几兆字节的 stringify / write / rename 全在 libuv。
+  handler 必须 `await` 写盘再回 `{ok:true}`。同步 `saveAnnotations()` 只留给
+  `store-utf8-bom.test.ts` 的同步抛错断言，没有生产调用方。
 - **笔记与阅读位置的读—改—写在链头**：`shared/jsonWriteQueue.ts` 多一个
   `queueJsonTransform(file, transform)`，与 `queueJsonWrite` 共用 `enqueue()`；
   `transform` 在轮到它时才跑，`makeValue()` 在链头求值。`store.setNoteAsync()` /
@@ -1837,10 +1855,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   「隔得太远不许拼词」。
 - **启动标注同步是小并发池，不是一条长链**：`annotations:syncAtStart` 以 3 个
   worker 分头跑论文，每篇先 `listAnnotations`，其后一次 `loadAnnotations()`
-  同时供合并、写回与上传清单；没有云端行就不写盘。上传前仍逐条重读，且
-  **读与写始终在同一个同步块里**，所以并发论文不会互相覆盖 `annotations.json`。
+  同时供合并、写回与上传清单；没有云端行就不写盘。  上传前仍逐条重读，写回则交给 `queueAnnotationsTransform()` 在共享写链的链头
+  重读新表，所以并发论文和阅读器的高亮编辑不会互相覆盖 `annotations.json`。
   别把 `loadAnnotations()` 的快照跨 `await` 带去写回。缓存只省掉重复解析，
-  不改变「读与写同一个同步块」这条不变量。
+  不改变「写之前必须重读」这条不变量。
 - **导出的阅读文本跟着界面语言走**：`toNotesMarkdown` / `toAnnotationsMarkdown`
   与 `toExitReadme` 一样由 `useExport` 注入当前 translator，中文逐字不变；
   `match.ts` 的 `authorPartsFor` 同样接 `t`，「等 {n} 人」是整句字典键，

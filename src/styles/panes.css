@@ -277,6 +277,24 @@ body.resizing {
   text-align: left;
   cursor: pointer;
 }
+/* The keyboard-facing counterpart of the double click that pins a preview
+   tab. Only preview tabs show it, so a pinned tab has no redundant control. */
+.paper-tab-pin {
+  flex: 0 0 auto;
+  min-height: 26px;
+  min-width: 26px;
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--fg-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.2;
+  cursor: pointer;
+}
+.paper-tab-pin:hover,
+.paper-tab-pin:focus-visible {
+  color: var(--accent);
+}
 .paper-tab-close {
   flex: 0 0 auto;
   min-height: 26px;

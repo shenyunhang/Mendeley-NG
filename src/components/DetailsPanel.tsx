@@ -323,6 +323,14 @@ export default memo(function DetailsPanel({
   }
 
   const owned = useMemo(() => new Set(doc.folder_uuids ?? []), [doc])
+  /** This panel owns nine pieces of local state, so every keystroke in a
+   *  metadata field re-renders it even though `memo` protects it from the
+   *  parent. Splitting and sorting the folder list belongs to `folders` and
+   *  `owned`, not to each keystroke. */
+  const folderChoices = useMemo(() => ({
+    owned: folders.filter((f) => owned.has(f.id)),
+    other: folders.filter((f) => !owned.has(f.id)).sort(byName)
+  }), [folders, owned])
   // Derived from the saved record, not from `form`: an address being typed
   // into the editable link box is not a source until it has been saved.
   const sourceLinks = useMemo(() => documentSourceLinks(doc), [doc])
@@ -668,9 +676,7 @@ export default memo(function DetailsPanel({
         <div className="field">
           <label>{t('文件夹归属（点击切换，会同步到云端）')}</label>
           <div className="folder-chips">
-            {folders
-              .filter((f) => owned.has(f.id))
-              .map((f) => (
+            {folderChoices.owned.map((f) => (
                 <button
                   key={f.id}
                   className="primary mini-btn"
@@ -690,10 +696,7 @@ export default memo(function DetailsPanel({
             }}
           >
             <option value="">{t('＋ 加入文件夹…')}</option>
-            {folders
-              .filter((f) => !owned.has(f.id))
-              .sort(byName)
-              .map((f) => (
+            {folderChoices.other.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
                 </option>

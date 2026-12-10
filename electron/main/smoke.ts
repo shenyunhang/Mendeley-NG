@@ -4530,12 +4530,13 @@ export async function runSmoke() {
         (marksSrc.match(/mergeCloudAnnotations\(/g) ?? []).length === 1 &&
         (marksSrc.match(/applyMergedAnnotations\(/g) ?? []).length === 1 &&
         // One fresh read and one full-table write for the paper's uploads,
-        // not a markPushed call after every single cloud answer.
+        // not a markPushed call after every single cloud answer. Both writes
+        // join the same chain as the renderer's highlight edits.
         (marksSrc.match(/markPushedMany\(/g) ?? []).length === 1 &&
         (marksSrc.slice(
           marksSrc.indexOf("ipcMain.handle('annotations:syncAtStart'"),
           marksSrc.indexOf('export function registerLocalMarksIpc()')
-        ).match(/saveAnnotations\(/g) ?? []).length === 2,
+        ).match(/await queueAnnotationsTransform\(/g) ?? []).length === 2,
       {
         inHook: syncCalls(libSrc),
         inPreload: (preloadSrc.match(/syncAnnotationsAtStart:/g) ?? []).length,

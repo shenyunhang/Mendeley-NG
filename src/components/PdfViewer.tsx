@@ -1333,9 +1333,15 @@ export default memo(function PdfViewer({
                 onBlur={dropCite}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
+                    // One Escape closes only the citation card. Without
+                    // stopPropagation the window-level handler sees the same
+                    // key and throws the reader back to the list as well.
+                    e.preventDefault()
+                    e.stopPropagation()
                     closeCite()
                   } else if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
+                    e.stopPropagation()
                     // and pressing one turns to the list, which is where the
                     // entry is written out in full
                     if (refPage) revealRef.current(refPage)
@@ -1627,6 +1633,9 @@ export default memo(function PdfViewer({
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
               e.preventDefault()
+              // Dismissing this status line must not also answer the
+              // window-level Escape and leave the reading view.
+              e.stopPropagation()
               setMsg(null)
             }
           }}
@@ -1885,7 +1894,11 @@ export default memo(function PdfViewer({
           onFocus={keepCite}
           onBlur={dropCite}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') closeCite()
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              closeCite()
+            }
           }}
         >
           {cite.items.map((it, i) => (

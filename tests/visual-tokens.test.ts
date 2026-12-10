@@ -105,9 +105,12 @@ describe('selection stays a soft wash with an edge, not a filled blue row', () =
 describe('the second pass keeps the same visual language', () => {
   it('column headers separate themselves from the data', () => {
     const table = read('src/components/DocTable.tsx')
-    expect(table).toContain("background: 'var(--panel-head)'")
+    const css = read('src/styles/table.css')
+    // The static chrome moved out of inline styles so the theme tokens can
+    // reach it; only the sorted-column underline stays dynamic.
+    expect(css.slice(css.indexOf('.col-head {')).split('}')[0]).toContain('background: var(--panel-head)')
     expect(table).toContain("boxShadow: sort.key === c.sort ? 'inset 0 -2px 0 var(--accent)'")
-    expect(read('src/styles/table.css')).toContain('.col-head > div:hover')
+    expect(css).toContain('.col-head > div:hover')
   })
 
   it('labels and pane headers gain hierarchy without new colours', () => {

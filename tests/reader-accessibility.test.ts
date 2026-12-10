@@ -80,7 +80,9 @@ describe('controls that used to need a pointer', () => {
     expect(viewer).toContain('onBlur={dropCite}')
     expect(viewer).toContain('aria-label={t(\'引文预览\')}')
     expect(viewer.match(/onFocus=\{keepCite\}/g)).toHaveLength(1)
-    expect(viewer).toContain("if (e.key === 'Escape') closeCite()")
+    expect(viewer).toContain("if (e.key === 'Escape') {")
+    expect(viewer).toContain('closeCite()')
+    expect(viewer).toContain('e.stopPropagation()')
   })
 
   it('the splitter announces the width the arrow keys change', () => {
