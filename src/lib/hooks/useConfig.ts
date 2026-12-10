@@ -200,10 +200,16 @@ export function useConfig() {
   // matchMedia is the immediate answer for light/dark and the fallback for
   // any host without a preload bridge.
   useEffect(() => {
+    // The one-shot IPC read and the two subscriptions are both alive here.
+    // A late read answer must not land after unmount, or overwrite a newer
+    // appearance (accent included) that a push or matchMedia already set.
+    let dead = false
     let off: (() => void) | undefined
     try {
-      void window.api.getSystemTheme().then(setSystemTheme).catch(() => undefined)
-      off = window.api.onSystemTheme(setSystemTheme)
+      void window.api.getSystemTheme()
+        .then((s) => { if (!dead) setSystemTheme(s) })
+        .catch(() => undefined)
+      off = window.api.onSystemTheme((s) => { if (!dead) setSystemTheme(s) })
     } catch {
       /* plain browser preview: matchMedia below still follows the OS */
     }
@@ -212,6 +218,7 @@ export function useConfig() {
       setSystemTheme((s) => ({ ...s, dark: e.matches }))
     mq?.addEventListener?.('change', onMq)
     return () => {
+      dead = true
       off?.()
       mq?.removeEventListener?.('change', onMq)
     }

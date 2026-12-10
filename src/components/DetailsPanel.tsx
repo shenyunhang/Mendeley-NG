@@ -785,6 +785,9 @@ export default memo(function DetailsPanel({
                     onChange={(e) =>
                       setFieldEdits({ ...fieldEdits, [f.name]: e.target.value })
                     }
+                    // The visible field name is a sibling span, so associate
+                    // it by name rather than leaving a bare internal key.
+                    aria-label={t('{name} 字段', { name: f.name })}
                     title={f.name}
                   />
                 ) : (

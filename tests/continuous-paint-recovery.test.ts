@@ -22,9 +22,17 @@ describe('a continuous page that fails to draw', () => {
   })
 
   it('goes away when a later pass draws that page', () => {
-    expect(hook).toContain('() => setPaintFailure((f) => (f === n ? null : f))')
+    expect(hook).toContain('setPaintFailure((f) => (f === n ? null : f))')
+    expect(hook).toContain('if (!alive.current || g !== gen.current) return')
     expect(hook).toContain('setPaintFailure(null)')
     expect(hook).toContain('repaintVisible(scaleRef.current)')
+  })
+
+  it('cancelling or leaving the reader invalidates answers still in flight', () => {
+    expect(hook).toContain('gen.current += 1')
+    expect(hook).toContain('const g = gen.current')
+    expect(hook).toContain('useEffect(() => () => forgetPaints(), [])')
+    expect((hook.match(/if \(!alive.current \|\| g !== gen.current\) return/g) ?? []).length).toBe(2)
   })
 
   it('does not survive a new document or a new zoom', () => {

@@ -106,6 +106,13 @@ export default function SetupGuide({
                 >
                   {OAUTH_REDIRECT}
                 </button>
+                {/* The `aria-label` above wins over `title` as the accessible
+                    name, so 「已复制」 in the tooltip was silent. An announced
+                    status gives keyboard and screen-reader users the same
+                    receipt the tooltip gives the mouse. */}
+                <span className="sr-only" role="status">
+                  {copied ? t('已复制') : ''}
+                </span>
                 {t('。注册完会拿到应用编号和应用密钥两串字符。')}
               </li>
               <li>

@@ -118,12 +118,14 @@ export interface Api {
   deleteRemoteAnnotation: (id: string) => Promise<{ ok: boolean }>
   fileHash: (docId: string) => Promise<string | null>
   saveAnnotations: (list: Annotation[]) => Promise<{ ok: boolean }>
-  /** Best-effort start-up pass over the papers that already have local marks. */
+  /** Best-effort start-up pass over the papers that already have local marks.
+   *  `skipped` is a bounded diagnostic sample; `skippedTotal` is the count. */
   syncAnnotationsAtStart: () => Promise<{
     docs: number
     pulled: number
     pushed: number
     skipped: string[]
+    skippedTotal?: number
   }>
   loadNotes: () => Promise<Record<string, string>>
   setNote: (docId: string, text: string) => Promise<{ ok: boolean }>

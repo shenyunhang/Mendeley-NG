@@ -293,6 +293,10 @@ const EN: Record<string, string> = {
   // App shell: panes, batch bar, right pane
   '文件夹': 'Folders',
   '文献': 'Papers',
+  '文献列表': 'Paper list',
+  '搜索文献': 'Search papers',
+  '{name} 字段': '{name} field',
+  '预览标签': 'Preview tab',
   '已选 {n} 条': '{n} selected',
   // The full-width parentheses after 筛选 and 下载 PDF were built with a
   // template literal, so English mode kept the Chinese punctuation. The

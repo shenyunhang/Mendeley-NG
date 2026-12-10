@@ -4,6 +4,22 @@ interface NoteApi {
   setNote(id: string, text: string): Promise<{ ok: boolean }>
 }
 
+/**
+ * The saved-notes object is the `getSnapshot` of a `useSyncExternalStore`.
+ * React compares it by identity, and App builds one search haystack per
+ * document from it. A window-focus reload that rebuilt the object even when
+ * the disk had not changed therefore invalidated `haystack`, `foldedHay`,
+ * `corpusWords`, `compactFoldedHay` and `computeLibrarySearch` on every
+ * Alt-Tab back to the app: a full-library rebuild for no new information.
+ * Same keys and same values mean the same snapshot, so keep the old object.
+ */
+export function sameNotes(a: Notes, b: Notes): boolean {
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  for (const k of keys) if (a[k] !== b[k]) return false
+  return true
+}
+
 /** App 持有此实例：切换或卸载详情面板都不会丢弃待写入的草稿。 */
 export class DocumentNotes {
   private saved: Notes = Object.create(null)
@@ -36,14 +52,26 @@ export class DocumentNotes {
       this.status = 'loading'
       this.notify()
     }
+    // Notify only when a subscriber could learn something: a changed
+    // snapshot or a changed status. The unconditional notify in `finally`
+    // used to wake the whole search memo chain after every focus reload.
+    let dirty = false
     try {
-      this.saved = Object.assign(Object.create(null), await this.api.loadNotes())
-      this.status = 'ready'
+      const next: Notes = Object.assign(Object.create(null), await this.api.loadNotes())
+      if (!sameNotes(this.saved, next)) {
+        this.saved = next
+        dirty = true
+      }
+      if (this.status !== 'ready') {
+        this.status = 'ready'
+        dirty = true
+      }
     } catch (e) {
       this.status = 'error'
+      dirty = true // the error banner has to hear about a failed read
       throw e
     } finally {
-      this.notify()
+      if (dirty) this.notify()
     }
   }
 

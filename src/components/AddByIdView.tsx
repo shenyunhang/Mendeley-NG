@@ -270,6 +270,10 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           value={text}
           onChange={(e) => { setText(e.target.value); setRemaining(0) }}
           rows={3}
+          // The instruction and two examples live in the placeholder, which
+          // disappears on the first keystroke. A real accessible name keeps
+          // the input labelled for a screen reader the whole way through.
+          aria-label={t('每行一个：DOI、doi.org 链接、arXiv id 或标题')}
           placeholder={
             t('每行一个：DOI、doi.org 链接、arXiv id 或标题') +
             '\n10.1109/CVPR.2016.90\n1602.04938'

@@ -26,6 +26,11 @@
   --radius-pill: 999px;
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-ring: color-mix(in srgb, var(--accent) 34%, transparent);
+  /* WCAG 1.4.11 wants 3:1 for a focus indicator. The translucent accent
+     ring above is 2.19:1 on these wells, so focus gets its own solid colour
+     (5.93:1 against the darkest dark surface) while decorative inset rings
+     keep the soft mix. */
+  --focus-ring: #5aa8d8;
   --shadow-pop: 0 8px 24px rgba(2, 9, 20, 0.55), 0 1px 3px rgba(2, 9, 20, 0.42);
   --shadow-raised: 0 2px 8px rgba(2, 9, 20, 0.36);
   --field-shadow: inset 0 1px 2px rgba(2, 9, 20, 0.3);
@@ -105,6 +110,8 @@
   --brand-to: #128fa8;
   --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
   --accent-ring: color-mix(in srgb, var(--accent) 28%, transparent);
+  /* The light translucent ring was only 1.44:1. This is 5.61:1 on --bg-3. */
+  --focus-ring: #175f9e;
   --shadow-pop: 0 8px 24px rgba(24, 48, 82, 0.16), 0 1px 3px rgba(24, 48, 82, 0.10);
   --shadow-raised: 0 2px 8px rgba(24, 48, 82, 0.12);
   --field-shadow: inset 0 1px 2px rgba(24, 48, 82, 0.08);
@@ -247,14 +254,14 @@ textarea:focus,
 select:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-ring);
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--accent-ring);
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
 /* Rows, links and other composite controls are often divs with a role.  Give
@@ -268,7 +275,20 @@ textarea:focus-visible {
 [role='link']:focus-visible,
 [tabindex]:focus-visible:not(.splitter):not(.pdf-pane) {
   outline: none;
-  box-shadow: 0 0 0 2px var(--accent-ring);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* Windows high-contrast mode drops box-shadow and translucent colours, so
+   every `outline: none` above would leave focus with no indicator at all.
+   The system Highlight colour is the one the reader chose, and a real
+   outline is the only thing forced colours does not paint over. */
+@media (forced-colors: active) {
+  :focus-visible,
+  :focus {
+    outline: 2px solid Highlight !important;
+    outline-offset: 1px;
+    box-shadow: none;
+  }
 }
 
 /* One highlight for every occurrence of the search word, in every pane and

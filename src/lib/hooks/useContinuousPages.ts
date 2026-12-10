@@ -82,6 +82,15 @@ export function useContinuousPages(o: {
    *  late height from the old paper cannot move the new one. */
   const jump = useRef<{ n: number; gen: number } | null>(null)
   const gen = useRef(0)
+  /** Cancelling a render task resolves `paintPage`, so a cancelled paint
+   *  still reaches the success callback. The generation and this alive flag
+   *  let both callbacks ignore answers from a document that was left or a
+   *  reader that was closed. */
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
 
   const forgetPaints = () => {
     // a bitmap of the paper being left must not land on a canvas that now
@@ -91,6 +100,7 @@ export function useContinuousPages(o: {
     contBusy.current.clear()
     painted.current.clear()
     visible.current.clear()
+    gen.current += 1
   }
 
   // A different document makes every record wrong: the key is page, scale and
@@ -103,7 +113,6 @@ export function useContinuousPages(o: {
   // a new paper moves the scale, which happens to change the key.
   useEffect(() => {
     forgetPaints()
-    gen.current += 1
     jump.current = null
     setPaintFailure(null)
     setPageWindow(pageWindowFor([], numPagesRef.current, undefined, undefined))
@@ -171,12 +180,17 @@ export function useContinuousPages(o: {
   /** Repaint whatever is on screen, e.g. after the scale moved. */
   const repaintVisible = useCallback(
     (s: number) => {
+      const g = gen.current
       for (const n of [...visible.current].sort((a, b) => a - b)) {
         paintPage(n, s).then(
           // A later successful paint is the best dismissal there is, so the
           // banner never asks the reader to retry a page that already drew.
-          () => setPaintFailure((f) => (f === n ? null : f)),
+          () => {
+            if (!alive.current || g !== gen.current) return
+            setPaintFailure((f) => (f === n ? null : f))
+          },
           (e) => {
+            if (!alive.current || g !== gen.current) return
             console.warn('[mendeley-ng] continuous page paint:', n, e)
             setPaintFailure((f) => (f === null ? n : Math.min(f, n)))
           }

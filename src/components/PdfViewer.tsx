@@ -451,6 +451,11 @@ export default memo(function PdfViewer({
    *  this is the only way to know which one just happened. */
   const currentDocId = useRef(doc.id)
   currentDocId.current = doc.id
+  /** The loaded document belonging to the newest render. An outline answer
+   *  in flight must be matched against this as well as the doc id: the same
+   *  paper reopened after a retry must ignore a stale getDocument result. */
+  const pdfRef = useRef(pdf)
+  pdfRef.current = pdf
 
   /** One door for every reading-position write, so a debounced turn, leaving
    *  a document inside the debounce window and a closing window all save the
@@ -1048,17 +1053,29 @@ export default memo(function PdfViewer({
    *  hundreds of them and resolving a broken one throws. */
   const goTo = async (node: OutlineNode) => {
     if (!pdf) return
+    // Resolving a named destination and its page index are two awaits on a
+    // large or damaged outline. The reader is not unmounted when the paper
+    // changes, so an answer from the old outline must not send the new paper
+    // to a page number that belongs to the old one.
+    const docAtStart = currentDocId.current
+    const pdfAtStart = pdf
     try {
       const dest =
         typeof node.dest === 'string' ? await pdf.getDestination(node.dest) : node.dest
+      if (currentDocId.current !== docAtStart || pdfRef.current !== pdfAtStart) return
       const ref = Array.isArray(dest) ? dest[0] : null
       if (!ref) return
       const idx = await pdf.getPageIndex(ref)
+      if (currentDocId.current !== docAtStart || pdfRef.current !== pdfAtStart) return
       if (Number.isFinite(idx)) {
         setPage(idx + 1)
         // in continuous mode the column has to be moved as well; the page box
         // alone only labels the page, it does not bring it into view
-        if (continuous) scheduleFrame(() => scrollToPage(idx + 1))
+        if (continuous) scheduleFrame(() => {
+          if (currentDocId.current === docAtStart && pdfRef.current === pdfAtStart) {
+            scrollToPage(idx + 1)
+          }
+        })
       }
     } catch {
       /* outlines pointing at a missing destination are common enough */

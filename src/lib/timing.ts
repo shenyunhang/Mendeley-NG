@@ -94,6 +94,11 @@ export const EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS = 6000
 /** "Take the whole library": the longest note, because the list is longest. */
 export const EXPORT_LIBRARY_MESSAGE_VISIBLE_MS = 12000
 
+/** The stop button on that run asks the main process to raise a flag. No
+ * answer ever left 「正在停止…」 on the button forever, so the ask gets the
+ * same ceiling as any other status call and a `finally` that resets it. */
+export const EXPORT_LEAVE_CANCEL_TIMEOUT_MS = 8000
+
 /** Quiet window before a references lookup goes over IPC. Not a message
  *  duration, but the bare-duration smoke gate also owns setTimeout literals. */
 export const REFERENCE_SEARCH_DEBOUNCE_MS = 250

@@ -3,6 +3,8 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Doc } from '../../shared/types'
 import {
   COL_BY_KEY,
+  MAX_PX,
+  MIN_PX,
   clampColWidth,
   gridTemplate,
   type ColKey,
@@ -224,10 +226,22 @@ export default memo(function DocTable({
   // Only the column template is dynamic. The rest of the header chrome lives
   // in table.css, where the font-size and colour tokens can reach it.
   return (
-    <>
+    // `role="grid"` gives the header's columnheaders and the virtual rows a
+    // real table context. Two scroll boxes cannot be one grid, so the header
+    // is a row and the body is a rowgroup; `.doc-grid` only carries the role
+    // and the flex layout those two already had. aria-rowcount says how many
+    // rows the virtualised list stands for, not how many are in the DOM.
+    <div
+      className="doc-grid"
+      role="grid"
+      aria-label={t('文献列表')}
+      aria-colcount={defs.length}
+      aria-rowcount={docs.length + 1}
+    >
       <div
         className="col-head"
         role="row"
+        aria-rowindex={1}
         ref={headRef}
         style={{ gridTemplateColumns: COLS }}
       >
@@ -286,7 +300,12 @@ export default memo(function DocTable({
               role="separator"
               aria-orientation="vertical"
               aria-label={t('{label} 列宽', { label: t(c.label || '此列') })}
-              aria-keyshortcuts="ArrowLeft ArrowRight Home"
+              aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home Enter"
+              aria-valuemin={c.min ?? MIN_PX}
+              aria-valuemax={MAX_PX}
+              // A column the reader has not dragged yet keeps its fractional
+              // track, so there is no pixel value to announce until the
+              // first press. The min/max above still bound the interaction.
               aria-valuenow={colWidths?.[c.key]}
               tabIndex={0}
               onKeyDown={(e) => {
@@ -344,7 +363,7 @@ export default memo(function DocTable({
         {!docs.length ? (
           (empty ?? <div className="empty">{t('没有匹配的文献')}</div>)
         ) : (
-          <div style={{ height: v.getTotalSize(), position: 'relative' }}>
+          <div role="rowgroup" style={{ height: v.getTotalSize(), position: 'relative' }}>
             {v.getVirtualItems().map((vi) => {
               const d = docs[vi.index]
               const picked = multiSet.has(d.id)
@@ -360,6 +379,8 @@ export default memo(function DocTable({
                   // two never fight over the same key. The right-click menu
                   // is announced by aria-haspopup (see RowMenu).
                   role="row"
+                  aria-rowindex={vi.index + 2}
+                  aria-selected={selectedId === d.id || picked}
                   tabIndex={0}
                   aria-haspopup="menu"
                   // A double click on a row asks to read this paper in the
@@ -406,14 +427,15 @@ export default memo(function DocTable({
                     gridTemplateColumns: COLS
                   }}
                 >
-                  {defs.map((c) => {
+                  {defs.map((c, ci) => {
                     const text = c.text(d, t)
+                    const cellRole = { role: 'gridcell' as const, 'aria-colindex': ci + 1 }
                     if (c.kind === 'star') {
                       // One label for the visible tooltip and the accessible
                       // name, so the two can never describe different actions.
                       const label = t(d.starred ? '取消星标' : '加星标')
                       return (
-                        <div key={c.key} style={{ paddingLeft: 6 }}>
+                        <div key={c.key} {...cellRole} style={{ paddingLeft: 6 }}>
                           <button
                             type="button"
                             className="star"
@@ -440,11 +462,13 @@ export default memo(function DocTable({
                       // painted both the same green — the reader had to open
                       // the row to find out which it was.
                       return (
-                        <div key={c.key} style={{ paddingLeft: 8 }}>
+                        <div key={c.key} {...cellRole} style={{ paddingLeft: 8 }}>
                           <span
                             className={
                               'pdf-dot' + (d.localPdf ? '' : d.file_attached ? ' cloud' : ' no-pdf')
                             }
+                            role="img"
+                            aria-label={text}
                             title={text}
                           />
                         </div>
@@ -453,6 +477,7 @@ export default memo(function DocTable({
                     return (
                       <div
                         key={c.key}
+                        {...cellRole}
                         style={{
                           padding: '0 8px',
                           overflow: 'hidden',
@@ -475,6 +500,6 @@ export default memo(function DocTable({
           </div>
         )}
       </div>
-    </>
+    </div>
   )
 })

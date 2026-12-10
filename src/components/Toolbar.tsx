@@ -549,6 +549,9 @@ export default function Toolbar(p: Props) {
           className={'search' + (showClear ? ' has-clear' : '')}
           list="recent-searches"
           ref={p.searchRef}
+          // Without this the accessible name is the long two-sentence title,
+          // which is a description of what is searched, not a label.
+          aria-label={t('搜索文献')}
           placeholder={
             p.view.kind === 'fulltext'
               ? t('搜索 PDF 正文（默认读完整篇）  (Ctrl+F)')

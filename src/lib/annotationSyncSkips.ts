@@ -22,7 +22,8 @@ export function skipSubject(entry: string): string {
 }
 
 export function summarizeAnnotationSkips(
-  skipped: readonly string[]
+  skipped: readonly string[],
+  total?: number
 ): { count: number; subjects: string[] } {
   const subjects: string[] = []
   const seen = new Set<string>()
@@ -33,5 +34,8 @@ export function summarizeAnnotationSkips(
     subjects.push(subject)
     if (subjects.length >= ANNOTATION_SKIP_SUBJECTS_SHOWN) break
   }
-  return { count: skipped.length, subjects }
+  // The main process caps the shipped sample but keeps the real count, so
+  // offline launches with hundreds of annotated papers still report the
+  // right number without shipping hundreds of raw exception strings.
+  return { count: total ?? skipped.length, subjects }
 }

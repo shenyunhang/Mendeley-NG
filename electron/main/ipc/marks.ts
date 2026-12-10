@@ -25,6 +25,9 @@ import { parallelInOrder } from '../../../src/lib/parallelInOrder'
  *  that one reader cannot flood the annotation endpoint. */
 const PUSH_CONCURRENCY = 3
 
+/** Same diagnostic sample as the full-text and references indexers. */
+export const MAX_MARKS_SKIPPED = 30
+
 interface HighlightToPush {
   page: number
   x: number
@@ -91,12 +94,20 @@ export function registerMarksIpc() {
    * is talking to the network.
    */
   ipcMain.handle('annotations:syncAtStart', async () => {
-    const out = { docs: 0, pulled: 0, pushed: 0, skipped: [] as string[] }
+    // An offline launch fails once per annotated paper. The renderer only
+    // needs a count and at most three subjects, so shipping one raw exception
+    // string per paper over IPC was a payload that grew with the library.
+    // `skippedTotal` keeps the honest count; `skipped` keeps the small sample.
+    const out = { docs: 0, pulled: 0, pushed: 0, skipped: [] as string[], skippedTotal: 0 }
+    const recordSkip = (entry: string) => {
+      out.skippedTotal++
+      if (out.skipped.length < MAX_MARKS_SKIPPED) out.skipped.push(entry)
+    }
     let c: ReturnType<typeof ensureClient>
     try {
       c = ensureClient()
     } catch (e) {
-      out.skipped.push('client: ' + String(e))
+      recordSkip('client: ' + String(e))
       return out
     }
     let docIds: string[]
@@ -104,7 +115,7 @@ export function registerMarksIpc() {
       docIds = annotationDocIds()
     } catch (e) {
       // 标注表读不动时连有哪些文献都无法确定：安静跳过，绝不写回。
-      out.skipped.push('annotations: ' + String(e))
+      recordSkip('annotations: ' + String(e))
       return out
     }
     out.docs = docIds.length
@@ -206,7 +217,7 @@ export function registerMarksIpc() {
           out.pushed += pushedNow.length
         }
       } catch (e) {
-        out.skipped.push(docId + ': ' + String(e))
+        recordSkip(docId + ': ' + String(e))
       }
     }
     let next = 0

@@ -10,11 +10,13 @@ import {
   toRis
 } from '../export'
 import { friendlyError } from '../actionFailure'
+import { raceWithTimeout } from '../ipcTimeout'
 import type { Translator } from '../i18n'
 import type { ConfirmRequest } from '../confirmQueue'
 import {
   EXPORT_ANNOTATIONS_MESSAGE_VISIBLE_MS,
   EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS,
+  EXPORT_LEAVE_CANCEL_TIMEOUT_MS,
   EXPORT_LIBRARY_MESSAGE_VISIBLE_MS,
   EXPORT_NOTES_MESSAGE_VISIBLE_MS
 } from '../timing'
@@ -79,11 +81,19 @@ export function useExport({
   const leaveBusyRef = useRef(false)
   const [leaveBusy, setLeaveBusy] = useState(false)
   const cancelLeave = async () => {
+    if (leaveStopping) return
     setLeaveStopping(true)
     try {
-      await window.api.cancelLeaveLibrary()
+      // An Electron invoke has no clock of its own. Without a ceiling a lost
+      // channel left 「正在停止…」 disabled for the rest of the run, with no
+      // second chance to press stop and no explanation.
+      await raceWithTimeout(
+        window.api.cancelLeaveLibrary(), EXPORT_LEAVE_CANCEL_TIMEOUT_MS
+      )
     } catch (e) {
       setErr(friendlyError(e, t('导出失败'), t))
+    } finally {
+      setLeaveStopping(false)
     }
   }
   /**

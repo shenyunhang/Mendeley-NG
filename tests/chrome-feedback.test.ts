@@ -81,7 +81,9 @@ describe('the last pointer-only controls answer the keyboard', () => {
 
   it('a column width handle is a separator with arrow-key nudging and Home to reset', () => {
     const src = read('src/components/DocTable.tsx')
-    expect(src).toContain('aria-keyshortcuts="ArrowLeft ArrowRight Home"')
+    expect(src).toContain('aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home Enter"')
+    expect(src).toContain('aria-valuemin={c.min ?? MIN_PX}')
+    expect(src).toContain('aria-valuemax={MAX_PX}')
     expect(src).toContain('aria-label={t(\'{label} 列宽\'')
     expect(src).toContain("if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')")
     expect(src).toContain('const step = e.shiftKey ? 48 : 16')
@@ -123,6 +125,17 @@ describe('the unstarred glyph meets the non-text contrast floor', () => {
       .toBeGreaterThanOrEqual(3)
     expect(ratio(token(light, 'star-off'), token(light, 'surface-2')))
       .toBeGreaterThanOrEqual(3)
+  })
+
+  it('the focus ring clears 3:1 on every surface it can land on', () => {
+    const css = read('src/styles/base.css')
+    const split = css.indexOf(":root[data-theme='light']")
+    for (const theme of [css.slice(0, split), css.slice(split)]) {
+      const ring = token(theme, 'focus-ring')
+      for (const surface of ['bg', 'bg-2', 'bg-3', 'surface', 'surface-2', 'panel', 'panel-head']) {
+        expect(ratio(ring, token(theme, surface))).toBeGreaterThanOrEqual(3)
+      }
+    }
   })
 
   it('a put-aside duplicate group keeps its small text above the AA floor', () => {

@@ -251,7 +251,9 @@ export function useLibrary(
         void window.api
           .syncAnnotationsAtStart()
           .then((r) => {
-            const { count, subjects } = summarizeAnnotationSkips(r?.skipped ?? [])
+            const { count, subjects } = summarizeAnnotationSkips(
+              r?.skipped ?? [], r?.skippedTotal
+            )
             if (count) {
               console.warn(
                 `[mendeley-ng] quiet start-up marks pass skipped ${count}: ${subjects.join(', ')}`

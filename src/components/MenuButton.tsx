@@ -158,9 +158,12 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
         <div className="menu-pop" role="menu" ref={pop} style={spot ?? undefined} onKeyDown={onMenuKey}>
           {items.map((it, i) =>
             it.sep ? (
-              <div key={'s' + i} className="menu-sep" />
+              <div key={'s' + i} className="menu-sep" role="separator" />
             ) : it.note ? (
-              <div key={it.label} className="menu-note" title={it.title}>
+              // A menu owns menuitems and separators only. The plain note is
+              // text for the eye, not another choice, so it steps out of the
+              // menu's owned children rather than breaking its contract.
+              <div key={it.label} className="menu-note" role="presentation" title={it.title}>
                 {it.label}
               </div>
             ) : (

@@ -366,6 +366,11 @@ export default function App() {
    */
   const confirmQueue = useRef(createConfirmQueue<ConfirmRequest>(setConfirm))
   const askConfirm = useCallback((req: ConfirmRequest) => confirmQueue.current.ask(req), [])
+  // Thirteen destructive chains `await askConfirm`. If the tree goes away
+  // while a box is open (HMR, StrictMode remount, window close), `clear()`
+  // refuses every outstanding question so those promises and the App state
+  // they close over can be collected instead of hanging forever.
+  useEffect(() => () => confirmQueue.current.clear(), [])
   // 未操作时优先展示本地库；已接入账号的空库仍保留原来的同步引导。
   const [showSetup, setShowSetup] = useState<boolean | null>(null)
   /** An index command that rejects is a pressed button with no answer. The
@@ -3988,9 +3993,18 @@ export default function App() {
                   <button
                     className="paper-tab-label"
                     title={p.doc.title ?? ''}
+                    // The active tab was a colour block and the preview tab
+                    // an italic font: both were style-only states. Each label
+                    // is a normal tab stop, so `aria-current` plus an
+                    // announced word is enough without promising the
+                    // arrow-key tablist contract this bar does not implement.
+                    aria-current={selId === p.id ? 'true' : undefined}
                     onClick={() => activatePaper(p)}
                   >
                     {p.doc.title || translator('(无标题)')}
+                    {p.preview && (
+                      <span className="sr-only">{translator('预览标签')}</span>
+                    )}
                   </button>
                   {p.preview && (
                     <button

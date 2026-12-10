@@ -33,11 +33,11 @@ const light = () => {
 }
 
 describe('both palettes carry the same polish tokens', () => {
-  for (const token of ['--radius', '--radius-sm', '--accent-soft', '--accent-ring', '--shadow-pop', '--t']) {
+  for (const token of ['--radius', '--radius-sm', '--accent-soft', '--accent-ring', '--focus-ring', '--shadow-pop', '--t']) {
     it(`${token} is defined in :root`, () => expect(dark()).toContain(`${token}:`))
   }
 
-  for (const token of ['--accent-soft', '--accent-ring', '--shadow-pop']) {
+  for (const token of ['--accent-soft', '--accent-ring', '--focus-ring', '--shadow-pop']) {
     it(`${token} is redefined for the light theme`, () => expect(light()).toContain(`${token}:`))
   }
 
@@ -138,7 +138,9 @@ describe('the second pass keeps the same visual language', () => {
 describe('interaction details', () => {
   it('focus uses a ring and motion can be turned off', () => {
     const css = read('src/styles/base.css')
-    expect(css).toContain('box-shadow: 0 0 0 2px var(--accent-ring)')
+    expect(css).toContain('box-shadow: 0 0 0 2px var(--focus-ring)')
+    expect(css).toContain('@media (forced-colors: active)')
+    expect(css).toContain('outline: 2px solid Highlight !important')
     expect(css).toContain('@media (prefers-reduced-motion: reduce)')
   })
 

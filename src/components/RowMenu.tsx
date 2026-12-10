@@ -54,13 +54,20 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
   const [pos, setPos] = useState({ left: x, top: y })
   const [active, setActive] = useState(-1)
 
+  // App passes an inline `() => setMenu(null)`. Making `close` depend on it
+  // recreated the four window listeners on every parent render while the
+  // menu was open, including the capture-phase mousedown that keeps a
+  // dismissing click from opening another menu on the same press. A ref
+  // keeps the handler stable without widening any dependency array.
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   const close = useCallback((reason: MenuCloseReason = 'escape') => {
-    onClose()
+    onCloseRef.current()
     // A scroll, a resize, Tab or a chosen item all unmount the focused
     // menuitem with the card. Only a press on another control has already
     // put focus somewhere that belongs to that control.
     if (menuCloseReturnsFocus(reason)) opener.current?.focus()
-  }, [onClose])
+  }, [])
 
   // Opened downwards and rightwards by default, then pulled back in when that
   // would put part of the card outside the window: a menu that opens
@@ -117,7 +124,7 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
     }
-  }, [onClose, close])
+  }, [close])
 
   const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     // Tab moves on to the next control; a menu left floating behind that

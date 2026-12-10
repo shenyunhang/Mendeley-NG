@@ -170,6 +170,7 @@ const api: Api = {
       pulled: number
       pushed: number
       skipped: string[]
+      skippedTotal?: number
     }>,
   loadNotes: () => ipcRenderer.invoke('notes:load') as Promise<Record<string, string>>,
   setNote: (docId: string, text: string) =>

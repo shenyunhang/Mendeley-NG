@@ -285,10 +285,10 @@ export function migrateCols(cols: string[] | undefined): ColKey[] {
 }
 
 /** Narrowest a column with no floor of its own can be dragged. */
-const MIN_PX = 48
+export const MIN_PX = 48
 /** Widest any column can be dragged.  Past this a single column is taking the
  *  whole window and the rest of the row is not readable anyway. */
-const MAX_PX = 1000
+export const MAX_PX = 1000
 
 /** Bring a dragged width into range.  Stored values go through this too, so a
  *  width from an older build cannot produce a column that cannot be seen. */

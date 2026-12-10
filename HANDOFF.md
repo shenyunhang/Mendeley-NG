@@ -978,6 +978,19 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   查重里所有组都被标成「不是重复」时不能只留一片空白，给一句说明和
   「看看被放下的 {n} 组」直达。
 
+- 文献表要真的是表：`.doc-grid` 只带 `role="grid"` 与原来两个滚动盒的 flex 列布局，
+  `.col-head` 是 `role="row"`，虚拟行容器是 `role="rowgroup"`，单元格是
+  `gridcell` 并带 `aria-colindex`；行带 `aria-rowindex` 与 `aria-selected`，
+  `aria-rowcount` 报的是虚拟列表的总行数而不是 DOM 行数。列宽手柄补
+  `aria-valuemin` / `aria-valuemax`（`columns.ts` 的 `MIN_PX` / `MAX_PX`），
+  没拖过的列保持分数轨道，故 `aria-valuenow` 只在首次拖动后出现。
+- 「已复制」不能只改 `title`：`aria-label` 会盖掉 `title` 成为可访问名，
+  SetupGuide 另给 `.sr-only` + `role="status"` 播报。预览标签的斜体是纯样式，
+  在标签按钮里补 `.sr-only` 的「预览标签」并用 `aria-current` 标当前篇；
+  没有实现方向键漫游就别挂 `role="tablist"`。主输入三处补整句 `aria-label`，
+  `MenuButton` 的分隔线与说明分别用 `role="separator"` 与 `role="presentation"`，
+  PDF 点的三态给 `role="img"` + `aria-label`。
+
 ### 8.5 图标与视觉
 
 - 当前图标是 Mendeley 官方图形标记 + 紫→青水平渐变；改图标只动
@@ -1057,6 +1070,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 默认英文菜单不能直接 `setApplicationMenu(null)`：复制、粘贴、全选、重载、
   开发者工具这些 role 快捷键挂在应用菜单上。`electron/main/menu.ts` 换成中文
   role 菜单，`autoHideMenuBar: true` 收起它；按 Alt 才会短暂出现。
+
+- 焦点环是 `--focus-ring` 的实色，不是 `--accent-ring` 的半透明 mix：后者在深色
+  主题只有 2.19:1、浅色 1.44:1，低于 WCAG 1.4.11 的 3:1。深 `#5aa8d8` /
+  浅 `#175f9e` 在 `bg` / `bg-2` / `bg-3` / `surface` / `surface-2` / `panel` /
+  `panel-head` 七种底色上均达标，`chrome-feedback.test.ts` 逐值算过。
+  `--accent-ring` 继续只做嵌边等装饰。另有 `@media (forced-colors: active)`
+  给所有 `:focus` / `:focus-visible` 一条 `Highlight` 的 2px 实线：高对比模式
+  会丢掉 `box-shadow` 与半透明色，而上面的规则都写了 `outline: none`。
 
 ### 8.6 窗口、更新、打包与分发
 
@@ -1620,6 +1641,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `splitQueryBatch` 把前 `MAX_QUERIES` 条交给查询循环，其余回填输入框并显示
   「还剩 {n} 条没查」。上限仍是目录限流与结果窗口的取舍，改这块别把它换成
   无界循环或把 `found` / `picked` 的 `qi:ci` 位置规则一起改掉。
+
+- **`useSyncExternalStore` 的快照身份就是一条渲染期依赖**：`src/lib/documentNotes.ts`
+  的 `sameNotes()` 让 `fetchSaved` 只在键或值真的变了才替换 `saved` 并 `notify()`；
+  读失败与 `loading → ready` 仍然要通知。窗口每次聚焦都走 `reload()`，旧实现
+  无条件造新对象，一次 Alt-Tab 就作废 `haystack` / `foldedHay` / `corpusWords` /
+  `compactFoldedHay` 与整库搜索，磁盘一个字没变却重算几千行。
+- **安静启动的诊断样本也要封顶**：`annotations:syncAtStart` 的 `skipped[]` 由
+  `MAX_MARKS_SKIPPED=30` 截断，另回 `skippedTotal` 给
+  `summarizeAnnotationSkips(skipped, total)` 报真实条数。离线启动时每篇有标注的
+  文献都会失败并带一条原始异常串，整份数组跨 IPC 而渲染端只取条数与前三主体，
+  与 `fulltext.ts` / `refsindex.ts` 的同型上限对齐。
+- **取消与切换都要能作废在途答案**：`cancelLeave` 套
+  `EXPORT_LEAVE_CANCEL_TIMEOUT_MS` 且用 `finally` 复位「正在停止…」；
+  `useConfig` 的一次性 `getSystemTheme()` 与 `onSystemTheme` 订阅都带 `dead` 门；
+  `PdfViewer.goTo` 用 `currentDocId` + `pdfRef` 两次 await 后复查；
+  `useContinuousPages` 的 `forgetPaints()` 递增 `gen`，`repaintVisible` 的两个
+  `.then` 回调都查 `alive` 与代次（取消 render task 是 resolve，不是 reject）。
+  `RowMenu` 把 inline `onClose` 存进 ref，四个 capture 监听不再随父组件每次
+  渲染拆装；卸载时 `confirmQueue.current.clear()` 拒绝 13 条悬挂的 `await askConfirm`。
 
 ### 8.10 通用
 

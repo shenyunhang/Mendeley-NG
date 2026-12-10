@@ -1,4 +1,14 @@
 /* ---------- table ---------- */
+/* The semantic grid wrapper owns exactly the flex column the header and the
+   scrolling body used to occupy as siblings of the pane. Nothing about the
+   measured geometry moves; only the ARIA parent for columnheaders and rows. */
+.doc-grid {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
 /* A virtualised row: position, grid and type scale are static chrome, so
    only height, translateY and the runtime column tracks stay inline. The
    probe already reads --row-h to follow --ui-fs; the row's own type now
