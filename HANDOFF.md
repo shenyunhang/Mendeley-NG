@@ -937,7 +937,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 把「好看」变成可测的：解 PNG 像素断言四角透明、暖色像素为零、无 mask /
   dasharray；矢量和位图要真的画进 canvas 读回像素比过。
 - 颜色写在 inline style 里优先级高于 class，光改 CSS 变量没用，必须删掉 inline
-  那行让 `[data-theme=light]` 去翻。
+  那行让 `[data-theme=light]` 去翻。同理，`DetailsPanel` 元数据行的固定像素宽度
+  已收敛到 `details.css` 的 `.field-row` / `.field--*` / `.folder-chips`，行用
+  `flex-wrap: wrap` 与 `min-width: 0`：右栏拖窄时行会重排而不是把四个输入框压到
+  一行，纯动态值（位置、语义色）才留在 inline style。
 - `base.css` 的全局 `::selection` 给选中文字上 `--fg` 色；PDF 文本层 `span.tx`
   平时是 `color: transparent`，字形由 canvas 画，只靠一层半透明 wash 表示选区。
   因此 `.tx-layer span.tx::selection` 必须显式写 `color: transparent`，否则深色
@@ -1050,6 +1053,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **删除标注是全库唯一没有回收站的动作**，必须有自己的门禁：`deletingAnn`
   在 `NotesView` 上禁用所有「删除」按钮（`saveAnnotations` 是整表重写，两次并发会
   把第一次删掉的行写回来），读表和写表各自一条具名可操作失败文案，原文只进 console。
+  第一次读表只为拼确认框那句话，问题问完后要在门禁内**重读一次**再 filter 并写回；
+  确认框停留期间阅读器自己的写队列仍在画高亮，用旧快照覆盖会丢掉这些新标注。
+  行已不在新快照里就直接返回，别写一份没有它的表。
+- **上传被拒与「本来就没东西要传」不是一句话**：`usePdfAnnotations.syncCloud`
+  的 worker 仍把失败留在本地等下次重试，但记 `failed`，结果行走整句字典键
+  `'云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去'`；`failed = 0` 时
+  原来那行逐字不变（`tests/annotation-sync-pool.test.ts` 按源码串计数）。
 - **拖入的一批 PDF 也要有出口**：`importPdfFiles` 走 `runStoppableBatch` 的
   `IMPORT_PDF_LANES` 条通道，每篇开工前问 `importStop.current`，`importRun` 状态画
   `.batch-bar` 的「正在导入 PDF {done} / {total}…」与「停止」；按下后立即把
@@ -1097,6 +1107,20 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ### 8.9 性能与测量
 
+- **能一次算完的判据别在渲染期反复算**：`src/lib/ignoredGroups.ts` 给「不是重复」
+  的每组 id 算一个排序后的 key，`DupesView` 用 `Set` 分出 open / put 两组并给行上的
+  「已放下」徽标用同一个索引。旧规则是组数 × 忽略数的 `some` + 两次 sort + join，
+  上千组打开一次就是十万量级的数组拷贝；新规则与旧规则逐值一致。
+- **安静的启动链也要有天花板与名字**：`useLibrary` 的静默拉库套
+  `raceWithTimeout(..., STARTUP_SYNC_TIMEOUT_MS)`，catch 仍不出横幅，但在 console
+  留一条具名原因；`annotations:syncAtStart` 的 `skipped[]` 由
+  `src/lib/annotationSyncSkips.ts` 汇总条数与前三个主体（只取冒号前，不把云端异常
+  原文贴进渲染端 console，冒烟按 `/error/i` 收集 console 行），
+  `ignoreFailure(FAILURE.startupAnnotationSync)` 与调用点计数都不变。
+- **IPC 边界不重复克隆**：`store.readAnnotationRows()` 直接交回带 stamp 缓存的行
+  （`invoke` 本来就会结构化克隆一次），`store.annotationDocIds()` 只取有标注的
+  文献 id，启动同步不再先 clone 整表再经 IPC clone 一次。同步块内
+  `saveAnnotations(markPushedMany(loadAnnotations(), pushedNow))` 保持不变。
 - 阅读器打开后的页级背景遍历走 `src/lib/pageWalk.ts`：一批 `PAGE_BATCH_SIZE=8`
   页由 `parallelInOrder` 的 `PAGE_WALK_LANES=4` 条通道读，整批按页码顺序只
   `publish` 一次，所以列的重绘次数没变而 worker 往返从数百次串行变成四路叠加。

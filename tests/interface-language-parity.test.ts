@@ -381,6 +381,8 @@ describe('the last Chinese feedback lines go through the dictionary', () => {
     expect(en('文件不在原处')).toBe('File is no longer there')
     expect(en('云端 {n} 条 · 新上传 {pushed} 条', { n: 4, pushed: 2 }))
       .toBe('4 in the cloud · 2 newly uploaded')
+    expect(en('云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去', { n: 4, pushed: 2, failed: 3 }))
+      .toBe('4 in the cloud · 2 newly uploaded · 3 could not be uploaded and will be retried')
     expect(read('src/components/FullTextView.tsx')).toContain('t(s.why)')
     expect(read('src/lib/hooks/usePdfAnnotations.ts')).toContain('describeStatus?')
     expect(read('src/components/PdfViewer.tsx')).toContain('describeStatus: (key, vars) => t(key, vars)')

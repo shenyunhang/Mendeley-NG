@@ -427,8 +427,8 @@ export default memo(function DetailsPanel({
             onChange={(e) => setForm({ ...form, authors: e.target.value })}
           />
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <div className="field" style={{ flex: '0 0 90px' }}>
+        <div className="field-row">
+          <div className="field field--year">
             <label>{t('年份')}</label>
             <input
               aria-label={t('年份')}
@@ -436,7 +436,7 @@ export default memo(function DetailsPanel({
               onChange={(e) => setForm({ ...form, year: e.target.value })}
             />
           </div>
-          <div className="field" style={{ flex: 1 }}>
+          <div className="field field--grow">
             <label>{t('发表处')}</label>
             <input
               aria-label={t('发表处')}
@@ -448,7 +448,7 @@ export default memo(function DetailsPanel({
               metadata. The day is the same value the list column shows; the
               exact moment is one hover away. It is not part of `form`, so it
               cannot make the save button light up. */}
-          <div className="field" style={{ flex: '0 0 108px' }}>
+          <div className="field field--date">
             <label>{t('加入时间')}</label>
             <input
               aria-label={t('加入时间')}
@@ -478,8 +478,8 @@ export default memo(function DetailsPanel({
             onChange={(e) => setForm({ ...form, abstract: e.target.value })}
           />
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <div className="field" style={{ flex: 1 }}>
+        <div className="field-row">
+          <div className="field field--grow">
             <label>citation key</label>
             <input
               aria-label="citation key"
@@ -487,7 +487,7 @@ export default memo(function DetailsPanel({
               onChange={(e) => setForm({ ...form, citation_key: e.target.value })}
             />
           </div>
-          <div className="field" style={{ flex: 1 }}>
+          <div className="field field--grow">
             <label>DOI</label>
             <input
               aria-label="DOI"
@@ -496,8 +496,8 @@ export default memo(function DetailsPanel({
             />
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <div className="field" style={{ flex: 1 }}>
+        <div className="field-row">
+          <div className="field field--grow">
             <label>{t('类型')}</label>
             {/* patched the moment it is picked: it is a choice from a fixed
                 vocabulary, so there is nothing to type and nothing to confirm,
@@ -522,7 +522,7 @@ export default memo(function DetailsPanel({
               ))}
             </select>
           </div>
-          <div className="field" style={{ flex: '0 0 64px' }}>
+          <div className="field field--short">
             <label>{t('卷')}</label>
             <input
               aria-label={t('卷')}
@@ -530,7 +530,7 @@ export default memo(function DetailsPanel({
               onChange={(e) => setForm({ ...form, volume: e.target.value })}
             />
           </div>
-          <div className="field" style={{ flex: '0 0 64px' }}>
+          <div className="field field--short">
             <label>{t('期')}</label>
             <input
               aria-label={t('期')}
@@ -538,7 +538,7 @@ export default memo(function DetailsPanel({
               onChange={(e) => setForm({ ...form, issue: e.target.value })}
             />
           </div>
-          <div className="field" style={{ flex: '0 0 84px' }}>
+          <div className="field field--pages">
             <label>{t('页码')}</label>
             <input
               aria-label={t('页码')}
@@ -548,8 +548,8 @@ export default memo(function DetailsPanel({
             />
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <div className="field" style={{ flex: 1 }}>
+        <div className="field-row">
+          <div className="field field--grow">
             <label>{t('出版社 / 机构')}</label>
             <input
               aria-label={t('出版社 / 机构')}
@@ -557,7 +557,7 @@ export default memo(function DetailsPanel({
               onChange={(e) => setForm({ ...form, publisher: e.target.value })}
             />
           </div>
-          <div className="field" style={{ flex: 1 }}>
+          <div className="field field--grow">
             <label>{t('关键词（逗号分隔）')}</label>
             <input
               aria-label={t('关键词（逗号分隔）')}
@@ -667,7 +667,7 @@ export default memo(function DetailsPanel({
         </div>
         <div className="field">
           <label>{t('文件夹归属（点击切换，会同步到云端）')}</label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 2 }}>
+          <div className="folder-chips">
             {folders
               .filter((f) => owned.has(f.id))
               .map((f) => (

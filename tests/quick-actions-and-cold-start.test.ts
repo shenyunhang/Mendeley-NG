@@ -142,7 +142,13 @@ describe('the shortest first action and cold-start work', () => {
 
   it('the new pure modules are in the node project whitelist', () => {
     const ts = read('tsconfig.node.json')
-    for (const f of ['src/lib/ipcTimeout.ts', 'src/lib/stoppableBatch.ts', 'src/lib/shortcutHelp.ts']) {
+    for (const f of [
+      'src/lib/ipcTimeout.ts',
+      'src/lib/stoppableBatch.ts',
+      'src/lib/shortcutHelp.ts',
+      'src/lib/ignoredGroups.ts',
+      'src/lib/annotationSyncSkips.ts'
+    ]) {
       expect(ts).toContain(f)
     }
   })

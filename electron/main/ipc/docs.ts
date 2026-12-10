@@ -218,8 +218,12 @@ export function registerDocsIpc() {
       if (Object.keys(patch).length) {
         try {
           doc = await c.patchDocument(created.id, patch)
-        } catch {
-          /* a bad guess is not worth failing the import over */
+        } catch (e) {
+          // A rejected guess is not worth failing the import over: the PDF is
+          // local and the record exists. It is worth a named line in the main
+          // process, though — otherwise the paper keeps a weaker title and a
+          // worse local file name with no trace of why the guess was dropped.
+          console.warn('[mendeley-ng] doc:importPdf metadata patch was refused:', e)
         }
       }
       // keep a local copy next to the rest of the library so it opens without

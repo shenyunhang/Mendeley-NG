@@ -995,6 +995,8 @@ const EN: Record<string, string> = {
   '正在与云端同步… 已处理 {done}/{total} 条':
     'Syncing with the cloud… {done} of {total} handled',
   '云端 {n} 条 · 新上传 {pushed} 条': '{n} in the cloud · {pushed} newly uploaded',
+  '云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去':
+    '{n} in the cloud · {pushed} newly uploaded · {failed} could not be uploaded and will be retried',
   '云端 {n} 条 · 云端没认出这个文件，本地高亮暂未上传':
     '{n} in the cloud · the cloud does not recognise this file, so local highlights were not uploaded yet',
   // ---- index skip reasons: fixed phrases from the indexer ----

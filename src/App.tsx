@@ -2521,7 +2521,19 @@ export default function App() {
     deletingAnnRef.current = true
     setDeletingAnn(true)
     try {
-      const next = all.filter((a) => a.id !== id)
+      // The first read above was only for the confirmation sentence. The
+      // reader can keep marking pages while the question is open, and its own
+      // write queue does not share this path, so writing `all.filter(...)`
+      // here would overwrite every highlight made during the wait.
+      const fresh = await window.api.loadAnnotations()
+      if (!fresh.some((a) => a.id === id)) {
+        // It was removed by another path while the question was open. Show
+        // the fresh answer instead of leaving a row that no longer exists.
+        setAnns(fresh)
+        setView((v) => (v.kind === 'annotations' ? { ...v, anns: fresh } : v))
+        return
+      }
+      const next = fresh.filter((a) => a.id !== id)
       await window.api.saveAnnotations(next)
       setAnns(next)
       setView((v) => (v.kind === 'annotations' ? { ...v, anns: next } : v))

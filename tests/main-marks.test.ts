@@ -85,6 +85,16 @@ vi.mock('../electron/main/store', () => ({
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     return stub.state.annotations.map((a) => ({ ...a }))
   },
+  readAnnotationRows: () => {
+    stub.state.annotationReads++
+    if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
+    return stub.state.annotations.map((a) => ({ ...a }))
+  },
+  annotationDocIds: () => {
+    stub.state.annotationReads++
+    if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
+    return [...new Set(stub.state.annotations.map((a) => a.docId))]
+  },
   // The real door is O(1) and stamp-checked; the stub keeps the same count so
   // the "one fresh read per upload" assertion stays about behaviour, not cost.
   findAnnotation: (id: string) => {

@@ -117,3 +117,10 @@ export const IPC_STATUS_TIMEOUT_MS = 8000
  *  status read, but it is still bounded: a lost channel on either local index
  *  used to leave its pane at "正在查找…" with no retry button at all. */
 export const IPC_LOOKUP_TIMEOUT_MS = 20000
+
+/** The quiet start-up pull is still a cloud call. Without a ceiling a lost
+ *  channel leaves the one-shot effect pending for the whole session with its
+ *  "already started" gate held, so the pull never gets another chance and
+ *  nothing on screen says why the list is stale. Long enough for a cold
+ *  incremental sync on a slow link, short enough to be a session, not forever. */
+export const STARTUP_SYNC_TIMEOUT_MS = 120000

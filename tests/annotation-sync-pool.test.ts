@@ -46,6 +46,9 @@ describe('the manual annotation sync', () => {
     expect(hook).toContain('r.a.remoteId = r.id')
     expect(hook).toContain('pushed++')
     expect(hook).toContain("statusLine('云端 {n} 条 · 新上传 {pushed} 条'")
+    expect(hook).toContain("statusLine('云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去'")
+    expect(hook).toContain('failed++')
+    expect(translatedKeys()).toContain('云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去')
   })
 
   it('reports at most ten intermediate steps for a long upload', () => {

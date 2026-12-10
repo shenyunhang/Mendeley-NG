@@ -521,6 +521,26 @@ export function loadAnnotations(): Annotation[] {
   return annotationRows().map(cloneAnnotation)
 }
 
+/** The cached rows for the IPC boundary. `ipcRenderer.invoke` already takes a
+ *  structured clone on its way to the renderer, so cloning every row in the
+ *  main process first only doubles the allocation for a table that can hold
+ *  thousands of highlights. */
+export function readAnnotationRows(): Annotation[] {
+  return annotationRows()
+}
+
+/** Which papers have local marks, without cloning the table to answer.
+ *  The start-up pass asks this once before it fans out to the cloud; the old
+ *  `loadAnnotations().map(a => a.docId)` cloned the whole table on the main
+ *  process and then cloned it again across the IPC wall for the same answer. */
+export function annotationDocIds(): string[] {
+  const ids = new Set<string>()
+  for (const a of annotationRows()) {
+    if (typeof a.docId === 'string' && a.docId) ids.add(a.docId)
+  }
+  return [...ids]
+}
+
 /**
  * One row after an await, without cloning the whole table to find it.
  *

@@ -3,6 +3,7 @@ import type { Doc } from '../../shared/types'
 import { pickKeeper, type DupeGroup } from '../lib/dupes'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { useI18n } from '../lib/i18nContext'
+import { ignoredGroupKey, ignoredGroupKeys } from '../lib/ignoredGroups'
 import {
   firstPage,
   nextPage,
@@ -46,15 +47,6 @@ const REASON_KEY: Record<DupeGroup['reason'], string> = {
   title: '标题相同'
 }
 
-/** Two groups are the same group if they hold the same papers.  Order does
- *  not matter and neither does the reason they were grouped: deciding "these
- *  are two different papers" is a decision about the papers. */
-const samePapers = (a: string[], b: string[]) => {
-  if (a.length !== b.length) return false
-  const s = [...a].sort().join('\0')
-  return s === [...b].sort().join('\0')
-}
-
 /**
  * Duplicate browser.  Nothing is merged without an explicit click, and the
  * losers go to the trash rather than being deleted, because a wrong merge is
@@ -88,15 +80,17 @@ export default function DupesView({
   const [showIgnored, setShowIgnored] = useState(false)
 
   const idsOf = (g: DupeGroup) => g.docs.map((d) => d.id)
-  const isIgnored = (g: DupeGroup) =>
-    ignored.some((entry) => samePapers(entry, idsOf(g)))
-
-  const { open, put } = useMemo(() => {
+  /** One identity per saved decision instead of one sorted-array comparison
+   *  per group per decision. Both the classification and the row's
+   *  "dismissed" badge read the same index. */
+  const { open, put, ignoredKeys } = useMemo(() => {
+    const keys = ignoredGroupKeys(ignored)
     const open: DupeGroup[] = []
     const put: DupeGroup[] = []
-    for (const g of groups) (isIgnored(g) ? put : open).push(g)
-    return { open, put }
+    for (const g of groups) (keys.has(ignoredGroupKey(idsOf(g))) ? put : open).push(g)
+    return { open, put, ignoredKeys: keys }
   }, [groups, ignored])
+  const isIgnored = (g: DupeGroup) => ignoredKeys.has(ignoredGroupKey(idsOf(g)))
 
   const keeperOf = (g: DupeGroup) =>
     g.docs.find((d) => d.id === keep[g.key]) ?? pickKeeper(g.docs)

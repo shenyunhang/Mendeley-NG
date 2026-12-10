@@ -33,6 +33,40 @@
   max-height: 260px;
   line-height: 1.5;
 }
+/* Metadata rows used to carry their widths as inline styles, which meant a
+   right pane dragged narrow squeezed four inputs into one line instead of
+   reflowing. Widths live here so the 8px rhythm, the wrap behaviour and the
+   truncation all answer to the same rules as the rest of the sheet. */
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.field-row > .field {
+  min-width: 0;
+}
+.field-row > .field--grow {
+  flex: 1 1 120px;
+}
+.field-row > .field--year {
+  flex: 0 1 90px;
+}
+.field-row > .field--date {
+  flex: 0 1 108px;
+}
+.field-row > .field--short {
+  flex: 0 1 64px;
+}
+.field-row > .field--pages {
+  flex: 0 1 84px;
+}
+/* Folder chips are a list of removable names, not a grid of fixed boxes. */
+.folder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
 /* Sources Mendeley already knows about sit under the editable link. The URL
    is clipped to the panel width, so the anchor carries the full address as
    its tooltip. */

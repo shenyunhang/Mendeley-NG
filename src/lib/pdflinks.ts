@@ -21,8 +21,6 @@ export interface LinkBox {
   page?: number
   /** Where it points outside the app, already checked. */
   url?: string
-  /** What the pointer says, so a link is a link before it is pressed. */
-  title: string
 }
 
 /** What a link annotation looks like as pdf.js hands it back.  pdfjs-dist does
@@ -110,13 +108,17 @@ export async function linksOf(
     if (!box) continue
     const url = safeUrl(a.url ?? a.unsafeUrl)
     if (url) {
-      out.push({ ...box, url, title: url })
+      out.push({ ...box, url })
       continue
     }
     if (a.dest == null) continue
     const page = await destPage(pdf, a.dest)
     if (!page) continue
-    out.push({ ...box, page, title: `第 ${page} 页` })
+    // The tooltip is composed where the translator lives: a link inside the
+    // paper says the page in the interface language, and a link out of it
+    // shows its address. Building a Chinese label here used to be a dead
+    // field and an untranslated string in the English interface.
+    out.push({ ...box, page })
   }
   return out
 }

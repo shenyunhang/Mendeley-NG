@@ -1,8 +1,10 @@
 import { ipcMain } from 'electron'
 import { ensureClient } from '../library'
 import {
+  annotationDocIds,
   findAnnotation,
   loadAnnotations,
+  readAnnotationRows,
   loadNotes,
   loadReading,
   saveAnnotations,
@@ -99,7 +101,7 @@ export function registerMarksIpc() {
     }
     let docIds: string[]
     try {
-      docIds = [...new Set(loadAnnotations().map((a) => a.docId))]
+      docIds = annotationDocIds()
     } catch (e) {
       // 标注表读不动时连有哪些文献都无法确定：安静跳过，绝不写回。
       out.skipped.push('annotations: ' + String(e))
@@ -211,7 +213,9 @@ export function registerMarksIpc() {
 }
 
 export function registerLocalMarksIpc() {
-  ipcMain.handle('annotations:load', () => loadAnnotations())
+  // The invoke boundary serializes its answer, so the main process hands back
+  // the cached rows instead of cloning them once here and once again there.
+  ipcMain.handle('annotations:load', () => readAnnotationRows())
   // 整表覆盖。store 的写守卫在文件已存在但读不动时抛错，这里不吞掉它：
   // IPC 会以失败拒绝，渲染进程才会看到错误而不是一次 `{ok: true}`。
   ipcMain.handle('annotations:save', async (_e, list: Annotation[]) => {

@@ -66,7 +66,10 @@ describe('a destructive delete cannot overlap itself or fail silently', () => {
   it('the gate and the catch live in the action, the button shows it', () => {
     const src = app()
     const start = src.indexOf('const deleteAnnotation = async (id: string) => {')
-    const block = src.slice(start, start + 2400)
+    // The action grows as its failure handling grows; a fixed character
+    // window used to cut the finally block off after any added line.
+    const end = src.indexOf('\n\n  /**', start)
+    const block = src.slice(start, end > start ? end : start + 2400)
     expect(start).toBeGreaterThan(0)
     expect(block).toContain('if (deletingAnnRef.current) return')
     expect(block).toContain('deletingAnnRef.current = true')

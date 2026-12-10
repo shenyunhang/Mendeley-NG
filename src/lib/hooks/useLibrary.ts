@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
 import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
+import { raceWithTimeout } from '../ipcTimeout'
+import { STARTUP_SYNC_TIMEOUT_MS } from '../timing'
+import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { syncIdleDelayMs } from '../syncLine'
 
 /**
@@ -223,7 +226,10 @@ export function useLibrary(
       const startedLib = libRef.current ?? localLibRef.current
       const started = startedLib?.docs ?? []
       const startedFolders = startedLib?.folders ?? []
-      const r = await window.api.sync(false)
+      // An Electron invoke has no clock of its own. A lost channel here used
+      // to hold this one-shot effect — and its "already started" gate — for
+      // the rest of the session, with no visible line and no second attempt.
+      const r = await raceWithTimeout(window.api.sync(false), STARTUP_SYNC_TIMEOUT_MS)
       if (r && !('error' in r)) {
         applyPull(r, started, startedFolders)
         // The papers are not the only thing with a cloud copy. A highlight
@@ -232,14 +238,29 @@ export function useLibrary(
         // Same switch, same silence, and nothing here waits for the answer.
         void window.api
           .syncAnnotationsAtStart()
+          .then((r) => {
+            const { count, subjects } = summarizeAnnotationSkips(r?.skipped ?? [])
+            if (count) {
+              console.warn(
+                `[mendeley-ng] quiet start-up marks pass skipped ${count}: ${subjects.join(', ')}`
+              )
+            }
+          })
           .catch((e) => ignoreFailure(FAILURE.startupAnnotationSync, e))
         // Same switch, same silence: the app decides how quietly to bring
         // down the files this pull just discovered. Nothing here waits for it.
         startupPullCallback.current?.()
       }
-    }).catch(() => {
-      /* a start-up pull that failed is not news: the cached library is
-         still on screen, and the button says when it last worked */
+    }).catch((e) => {
+      /* Still quiet in the UI: an error banner on every offline launch is
+         worse than a list a few hours behind. But a silent catch that could
+         not be told apart from a mistake is not a decision either, so name
+         the outcome in the console and keep the manual button as the loud
+         way to retry. */
+      console.warn(
+        '[mendeley-ng] quiet start-up pull did not finish:',
+        e instanceof Error ? e.message : String(e)
+      )
     })
   }, [syncOnStart, hasToken, applyPull])
 

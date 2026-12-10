@@ -272,6 +272,12 @@ export function usePdfAnnotations(o: {
     o.onMsg(statusLine('正在与云端同步…'))
     let pushed = 0
     let cloudCount = 0
+    /** A refused upload leaves its highlight local-only for the next
+     *  attempt, which is the right data behaviour. But "0 newly uploaded"
+     *  used to be the whole answer both when there was nothing to upload
+     *  and when every single upload was refused, so a broken connection
+     *  looked exactly like a clean one. */
+    let failed = 0
     let hash: string | null = ''
     try {
       const saved = await enqueueWrite(async (all) => {
@@ -337,7 +343,9 @@ export function usePdfAnnotations(o: {
                   const created = await window.api.pushAnnotations(docId, docHash, items)
                   return created[0]?.id ? { a, id: created[0].id, items } : null
                 } catch {
-                  /* leave it local-only and try again next time */
+                  /* leave it local-only and try again next time, but count
+                     it so the answer says what actually happened */
+                  failed++
                   return null
                 }
               } finally {
@@ -362,6 +370,14 @@ export function usePdfAnnotations(o: {
       // A failed write already said so on the way out; a success line here
       // would cover it with an answer that never reached disk.
       if (!saved) return
+      if (failed) {
+        o.onMsg(statusLine('云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去', {
+          n: cloudCount,
+          pushed,
+          failed
+        }))
+        return
+      }
       o.onMsg(
         hash
           ? statusLine('云端 {n} 条 · 新上传 {pushed} 条', { n: cloudCount, pushed })
