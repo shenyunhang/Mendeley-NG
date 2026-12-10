@@ -1199,6 +1199,11 @@ const EN: Record<string, string> = {
   '只重新查这一个标识符，其它结果和勾选都会保留':
     'Look up only this identifier again; other results and selections are kept',
   '改动还没生效，按 Enter 或点别处应用': 'Not applied yet — press Enter or click away',
+  // A picker that selected more than one dialog can carry gets a count and a
+  // next action, not a silent truncation.
+  '一次最多选 {n} 个文件，另外 {m} 个还没导入，请分批再选一次。':
+    'A single selection can hold {n} files. {m} were left out; pick them in another, smaller batch.',
+  '文件夹与保存的搜索': 'Folders and saved searches',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

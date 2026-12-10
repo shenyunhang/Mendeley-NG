@@ -8,19 +8,66 @@
  * here for every paged endpoint: a page whose ids are all already seen ends
  * the walk, and so does a marker that does not move forward.
  *
+ * The second guard is a clock for the whole walk. Each individual request has
+ * its own `AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)`, but two hundred
+ * pages of thirty seconds is a hundred minutes during which the sync queue,
+ * the button and the reader all wait. Worse, a page that answers at second 29
+ * on a slow link is a *successful* page: the walk keeps going, the renderer's
+ * own ceiling gives up first, and the main process later writes a library
+ * built from a prefix of the catalogue. A walk that runs out of its budget is
+ * therefore a named failure, never a partial answer that looks complete.
+ *
  * Nothing here touches the network: the caller injects the page fetcher.
  */
+
+/** Injected clock and ceiling, so a walk of hundreds of pages can be tested
+ *  without waiting for a real network or a real three minutes. */
+export interface PagedOptions {
+  /** `Infinity` or `0` opts out; the default is PAGED_COLLECT_TIMEOUT_MS. */
+  timeoutMs?: number
+  now?: () => number
+}
+
+/** One ceiling for all pages of one walk. It matches MANUAL_SYNC_TIMEOUT_MS:
+ *  the renderer and the main process give up on the same pull instead of one
+ *  of them continuing to write after the other has shown a failure. `Infinity`
+ *  is the explicit opt-out for a caller that owns its own clock. */
+export const PAGED_COLLECT_TIMEOUT_MS = 180000
+
+/** The ASCII `timeout` marker is deliberate: `classifyActionFailure` matches
+ *  English causes, so a walk that ran out of time reaches the "check the
+ *  connection" line instead of the generic "try again later". */
+export class PagedCollectTimeoutError extends Error {
+  constructor(public readonly ms: number) {
+    super(`paged cloud request did not finish in ${ms} ms (timeout)`)
+    this.name = 'PagedCollectTimeoutError'
+  }
+}
+
+function withinBudget(now: () => number, deadline: number, timeoutMs: number): void {
+  if (now() >= deadline) throw new PagedCollectTimeoutError(timeoutMs)
+}
+
 export async function collectPaged<T extends { id?: string | null }>(
   fetchPage: (marker?: string) => Promise<T[] | null | undefined>,
   limit: number,
   maxPages = 200,
-  onPage?: (count: number) => void
+  onPage?: (count: number) => void,
+  options: PagedOptions = {}
 ): Promise<T[]> {
+  const { timeoutMs = PAGED_COLLECT_TIMEOUT_MS, now = Date.now } = options
+  const budget = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : Infinity
+  const deadline = budget === Infinity ? Infinity : now() + budget
   const out: T[] = []
   const seen = new Set<string>()
   let marker: string | undefined
   for (let page = 0; page < maxPages; page++) {
+    // Ask the clock before and after every page. A request that used up the
+    // remaining budget must not push progress or start another page, and the
+    // rows it answered with must not be mistaken for the whole catalogue.
+    withinBudget(now, deadline, budget)
     const rows = await fetchPage(marker)
+    withinBudget(now, deadline, budget)
     if (!rows || rows.length === 0) break
     // An endpoint that does not give ids at all still deserves its one page.
     // There is nothing to page with in that case, so stop after taking it.

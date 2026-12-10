@@ -623,7 +623,7 @@ describe('dialog:openFiles', () => {
   })
 
   it('stays silent when the picker is cancelled', async () => {
-    expect(await invoke('dialog:openFiles')).toEqual({ files: [], skipped: [] })
+    expect(await invoke('dialog:openFiles')).toEqual({ files: [], skipped: [], overflow: 0 })
   })
 
   it('draws the OS filter names in the interface language', async () => {

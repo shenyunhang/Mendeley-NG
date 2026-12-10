@@ -401,10 +401,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `<datalist>` 提供建议，不新增浮层，因此不进 Esc 栈、不需要焦点陷阱；不要在它
   上面叠自定义下拉，那会把键盘与 Esc 的单一所有权拆成两份。
 - `dialog:openFiles` 回的是 `shared/importFileRules.ts` 的 `PickedImportFiles`
-  （`files` + `skipped`），不是裸数组。选中的文件在对话框开着时消失或读不动，
-  主进程用 `{ skipped: name }` 记名而不让整个 handler 失败；App 把名字接进
-  错误横幅，其余文件照常走同一条导入路径。`global.d.ts` / preload / App 三处
-  共用这一个形状。
+  （`files` + `skipped` + `overflow`），不是裸数组。选中的文件在对话框开着时
+  消失或读不动，主进程用 `{ skipped: name }` 记名而不让整个 handler 失败；
+  App 把名字接进错误横幅，其余文件照常走同一条导入路径。`global.d.ts` /
+  preload / App 三处共用这一个形状。一次选中超过 `MAX_PICKED_FILES=200`：
+  三路读池只限制并发、不限制跨 IPC 的字节数，所以
+  `limitPickedFilePaths()` 取对话框顺序的前缀，`overflow` 回剩下的条数，
+  App 另给一句「分批再选一次」。两种「没能导入」可以同时发生，横幅把两句
+  接在一起，不互相覆盖。
 - 面板里的批量动作统一以 `BATCH_PROGRESS_STEPS` 为进度上限：下载条每完成
   一项就 `setDlRun` 会重渲染整个窗口，现在按二十步推进并补末步；本地路径仍按
   `DOWNLOAD_FLUSH_EVERY` 攒批。文件夹批量的成功集与拖放 id 集一律用 `Set`，
@@ -894,6 +898,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （主进程侧 250ms 合批），App 用 `onAnnotationsChanged` 订阅并再合批一次
   `loadAnnotations()`，让 `anns` 这份只用于判断导出菜单有没有东西可带的副本跟上
   阅读器自己写的高亮；信号不带行，接收端读的总是最新表。
+- 文件夹列是**扁平 ARIA tree**：`role="tree"` 有具名 `aria-label`，行用
+  `aria-level`（全部文献 1，文件夹 `depth + 2`，保存的搜索 1）、
+  `aria-posinset` / `aria-setsize`（按未分页的 `rows` + `visibleSaved` 计）
+  把只由 `padding-left` 画出来的层级也说给键盘读者听；分页器、分组标题与
+  空态是 `role="presentation"`，不被当作 tree 的子项。改树结构时要同步
+  `onTreeKey` 的 `querySelectorAll('[role="treeitem"]')` 与这三个计数。
 - 文件夹行是带 roving tab stop 的 div，不是按钮，`claimed` 看不见它。全局列表
   导航还要用 `src/lib/keyboardScope.ts` 的 `isTreeRowFocus` 挡一层，否则在文件夹行
   上按 Delete 会删掉列表里的文献。树自己接 ↑↓ 选行、←→ 折叠展开、Enter/Space
@@ -1675,6 +1685,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `saveAnnotationsAsync` 写前用 `assertAnnotationRaw(list)` 校验新表，避免
   一次畸形载荷把 `annotations.json` 永久锁死；`window.status()` 包 send，
   关窗时的进度推送不再把 pull 变成原始 Node 错误。
+- **整条分页云请求也要有天花板**：`shared/paged.ts` 的
+  `PAGED_COLLECT_TIMEOUT_MS` 与 `MANUAL_SYNC_TIMEOUT_MS` 相等，四个
+  `collectPaged` 端点与 `shared/filePages.ts` 共用。每页各自有
+  `AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)`，但两百页 × 30 秒是
+  一百分钟：每一页都「成功」时渲染层先放弃，主进程却在之后拿一段目录前缀
+  去做三方对账。现在查询前后各问一次注入的时钟，超出预算抛
+  `PagedCollectTimeoutError`（带 ASCII `timeout` 标记，分类器给「检查连接」），
+  绝不回一份看起来完整的前缀；`Infinity` 是纯规则与自检的显式豁免。
 - **后台到达的卡片不抢焦点**：`src/lib/updatePromptFocus.ts` 的
   `shouldTakePromptFocus` 只在焦点属于 body 或已卸载节点时把焦点交给更新卡片，
   `useUpdatePromptFocus` 在卸载时只把焦点还给仍连接的 anchor；卡片本身

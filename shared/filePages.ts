@@ -16,7 +16,7 @@
  * Nothing here touches the network: the caller injects the page fetcher, so
  * the paging can be checked with fixed pages instead of a live account.
  */
-import { collectPaged } from './paged'
+import { collectPaged, type PagedOptions } from './paged'
 
 export interface FilePageRow {
   id?: string
@@ -26,7 +26,8 @@ export interface FilePageRow {
 export async function collectFileDocumentIds(
   fetchPage: (marker?: string) => Promise<FilePageRow[] | null | undefined>,
   limit = 200,
-  maxPages = 200
+  maxPages = 200,
+  options?: PagedOptions
 ): Promise<Set<string>> {
   const ids = new Set<string>()
   // collectPaged drops rows whose file id was already seen, but a document id
@@ -40,6 +41,10 @@ export async function collectFileDocumentIds(
     }
     return rows
   }
-  await collectPaged<FilePageRow>(observe, limit, maxPages)
+  // The same whole-walk clock as the four other paged endpoints. A timed-out
+  // walk rejects instead of handing back a prefix of the attachment list:
+  // in `pull()` that prefix would mark every later paper as having no cloud
+  // PDF, which is a silent answer about data the reader does have.
+  await collectPaged<FilePageRow>(observe, limit, maxPages, undefined, options)
   return ids
 }

@@ -32,6 +32,30 @@ export interface PickedImportPdf {
 export interface PickedImportFiles {
   files: PickedImportFile[]
   skipped: string[]
+  /** How many of the chosen files were left for a second dialog. */
+  overflow: number
+}
+
+/** One dialog is allowed to select a whole folder, and one folder can hold
+ *  thousands of PDFs. Three read lanes bound concurrency but not the payload:
+ *  every buffer crosses IPC and sits in the renderer before the first upload
+ *  starts, so an unbounded selection is a memory and window-freeze risk rather
+ *  than just a slow import. Take a bounded prefix in dialog order and answer
+ *  with the count of the rest, so the reader gets one honest sentence and a
+ *  clear next action instead of a silent, truncated import. */
+export const MAX_PICKED_FILES = 200
+
+export interface LimitedPickedPaths {
+  paths: string[]
+  overflow: number
+}
+
+export function limitPickedFilePaths(
+  paths: readonly string[],
+  cap: number = MAX_PICKED_FILES
+): LimitedPickedPaths {
+  const room = Number.isFinite(cap) && cap > 0 ? Math.max(1, Math.floor(cap)) : MAX_PICKED_FILES
+  return { paths: paths.slice(0, room), overflow: Math.max(0, paths.length - room) }
 }
 
 export function isPdfImportFileName(name: string): boolean {

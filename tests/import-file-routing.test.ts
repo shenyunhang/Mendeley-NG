@@ -124,9 +124,9 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
     const system = read('electron/main/ipc/system.ts')
     expect(system).toContain('return { skipped: name }')
     expect(system).toContain("if ('skipped' in item) skipped.push(item.skipped)")
-    expect(system).toContain('return { files, skipped }')
+    expect(system).toContain('return { files, skipped, overflow }')
     const app = read('src/App.tsx')
-    expect(app).toContain('const { files, skipped } = await window.api.openRefFiles({')
+    expect(app).toContain('const { files, skipped, overflow } = await window.api.openRefFiles({')
     expect(app).toContain("all: translator('参考文献与 PDF')")
     expect(app).toContain("translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。'")
     expect(translatedKeys()).toContain(

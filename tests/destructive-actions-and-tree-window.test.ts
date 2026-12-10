@@ -108,7 +108,7 @@ describe('the folder column draws a window too', () => {
     expect(src).toContain('const limit = shownLimit(page, folderKey, rows.length)')
     expect(src).toContain('const shownRows = rows.slice(0, limit)')
     expect(src).toContain('const shownSaved = visibleSaved.slice(0, savedLimit)')
-    expect(src).toContain('{shownRows.map(({ folder: f, depth }) => {')
+    expect(src).toContain('{shownRows.map(({ folder: f, depth }, i) => {')
     expect(src).toContain('{shownSaved.length ? (')
     expect((src.match(/className="ft-more-pager"/g) ?? [])).toHaveLength(2)
     expect(src).toContain('onClick={() => setPage(more)}')

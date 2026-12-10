@@ -1,5 +1,10 @@
 import { clampToRange } from '../shared/clamp'
-import { isPdfImportFileName, splitPickedImportFiles, type PickedImportPdf } from '../shared/importFileRules'
+import {
+  isPdfImportFileName,
+  MAX_PICKED_FILES,
+  splitPickedImportFiles,
+  type PickedImportPdf
+} from '../shared/importFileRules'
 import { parseAny, type Entry } from './lib/import'
 import { ignoreFailure, reportFailure, setFailureSink, FAILURE } from '../shared/failures'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -3124,20 +3129,32 @@ export default function App() {
     try {
       // The OS draws the filter names, not the renderer, so an English
       // interface has to carry its own words across the IPC boundary.
-      const { files, skipped } = await window.api.openRefFiles({
+      const { files, skipped, overflow } = await window.api.openRefFiles({
         all: translator('参考文献与 PDF'),
         pdf: translator('PDF'),
         references: translator('参考文献')
       })
       // One unreadable file used to disappear with the rest of the answer:
       // the reader picked ten and saw eight, with nothing saying which two.
-      // Name them while the readable ones continue down the same path.
+      // Name them while the readable ones continue down the same path. A
+      // selection larger than one dialog can carry is a different kind of
+      // "not imported", so it gets its own sentence and its own next action;
+      // both can happen at once and neither may overwrite the other.
+      const notices: string[] = []
       if (skipped.length) {
-        if (!viewRef.current.still(from)) return
         const names = formatFileNames(skipped)
-        setErr(translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。', {
+        notices.push(translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。', {
           n: skipped.length, names
         }))
+      }
+      if (overflow) {
+        notices.push(translator('一次最多选 {n} 个文件，另外 {m} 个还没导入，请分批再选一次。', {
+          n: MAX_PICKED_FILES, m: overflow
+        }))
+      }
+      if (notices.length) {
+        if (!viewRef.current.still(from)) return
+        setErr(notices.join(' '))
       }
       const { pdfs, bibliographies } = splitPickedImportFiles(files)
       if (pdfs.length) await importPickedPdfs(pdfs)

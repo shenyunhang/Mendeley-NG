@@ -252,11 +252,23 @@ export default memo(function FolderTree({
           </button>
         )}
       </div>
-      <div className="folders" role="tree" onDragOver={(e) => e.preventDefault()}>
+      {/* A flat ARIA tree: levels and positions carry the nesting that the
+          padding-left only draws. Without them a reader hears one long list
+          of equal rows and cannot tell a parent from its child. */}
+      <div
+        className="folders"
+        role="tree"
+        aria-label={t('文件夹与保存的搜索')}
+        aria-multiselectable={false}
+        onDragOver={(e) => e.preventDefault()}
+      >
         <div
           className={'folder-row' + (selected === null ? ' sel' : '')}
           role="treeitem"
           aria-selected={selected === null && !activeSearch}
+          aria-level={1}
+          aria-posinset={1}
+          aria-setsize={rows.length + visibleSaved.length + 1}
           tabIndex={rovingId === 'all' ? 0 : -1}
           onKeyDown={onTreeKey}
           onClick={() => onSelect(null)}
@@ -265,7 +277,7 @@ export default memo(function FolderTree({
           <span className="n">{total}</span>
         </div>
 
-        {shownRows.map(({ folder: f, depth }) => {
+        {shownRows.map(({ folder: f, depth }, i) => {
           const kids = tree.children.get(f.id) ?? []
           const dragging = dragOver === f.id
           return (
@@ -280,6 +292,9 @@ export default memo(function FolderTree({
               role="treeitem"
               aria-selected={selected === f.id && !activeSearch}
               aria-expanded={kids.length ? !collapsed.has(f.id) : undefined}
+              aria-level={depth + 2}
+              aria-posinset={i + 2}
+              aria-setsize={rows.length + visibleSaved.length + 1}
               tabIndex={rovingId === `f:${f.id}` ? 0 : -1}
               onKeyDown={(e) => onTreeKey(e, f.id, kids.length > 0)}
               // the gesture has no other affordance, and a reader who does not
@@ -377,7 +392,7 @@ export default memo(function FolderTree({
         })}
 
         {more && (
-          <div className="ft-more-pager">
+          <div className="ft-more-pager" role="presentation">
             <button className="ft-empty-action" onClick={() => setPage(more)}>
               {t('再显示 {n} 个文件夹…', { n: remainingCount(page, folderKey, rows.length) })}
             </button>
@@ -386,13 +401,16 @@ export default memo(function FolderTree({
 
         {shownSaved.length ? (
           <>
-            <div className="group-head">{t('保存的搜索')}</div>
-            {shownSaved.map((s) => (
+            <div className="group-head" role="presentation">{t('保存的搜索')}</div>
+            {shownSaved.map((s, i) => (
               <div
                 key={s.id}
                 className={'folder-row' + (activeSearch === s.id ? ' sel' : '')}
                 role="treeitem"
                 aria-selected={activeSearch === s.id}
+                aria-level={1}
+                aria-posinset={rows.length + i + 2}
+                aria-setsize={rows.length + visibleSaved.length + 1}
                 tabIndex={rovingId === `s:${s.id}` ? 0 : -1}
                 onKeyDown={onTreeKey}
                 title={searchTip(s, t)}
@@ -415,7 +433,7 @@ export default memo(function FolderTree({
               </div>
             ))}
             {savedMore && (
-              <div className="ft-more-pager">
+              <div className="ft-more-pager" role="presentation">
                 <button className="ft-empty-action" onClick={() => setSavedPage(savedMore)}>
                   {t('再显示 {n} 个保存的搜索…', {
                     n: remainingCount(savedPage, savedKey, visibleSaved.length)
@@ -427,7 +445,7 @@ export default memo(function FolderTree({
         ) : null}
 
         {!rows.length && !visibleSaved.length && (
-          <div className="empty">
+          <div className="empty" role="presentation">
             {t('没有匹配的文件夹或保存的搜索')}
             {filter && (
               <button className="ft-empty-action" onClick={() => setFilter('')}>

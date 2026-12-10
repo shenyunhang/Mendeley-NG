@@ -7,7 +7,11 @@ import { resetClient } from '../library'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, saveConfig } from '../store'
 import { getWin } from '../window'
 import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../../../shared/pathPolicy'
-import { isPdfImportFileName, type PickedImportFile } from '../../../shared/importFileRules'
+import {
+  isPdfImportFileName,
+  limitPickedFilePaths,
+  type PickedImportFile
+} from '../../../shared/importFileRules'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
 
@@ -465,14 +469,19 @@ export function registerSystemIpc(demoMode = false) {
         { name: dialogLabel(labels?.references, '参考文献'), extensions: referenceFormats }
       ]
     })
-    if (r.canceled || !r.filePaths.length) return { files: [], skipped: [] }
+    if (r.canceled || !r.filePaths.length) return { files: [], skipped: [], overflow: 0 }
+    // A whole folder can be selected at once. The bound is a payload bound as
+    // much as a time bound: the bytes of every accepted file cross IPC before
+    // the first upload begins, so the answer also says how many are still
+    // waiting and asks for them in a second, smaller dialog.
+    const { paths, overflow } = limitPickedFilePaths(r.filePaths)
     // A picked folder of PDFs can be tens of megabytes in one dialog. Reading
     // them all with readFileSync froze the main process and the window behind
     // it before the first file even reached the renderer; a bare Promise.all
     // would instead hold every buffer in memory at once. Three lanes keep the
     // reads ordered for the import queue without either failure.
     const picked = await parallelInOrder(
-      r.filePaths,
+      paths,
       PICKED_FILE_LANES,
       async (p): Promise<PickedImportFile | { skipped: string }> => {
         const name = path.basename(p)
@@ -505,7 +514,7 @@ export function registerSystemIpc(demoMode = false) {
       if ('skipped' in item) skipped.push(item.skipped)
       else files.push(item)
     }
-    return { files, skipped }
+    return { files, skipped, overflow }
   })
 
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {
