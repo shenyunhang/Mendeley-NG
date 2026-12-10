@@ -7,9 +7,16 @@ import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/t
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonTransform } from '../../shared/jsonWriteQueue'
 
+/** `userData` does not change while the app runs, and every table read used
+ *  to pay a `mkdirSync` syscall just to be told the folder is already there.
+ *  Cache the derived path after the first successful call; a call that threw
+ *  leaves the cache empty so the next one can try again. */
+let dirCache: string | null = null
 function dir() {
+  if (dirCache) return dirCache
   const d = path.join(app.getPath('userData'), 'library')
   fs.mkdirSync(d, { recursive: true })
+  dirCache = d
   return d
 }
 
@@ -129,17 +136,30 @@ export const DEFAULT_PDF_DIR = defaultPdfDir()
 
 const DEFAULT_FONT_SIZE = 15
 
+/** config.json is small, but `loadConfig()` is called in the hot path of
+ *  every PDF guard, dialog and handler. A nanosecond stamp check replaces the
+ *  read + BOM check + JSON.parse on a hit, while a hand edit, an atomic
+ *  rename or a first run (stamp null) still invalidates on the next call.
+ *  Callers get a fresh shallow object so an in-place edit cannot poison the
+ *  cache for the rest of the process. */
+let configCache: { stamp: string | null; cfg: Config } | null = null
+
 export function loadConfig(): Config {
   const fallback = { pdfDir: DEFAULT_PDF_DIR, fontSize: DEFAULT_FONT_SIZE }
+  const stamp = fileStamp(cfgFile())
+  if (configCache?.stamp === stamp) return { ...configCache.cfg }
   try {
     const raw = readStoreJson(cfgFile()) as Record<string, unknown>
     // A hand-edited or half-written config used to overwrite the defaults
     // with `pdfDir: 123` and make path.join throw deep inside a handler.
     if (raw.pdfDir !== undefined && typeof raw.pdfDir !== 'string') delete raw.pdfDir
     if (raw.fontSize !== undefined && typeof raw.fontSize !== 'number') delete raw.fontSize
-    return { ...fallback, ...raw } as Config
+    const cfg = { ...fallback, ...raw } as Config
+    configCache = { stamp, cfg }
+    return { ...cfg }
   } catch {
-    return fallback
+    configCache = { stamp, cfg: fallback }
+    return { ...fallback }
   }
 }
 

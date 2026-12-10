@@ -86,6 +86,11 @@ describe('the authorization window has a fourth way out', () => {
     expect(src).toContain('timer.unref?.()')
     expect(AUTH_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000)
     expect(AUTH_TIMEOUT_MESSAGE).not.toMatch(/[\u4e00-\u9fff]/)
+    // The window closing or the timer winning must also stop a code that is
+    // still being exchanged from writing a token the reader was told failed.
+    expect((src.match(/if \(settled\) return \{ ok: false, error: AUTH_CANCELLED_MESSAGE \}/g) ?? []))
+      .toHaveLength(2)
+    expect(src.indexOf('if (settled) return')).toBeLessThan(src.indexOf('const tok = await exchangeCode'))
   })
 
   it('the setup sheet names the timeout instead of a generic failure', () => {

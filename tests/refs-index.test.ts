@@ -145,6 +145,45 @@ describe('buildRefsIndex', () => {
     expect(saved.entries.bad).toBeUndefined() // no entry -> retried next run
   })
 
+  it('reads the tail pages in a bounded pool and assembles them in page order', async () => {
+    const a = doc('paged')
+    fs.writeFileSync(a.localPdf, 'x')
+    let inFlight = 0
+    let peak = 0
+    const gate = new Promise<void>((r) => setTimeout(r, 5))
+    m.getDocument.mockImplementation(() => {
+      const d = {
+        numPages: 9,
+        getPage: vi.fn(async (n: number) => {
+          inFlight++
+          peak = Math.max(peak, inFlight)
+          await gate
+          inFlight--
+          const items = n === 3
+            ? [{ str: 'References', hasEOL: true }]
+            : [{ str: `P${n}`, hasEOL: true }]
+          return {
+            getTextContent: async () => ({ items }),
+            cleanup: () => undefined
+          }
+        }),
+        destroy: vi.fn(async () => undefined)
+      }
+      m.docs.push(d)
+      return { promise: Promise.resolve(d) }
+    })
+    m.loadLibrary.mockReturnValue({ docs: [a], folders: [], syncedAt: '' })
+
+    await mod.buildRefsIndex()
+    const saved = JSON.parse(fs.readFileSync(cachePath, 'utf-8'))
+    // The head is on page 3, and the pages after it are in page order even
+    // though the four workers finished their reads out of order.
+    expect(saved.entries.paged.page).toBe(3)
+    expect(saved.entries.paged.text).toBe('P4 P5 P6 P7 P8 P9')
+    expect(peak).toBeGreaterThan(1)
+    expect(peak).toBeLessThanOrEqual(4)
+  })
+
   it('records a skipped reason and stores an empty string when no References heading exists', async () => {
     m.numPages = 25 // forces the trailing-20-pages window
     const a = doc('norefs')

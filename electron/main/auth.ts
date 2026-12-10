@@ -88,8 +88,16 @@ export async function authorize(
     timer.unref?.()
 
     const swap = async (code: string): Promise<AuthResult> => {
+      // The timer is one of four ways out. Once it (or the window closing)
+      // has settled the promise, a code that arrives late must not still
+      // write a token and replace the client: the reader was told the
+      // authorisation failed, so the next start using those credentials
+      // would be a surprise. `finish` ignores late answers; this stops
+      // their side effects at the two places they could happen.
+      if (settled) return { ok: false, error: AUTH_CANCELLED_MESSAGE }
       try {
         const tok = await exchangeCode(code, id, secret, OAUTH_REDIRECT)
+        if (settled) return { ok: false, error: AUTH_CANCELLED_MESSAGE }
         if (!tok.access_token) {
           return { ok: false, error: '换到的 token 里没有 access_token' }
         }

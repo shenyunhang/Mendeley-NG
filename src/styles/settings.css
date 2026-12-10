@@ -231,6 +231,14 @@
 .row-menu-item.danger:hover:not(:disabled) {
   background: var(--danger-bg);
 }
+/* these rows reset the shared button shell with background: none, so the
+   generic button:active wash barely shows. A press needs its own receipt. */
+.row-menu-item:active:not(:disabled) {
+  background: var(--btn-active);
+}
+.row-menu-item.danger:active:not(:disabled) {
+  background: var(--danger-bg);
+}
 .row-menu-item:disabled {
   color: var(--fg-dim);
   cursor: default;
@@ -240,8 +248,15 @@
   border-bottom-left-radius: 0;
   margin-left: -1px;
   font-size: var(--fs-sm);
+  /* the citation style names are longer in English; the select must not
+     widen the combined control to push the rest of the bar off the row */
+  min-height: 26px;
+  min-width: 0;
   padding: 3px 2px;
   max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* Sync and updater prose is no longer on the toolbar: it has its own row in
    statusbar.css.  Keeping a `.status` rule here would silently reintroduce

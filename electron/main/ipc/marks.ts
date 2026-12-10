@@ -3,7 +3,6 @@ import { ensureClient } from '../library'
 import {
   annotationDocIds,
   findAnnotation,
-  loadAnnotations,
   readAnnotationRows,
   loadNotes,
   loadReading,
@@ -120,8 +119,10 @@ export function registerMarksIpc() {
         // One fresh read after the await serves the merge, the write and the
         // upload list. It used to read the whole JSON table three times per
         // paper and once per mark, which is the costliest local work in a
-        // start-up pass over a library with many highlights.
-        const current = loadAnnotations()
+        // start-up pass over a library with many highlights. `loadAnnotations`
+        // cloned every row on top of that; the three consumers below only
+        // read them, and the write chain re-reads its own fresh copy.
+        const current = readAnnotationRows()
         const mine = current.filter((a) => a.docId === docId)
         const { merged } = mergeCloudAnnotations(
           docId,

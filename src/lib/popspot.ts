@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
-import { spotFor as placeIn, type Spot } from './cardSpot'
+import { sameSpot, spotFor as placeIn, type Spot } from './cardSpot'
 
 export type { Spot } from './cardSpot'
 
@@ -38,10 +38,28 @@ export function usePopSpot(
 ): Spot | null {
   const [spot, setSpot] = useState<Spot | null>(null)
   useLayoutEffect(() => {
+    let frame = 0
     const place = () => {
       const a = anchor.current?.getBoundingClientRect()
       const c = card.current?.getBoundingClientRect()
-      if (a && c) setSpot(spotFor(a, c))
+      // Two forced layouts are enough; a third one for a state update whose
+      // value is the same as the last one is not. `spotFor` always returns a
+      // new object, so React's Object.is check needs the explicit comparison.
+      if (a && c) {
+        const next = spotFor(a, c)
+        setSpot((prev) => (sameSpot(prev, next) ? prev : next))
+      }
+    }
+    // The first reading still happens in the layout effect, before the card
+    // is painted at its CSS static position. Later readings are per frame:
+    // a scroll in the results pane or the PDF column fires many events in
+    // one frame, and each reading forces a layout of the whole window.
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        place()
+      })
     }
     place()
     // The bar scrolls sideways, and a fixed card does not follow the anchor
@@ -49,11 +67,12 @@ export function usePopSpot(
     // window, not just on resize; capture reaches scrolls from nested panes.
     // Width and height are all `spotFor` reads from the card, so a card that
     // is not in the DOM simply leaves `place()` with nothing to measure.
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', schedule)
+    window.addEventListener('scroll', schedule, true)
     return () => {
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
+      if (frame) cancelAnimationFrame(frame)
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('scroll', schedule, true)
     }
   }, [anchor, card, visible])
   return spot

@@ -80,7 +80,19 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   const [error, setError] = useState('')
   const dialog = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLInputElement>(null)
+  /** `run` outlives the dialog when an apply is still in flight. State
+   *  updates on an unmounted component are harmless in React, but the
+   *  classified failure and its retry are not: losing the box loses the
+   *  only surface that says which of fifty rows were already patched. */
+  const alive = useRef(true)
+  const busyRef = useRef(false)
   useDialogFocus(dialog, ref)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   useEffect(() => {
     ref.current?.focus()
@@ -95,6 +107,8 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
+      // An apply in progress must finish where its failure can be shown.
+      if (busyRef.current) return
       onClose()
     }
     window.addEventListener('keydown', h, true)
@@ -113,7 +127,8 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
    *  classified reason and a retry, and say what to do about the partial
    *  result. */
   const run = async () => {
-    if (!ready) return
+    if (!ready || busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     setError('')
     try {
@@ -121,15 +136,16 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
       onClose()
     } catch (e) {
       console.warn('[mendeley-ng] batch edit:', failureDetail(e))
-      setError(friendlyError(e, t('批量修改失败'), t))
+      if (alive.current) setError(friendlyError(e, t('批量修改失败'), t))
     } finally {
-      setBusy(false)
+      busyRef.current = false
+      if (alive.current) setBusy(false)
     }
   }
 
   return (
-    <div className="modal-veil" onMouseDown={onClose}>
-      <div className="modal batch-edit" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="batch-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="modal-veil" onMouseDown={() => { if (!busyRef.current) onClose() }}>
+      <div className="modal batch-edit" ref={dialog} role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-labelledby="batch-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="batch-dialog-title">
           {t('批量修改 {n} 条的字段', { n: count })}
         </div>
@@ -181,7 +197,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
           <button className="primary" disabled={!ready} onClick={() => void run()}>
             {busy ? t('应用中…') : t('应用到 {n} 条', { n: count })}
           </button>
-          <button onClick={onClose}>{t('取消')}</button>
+          <button disabled={busy} onClick={onClose}>{t('取消')}</button>
         </div>
       </div>
     </div>

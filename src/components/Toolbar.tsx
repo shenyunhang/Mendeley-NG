@@ -21,7 +21,9 @@ import type { ListFilter } from '../lib/filters'
 import { SCOPE_LABEL, SEARCH_SCOPES, type SearchScope } from '../lib/searchScope'
 import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
-import { friendlyError } from '../lib/actionFailure'
+import { failureDetail, friendlyError } from '../lib/actionFailure'
+import { raceWithTimeout } from '../lib/ipcTimeout'
+import { IPC_STATUS_TIMEOUT_MS } from '../lib/timing'
 
 interface Props {
   /** Focused by Ctrl+F from wherever the reader is typing. */
@@ -576,13 +578,16 @@ export default function Toolbar(p: Props) {
             // leave the reader in body search with an empty query, nor surface
             // as an unhandled rejection from this async handler.
             if (!p.ftQuery.trim()) p.onFtQuery(p.query.trim())
-            const s = await window.api
-              .ftStatus()
-              .catch((e) => {
-                console.warn('[ft] status unavailable', String(e))
-                return null
-              })
-            if (s) p.onFtStatus(s)
+            // A status read that never answers used to leave an existing
+            // index looking like "还没有索引。" with no way to ask again.
+            // The ceiling turns it into the normal error banner.
+            try {
+              const s = await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
+              if (s) p.onFtStatus(s)
+            } catch (e) {
+              console.warn('[ft] status unavailable', failureDetail(e))
+              p.onErr(friendlyError(e, t('索引状态读取失败'), t))
+            }
           }
         }}
         title={t('按 PDF 正文搜索，而不是只搜书目字段')}

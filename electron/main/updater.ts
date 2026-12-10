@@ -218,11 +218,11 @@ function reportUpdateError(e: unknown): void {
  * after electron-updater has recorded `updateInfoAndProvider`, so
  * `downloadUpdate()` cannot fail with "Please check update first".
  *
- * The promise is deliberately not awaited by the check: a check answers
- * "is there a new version?" and a download is a separate, longer job.  The
- * catch keeps the fire-and-forget promise from rejecting and covers a
- * rejection that arrived without an `error` event; the usual reporter is
- * that event, via `reportUpdateError`.
+ * The check does not await the download: a check answers "is there a new
+ * version?" and a download is a separate, longer job. But the manual retry
+ * does own its outcome, so the promise is handed back instead of being
+ * swallowed here. Both callers attach a catch — the automatic one to keep
+ * the fire-and-forget job quiet, the manual one to return a verdict.
  */
 /**
  * A ceiling on the two promises electron-updater does not bound itself.
@@ -237,18 +237,18 @@ function reportUpdateError(e: unknown): void {
 export const UPDATE_CHECK_TIMEOUT_MS = 30_000
 export const UPDATE_DOWNLOAD_TIMEOUT_MS = 300_000
 
-function startDownload(): void {
-  if (downloadInFlight || downloaded) return
+function startDownload(): Promise<void> | null {
+  if (downloadInFlight || downloaded) return null
   downloadInFlight = true
-  void raceWithTimeout(
+  return raceWithTimeout(
     autoUpdater.downloadUpdate(),
     UPDATE_DOWNLOAD_TIMEOUT_MS,
     () => new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)
   )
-    .catch((e: unknown) => reportUpdateError(e))
+    .then(() => undefined)
     .finally(() => {
-      downloadInFlight = false
-    })
+    downloadInFlight = false
+  })
 }
 
 /**
@@ -310,7 +310,7 @@ function installHandlers() {
       if (message) state.message = message
       send(state)
     }
-    startDownload()
+    void startDownload()?.catch((e: unknown) => reportUpdateError(e))
   })
 
   autoUpdater.on('update-not-available', () => {
@@ -440,8 +440,19 @@ export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
       return { noUpdate: true }
     }
     beginCycle(false)
-    startDownload()
-    return { ok: true }
+    const work = startDownload()
+    if (!work) return { ok: true }
+    try {
+      await work
+      return { ok: true }
+    } catch (e) {
+      // The declare-a-result channel used to answer { ok: true } before the
+      // transfer had even started. A press of 下载更新 can now tell the
+      // settings sheet why nothing arrived instead of waiting for an event
+      // that a quiet cycle may deliberately swallow.
+      reportUpdateError(e)
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
   })
 
   /** quits and runs the installer, which relaunches the app when it is done */

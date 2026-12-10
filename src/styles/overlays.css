@@ -293,6 +293,8 @@
   align-items: center;
   gap: 6px;
   flex: 1;
+  /* the same 26px pointer target as .col-row label and button.mini */
+  min-height: 26px;
   padding: 3px 4px;
   background: none;
   border: 0;
@@ -529,6 +531,9 @@ button.star:active:not(:disabled) {
 }
 .col-row label:active {
   background: var(--btn-hover);
+}
+.sort-pick:active {
+  background: var(--btn-active);
 }
 .sort-pick:focus-visible {
   background: var(--hover);

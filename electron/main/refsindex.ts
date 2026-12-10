@@ -47,8 +47,9 @@ const MAX_HITS_PER_DOC = 8
 let building = false
 /** Set by `cancelRefsBuild`.  Entering the references scope starts a build on
  *  its own, so the reader needs a way out that does not mean closing the
- *  window.  The pool checks it before claiming the next paper and the page
- *  loop checks it between pages, so a stop does not wait for a 20 s PDF. */
+ *  window.  The document pool checks it before claiming the next paper and
+ *  the page pool checks it before claiming a page, so a stop does not wait
+ *  for a 20 s PDF. */
 let cancelled = false
 /** The list the running build is working through. A status poll during a
  *  build used to deep-copy the library and stat every file a second time
@@ -69,6 +70,10 @@ const CHUNK_DOCS = 32
  *  three is enough to hide the disk wait without holding a roomful of parsed
  *  documents in memory.  Results still come back in library order. */
 const BUILD_LANES = 3
+/** One PDF's last pages are independent pdf.js reads. A bounded pool hides
+ *  the per-page wait without holding a whole worker per page, and the answers
+ *  are put back in page order before the References heading is looked for. */
+const EXTRACT_PAGE_LANES = 4
 
 interface RefEntry {
   mtime: number
@@ -287,29 +292,39 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
     }
     box.doc = d
     const first = Math.max(1, d.numPages - TAIL_PAGES + 1)
+    const pages: number[] = []
+    for (let n = first; n <= d.numPages; n++) pages.push(n)
+    const rowsByPage = await parallelInOrder<number, string[]>(
+      pages,
+      EXTRACT_PAGE_LANES,
+      async (n) => {
+        // A cancelled build is not a paper with no references. The caller
+        // checks the same flag before it writes anything to the cache, so an
+        // empty answer for the tail is safe on the way out.
+        if (shouldStop()) return []
+        try {
+          const p = await d.getPage(n)
+          const tc = await p.getTextContent()
+          const rows = linesOfPage(tc.items as unknown as TextItem[])
+          p.cleanup?.()
+          return rows
+        } catch {
+          // one unreadable page is not carrying the list; the rest still count
+          return []
+        }
+      }
+    )
+    if (shouldStop()) return empty
     let page = 0
     const lines: string[] = []
     let collecting = false
-    for (let n = first; n <= d.numPages; n++) {
-      // A cancelled build is not a paper with no references. Returning an
-      // empty section is fine only because the caller checks the same flag
-      // before it writes anything to the cache.
-      if (shouldStop()) return empty
-      let rows: string[] = []
-      try {
-        const p = await d.getPage(n)
-        const tc = await p.getTextContent()
-        rows = linesOfPage(tc.items as unknown as TextItem[])
-        p.cleanup?.()
-      } catch {
-        // one unreadable page is not carrying the list; the rest still count
-        rows = []
-      }
+    for (let i = 0; i < rowsByPage.length; i++) {
+      const rows = rowsByPage[i]!
       if (!collecting) {
         const k = rows.findIndex(isRefHead)
         if (k >= 0) {
           collecting = true
-          page = n
+          page = pages[i]!
           lines.push(...rows.slice(k + 1))
         }
       } else {

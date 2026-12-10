@@ -259,6 +259,18 @@ describe('the download nobody asked for', () => {
     emitter().emit('error', new Error('offline again'))
     expect(stub.state.states.some((s) => s.phase === 'error')).toBe(true)
   })
+
+  it('a manual retry returns the transfer failure as its own verdict', async () => {
+    stub.state.downloadError = new Error('offline verdict')
+    const a = check(false)
+    emitter().emit('update-available', { version: '2.0.0' })
+    stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+    await a
+    // The automatic transfer started by update-available is fire-and-forget;
+    // let its catch clear downloadInFlight before the press is made.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(await download()).toEqual({ ok: false, error: 'offline verdict' })
+  })
 })
 
 describe('the answer to 稍后 survives a new window', () => {

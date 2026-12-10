@@ -58,6 +58,14 @@ export function spotFor(anchor: Box, card: Box, view: Viewport): Spot {
   return { top: Math.round(top), left: Math.round(left) }
 }
 
+/** Coordinates, not object identity. `spotFor` allocates a fresh `Spot` for
+ *  every reading, so a state setter that takes the object as-is re-renders
+ *  the card on every scroll event even while the anchor sits in a fixed bar.
+ *  The card only has to move when a coordinate actually moves. */
+export function sameSpot(a: Spot | null, b: Spot): boolean {
+  return !!a && a.top === b.top && a.left === b.left
+}
+
 interface SpotReading {
   /** Null when the marker has been torn down with the page it was on. */
   anchor: Box | null

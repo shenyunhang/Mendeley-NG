@@ -859,6 +859,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   失败走友好文案；工具条的检查/安装更新与项目主页外链也要 `catch`。
 - 接入引导可以从「设置」菜单重新打开（先选离线用的人后来还能接账号）；
   更新卡片给「更新日志 ↗」直达 releases，让重启之外还有一个正向触达。
+- `BatchEdit` 的应用中不能被 Esc、veil 点击或「取消」卸掉：`busyRef` 是同步闸门，
+  `alive` 保护 await 之后的 `setError` / `setBusy`，对话框带 `aria-busy`。
+  尾链 reject 只在这里给出分类原因与「重试」，不在全局横幅；关掉盒子等于把
+  「已经改动的部分可以撤销」这句一起扔掉。
+- 工具条「全文」按钮的 `ftStatus()` 套 `raceWithTimeout(..., IPC_STATUS_TIMEOUT_MS)`，
+  失败经 `p.onErr` 出可操作文案；以前只 console 一行，已有索引的用户会看到
+  「还没有索引。」且没有「建索引」按钮，也没有重试入口。
 
 - 一次 Esc 只关最上面一层：capture 阶段接键 → `preventDefault` + `stopPropagation`
   → 只关自己这层，浮层分支排在「退出视图」之前；`AskDialog` / `BatchEdit` /
@@ -1027,6 +1034,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   整个静默周期（checking / available / downloading）都不推渲染层，只有 `downloaded`
   才推一次。主进程在 `update-available` 里自己调 `downloadUpdate()`，因为
   electron-updater 的 `autoDownload` 发生在 `checkForUpdates()` 内部，那里分不出是谁发起的检查。
+- `startDownload()` 交回它创建的 promise：`update-available` 那条仍 fire-and-forget
+  但自己接 `catch(reportUpdateError)`，`updater:download` 这条 await 后回
+  `{ ok: false, error }`，让「下载更新」这一次按压能说出失败原因，而不是在传输
+  开始前就报成功。`reportTerminal` 仍按 cycle 去重，事件与 verdict 不会报两次。
+  授权窗口同理：`auth.ts` 的 `swap()` 在发起交换前和 `resetClient` 前都查 `settled`，
+  超时或关窗之后迟到的 code 不能再写 token、换掉 client。
 - `autoInstallOnAppQuit = true`：重启是唯一要问的事。「立刻重启」走 `quitAndInstall(false, true)`，
   靠默认的 `autoRunAppAfterInstall = true` 在装完后重新启动；「稍后」只收起提示卡，退出应用时
   由 electron-updater 静默安装（Windows / Linux 不重启，macOS 由 Squirrel.Mac 决定，所以文案只说
@@ -1495,6 +1508,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `allowNear` 布尔值；`corpusWords` / `compactFoldedHay` 由 `savedSearch.ts`
   透传给 `queryMatches`，让全库无词的保存搜索不必逐篇切词。这两项都不改变
   答案，`tests/import-index-and-failure-surfaces.test.ts` 与旧逐条扫描逐值对照。
+- **两份小表的读门**：`store.ts` 的 `dir()` 记住第一次算出的 `userData/library`，
+  不再每次读表都 `mkdirSync`；`loadConfig()` 按 `fileStamp()` 的纳秒戳缓存解析结果，
+  命中只回一份浅拷贝，手改、原子 rename 与首次运行（`stamp === null`）都会失效。
+  `libraryPdfGuard()` 仍按库快照身份 + pdfDir + TTL 失效，**不要**改成只看 TTL 先返回：
+  库里刚登记的 PDF 必须立刻通过守卫，`tests/main-ipc-system.test.ts` 有整组行为用例钉住。
+  `annotations:syncAtStart` 每篇只读 `readAnnotationRows()` 的缓存行，不再克隆整表。
+- **参考文献建索引的页级并发**：`refsindex.ts` 的末 20 页交给
+  `parallelInOrder(..., EXTRACT_PAGE_LANES=4)`，worker 内仍做 `shouldStop()` 与
+  `p.cleanup?.()`，保序结果回来后再找 References 头并拼行。`BUILD_LANES` 管的是文献，
+  这一层管的是页，两者叠加但各自有界；`tests/refs-index.test.ts` 实测并发上界与页序。
+- **浮层定位不跟着每个滚动事件重渲染**：`popspot.ts` 用 `cardSpot.ts` 的 `sameSpot()`
+  比坐标（新对象恒不相等会骗过 `Object.is`），并把 resize / capture scroll 合并到
+  每帧一次 `requestAnimationFrame`；首次测量仍在 `useLayoutEffect` 里同步做，
+  卸载 `cancelAnimationFrame`。改这块时别把首次 `place()` 也挪进帧回调，
+  冒烟会看到卡片落在 CSS 静态位置。
+- **token 刷新落盘在 libuv**：`Mendeley.save()` 改 `await fsp.writeFile`，
+  `doRefresh()` await 它；写失败不再静默，给一条具名 console 行，进程内 token 照旧有效。
 
 ### 8.10 通用
 
@@ -1606,7 +1636,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `color-mix` 压暗，白字对裸青色端只有 1.86:1，达不到 WCAG AA。浅色主题的
   `--ok` 同时是详情面板的成功句（小字，需 4.5:1）和空心 PDF 圆点的 1.5px
   描边（0.8 不透明度，需 3:1），取值由这两条下限共同决定；`tests/chrome-feedback.test.ts`
-  会实测混合后的对比度，别只按「看起来够深」改色。
+  会实测混合后的对比度，别只按「看起来够深」改色。浅色 `--fg-dim` 也一样按它
+  **最暗的落点** `--bg-3` 取（`#586c83`，4.57:1），而不是按面板底色；「正在筛选…」
+  徽标和搜索框清除 × 都坐在 `--bg-3` 上，旧值只有 4.37:1。
+- **最后几个紧凑控件补齐 26px 与按下回执**：`.sort-pick` 的 `min-height: 26px`
+  与 `:active`、`.cite-box select` 的 26px + `min-width: 0` + 省略号、
+  `.search-wrap > .scope-select` 的 26px、`.row-menu-item` 两个 `:active` 规则
+  都属于同一条基线；`.row-menu-item` 用 `background: none` 盖掉了通用按钮外壳，
+  只靠全局 `button:active` 看不出按压。
 - **只读路径不付费、路径守卫不重扫**：`refsindex.ts` 的 `candidates()` 用
   `loadLibrarySnapshot()` 并按快照身份 + 15 秒缓存，构建中的状态复用
   `activeCandidates`；缓存按 `CHECKPOINT_MIN_MS` 落盘而不是每 20 篇整表重写一次，

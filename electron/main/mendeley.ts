@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { CloudAnnotation, Doc, Folder } from '../../shared/types'
 import { collectFileDocumentIds, type FilePageRow } from '../../shared/filePages'
@@ -52,15 +53,20 @@ export class Mendeley {
     if (!this.tok._expires_at) this.tok._expires_at = expiryFromNow(this.tok)
   }
 
-  private save() {
+  /** A refresh happens on the way into an arbitrary cloud request, so even
+   *  this small write has no business blocking the main thread. A read-only
+   *  token file is still not fatal — the refreshed token stays in memory —
+   *  but a silent failure meant the next start refreshed again with no clue
+   *  why, so the reason is named in the log. */
+  private async save(): Promise<void> {
     try {
-      fs.writeFileSync(
+      await fsp.writeFile(
         this.tokenPath,
         JSON.stringify(this.tok, null, 2),
         'utf-8'
       )
-    } catch {
-      /* a read-only token file is not fatal; we keep the refresh in memory */
+    } catch (e) {
+      console.warn('[mendeley-ng] could not persist refreshed token:', String(e))
     }
   }
 
@@ -108,7 +114,7 @@ export class Mendeley {
     const fresh = (await res.json()) as Token
     this.tok = { ...this.tok, ...fresh }
     this.tok._expires_at = expiryFromNow(fresh)
-    this.save()
+    await this.save()
   }
 
   /** One freshness check and one header shape for every authenticated call,

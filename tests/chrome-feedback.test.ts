@@ -140,6 +140,14 @@ describe('the unstarred glyph meets the non-text contrast floor', () => {
       .not.toContain('opacity')
   })
 
+  it('the dim text token also clears AA on the raised input surface', () => {
+    const css = read('src/styles/base.css')
+    const light = css.slice(css.indexOf(":root[data-theme='light']"))
+    // "正在筛选…" and the search-box × sit on --bg-3, which is darker than
+    // the panel surfaces the earlier check measured.
+    expect(ratio(token(light, 'fg-dim'), token(light, 'bg-3'))).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('the success colour carries text and the hollow PDF dot in the light theme', () => {
     const css = read('src/styles/base.css')
     const split = css.indexOf(":root[data-theme='light']")

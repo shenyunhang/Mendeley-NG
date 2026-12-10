@@ -86,6 +86,7 @@ html.custom-title-bar .toolbar {
   flex: 0 0 auto;
   width: 84px;
   min-width: 0;
+  min-height: 26px;
   margin-right: 6px;
   padding: 4px 2px;
   font-size: var(--fs-md);
