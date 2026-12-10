@@ -163,7 +163,10 @@ describe('a failure names itself without showing the exception', () => {
   it('the details pane translates its labels and colours the outcome, not the text', () => {
     const panel = read('src/components/DetailsPanel.tsx')
     expect(panel).toContain('const t = useI18n()')
-    expect(panel).toContain("msg.kind === 'ok' ? 'var(--ok)' : 'var(--err)'")
+    expect(panel).toContain("className={'meta-note ' + msg.kind}")
+    const css = read('src/styles/details.css')
+    expect(css).toContain('.meta-note.ok { color: var(--ok); }')
+    expect(css).toContain('.meta-note.err { color: var(--err); }')
     expect(panel).not.toContain("msg.startsWith('已')")
     expect(panel).not.toContain('String(e)')
     expect(panel).toContain('useState(false)')

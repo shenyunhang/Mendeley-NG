@@ -226,6 +226,8 @@ const EN: Record<string, string> = {
   '没查到，试试直接粘贴标题': 'Nothing found; try pasting a title',
   '返回库': 'Back to library',
   '恢复': 'Restore',
+  '恢复中…': 'Restoring…',
+  '恢复文献': 'Restore paper',
   '彻底删除': 'Delete permanently',
   '清空回收站': 'Empty trash',
   '回收站是空的': 'Trash is empty',
@@ -447,6 +449,8 @@ const EN: Record<string, string> = {
   '(已不在库中)': '(no longer in the library)',
   '打开 {title} 第 {page} 页': 'Open {title} at page {page}',
   '这篇已不在库中': 'This paper is no longer in the library',
+  '索引里还有这篇，库里已经没有；重建索引能清掉这些旧结果':
+    'The index still has this paper but the library does not; rebuilding the index clears these stale hits',
   '复制这条标注的文本': 'Copy the text of this annotation',
   '删除这条标注': 'Delete this annotation',
   '笔记': 'Note',
@@ -728,11 +732,22 @@ const EN: Record<string, string> = {
   '本地索引查询没能完成，请重试一次；仍然没有答复再重建索引。':
     'The local index lookup did not finish. Retry once, and rebuild the index if it still does not answer.',
   '重试': 'Retry',
+  // ---- a full-text status read that never answered ----
+  '索引状态还没读到': 'Index status not read yet',
+  '再读一次索引状态': 'Read the index status again',
+  '重试读取状态': 'Retry reading status',
+  '还没读到索引状态，先点「重试读取状态」': 'The index status has not been read; retry reading it first',
+  '还没读到索引状态。': 'The index status has not been read yet.',
+  '这不影响已经建好的索引，点一下重新读状态就行；如果一直读不到，可以重试一次或稍后再来。':
+    'This does not affect an index that is already built. Read the status again; if it still does not answer, retry once or come back later.',
   '打开项目主页失败': 'Could not open the project page',
   '复制列表失败': 'Could not copy the list',
   '复制失败': 'Could not copy',
   // ---- add by identifier: progress, limits and retries ----
   '一次最多查 {n} 条，请分批粘贴': 'Look up at most {n} at a time; paste them in batches',
+  '这批查完了，还剩 {n} 条留在输入框里。先添加选中项，再点「查询」继续。':
+    'This batch is done; {n} still in the box. Add the selected entries, then press Look up again.',
+  '还剩 {n} 条没查': '{n} left to look up',
   '停下，已经查到的结果会留着': 'Stop; results found so far are kept',
   '已停止，查到的结果都留着': 'Stopped; results found so far are kept',
   // ---- returning to setup, and what an update brought ----

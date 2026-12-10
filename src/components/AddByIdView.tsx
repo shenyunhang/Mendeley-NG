@@ -6,6 +6,7 @@ import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { replacePickedForQuery } from '../lib/retryPicks'
+import { splitQueryBatch } from '../lib/queryBatches'
 
 interface Props {
   docs: Doc[]
@@ -53,6 +54,11 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  /** A migration-sized paste is normal. Refusing it with "please paste in
+   *  batches" left the reader to split the list by hand and then work out
+   *  how to keep the results of each batch. The head instead takes one
+   *  bounded batch and puts the rest back in the box. */
+  const [remaining, setRemaining] = useState(0)
   const [progress, setProgress] = useState<{
     done: number
     total: number
@@ -99,12 +105,13 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))
 
   const resolve = async () => {
-    const qs = splitQueries(text)
-    if (!qs.length) return
-    if (qs.length > MAX_QUERIES) {
-      setMsg(t('一次最多查 {n} 条，请分批粘贴', { n: MAX_QUERIES }))
-      return
-    }
+    const all = splitQueries(text)
+    if (!all.length) return
+    // A whole reference file belongs in the box, not in one unbounded run.
+    // Take the first batch and leave the rest where the reader can see it.
+    const { batch: qs, rest } = splitQueryBatch(all, MAX_QUERIES)
+    setRemaining(rest.length)
+    if (rest.length) setText(rest.join('\n'))
     stopRef.current = false
     setBusy(true)
     setMsg(null)
@@ -131,6 +138,11 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       setFound(out.slice())
       setPicked(picks)
       if (stopRef.current) setMsg(t('已停止，查到的结果都留着'))
+      else if (rest.length) {
+        setMsg(t('这批查完了，还剩 {n} 条留在输入框里。先添加选中项，再点「查询」继续。', {
+          n: rest.length
+        }))
+      }
     } finally {
       // An exception outside the per-item catch used to leave the button at
       // 查询中… forever. The dialog is usable again whatever happened.
@@ -256,7 +268,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       <div className="cand-box">
         <textarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { setText(e.target.value); setRemaining(0) }}
           rows={3}
           placeholder={
             t('每行一个：DOI、doi.org 链接、arXiv id 或标题') +
@@ -272,9 +284,15 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           >
             {progress?.phase === 'resolve' ? t('查询中…') : t('查询')}
           </button>
-          <span className="cand-hint">
-            {t('DOI 先查 Mendeley 自己的目录，再退到 Crossref')}
-          </span>
+          {remaining > 0 ? (
+            <span className="pane-head-stat" role="status">
+              {t('还剩 {n} 条没查', { n: remaining })}
+            </span>
+          ) : (
+            <span className="cand-hint">
+              {t('DOI 先查 Mendeley 自己的目录，再退到 Crossref')}
+            </span>
+          )}
         </div>
       </div>
 

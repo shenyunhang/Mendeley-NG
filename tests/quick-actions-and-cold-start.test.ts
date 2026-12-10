@@ -91,7 +91,8 @@ describe('a broken config cannot paint an unreadable window', () => {
     // font preference reaches it without a second inline copy of the token.
     expect(panel).toContain('className="dim-text small"')
     expect(read('src/styles/base.css')).toContain('font-size: var(--fs-sm);')
-    expect(panel).toContain("fontSize: 'var(--fs-md)'")
+    expect(panel).toContain("className={'meta-note ' + msg.kind}")
+    expect(read('src/styles/details.css')).toContain('font-size: var(--fs-md);')
     expect(panel).not.toContain('fontSize: 11')
   })
 })

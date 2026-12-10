@@ -75,7 +75,15 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       (error) => setFtError(error)
     )
   }
-  useEffect(() => () => search.current?.cancel(), [])
+  /** The three index commands are fire-and-forget from the view's point of
+   *  view. Their invokes cannot be cancelled, so a late answer from a pane
+   *  that has since gone must not set status or blank a working search.
+   *  The writes themselves belong to the main process and keep running. */
+  const alive = useRef(true)
+  useEffect(() => () => {
+    alive.current = false
+    search.current?.cancel()
+  }, [])
 
   const wasBuilding = useRef(false)
   useEffect(() => {
@@ -99,6 +107,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    */
   const build = useCallback((rebuild: boolean) => {
     window.api.ftBuild(rebuild).then((s) => {
+      if (!alive.current) return
       setFtStat(s)
       wasBuilding.current = !!s.building
       // ftBuild answers with the status the run *starts* with.  When that
@@ -107,6 +116,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // here instead of leaving "not found" over a library that has changed.
       if (!s.building) setFtEpoch((e) => e + 1)
     }).catch((e: unknown) => {
+      if (!alive.current) return
       // The progress subscription owns the index state and will answer with
       // what the index is really doing. The reader still needs one line: a
       // refused build used to look exactly like a button that did nothing.
@@ -116,10 +126,12 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
 
   const cancel = useCallback(() => {
     window.api.ftCancel().then((s) => {
+      if (!alive.current) return
       setFtStat(s)
       wasBuilding.current = false
       setFtEpoch((e) => e + 1)
     }).catch((e: unknown) => {
+      if (!alive.current) return
       // As above: the next progress event is the authority on the index,
       // but a refused stop must not be silent.
       onError(e)
@@ -130,6 +142,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    *  no longer there, and leaving them up reads as a search that worked. */
   const clear = useCallback(() => {
     window.api.ftClear().then((s) => {
+      if (!alive.current) return
       setFtStat(s)
       search.current?.cancel()
       setAnswer(null)
@@ -137,6 +150,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // epoch the search effect would never re-ask and that phase would hang.
       setFtEpoch((e) => e + 1)
     }).catch((e: unknown) => {
+      if (!alive.current) return
       // The hits stay up until a progress event proves the index changed;
       // a failed clear must not quietly blank a working search either.
       onError(e)

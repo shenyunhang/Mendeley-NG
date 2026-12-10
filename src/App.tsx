@@ -7,6 +7,7 @@ import { DocumentNotes } from './lib/documentNotes'
 import type {
   Annotation,
   Doc,
+  FtStatus,
   RefHit,
   SavedSearch,
   SavedView,
@@ -314,10 +315,12 @@ export default function App() {
     markToken,
     cachePhase,
     retryLocalRead
-  } = useLibrary(configHydrated && syncOnStart, setErr, () => {
+  } = useLibrary(configHydrated && syncOnStart, setErr, (docs) => {
     // The quiet launch pull honours the same switch as a manual one. Any
     // failure is best effort: the cached library is already on screen.
-    void fetchMissingPdfsAfterSync(true)
+    // The pull already holds the rows it wrote; passing them on avoids a
+    // second full-library IPC read on the cold-start path.
+    void fetchMissingPdfsAfterSync(true, docs)
       .catch((e) => ignoreFailure(FAILURE.startupPdfSync, e))
   })
   const [filters, setFilters] = useState<ListFilter[]>([])
@@ -440,6 +443,22 @@ export default function App() {
     () => raceWithTimeout(window.api.refsStatus(), IPC_STATUS_TIMEOUT_MS),
     []
   )
+  /** The full-text status has the same ceiling on every entry. Two of those
+   *  entries (the scope selector and the empty-state shortcut) used to read
+   *  it with no clock and put failures in the console only, so a lost
+   *  channel left `ftStat === null`: the panel claimed "还没有索引。" and
+   *  offered to clear an index that was in fact perfectly good. One shared
+   *  reader gives all of them a visible, dismissible line and a retry. */
+  const readFtStatus = useCallback(async (): Promise<FtStatus | null> => {
+    try {
+      return await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
+    } catch (e) {
+      console.warn('[ft] status unavailable', failureDetail(e))
+      const tr = translatorRef.current
+      setErr(friendlyError(e, tr('索引状态读取失败'), tr))
+      return null
+    }
+  }, [])
   const buildRefs = useCallback(async () => {
     // Two entries into the scope, or a second press of 建索引, must not start
     // a second build. The main process has its own gate, but without this one
@@ -628,14 +647,20 @@ export default function App() {
    *  tooltip saying there were no marks at all. */
   const [anns, setAnns] = useState<Annotation[]>([])
   const annRefreshTimer = useRef<number | null>(null)
+  /** `annotations:load` has no cancellation and this effect reruns on a
+   *  language change. A slow answer from an older generation (or from a
+   *  debounced read whose timer was cleared) could otherwise land after a
+   *  fresh read and roll the export menu back to a stale snapshot. */
+  const annGeneration = useRef(0)
   const refreshAnns = useCallback(() => {
     // A burst of writes is one answer, not one read per mark. The signal
     // carries no rows so a coalesced read always sees the newest table.
     if (annRefreshTimer.current !== null) return
     annRefreshTimer.current = window.setTimeout(() => {
       annRefreshTimer.current = null
+      const mine = annGeneration.current
       void window.api.loadAnnotations()
-        .then((a) => setAnns(a ?? []))
+        .then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })
         .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     }, ANNOTATION_REFRESH_DEBOUNCE_MS)
   }, [])
@@ -662,7 +687,10 @@ export default function App() {
 
   useEffect(() => {
     loadNotes()
-    window.api.loadAnnotations().then((a) => setAnns(a ?? [])).catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
+    const mine = ++annGeneration.current
+    window.api.loadAnnotations()
+      .then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })
+      .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     // Every preference write routes through writeConfig, which cannot reach
     // the error banner or the current language by itself. Hand it a reporter
     // that names the failure in the language of this render.
@@ -701,6 +729,7 @@ export default function App() {
       }
     })
     return () => {
+      annGeneration.current++
       if (updateIdleTimer.current !== null) window.clearTimeout(updateIdleTimer.current)
       if (annRefreshTimer.current !== null) {
         window.clearTimeout(annRefreshTimer.current)
@@ -730,29 +759,41 @@ export default function App() {
   /** Both the bin row and the read-only panel can put a paper back or remove
    *  it for good.  One implementation, so the two cannot drift into asking
    *  different questions about the same destructive action. */
-  const restoreTrashed = async (id: string) => {
-    let back: Doc
-    try {
-      back = await window.api.restoreDoc(id)
-    } catch (e) {
-      // The main process only writes library.json after the cloud confirms;
-      // leaving the row in the bin is the truthful outcome on either side.
-      setErr(translator('{reason}，这条仍在回收站里。', {
-        reason: friendlyError(e, translator('恢复失败'), translator)
-      }))
-      return
-    }
-    setLib((l) => (l ? {
-      ...l,
-      docs: l.docs.some((x) => x.id === back.id)
-        ? l.docs.map((x) => (x.id === back.id ? { ...x, ...back } : x))
-        : [...l.docs, back]
-    } : l))
-    setView((v) =>
-      v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => d.id !== id) } : v
-    )
-    setPinned((p) => (p?.id === id ? null : p))
-  }
+  const [restoringId, setRestoringId] = useState<string | null>(null)
+  const restoreTrashed = (id: string) =>
+    actionGuard.run('恢复文献', async () => {
+      // A restore waits on the cloud for up to 30 seconds. Two presses in
+      // that window used to send two calls: one could succeed while the
+      // other reported "still in the bin", which reads as a broken app.
+      // The guard and a visible busy label cover both entrances.
+      setRestoringId(id)
+      try {
+        let back: Doc
+        try {
+          back = await window.api.restoreDoc(id)
+        } catch (e) {
+          // The main process only writes library.json after the cloud
+          // confirms; leaving the row in the bin is the truthful outcome
+          // on either side.
+          setErr(translator('{reason}，这条仍在回收站里。', {
+            reason: friendlyError(e, translator('恢复失败'), translator)
+          }))
+          return
+        }
+        setLib((l) => (l ? {
+          ...l,
+          docs: l.docs.some((x) => x.id === back.id)
+            ? l.docs.map((x) => (x.id === back.id ? { ...x, ...back } : x))
+            : [...l.docs, back]
+        } : l))
+        setView((v) =>
+          v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => d.id !== id) } : v
+        )
+        setPinned((p) => (p?.id === id ? null : p))
+      } finally {
+        setRestoringId(null)
+      }
+    })
   const purgeTrashed = async (id: string) => {
     const d = view.kind === 'trash' ? view.docs.find((x) => x.id === id) : undefined
     const go = await askConfirm({
@@ -1824,10 +1865,7 @@ export default function App() {
     if (next === 'body') {
       setView({ kind: 'fulltext' })
       if (!ftQuery.trim()) setFtQuery(query.trim())
-      void window.api
-        .ftStatus()
-        .then(setFtStat)
-        .catch((e) => console.warn('[ft] status unavailable', String(e)))
+      void readFtStatus().then((s) => { if (s) setFtStat(s) })
     } else if (next === 'references') {
       setView(LIBRARY)
     } else {
@@ -1845,10 +1883,7 @@ export default function App() {
     setScope('body')
     setActiveSearch(null)
     setView({ kind: 'fulltext' })
-    void window.api
-      .ftStatus()
-      .then(setFtStat)
-      .catch((e) => console.warn('[ft] status unavailable', String(e)))
+    void readFtStatus().then((s) => { if (s) setFtStat(s) })
   }
 
   /**
@@ -2066,12 +2101,7 @@ export default function App() {
       await writeConfig({ ftPages: next })
       // A status read failing must not turn an already-saved page budget into
       // an unhandled rejection; keep the last known status in that case.
-      const stat = await window.api
-        .ftStatus()
-        .catch((e) => {
-          console.warn('[ft] status unavailable', String(e))
-          return null
-        })
+      const stat = await readFtStatus()
       if (stat) setFtStat(stat)
     })
   }
@@ -2447,9 +2477,9 @@ export default function App() {
    */
   const fetchMissingPdfsAfterSync = async (quiet: boolean, syncedDocs?: Doc[]) => {
     if (!syncPdfsOnSync) return
-    // A manual sync already holds the rows the main process just wrote; asking
+    // Both sync paths hold the rows the main process just wrote; asking
     // `library:load` again cloned the whole library across the boundary for
-    // the same answer. The startup pull has no such rows, so it still reads.
+    // the same answer. The fallback stays for a pull that reports no rows.
     const fresh = syncedDocs ? null : await window.api.loadLibrary()
     const docs = syncedDocs ?? (fresh && !('error' in fresh) ? fresh.docs : [])
     const need = needsPdf(docs)
@@ -3060,6 +3090,10 @@ export default function App() {
    * and used to leave an unhandled rejection behind a silent button.
    */
   const openImportFiles = async () => {
+    // A batch of PDFs can take minutes of local and cloud work. The reader is
+    // free to read a paper, open the bin or press Esc during that time, and a
+    // bibliography preview arriving afterwards must not pull them back.
+    const from = viewRef.current.read()
     try {
       // The OS draws the filter names, not the renderer, so an English
       // interface has to carry its own words across the IPC boundary.
@@ -3080,6 +3114,7 @@ export default function App() {
       const { pdfs, bibliographies } = splitPickedImportFiles(files)
       if (pdfs.length) await importPickedPdfs(pdfs)
       if (!bibliographies.length) return
+      if (!viewRef.current.still(from)) return
       const all: Entry[] = []
       for (const f of bibliographies) all.push(...parseAny(f.name, f.text ?? ''))
       setView({ kind: 'import', entries: all })
@@ -3464,6 +3499,7 @@ export default function App() {
             status={ftStat}
             error={ftError}
             onRetry={retrySearch}
+            onRetryStatus={() => { void readFtStatus().then((s) => { if (s) setFtStat(s) }) }}
             onClose={leaveView}
             onBuild={async (rebuild) => {
               if (rebuild) {
@@ -3661,6 +3697,7 @@ export default function App() {
             }}
             openId={pinned?.id ?? null}
             onRestore={(id) => void restoreTrashed(id)}
+            restoringId={restoringId}
             onPurge={(id) => void purgeTrashed(id)}
             onPurgeAll={() => void purgeAllTrashed()}
           />
@@ -4006,6 +4043,7 @@ export default function App() {
             <TrashedDocPanel
               doc={selected}
               onRestore={() => void restoreTrashed(selected.id)}
+              restoring={restoringId === selected.id}
               onPurge={() => void purgeTrashed(selected.id)}
               onOpenPdf={() => setRightTab('pdf')}
               onErr={setErr}

@@ -6,6 +6,8 @@ import { candidateTypeLabel } from '../lib/candidateLabels'
 interface Props {
   doc: Doc
   onRestore: () => void
+  /** The other entrance to the same cloud call can already be in flight. */
+  restoring?: boolean
   onPurge: () => void
   onOpenPdf: () => void
   /** The window's one visible error line, so a file that has moved says so. */
@@ -20,7 +22,7 @@ interface Props {
  *  button on a document already in the bin is a contradiction.  This is a
  *  read-only view of the same record, with the two things that really are
  *  available: look at the file, or put the paper back. */
-export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf, onErr }: Props) {
+export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, onOpenPdf, onErr }: Props) {
   const t = useI18n()
   const authors = (doc.authors ?? [])
     .map((a) => [a.last_name, a.first_name].filter(Boolean).join(', '))
@@ -118,8 +120,13 @@ export default function TrashedDocPanel({ doc, onRestore, onPurge, onOpenPdf, on
             {t('打开 PDF')}
           </button>
         )}
-        <button className="primary" onClick={onRestore}>
-          {t('恢复')}
+        <button
+          className="primary"
+          onClick={onRestore}
+          disabled={restoring}
+          aria-busy={restoring || undefined}
+        >
+          {restoring ? t('恢复中…') : t('恢复')}
         </button>
         <span className="grow" />
         <button

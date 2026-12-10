@@ -1598,6 +1598,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   复查再写 state 或上报失败。读者是唯一会真卸载的 `memo` 组件，这四个是最后
   一批「订阅清理了、初始值 promise 没清理」的地方。
 
+- **启动读盘与全文状态读各有唯一天花板**：`useLibrary` 的
+  `createLocalLibraryReader` 读门是 `raceWithTimeout(loadLibrary(), IPC_STATUS_TIMEOUT_MS)`；
+  超时由 `offline.ts` 原有 catch 变成 `failed` 相位，而 `libraryStartView` 的
+  `loading` 相位是刻意不给「重新读取本地库」按钮的，所以没有天花板等于冷启动
+  永久停在「正在读取…」。全文状态侧 App 只有一个 `readFtStatus()`（同一天花板 +
+  具名可见错误），`onScope` / 空态一键搜正文 / 改页数 / 面板头重试四处共用；
+  Toolbar 的切换按钮另带 `statusPending` 与 `toggleGeneration`，迟到答案不写进
+  已经离开的视图。`FullTextView` 在 `status === null` 时禁用「重建 / 清空」，
+  给「重试读取状态」，空态不再谎称「还没有索引。」。
+- **启动静默拉库把刚写的行直接交出去**：`onStartupPull?: (docs?: Doc[]) => void`，
+  `startupPullCallback.current?.(r.docs)` → `fetchMissingPdfsAfterSync(true, docs)`，
+  与手动同步的 `r.docs` 对称。旧形状只为算一次 `needsPdf` 又跨 IPC 克隆整份
+  `library.json`；`syncedDocs` 为空时仍保留 `library:load` 兜底。
+- **迟到答案不回写已变的上下文**：`openImportFiles` 在 await 前
+  `viewRef.current.read()`、导入预览前 `still(from)`，几分钟的 PDF 导入结束后
+  不再把人从阅读器或回收站拽回导入预览。App 的 `annGeneration` 让语言切换前
+  发出的 `annotations:load` 与已清掉 timer 的合批读作废；`useFullText` 三条
+  索引命令与 `usePdfAnnotations` 的写队列答案都带 `alive`，写盘本身照常完成。
+- **一次粘贴超限是分批，不是拒绝**：`src/lib/queryBatches.ts` 的
+  `splitQueryBatch` 把前 `MAX_QUERIES` 条交给查询循环，其余回填输入框并显示
+  「还剩 {n} 条没查」。上限仍是目录限流与结果窗口的取舍，改这块别把它换成
+  无界循环或把 `found` / `picked` 的 `qi:ci` 位置规则一起改掉。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

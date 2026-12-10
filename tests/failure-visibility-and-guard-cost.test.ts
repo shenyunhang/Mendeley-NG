@@ -143,7 +143,7 @@ describe('the main process does less work for the same answers', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('fetchMissingPdfsAfterSync(false, r.docs)')
     expect(app).toContain('syncedDocs?: Doc[]')
-    expect(app).toContain('fetchMissingPdfsAfterSync(true)')
+    expect(app).toContain('fetchMissingPdfsAfterSync(true, docs)')
     expect(app).toContain('await batchDownload(need, quiet)')
   })
 

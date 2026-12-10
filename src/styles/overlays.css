@@ -141,6 +141,34 @@
   font-size: var(--fs-xs);
   white-space: nowrap;
 }
+/* An index can outlive a paper that was trashed. Those rows are facts about
+   the stale index, not interactive results: no pointer, no hover promise,
+   and one press that actually removes them. */
+.ft-title.is-gone,
+.ft-hit.is-gone {
+  cursor: default;
+}
+.ft-title.is-gone:hover,
+.ft-title.is-gone:active,
+.ft-hit.is-gone:hover .ft-snip,
+.ft-hit.is-gone:active .ft-snip {
+  color: inherit;
+  background: none;
+}
+.ft-gone {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--fg-dim);
+  border-radius: var(--radius-sm);
+  color: var(--fg-dim);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.ft-title.is-gone .mini-btn {
+  flex: 0 0 auto;
+  margin-left: 6px;
+}
 .ft-snip mark {
   background: var(--mark-bg);
   color: var(--mark-fg);

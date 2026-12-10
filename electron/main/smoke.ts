@@ -4929,8 +4929,8 @@ export async function runSmoke() {
         appSrc.includes("'error' in r)") &&
         // The launch pull goes through useLibrary, not syncAndFetchPdfs.
         // It must reach the same switch and the same quiet download path.
-        startupLibSrc.includes('startupPullCallback.current?.()') &&
-        appSrc.includes('fetchMissingPdfsAfterSync(true)') &&
+        startupLibSrc.includes('startupPullCallback.current?.(r.docs)') &&
+        appSrc.includes('fetchMissingPdfsAfterSync(true, docs)') &&
         appSrc.includes('STARTUP_DOWNLOAD_LANES') &&
         appSrc.includes('if (!syncPdfsOnSync) return'),
       {}
@@ -11950,10 +11950,11 @@ export async function runSmoke() {
         {}
       )
       expect(
-        'both async view opens check the generation they started from',
-        (appSrc.match(/const from = viewRef\.current\.read\(\)/g) ?? []).length === 2 &&
-          (appSrc.match(/!viewRef\.current\.still\(from\)/g) ?? []).length === 2 &&
-          appSrc.includes('createViewGeneration(view.kind)'),
+        'every async answer checks the generation it started from',
+        (appSrc.match(/const from = viewRef\.current\.read\(\)/g) ?? []).length === 3 &&
+          (appSrc.match(/!viewRef\.current\.still\(from\)/g) ?? []).length === 3 &&
+          appSrc.includes('createViewGeneration(view.kind)') &&
+          appSrc.includes('if (!viewRef.current.still(from)) return'),
         {}
       )
     }

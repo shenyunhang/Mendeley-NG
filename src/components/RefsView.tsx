@@ -266,18 +266,19 @@ export default function RefsView({
                   // page the single click already opened.
                   <div key={id} data-id={id} className="ft-row" {...READ_ON_DOUBLE_CLICK_PROPS}>
                     <div
-                      className="ft-title"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => d && onOpen(d, hs[0]!.page)}
-                      onKeyDown={(e) => {
+                      className={'ft-title' + (d ? '' : ' is-gone')}
+                      role={d ? 'button' : undefined}
+                      tabIndex={d ? 0 : undefined}
+                      onClick={d ? () => onOpen(d, hs[0]!.page) : undefined}
+                      onKeyDown={d ? (e) => {
                         if (e.target !== e.currentTarget) return
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault()
-                          if (d) onOpen(d, hs[0]!.page)
+                          onOpen(d, hs[0]!.page)
                         }
-                      }}
+                      } : undefined}
                       title={paperTitleLine(d)}
+                      aria-disabled={d ? undefined : true}
                     >
                       <span className="ft-name">{d?.title || t('(无标题)')}</span>
                       <span className="ft-meta">
@@ -289,22 +290,33 @@ export default function RefsView({
                           {t('相近')}
                         </span>
                       ) : null}
+                      {!d ? (
+                        <>
+                          <span className="ft-gone" title={t('索引里还有这篇，库里已经没有；重建索引能清掉这些旧结果')}>
+                            {t('这篇已不在库中')}
+                          </span>
+                          <button className="mini-btn" onClick={onBuild}>
+                            {t('重建索引')}
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                     {hs.slice(0, shownHits).map((h, i) => (
                       <div
                         key={i}
-                        className="ft-hit"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => d && onOpen(d, h.page)}
-                        onKeyDown={(e) => {
+                        className={'ft-hit' + (d ? '' : ' is-gone')}
+                        role={d ? 'button' : undefined}
+                        tabIndex={d ? 0 : undefined}
+                        onClick={d ? () => onOpen(d, h.page) : undefined}
+                        onKeyDown={d ? (e) => {
                           if (e.target !== e.currentTarget) return
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault()
-                            if (d) onOpen(d, h.page)
+                            onOpen(d, h.page)
                           }
-                        }}
-                        title={t('打开这一页')}
+                        } : undefined}
+                        title={d ? t('打开这一页') : t('这篇已不在库中')}
+                        aria-disabled={d ? undefined : true}
                       >
                         <span className="pg">p{h.page}</span>
                         <span className="ft-snip" title={h.snippet}>

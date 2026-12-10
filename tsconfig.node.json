@@ -83,6 +83,7 @@
     "src/lib/pdfcache.ts",
     "src/lib/pdfgeom.ts",
     "src/lib/rectLines.ts",
+    "src/lib/queryBatches.ts",
     "src/lib/recentSearches.ts",
     "src/lib/resultPaging.ts",
     "src/lib/retryPicks.ts",

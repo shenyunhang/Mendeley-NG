@@ -4,7 +4,7 @@ import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
 import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
 import { raceWithTimeout } from '../ipcTimeout'
-import { STARTUP_SYNC_TIMEOUT_MS } from '../timing'
+import { IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS } from '../timing'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { syncIdleDelayMs } from '../syncLine'
 
@@ -26,7 +26,7 @@ import { syncIdleDelayMs } from '../syncLine'
 export function useLibrary(
   syncOnStart: boolean,
   onError: (failure: ManualSyncError | null) => void,
-  onStartupPull?: () => void
+  onStartupPull?: (docs?: Doc[]) => void
 ) {
   const [lib, setLib] = useState<Library | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
@@ -60,7 +60,13 @@ export function useLibrary(
   const localRead = useRef<Promise<void>>(Promise.resolve())
   const localLibRef = useRef<Library | null>(null)
   const [localReader] = useState(() => createLocalLibraryReader(
-    () => window.api.loadLibrary(),
+    // An Electron invoke has no clock of its own. A lost channel here used to
+    // leave cachePhase at 'loading' for the whole session: the start view
+    // showed "正在读取本地文献库…" and deliberately offered no retry for a
+    // loading phase, so the reader had no way out short of relaunching.
+    // The ceiling turns that into the reader's normal failure phase, which
+    // does come with a "重新读取本地库" button.
+    () => raceWithTimeout(window.api.loadLibrary(), IPC_STATUS_TIMEOUT_MS),
     (result) => {
       if (libRef.current !== null) return
       setCachePhase(result.phase)
@@ -255,7 +261,9 @@ export function useLibrary(
           .catch((e) => ignoreFailure(FAILURE.startupAnnotationSync, e))
         // Same switch, same silence: the app decides how quietly to bring
         // down the files this pull just discovered. Nothing here waits for it.
-        startupPullCallback.current?.()
+        // Hand over the rows the pull already wrote so the app does not ask
+        // `library:load` to clone the whole catalogue back across IPC.
+        startupPullCallback.current?.(r.docs)
       }
     }).catch((e) => {
       /* Still quiet in the UI: an error banner on every offline launch is

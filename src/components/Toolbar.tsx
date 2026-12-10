@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import type { PickedImportPdf } from '../../shared/importFileRules'
 import {
   PROJECT_URL,
@@ -157,6 +157,16 @@ export default function Toolbar(p: Props) {
   const filterBtn = useRef<HTMLButtonElement>(null)
   const sortBtn = useRef<HTMLButtonElement>(null)
   const colsBtn = useRef<HTMLButtonElement>(null)
+  /** The toggle also starts a status read. Without a gate an eight-second
+   *  wait could be started again and again from the same button, and a late
+   *  error banner from a view the reader had already left sat over the
+   *  library list until somebody found its × . */
+  const [statusPending, setStatusPending] = useState(false)
+  const viewKind = useRef(p.view.kind)
+  viewKind.current = p.view.kind
+  /** A toggle back and forth is a new context even though the kind on screen
+   *  has come back to the same word. */
+  const toggleGeneration = useRef(0)
 
   const searching = p.view.kind === 'fulltext' ? p.ftQuery : p.query
   // In full-text mode the × is offered with an empty box too: what is being
@@ -570,8 +580,13 @@ export default function Toolbar(p: Props) {
       </div>
       <button
         className={p.view.kind === 'fulltext' ? 'primary' : ''}
+        disabled={statusPending}
+        aria-busy={statusPending || undefined}
         onClick={async () => {
+          if (statusPending) return
           const next = p.view.kind !== 'fulltext'
+          const mine = ++toggleGeneration.current
+          const belongsHere = () => viewKind.current === 'fulltext' && toggleGeneration.current === mine
           p.onView(next ? { kind: 'fulltext' } : LIBRARY)
           if (next) {
             // Carry the query over before the IPC: a failed ftStatus must not
@@ -581,12 +596,18 @@ export default function Toolbar(p: Props) {
             // A status read that never answers used to leave an existing
             // index looking like "还没有索引。" with no way to ask again.
             // The ceiling turns it into the normal error banner.
+            setStatusPending(true)
             try {
               const s = await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
+              // The reader may have toggled straight back to the list. Both
+              // the answer and the error belong to the view that asked.
+              if (!belongsHere()) return
               if (s) p.onFtStatus(s)
             } catch (e) {
               console.warn('[ft] status unavailable', failureDetail(e))
-              p.onErr(friendlyError(e, t('索引状态读取失败'), t))
+              if (belongsHere()) p.onErr(friendlyError(e, t('索引状态读取失败'), t))
+            } finally {
+              setStatusPending(false)
             }
           }
         }}

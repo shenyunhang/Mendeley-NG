@@ -50,6 +50,9 @@ interface Props {
    *  for a read fault would throw away a working index. */
   error: unknown
   onRetry: () => void
+  /** The status read has its own ceiling and can fail on its own. Leaving the
+   *  pane and coming back is not the answer; the head carries this retry. */
+  onRetryStatus: () => void
   onClose: () => void
   onOpen: (d: Doc, page: number) => void
   onBuild: (rebuild: boolean) => void
@@ -76,6 +79,7 @@ export default function FullTextView({
   status,
   error,
   onRetry,
+  onRetryStatus,
   onClose,
   onOpen,
   onBuild,
@@ -188,7 +192,7 @@ export default function FullTextView({
       total: status.total,
       budget: budgetWords(status.pages, t)
     })
-    : '…'
+    : t('索引状态还没读到')
 
   const budgetReason = everyPage
     ? t('默认读完整篇 PDF，正文、参考文献和附录都在搜索范围内。')
@@ -212,18 +216,23 @@ export default function FullTextView({
         >
           {building ? t('索引中 {pct}%', { pct }) : t('建索引')}
         </button>
+        {!status && !building ? (
+          <button className="pane-head-btn" title={t('再读一次索引状态')} onClick={onRetryStatus}>
+            {t('重试读取状态')}
+          </button>
+        ) : null}
         <button
           className="pane-head-btn"
-          disabled={building}
-          title={t('清空并从头重建（已删文献留下的空洞只有重建能回收）')}
+          disabled={building || !status}
+          title={!status ? t('还没读到索引状态，先点「重试读取状态」') : t('清空并从头重建（已删文献留下的空洞只有重建能回收）')}
           onClick={() => onBuild(true)}
         >
           {t('重建')}
         </button>
         <button
           className="pane-head-btn"
-          disabled={building}
-          title={t('删除索引')}
+          disabled={building || !status}
+          title={!status ? t('还没读到索引状态，先点「重试读取状态」') : t('删除索引')}
           onClick={() => onClear()}
         >
           {t('清空')}
@@ -320,6 +329,19 @@ export default function FullTextView({
             {t('重建索引')}
           </button>
         </div>
+      ) : !status && !building ? (
+        // A status that never arrived is not an empty index. Claiming "还没
+        // 有索引。" here used to send the reader to rebuild (or clear) an
+        // index that was fine, on the strength of one slow IPC answer.
+        <div className="empty">
+          <p>{t('还没读到索引状态。')}</p>
+          <p className="sub">
+            {t('这不影响已经建好的索引，点一下重新读状态就行；如果一直读不到，可以重试一次或稍后再来。')}
+          </p>
+          <button className="ft-empty-action" onClick={onRetryStatus}>
+            {t('重试读取状态')}
+          </button>
+        </div>
       ) : !status?.indexed && !building ? (
         <div className="empty">
           {/* Two different things leave an index that cannot be read, and only
@@ -406,18 +428,19 @@ export default function FullTextView({
                 return (
                   <div key={id} data-id={id} className="ft-row">
                     <div
-                      className="ft-title"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => d && onOpen(d, list[0].page)}
-                      onKeyDown={(e) => {
+                      className={'ft-title' + (d ? '' : ' is-gone')}
+                      role={d ? 'button' : undefined}
+                      tabIndex={d ? 0 : undefined}
+                      onClick={d ? () => onOpen(d, list[0].page) : undefined}
+                      onKeyDown={d ? (e) => {
                         if (e.target !== e.currentTarget) return
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault()
-                          if (d) onOpen(d, list[0].page)
+                          onOpen(d, list[0].page)
                         }
-                      }}
+                      } : undefined}
                       title={paperTitleLine(d)}
+                      aria-disabled={d ? undefined : true}
                     >
                       <span className="ft-name">{d?.title || t('(无标题)')}</span>
                       <span className="ft-meta">
@@ -429,22 +452,33 @@ export default function FullTextView({
                           {t('相近')}
                         </span>
                       ) : null}
+                      {!d ? (
+                        <>
+                          <span className="ft-gone" title={t('索引里还有这篇，库里已经没有；重建索引能清掉这些旧结果')}>
+                            {t('这篇已不在库中')}
+                          </span>
+                          <button className="mini-btn" onClick={() => onBuild(true)}>
+                            {t('重建索引')}
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                     {list.slice(0, shownHits).map((h, i) => (
                       <div
                         key={i}
-                        className="ft-hit"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => d && onOpen(d, h.page)}
-                        onKeyDown={(e) => {
+                        className={'ft-hit' + (d ? '' : ' is-gone')}
+                        role={d ? 'button' : undefined}
+                        tabIndex={d ? 0 : undefined}
+                        onClick={d ? () => onOpen(d, h.page) : undefined}
+                        onKeyDown={d ? (e) => {
                           if (e.target !== e.currentTarget) return
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault()
-                            if (d) onOpen(d, h.page)
+                            onOpen(d, h.page)
                           }
-                        }}
-                        title={t('打开这一页')}
+                        } : undefined}
+                        title={d ? t('打开这一页') : t('这篇已不在库中')}
+                        aria-disabled={d ? undefined : true}
                       >
                         <span className="pg">p{h.page}</span>
                         <span className="ft-snip" title={h.snippet}>

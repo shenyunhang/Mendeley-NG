@@ -15,6 +15,9 @@ interface Props {
   docs: Doc[]
   onClose: () => void
   onRestore: (id: string) => void
+  /** A restore is a cloud call. Name the row being restored so its button
+   *  can say so, and hold the other rows while the answer is out. */
+  restoringId?: string | null
   onPurge?: (id: string) => void
   /** Empty the whole bin in one press. Optional for the same reason as
    *  `onPurge`: a caller with no destructive path should not have to invent
@@ -42,6 +45,7 @@ export default function TrashView({
   docs,
   onClose,
   onRestore,
+  restoringId,
   onPurge,
   onPurgeAll,
   onOpen,
@@ -157,6 +161,8 @@ export default function TrashView({
             </span>
             <button
               className="pane-head-btn"
+              disabled={restoringId != null}
+              aria-busy={restoringId === d.id || undefined}
               // the row opens the paper, so this one has to say it is not
               // the row: pressing 恢复 and having the right pane jump to a
               // different paper is the sort of surprise that makes people
@@ -166,7 +172,7 @@ export default function TrashView({
                 onRestore(d.id)
               }}
             >
-              {t('恢复')}
+              {restoringId === d.id ? t('恢复中…') : t('恢复')}
             </button>
             {onPurge && (
               <button

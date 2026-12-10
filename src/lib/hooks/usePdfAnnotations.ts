@@ -103,6 +103,12 @@ export function usePdfAnnotations(o: {
     return () => loader.current?.cancel()
   }, [o.docId])
 
+  /** The write queue outlives the pane: a highlight already pressed should
+   *  still reach disk. Only its answer belongs to this component, so a write
+   *  finishing after the reader closed must not repaint anything. */
+  const alive = useRef(true)
+  useEffect(() => () => { alive.current = false }, [])
+
   const anns = valueForDocument(annotationsAnswer, o.docId) ?? NO_ANNOTATIONS
   /** `null` is a real answer here — "nothing selected" — and
    *  `valueForDocument` returns it for a matching document, `undefined` for
@@ -134,8 +140,9 @@ export function usePdfAnnotations(o: {
       const all = await window.api.loadAnnotations()
       const next = await transform(all)
       await window.api.saveAnnotations(next)
-      // A write started under paper A must not repaint paper B.
-      if (docIdRef.current === docId) {
+      // A write started under paper A must not repaint paper B, and one
+      // finishing after the pane closed must not repaint anything at all.
+      if (alive.current && docIdRef.current === docId) {
         loader.current?.cancel()
         setAnnotationsAnswer({
           docId,

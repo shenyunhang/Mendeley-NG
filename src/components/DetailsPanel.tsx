@@ -806,10 +806,7 @@ export default memo(function DetailsPanel({
           {saving ? t('保存中…') : dirty ? t('保存到云端') : t('无改动')}
         </button>
         {msg && (
-          <span
-            role="status"
-            style={{ fontSize: 'var(--fs-md)', color: msg.kind === 'ok' ? 'var(--ok)' : 'var(--err)' }}
-          >
+          <span className={'meta-note ' + msg.kind} role="status" title={msg.text}>
             {msg.text}
           </span>
         )}
