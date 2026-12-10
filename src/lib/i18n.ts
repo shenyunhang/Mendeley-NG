@@ -549,10 +549,10 @@ const EN: Record<string, string> = {
   // Import results and guards.
   '已导入 {n} 篇': 'Imported {n} papers',
   '导入完成': 'Import complete',
-  '{ok} 篇导入成功，{failed} 篇失败，可以重新拖入失败的文件再试':
-    '{ok} imported, {failed} failed. Drag the failed files in again to retry',
-  '导入没有成功，请检查文件是否可以读取，然后重新拖入重试':
-    'Nothing was imported. Check that the files can be read, then drag them in again',
+  '{ok} 篇导入成功，{failed} 篇失败：{names}。可以重新拖入失败的文件再试':
+    '{ok} imported, {failed} failed: {names}. Drag the failed files in again to retry',
+  '导入没有成功：{names}。请检查文件是否可以读取，然后重新拖入重试':
+    'Nothing was imported: {names}. Check that the files can be read, then drag them in again',
   '上一次导入还没完成': 'The previous import is still running',
   '选择导入文件失败': 'Could not choose files to import',
   '有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。':

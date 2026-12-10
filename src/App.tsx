@@ -120,6 +120,15 @@ import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
 import { runAcknowledgedAction } from './lib/openAction'
+import { runStoppableBatch } from './lib/stoppableBatch'
+import {
+  IMPORT_PDF_FLUSH_EVERY,
+  IMPORT_PDF_LANES,
+  formatFileNames,
+  progressEvery,
+  summarizeImportAnswers,
+  type ImportPdfAnswer
+} from './lib/importPdfBatch'
 import { raceWithTimeout } from './lib/ipcTimeout'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
 import { documentDoi } from './lib/documentSourceLinks'
@@ -2841,17 +2850,22 @@ export default function App() {
   /** A dropped batch of large PDFs can take minutes on a slow link. It used
    *  to be the one long action in the window with no way out: the only
    *  choices were waiting through every timeout or closing the window. */
-  const [importRun, setImportRun] = useState<{ done: number; total: number } | null>(null)
+  const [importRun, setImportRun] = useState<{ done: number; total: number; stopping: boolean } | null>(null)
   const importStop = useRef(false)
   const { message: importMsg, flash: flashImport } = useFlashMessage()
 
   /**
-   * One PDF at a time, and only one read of each. The bytes feed both the
+   * A bounded pool, and only one read of each. The bytes feed both the
    * identifier scan and the upload: pdf.js detaches the buffer it is given,
    * so pdfmeta hands it a copy and the original survives to `importPdf`.
    * `readBytes` is a thunk because a dropped file must not be read until its
    * turn comes, while a file chosen in the dialog already holds its bytes.
    * Both the drag-and-drop veil and the 导入文件… menu end up here.
+   *
+   * A serial await paid every cloud round trip end to end, and one `setLib`
+   * plus one progress `setState` per file re-rendered the whole window over
+   * the entire library once per paper. The stop stays cooperative and
+   * prefix-shaped, same as the confirmed bibliography import.
    */
   const importPdfFiles = async (
     files: { name: string; readBytes: () => Promise<ArrayBuffer> }[]
@@ -2862,39 +2876,60 @@ export default function App() {
     }
     importing.current = true
     importStop.current = false
-    let ok = 0
-    let firstError: unknown = null
-    const failed: string[] = []
     try {
-      for (let i = 0; i < files.length; i++) {
-        if (importStop.current) break
-        const f = files[i]
-        setImportRun({ done: i + 1, total: files.length })
-        try {
-          const buf = await f.readBytes()
-          const ids = await extractIds(buf)
-          const doc = await window.api.importPdf(f.name, buf, ids)
-          setLib((l) => (l ? { ...l, docs: [...l.docs, doc] } : l))
-          ok++
-        } catch (e) {
-          failed.push(f.name)
-          firstError ??= e
-          console.warn('[mendeley-ng] importPdf:', f.name, failureDetail(e))
-        }
+      setImportRun({ done: 0, total: files.length, stopping: false })
+      let done = 0
+      const every = progressEvery(files.length, BATCH_PROGRESS_STEPS)
+      const pending: Doc[] = []
+      const flush = () => {
+        if (!pending.length) return
+        const rows = pending.splice(0, pending.length)
+        setLib((l) => (l ? { ...l, docs: [...l.docs, ...rows] } : l))
       }
+      const { answers, attempted, stopped } = await runStoppableBatch(
+        files,
+        IMPORT_PDF_LANES,
+        async (f): Promise<ImportPdfAnswer> => {
+          try {
+            const buf = await f.readBytes()
+            const ids = await extractIds(buf)
+            const doc = await window.api.importPdf(f.name, buf, ids)
+            pending.push(doc)
+            if (pending.length >= IMPORT_PDF_FLUSH_EVERY) flush()
+            return { name: f.name, doc }
+          } catch (e) {
+            console.warn('[mendeley-ng] importPdf:', f.name, failureDetail(e))
+            return { name: f.name, error: e }
+          } finally {
+            done++
+            if (done % every === 0 || done === files.length) {
+              setImportRun({ done, total: files.length, stopping: importStop.current })
+            }
+          }
+        },
+        () => importStop.current
+      )
+      // In-flight papers must land even when the reader pressed stop.
+      flush()
+      const { docs, failed, firstError } = summarizeImportAnswers(answers)
+      const ok = docs.length
       // The old line said 导入完成 even when every file failed, and the red
-      // banner beside it said `Error: ...`. Both the count and the wording now
-      // describe what actually happened and what to do about it.
+      // banner beside it said `Error: ...`. It also never said which files
+      // failed, so a hundred-PDF drop offered no way to pick them out again.
       if (failed.length) {
+        const names = formatFileNames(failed)
         const what = ok === 0
-          ? translator('导入没有成功，请检查文件是否可以读取，然后重新拖入重试')
-          : translator('{ok} 篇导入成功，{failed} 篇失败，可以重新拖入失败的文件再试',
-              { ok, failed: failed.length })
+          ? translator('导入没有成功：{names}。请检查文件是否可以读取，然后重新拖入重试', { names })
+          : translator('{ok} 篇导入成功，{failed} 篇失败：{names}。可以重新拖入失败的文件再试',
+              { ok, failed: failed.length, names })
         setErr(translator('{what}。{detail}', {
           what, detail: describeActionFailure(firstError, translator)
         }))
       }
-      const finished = importStop.current
+      // A stop raised after the last file was claimed is not a truncated run:
+      // do not tell the reader there are papers left to drag in again.
+      const cutShort = stopped && attempted < files.length
+      const finished = cutShort
         ? translator('已停止，导入了 {n} 篇，剩下的可以重新拖入', { n: ok })
         : ok === 1 && files.length === 1
           ? translator('导入完成')
@@ -2947,8 +2982,7 @@ export default function App() {
       // the reader picked ten and saw eight, with nothing saying which two.
       // Name them while the readable ones continue down the same path.
       if (skipped.length) {
-        const names = skipped.slice(0, 3).join('、') +
-          (skipped.length > 3 ? `… +${skipped.length - 3}` : '')
+        const names = formatFileNames(skipped)
         setErr(translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。', {
           n: skipped.length, names
         }))
@@ -3664,12 +3698,19 @@ export default function App() {
                 })}
               </span>
               <span className="grow" />
+              {/* The press has to be visible in the same frame. Files already
+                  in flight still answer, so without this the button looks
+                  dead until the last upload comes back. */}
               <button
                 className="mini-btn"
+                disabled={importRun.stopping}
                 title={translator('停下这次导入，已经导入的文献会留着')}
-                onClick={() => { importStop.current = true }}
+                onClick={() => {
+                  importStop.current = true
+                  setImportRun((r) => (r ? { ...r, stopping: true } : r))
+                }}
               >
-                {translator('停止')}
+                {translator(importRun.stopping ? '正在停止…' : '停止')}
               </button>
             </div>
           )}

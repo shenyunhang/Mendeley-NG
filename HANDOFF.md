@@ -1050,12 +1050,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **删除标注是全库唯一没有回收站的动作**，必须有自己的门禁：`deletingAnn`
   在 `NotesView` 上禁用所有「删除」按钮（`saveAnnotations` 是整表重写，两次并发会
   把第一次删掉的行写回来），读表和写表各自一条具名可操作失败文案，原文只进 console。
-- **拖入的一批 PDF 也要有出口**：`importPdfFiles` 的循环在每篇之前问
-  `importStop.current`，`importRun` 状态画 `.batch-bar` 的「正在导入 PDF {done} / {total}…」
-  与「停止」；`finally` 复位三个标志。停止时回报已导入的篇数并说明剩下的可以重新拖入，
+- **拖入的一批 PDF 也要有出口**：`importPdfFiles` 走 `runStoppableBatch` 的
+  `IMPORT_PDF_LANES` 条通道，每篇开工前问 `importStop.current`，`importRun` 状态画
+  `.batch-bar` 的「正在导入 PDF {done} / {total}…」与「停止」；按下后立即把
+  `stopping` 写进同一状态，按钮禁用并显示「正在停止…」，因为已在途的上传还要答复。
+  `finally` 复位三个标志。停止时回报已导入的篇数并说明剩下的可以重新拖入，
   已落到云端的文献不会回滚。结果 flash 只调用一次
   `IMPORT_FINISHED_MESSAGE_VISIBLE_MS`，冒烟的 `REPEATS` 表按 3 次计数，
   多写一个分支会让「十三处具名时长」判据变红。
+- **一批 PDF 不是一条长队**：并行、进度与结果汇总的规则在
+  `src/lib/importPdfBatch.ts`（`IMPORT_PDF_LANES` / `IMPORT_PDF_FLUSH_EVERY` /
+  `progressEvery` / `summarizeImportAnswers` / `formatFileNames`）。答案是保序的
+  连续前缀，单篇失败是答案不是 rejection；`setLib` 只在 `flush()` 里出现一次，
+  每 8 篇追加一批，进度最多 `BATCH_PROGRESS_STEPS` 次并在末尾补一次，
+  别改回每篇一次 `setLib` 或每篇一次 `setImportRun`。失败横幅必须点名前几个
+  文件名（其余给数量），`openImportFiles` 的「没能读取，已跳过」也用同一个
+  `formatFileNames`，两种语言都是整句字典键带 `{names}` 占位符。
 - **失败项要能单独重试，别让用户重贴一整批**：`AddByIdView` 的 `retryOne(qi)`
   只重查 `found[qi].query`，原位替换这一行，勾选由
   `src/lib/retryPicks.ts` 的 `replacePickedForQuery` 按 `qi:` 精确前缀处理

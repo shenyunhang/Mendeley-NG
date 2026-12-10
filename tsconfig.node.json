@@ -51,6 +51,7 @@
     "src/lib/focusTrap.ts",
     "src/lib/folderForDoc.ts",
     "src/lib/importDuplicateIndex.ts",
+    "src/lib/importPdfBatch.ts",
     "src/lib/importText.ts",
     "src/lib/i18n.ts",
     "src/lib/ipcTimeout.ts",
