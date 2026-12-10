@@ -16,23 +16,28 @@ import fsp from 'node:fs/promises'
  * `fsp.rename` go through libuv instead of blocking the Electron main process
  * for the whole stringify-and-flush of a multi-megabyte table. JSON.stringify
  * still runs on the main thread; that is CPU work, not a synchronous disk
- * stall, and it happens at the queue head so each write sees the newest table.
+ * stall, and it happens at the queue head after earlier writes have landed.
  * A failed write resolves the queue so one full-disk error cannot strand every
  * later write, while the rejecting promise is still handed back to the caller.
+ * `queueJsonTransform` is the read-modify-write door: it calls the transform
+ * at the chain head so its async read of the destination sees every write
+ * that landed earlier, rather than a snapshot captured when it queued up.
  */
 const tails = new Map<string, Promise<void>>()
 
-export function queueJsonWrite(
+/** The single door for a queued write. `makeValue` runs at the chain head,
+ *  after every earlier write to this destination has landed, so a
+ *  read-modify-write can see the newest table instead of a snapshot captured
+ *  when the caller queued up. */
+function enqueue(
   file: string,
-  value: unknown,
+  makeValue: () => unknown | Promise<unknown>,
   space?: number | string,
-  /** A destination that also has a synchronous writer (annotations.json)
-   *  must not share its `.tmp`, or the sync write truncates a temp file the
-   *  async one is still filling. Two atomic renames still decide the winner. */
   tmpSuffix = '.tmp'
 ): Promise<void> {
   const previous = tails.get(file) ?? Promise.resolve()
   const run = previous.then(async () => {
+    const value = await makeValue()
     const tmp = file + tmpSuffix
     await fsp.writeFile(tmp, JSON.stringify(value, null, space), 'utf-8')
     await fsp.rename(tmp, file)
@@ -45,4 +50,35 @@ export function queueJsonWrite(
     if (tails.get(file) === tail) tails.delete(file)
   })
   return run
+}
+
+export function queueJsonWrite(
+  file: string,
+  value: unknown,
+  space?: number | string,
+  /** A destination that also has a synchronous writer (annotations.json)
+   *  must not share its `.tmp`, or the sync write truncates a temp file the
+   *  async one is still filling. Two atomic renames still decide the winner. */
+  tmpSuffix = '.tmp'
+): Promise<void> {
+  return enqueue(file, () => value, space, tmpSuffix)
+}
+
+/**
+ * Read-modify-write for one destination, with the read inside the chain.
+ *
+ * Notes and reading position are whole-file tables written from more than
+ * one document at a time. Capturing the old table before `await` and writing
+ * it afterwards lets the last rename erase every note saved in between; the
+ * synchronous version avoided that only by blocking the main process for the
+ * whole stringify-and-flush. `transform` is called once the destination is
+ * ours, so it can read the fresh file on libuv and return the next table.
+ */
+export function queueJsonTransform(
+  file: string,
+  transform: () => unknown | Promise<unknown>,
+  space?: number | string,
+  tmpSuffix = '.tmp'
+): Promise<void> {
+  return enqueue(file, transform, space, tmpSuffix)
 }

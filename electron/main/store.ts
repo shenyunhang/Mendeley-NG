@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
 import { atomicWriteJson } from '../../shared/atomicJson'
-import { queueJsonWrite } from '../../shared/jsonWriteQueue'
+import { queueJsonTransform, queueJsonWrite } from '../../shared/jsonWriteQueue'
 
 function dir() {
   const d = path.join(app.getPath('userData'), 'library')
@@ -44,6 +44,26 @@ function readTableJson(file: string): unknown {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     // 悬空链接也是已有的目录项，不能把它当作首次运行时的空文件替换。
     if (fs.lstatSync(file, { throwIfNoEntry: false })) throw error
+    return undefined
+  }
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+}
+
+/** The same trust rules as `readTableJson`, on libuv. A queued
+ *  read-modify-write must not read the table synchronously at the chain head,
+ *  or the write is off the main thread while the read that feeds it is not. */
+async function readTableJsonAsync(file: string): Promise<unknown> {
+  let bytes: Buffer
+  try {
+    bytes = await fsp.readFile(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    const stat = await fsp.lstat(file).catch((e: NodeJS.ErrnoException) => {
+      if (e?.code !== 'ENOENT') throw error
+      return null
+    })
+    // A dangling symlink is an existing directory entry, not a first run.
+    if (stat) throw error
     return undefined
   }
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
@@ -559,14 +579,21 @@ export function findAnnotation(id: string): Annotation | undefined {
 
 /** Document-level notes.  Mendeley has no /notes endpoint — it answers 404
  *  "No service found" — so these can only ever live here, and the UI says so. */
-export function loadNotes(): Record<string, string> {
-  const raw = readTableJson(notesFile())
+function notesFromRaw(raw: unknown): Record<string, string> {
   if (raw === undefined) return Object.create(null)
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
       Object.values(raw).some((v) => typeof v !== 'string')) {
     throw new Error('notes.json 格式不正确，原笔记未被替换。')
   }
   return Object.assign(Object.create(null), raw)
+}
+
+export function loadNotes(): Record<string, string> {
+  return notesFromRaw(readTableJson(notesFile()))
+}
+
+async function loadNotesAsync(): Promise<Record<string, string>> {
+  return notesFromRaw(await readTableJsonAsync(notesFile()))
 }
 
 export function setNote(docId: string, text: string) {
@@ -581,6 +608,25 @@ export function setNote(docId: string, text: string) {
   atomicWriteJson(notesFile(), notes, 1)
 }
 
+/** The IPC door for one note. Notes are saved per document on blur, so two
+ *  papers can queue writes at once. Reading the table inside the destination's
+ *  write chain keeps every note the other paper saved while this one waited:
+ *  capturing a snapshot before the await would let the last rename erase it,
+ *  and doing the whole read-modify-write synchronously would block the main
+ *  process over a notes file that can hold years of long text. */
+export async function setNoteAsync(docId: string, text: string): Promise<void> {
+  if (typeof docId !== 'string' || !docId.trim() || typeof text !== 'string') {
+    throw new Error('笔记需要有效的文献 ID 和文本。')
+  }
+  const value = text.trim()
+  await queueJsonTransform(notesFile(), async () => {
+    const notes = await loadNotesAsync()
+    if (value) notes[docId] = value
+    else delete notes[docId]
+    return notes
+  }, 1)
+}
+
 /**
  * Where in each document the reader was last left: document id to page.
  *
@@ -590,8 +636,7 @@ export function setNote(docId: string, text: string) {
  * at says nothing about the page count of the file that is there now, and a
  * stale one would open a document on a page that does not exist.
  */
-export function loadReading(): Record<string, number> {
-  const raw = readTableJson(readFile())
+function readingFromRaw(raw: unknown): Record<string, number> {
   if (raw === undefined) return {}
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
@@ -602,6 +647,10 @@ export function loadReading(): Record<string, number> {
     if (Number.isFinite(n) && n >= 1) out[k] = Math.floor(n)
   }
   return out
+}
+
+export function loadReading(): Record<string, number> {
+  return readingFromRaw(readTableJson(readFile()))
 }
 
 /**
@@ -621,8 +670,7 @@ function assertAnnotationTable(): void {
   }
 }
 
-function assertReadingTable(): void {
-  const raw = readTableJson(readFile())
+function assertReadingRaw(raw: unknown): void {
   if (raw === undefined) return
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
@@ -635,10 +683,28 @@ function assertReadingTable(): void {
   }
 }
 
+function assertReadingTable(): void {
+  assertReadingRaw(readTableJson(readFile()))
+}
+
 export function saveReading(m: Record<string, number>) {
   // 整表覆盖：已有但读不动、或含畸形行的文件不能被当成空表写回。
   assertReadingTable()
   atomicWriteJson(readFile(), m)
+}
+
+/** One debounced page write, off the main thread and off the stale-snapshot
+ *  path. A document switch and a closing window can both flush while another
+ *  paper's write is in flight; the read and the write-guard share one fresh
+ *  decode at the chain head, so neither flush can put an older page back. */
+export async function setReadingAsync(docId: string, page: number): Promise<void> {
+  await queueJsonTransform(readFile(), async () => {
+    const raw = await readTableJsonAsync(readFile())
+    assertReadingRaw(raw)
+    const reading = readingFromRaw(raw)
+    reading[docId] = Math.max(1, Math.floor(Number(page) || 1))
+    return reading
+  })
 }
 
 export function saveAnnotations(list: Annotation[]) {

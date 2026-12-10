@@ -785,6 +785,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `console.warn`，成功后自动撤掉横幅，换文档或换缩放时清空；`PdfViewer` 给一条
   `.pdf-msg.paint-fail` 的 `role="alert"` 横幅，带「重试绘制」与「忽略」两个
   `.mini-btn`。横幅不带 `tabindex`，所以不会继承可关闭状态行的 pointer / hover 样式。
+- **翻回第 1 页要撤销记住的位置**：`savePosition` 只在 `resumeRef` 里本来有页码时
+  才写 `setReading(id, 1)` 并删掉该条；旧写法直接 `return`，读者从 12 页翻回 1 页
+  后下次打开又被拽回 12 页。空白状态仍不写盘，因为第 1 页本来就是默认值。
+  `fit-width` 缺页尺寸时那次 `void sizeOf(page)` 必须接
+  `ignoreFailure(FAILURE.pageMeasurementOptional, e)`：切文档时它在途会 reject，
+  全局兜底横幅会为一次无后果的后台测量叫人重启窗口。
 
 ### 8.3 列表、列与布局
 
@@ -997,6 +1003,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   drag 而点不动。
   非 Windows 由 preload 的 `html.custom-title-bar` class 把身份和控件占位
   一并隐藏，仍用系统标题栏。
+- **结果头两半都要截断，密集筛选行要到 26px**：`.ft-title` 的 `overflow: hidden`
+  加上 `.ft-meta` 的 `flex: 0 1 auto` / ellipsis，长期刊名不再把篇名挤到 0 宽；
+  整行完整文字由 `paperTitleLine(d)` 进 `title`，全文与参考文献面板共用这条纯规则。
+  `.ft-title:active`、`.col-row:focus-within`、`.col-row label:active` 给键盘和按下
+  同一份回执，`.col-row label` 的 `min-height: 26px` 让原生复选框整行成为热区。
 - 默认英文菜单不能直接 `setApplicationMenu(null)`：复制、粘贴、全选、重载、
   开发者工具这些 role 快捷键挂在应用菜单上。`electron/main/menu.ts` 换成中文
   role 菜单，`autoHideMenuBar: true` 收起它；按 Alt 才会短暂出现。
@@ -1445,6 +1456,18 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `atomicWriteJson()` 的 `.tmp`，两者同名会在异步写还没写完时截断同一个临时文件。
   handler 必须 `await` 写盘再回 `{ok:true}`，否则渲染端的读—改—写队列会读到
   旧文件。`saveAnnotations()` 同步版保留给启动同步与单测（写守卫仍要求同步抛错）。
+- **笔记与阅读位置的读—改—写在链头**：`shared/jsonWriteQueue.ts` 多一个
+  `queueJsonTransform(file, transform)`，与 `queueJsonWrite` 共用 `enqueue()`；
+  `transform` 在轮到它时才跑，`makeValue()` 在链头求值。`store.setNoteAsync()` /
+  `setReadingAsync()` 经 `readTableJsonAsync()`（`fsp.readFile` + fatal UTF-8 解码 +
+  悬空链接判据，与同步版同规则）在链头读新表，`setReadingAsync` 还在同一份 raw 上
+  跑 `assertReadingRaw()`。同步 `setNote()` / `saveReading()` 留给
+  `store-utf8-bom.test.ts` 的同步抛错断言。两篇文献可同时按失焦顺序写，捕获快照
+  再 await 会让最后一次 rename 抹掉另一篇的笔记；handler 必须 `await` 这两个门。
+- **标注面板的两层窗口**：`NotesView` 的 40 项窗口只限制组数，一篇读到底的 PDF 仍
+  能一次画几百个 `notes-row`。现在组内也按 `RESULT_PAGE_SIZE` 截断，给一条
+  `.ft-more` 的 `aria-expanded` 真按钮展开 / 收起，`expandedRows` 按外层 `pagingKey`
+  复位；`tests/reader-write-surfaces.test.ts` 钉住两层接线。
 - **参考文献扫描的键序按代次缓存**：`sortedDocIds(c)` 缓存
   `Object.keys(c.entries).sort()`，两次扫描共用一份；`adoptCache()` 与 build 里
   三处条目增删都递增 `entriesVersion`，保证建索引期间新增/剪掉的条目立刻对

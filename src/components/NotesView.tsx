@@ -5,6 +5,7 @@ import { queryMatches } from '../lib/searchMatch'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
 import {
+  RESULT_PAGE_SIZE,
   firstPage,
   nextPage,
   pagingKey,
@@ -140,6 +141,16 @@ export default function NotesView({
   const limit = shownLimit(page, key, groups.length)
   const more = nextPage(page, key, groups.length)
 
+  /** The outer window bounds groups, not rows: one paper read cover to cover
+   *  can hold hundreds of highlights and still put hundreds of composite
+   *  rows in a single commit. Give each group the same window and one press
+   *  to open it, with the answer keyed to the filter like the outer one. */
+  const [expandedRows, setExpandedRows] = useState<{ key: string; ids: Set<string> }>(() => ({
+    key: '',
+    ids: new Set<string>()
+  }))
+  const rowIds = expandedRows.key === key ? expandedRows.ids : new Set<string>()
+
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
@@ -208,75 +219,96 @@ export default function NotesView({
             {anns.length ? tr('没有匹配的标注') : tr('还没有任何标注。在阅读器里选中文字即可高亮。')}
           </div>
         ) : (
-          groups.slice(0, limit).map((g, i) => (
-            <div key={g.doc?.id ?? i} className="notes-group">
-              <div className="notes-doc" title={g.doc?.title ?? tr('(已不在库中)')}>
-                <span className="notes-count">{g.rows.length}</span>
-                {g.doc?.title ?? tr('(已不在库中)')}
-              </div>
-              {g.rows.map(({ a, doc, page }) => (
-                <div
-                  key={a.id}
-                  data-id={doc?.id ?? ''}
-                  className="notes-row"
-                  role="button"
-                  tabIndex={0}
-                  title={
-                    doc
-                      ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
-                      : tr('这篇已不在库中')
-                  }
-                  onClick={() => doc && onOpen(doc, page)}
-                  onKeyDown={(e) => {
-                    // The copy/delete buttons inside own their own keys; only
-                    // answer Enter/Space when the row itself holds focus.
-                    if (e.target !== e.currentTarget) return
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      if (doc) onOpen(doc, page)
-                    }
-                  }}
-                >
-                  <span className="ann-dot" style={{ background: a.color }} />
-                  <span className="pg">p{page}</span>
-                  <span className="notes-text" title={shownAnnotationLabel(a, tr)}>
-                    {shownAnnotationLabel(a, tr)}
-                  </span>
-                  <span className="grow" />
-                  <button
-                    className="notes-act"
-                    title={tr('复制这条标注的文本')}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void runAcknowledgedAction(
-                        () => onCopy(a, doc),
-                        '复制失败',
-                        tr,
-                        onErr
-                      ).then((ok) => {
-                        if (ok) flashCopied(tr('已复制'), 1800)
-                      })
-                    }}
-                  >
-                    {tr('复制')}
-                  </button>
-                  <button
-                    className="notes-act danger"
-                    title={tr('删除这条标注')}
-                    aria-label={tr('删除这条标注')}
-                    disabled={deleting}
-                    aria-busy={deleting}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onDelete(a.id)
-                    }}
-                  >
-                    {tr('删除')}
-                  </button>
+          groups.slice(0, limit).map((g, i) => {
+            const groupId = g.doc?.id ?? `missing-${i}`
+            const open = rowIds.has(groupId)
+            const shownRows = open ? g.rows.length : Math.min(RESULT_PAGE_SIZE, g.rows.length)
+            return (
+              <div key={groupId} className="notes-group">
+                <div className="notes-doc" title={g.doc?.title ?? tr('(已不在库中)')}>
+                  <span className="notes-count">{g.rows.length}</span>
+                  {g.doc?.title ?? tr('(已不在库中)')}
                 </div>
-              ))}
-            </div>
-          ))
+                {g.rows.slice(0, shownRows).map(({ a, doc, page }) => (
+                  <div
+                    key={a.id}
+                    data-id={doc?.id ?? ''}
+                    className="notes-row"
+                    role="button"
+                    tabIndex={0}
+                    title={
+                      doc
+                        ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
+                        : tr('这篇已不在库中')
+                    }
+                    onClick={() => doc && onOpen(doc, page)}
+                    onKeyDown={(e) => {
+                      // The copy/delete buttons inside own their own keys; only
+                      // answer Enter/Space when the row itself holds focus.
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        if (doc) onOpen(doc, page)
+                      }
+                    }}
+                  >
+                    <span className="ann-dot" style={{ background: a.color }} />
+                    <span className="pg">p{page}</span>
+                    <span className="notes-text" title={shownAnnotationLabel(a, tr)}>
+                      {shownAnnotationLabel(a, tr)}
+                    </span>
+                    <span className="grow" />
+                    <button
+                      className="notes-act"
+                      title={tr('复制这条标注的文本')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void runAcknowledgedAction(
+                          () => onCopy(a, doc),
+                          '复制失败',
+                          tr,
+                          onErr
+                        ).then((ok) => {
+                          if (ok) flashCopied(tr('已复制'), 1800)
+                        })
+                      }}
+                    >
+                      {tr('复制')}
+                    </button>
+                    <button
+                      className="notes-act danger"
+                      title={tr('删除这条标注')}
+                      aria-label={tr('删除这条标注')}
+                      disabled={deleting}
+                      aria-busy={deleting}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onDelete(a.id)
+                      }}
+                    >
+                      {tr('删除')}
+                    </button>
+                  </div>
+                ))}
+                {g.rows.length > RESULT_PAGE_SIZE && (
+                  <button
+                    className="ft-more"
+                    aria-expanded={open}
+                    onClick={() =>
+                      setExpandedRows((prev) => {
+                        const ids = new Set(prev.key === key ? prev.ids : [])
+                        if (ids.has(groupId)) ids.delete(groupId)
+                        else ids.add(groupId)
+                        return { key, ids }
+                      })
+                    }
+                  >
+                    {open ? tr('收起') : tr('还有 {n} 处…', { n: g.rows.length - shownRows })}
+                  </button>
+                )}
+              </div>
+            )
+          })
         )}
         {more && (
           <div className="ft-more-pager">

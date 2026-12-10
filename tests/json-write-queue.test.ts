@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { queueJsonWrite } from '../shared/jsonWriteQueue'
+import { queueJsonTransform, queueJsonWrite } from '../shared/jsonWriteQueue'
 
 /**
  * The index checkpoints write the same file from more than one place.  A fixed
@@ -83,5 +83,59 @@ describe('queueJsonWrite', () => {
     }))
     await run
     expect(order[0]).toBe('tick')
+  })
+})
+
+/** Notes and reading position are whole-file tables written from several
+ *  documents at once. The transform has to see the file as it stands when
+ *  its turn comes, not a snapshot captured when the caller queued up. */
+describe('queueJsonTransform', () => {
+  const readTable = (): Record<string, string> => {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>
+    } catch {
+      return {}
+    }
+  }
+  const addNote = (id: string, text: string) =>
+    queueJsonTransform(file, async () => {
+      // A real reader goes through libuv; the awaited turn proves the
+      // transform itself runs at the chain head.
+      await new Promise<void>((r) => setImmediate(r))
+      return { ...readTable(), [id]: text }
+    }, 1)
+
+  it('keeps every document saved by overlapping transforms', async () => {
+    await Promise.all(Array.from({ length: 12 }, (_, n) => addNote('paper-' + n, 'note ' + n)))
+    const table = readTable()
+    expect(Object.keys(table)).toHaveLength(12)
+    expect(table['paper-11']).toBe('note 11')
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it('sees a plain queued write that landed before its turn', async () => {
+    const first = queueJsonWrite(file, { other: 'already there' })
+    const second = addNote('mine', 'written later')
+    await Promise.all([first, second])
+    expect(readTable()).toEqual({ other: 'already there', mine: 'written later' })
+  })
+
+  it('does not run the transform before its turn', async () => {
+    const order: string[] = []
+    const first = queueJsonWrite(file, { n: 1 }).then(() => order.push('first'))
+    const second = queueJsonTransform(file, () => {
+      order.push('transform')
+      return readTable()
+    })
+    await Promise.all([first, second])
+    expect(order).toEqual(['first', 'transform'])
+  })
+
+  it('a failing transform rejects its caller without poisoning the chain', async () => {
+    const bad = queueJsonTransform(file, () => { throw new Error('no permission') })
+    await expect(bad).rejects.toThrow('no permission')
+    await addNote('recovered', 'still writable')
+    expect(readTable()).toEqual({ recovered: 'still writable' })
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
   })
 })

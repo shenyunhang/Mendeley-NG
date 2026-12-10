@@ -79,6 +79,7 @@
   font-size: var(--fs-base);
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
 }
 .ft-name {
   flex: 0 1 auto;
@@ -89,8 +90,14 @@
 .ft-title:hover {
   color: var(--accent);
 }
+/* A long journal or conference name must not eat the whole row and squeeze
+   the paper title to zero width. Both halves truncate, and the full line
+   stays available as the row's title. */
 .ft-meta {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--fg-dim);
   font-size: var(--fs-sm);
 }
@@ -260,6 +267,9 @@
   align-items: center;
   gap: 6px;
   flex: 1;
+  /* The native checkbox is ~16px; the 26px floor is the same baseline the
+     other dense controls use, and makes the whole label a real hit area. */
+  min-height: 26px;
   cursor: pointer;
 }
 .col-move {
@@ -509,8 +519,16 @@ button.star:active:not(:disabled) {
 .ft-hit:active .ft-snip {
   color: var(--fg);
 }
-.col-row:hover {
+.ft-title:active {
+  color: var(--accent);
+  background: var(--btn-hover);
+}
+.col-row:hover,
+.col-row:focus-within {
   background: var(--hover);
+}
+.col-row label:active {
+  background: var(--btn-hover);
 }
 .sort-pick:focus-visible {
   background: var(--hover);

@@ -1,6 +1,6 @@
 import { clampToRange } from '../../shared/clamp'
 import { pdfFontOptionsFromUrl } from '../../shared/pdfFontOptions'
-import { reportFailure, FAILURE } from '../../shared/failures'
+import { ignoreFailure, reportFailure, FAILURE } from '../../shared/failures'
 import {
   memo,
   useCallback,
@@ -420,10 +420,17 @@ export default memo(function PdfViewer({
 
   /** One door for every reading-position write, so a debounced turn, leaving
    *  a document inside the debounce window and a closing window all save the
-   *  same shape. Page one is left out: it is the default on the next visit,
-   *  and writing it for every paper looked at fills the file with noise. */
+   *  same shape. A blank slate stays cheap: page one is the default on the
+   *  next visit, so it is only written when a remembered page has to be
+   *  retired. Returning to page one after reading to page twelve used to leave
+   *  twelve on disk and silently yank the reader back there next time. */
   const savePosition = useCallback((id: string, at: number) => {
-    if (at <= 1) return
+    if (at <= 1) {
+      if (!resumeRef.current[id]) return
+      delete resumeRef.current[id]
+      void window.api.setReading(id, 1).catch((e) => reportFailure(FAILURE.readingPosition, e))
+      return
+    }
     resumeRef.current[id] = at
     void window.api.setReading(id, at).catch((e) => reportFailure(FAILURE.readingPosition, e))
   }, [])
@@ -628,7 +635,11 @@ export default memo(function PdfViewer({
     // Ask for the measurement instead; the answer lands in `sizes`, which is
     // a dependency of this effect, so it re-runs and finishes the fit.
     if (!s || !s.w || !s.h) {
-      void sizeOf(page)
+      // A document switch can destroy the PDF while this measurement is in
+      // flight. Fit-width simply stays as it was for this frame; an unhandled
+      // rejection here used to raise the window's "restart if it repeats"
+      // banner for a background read nobody asked for.
+      void sizeOf(page).catch((e) => ignoreFailure(FAILURE.pageMeasurementOptional, e))
       return
     }
     if (!el) return

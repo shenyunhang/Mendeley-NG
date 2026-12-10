@@ -33,6 +33,7 @@ export const FAILURE = {
   cloudHighlightRemoval: 'cloud highlight removal did not land',
   continuousPreference: 'continuous-mode preference was not saved',
   readingPosition: 'reading position was not saved',
+  pageMeasurementOptional: 'one page measurement is optional',
   startupAnnotationSync: 'start-up annotation sync is best effort',
   startupPdfSync: 'start-up PDF download is best effort'
 } as const

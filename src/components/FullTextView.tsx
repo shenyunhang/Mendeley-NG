@@ -4,6 +4,7 @@ import { isFullTextAllPages } from '../../shared/fullTextPages'
 import { compareDocs, type SortKey } from '../lib/columns'
 import { markAllTerms } from '../lib/match'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
+import { paperTitleLine } from '../lib/paperTitleLine'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -416,7 +417,7 @@ export default function FullTextView({
                           if (d) onOpen(d, list[0].page)
                         }
                       }}
-                      title={d?.title}
+                      title={paperTitleLine(d)}
                     >
                       <span className="ft-name">{d?.title || t('(无标题)')}</span>
                       <span className="ft-meta">

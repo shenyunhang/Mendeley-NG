@@ -5873,7 +5873,7 @@ export async function runSmoke() {
     const reasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      reasons.length === 13 &&
+      reasons.length === 14 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -5976,7 +5976,7 @@ export async function runSmoke() {
     const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     expect(
       'all product catches go through a named door',
-      swallowed.length === 0 && ignores.length === 8 && reports.length === 6,
+      swallowed.length === 0 && ignores.length === 9 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -5988,7 +5988,8 @@ export async function runSmoke() {
       'workerCleanup',
       'startupAnnotationSync',
       'startupPdfSync',
-      'testPdfCleanup'
+      'testPdfCleanup',
+      'pageMeasurementOptional'
     ]
     const REPORT_KEYS = [
       'undoFolderRemove',

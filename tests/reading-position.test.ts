@@ -27,7 +27,9 @@ describe('the page the reader turned to is not lost', () => {
   it('writes through one door from the timer, the cleanup and beforeunload', () => {
     const src = viewer()
     expect(src).toContain('const savePosition = useCallback(')
-    expect(src).toContain('if (at <= 1) return')
+    expect(src).toContain('if (at <= 1) {')
+    expect(src).toContain('delete resumeRef.current[id]')
+    expect(src).toContain('void window.api.setReading(id, 1)')
     expect(src).toContain('resumeRef.current[id] = at')
     expect(src).toContain('void window.api.setReading(id, at)')
     expect(src).toContain(

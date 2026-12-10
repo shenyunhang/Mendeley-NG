@@ -9,8 +9,8 @@ import {
   loadReading,
   saveAnnotations,
   saveAnnotationsAsync,
-  setNote,
-  saveReading
+  setNoteAsync,
+  setReadingAsync
 } from '../store'
 import type { Annotation, CloudAnnotation, PdfPos } from '../../../shared/types'
 import {
@@ -230,8 +230,11 @@ export function registerLocalMarksIpc() {
 
   // notes are local only: Mendeley's /notes endpoint does not exist
   ipcMain.handle('notes:load', () => loadNotes())
-  ipcMain.handle('notes:set', (_e, docId: string, text: string) => {
-    setNote(docId, text)
+  // The read-modify-write happens at the head of the destination's write
+  // chain, so two papers saved at the same time both survive and the long
+  // notes file never blocks the main process.
+  ipcMain.handle('notes:set', async (_e, docId: string, text: string) => {
+    await setNoteAsync(docId, text)
     return { ok: true }
   })
 
@@ -240,15 +243,13 @@ export function registerLocalMarksIpc() {
   // cheap.  Kept in the main process so the renderer cannot lose it by
   // navigating away mid-write.
   ipcMain.handle('reading:load', () => loadReading())
-  ipcMain.handle('reading:set', (_e, docId: string, page: number) => {
+  ipcMain.handle('reading:set', async (_e, docId: string, page: number) => {
     // Re-read before every write. A process-local snapshot looked cheaper but
     // went stale the moment anything else wrote reading.json: the next set put
     // the old pages back, and reading:load -- which always reads the file --
-    // disagreed with what had just been saved. The file is a handful of page
-    // numbers, so one extra read per debounced write costs nothing.
-    const reading = loadReading()
-    reading[docId] = Math.max(1, Math.floor(Number(page) || 1))
-    saveReading(reading)
+    // disagreed with what had just been saved. `setReadingAsync` moves that
+    // fresh read into the write chain, where it is still the newest answer.
+    await setReadingAsync(docId, page)
     return { ok: true }
   })
 }

@@ -9,6 +9,7 @@ import {
 } from '../lib/resultPaging'
 import { normaliseQuery } from '../lib/searchScope'
 import { markAllTerms } from '../lib/match'
+import { paperTitleLine } from '../lib/paperTitleLine'
 import type { Doc, RefHit } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
 
@@ -276,7 +277,7 @@ export default function RefsView({
                           if (d) onOpen(d, hs[0]!.page)
                         }
                       }}
-                      title={d?.title}
+                      title={paperTitleLine(d)}
                     >
                       <span className="ft-name">{d?.title || t('(无标题)')}</span>
                       <span className="ft-meta">

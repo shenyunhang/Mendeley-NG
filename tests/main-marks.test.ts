@@ -124,8 +124,20 @@ vi.mock('../electron/main/store', () => ({
     stub.state.reading = { ...r }
     stub.state.savedReading.push({ ...r })
   },
+  // The real door reads the fresh table at the head of the write chain; the
+  // stub models that answer so the merge behaviour stays under test.
+  setReadingAsync: async (id: string, page: number) => {
+    if (stub.state.readingReadError) throw new Error(stub.state.readingReadError)
+    const next = { ...stub.state.reading, [id]: Math.max(1, Math.floor(Number(page) || 1)) }
+    stub.state.reading = next
+    stub.state.savedReading.push({ ...next })
+  },
   loadNotes: () => ({ ...stub.state.notes }),
-  setNote: (id: string, text: string) => { stub.state.notes[id] = text }
+  setNoteAsync: async (id: string, text: string) => {
+    const value = text.trim()
+    if (value) stub.state.notes[id] = value
+    else delete stub.state.notes[id]
+  }
 }))
 
 function ann(over: Partial<Annotation> = {}): Annotation {

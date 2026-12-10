@@ -119,8 +119,10 @@ vi.mock('../electron/main/store', () => ({
   saveAnnotations: () => {},
   loadNotes: () => ({}),
   setNote: () => {},
+  setNoteAsync: async () => {},
   loadReading: () => ({}),
   saveReading: () => {},
+  setReadingAsync: async () => {},
   dataDir: () => '/tmp/mendeley-ng-ipc-test/library'
 }))
 
