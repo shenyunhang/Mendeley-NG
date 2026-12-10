@@ -1593,6 +1593,13 @@ export default memo(function PdfViewer({
         </span>
       </div>
 
+      {/* Parsing a large PDF is several seconds on a cold disk. Until now the
+          pane showed a blank canvas with every page button disabled and only
+          `/ …` in the page box, which reads as a crash rather than a wait. */}
+      {!pdf && (
+        <div className="pdf-opening" role="status">{t('正在打开 PDF…')}</div>
+      )}
+
       {/* The find bar used to be a row of its own under the toolbar, which put
           the count somewhere the reader is not looking: the matches are in the
           page, and so is the number that says how many there are.  It floats

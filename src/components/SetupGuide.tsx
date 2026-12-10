@@ -142,7 +142,7 @@ export default function SetupGuide({
                 {running || busy ? t('授权中…') : t('授权并接入')}
               </button>
             </div>
-            {err && <p className="setup-err">{err}</p>}
+            {err && <p className="setup-err" role="alert">{err}</p>}
             <div className="setup-actions">
               <button disabled={busy || running} onClick={onImportToken}>
                 {t('选择已有的 token 文件')}

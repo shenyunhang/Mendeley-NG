@@ -16,7 +16,7 @@ import {
 } from '../src/lib/importDuplicateIndex'
 import { countSavedSearches } from '../src/lib/savedCounts'
 import { savedSearchMatches } from '../src/lib/savedSearch'
-import { allowNearFor } from '../src/lib/searchMatch'
+import { allowNearFor, compactForComparison } from '../src/lib/searchMatch'
 import { normaliseQuery } from '../src/lib/searchScope'
 import { AUTH_CANCELLED_MESSAGE, AUTH_TIMEOUT_MESSAGE } from '../shared/types'
 import { makeTranslator } from '../src/lib/i18n'
@@ -155,6 +155,39 @@ describe('saved-search badges come from one walk over the library', () => {
     expect(m.get('s4')).toBe(0)
     expect(m.get('s1')).toBe(2)
     expect(m.get('s3')).toBe(2)
+  })
+
+  it('the corpus-wide accelerators change no badge and need only one haystack walk', () => {
+    const corpusWords = new Set(
+      [...foldedHay.values()].flatMap((h) => h.split(' ')).filter(Boolean)
+    )
+    const compactFoldedHay = new Map(
+      [...foldedHay].map(([id, h]) => [id, compactForComparison(h)])
+    )
+    const withAccelerators = countSavedSearches({
+      docs, saved, subtree, testFor, haystack, foldedHay, corpusWords, compactFoldedHay
+    })
+    expect([...withAccelerators]).toEqual([...referenceCounts()])
+    // The near-match gate is now derived from one walk over the haystack,
+    // not one `allowNearFor(haystack.values(), …)` per saved search.
+    const src = read('src/lib/savedCounts.ts')
+    expect(src).toContain('for (const hay of haystack.values())')
+    expect(src).toContain('const pending = new Set(')
+    expect(src).not.toContain('allowNearFor(haystack.values()')
+    expect(app()).toContain('corpusWords, compactFoldedHay')
+  })
+
+  it('a saved query with no corpus word cannot near-match any paper', () => {
+    const corpusWords = new Set(
+      [...foldedHay.values()].flatMap((h) => h.split(' ')).filter(Boolean)
+    )
+    const compactFoldedHay = new Map(
+      [...foldedHay].map(([id, h]) => [id, compactForComparison(h)])
+    )
+    expect(savedSearchMatches(docs[0]!, { query: 'qwen', starred: false }, testFor,
+      haystack, null, { foldedHay, allowNear: true, corpusWords, compactFoldedHay })).toBe(true)
+    expect(savedSearchMatches(docs[2]!, { query: 'zzzz', starred: false }, testFor,
+      haystack, null, { foldedHay, allowNear: true, corpusWords, compactFoldedHay })).toBe(false)
   })
 
   it('walks docs once and never builds an intermediate filtered array', () => {

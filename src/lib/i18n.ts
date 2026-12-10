@@ -289,6 +289,10 @@ const EN: Record<string, string> = {
   '文件夹': 'Folders',
   '文献': 'Papers',
   '已选 {n} 条': '{n} selected',
+  // The full-width parentheses after 筛选 and 下载 PDF were built with a
+  // template literal, so English mode kept the Chinese punctuation. The
+  // leading space is part of the translated label, not a layout hack.
+  '（{n}）': ' ({n})',
   '＋ 加入文件夹…': '＋ Add to folder…',
   '改目录': 'Change folder',
   '命名': 'Naming',
@@ -839,6 +843,7 @@ const EN: Record<string, string> = {
   '从云端下载 PDF': 'Download PDF from the cloud',
   '导入授权文件后再下载': 'Import the authorisation file, then download',
   'PDF 打开失败。': 'The PDF could not be opened.',
+  '正在打开 PDF…': 'Opening PDF…',
   '重试打开': 'Retry opening',
   '第 {n} 页没能显示': 'Page {n} could not be displayed',
   '重试绘制': 'Retry drawing',

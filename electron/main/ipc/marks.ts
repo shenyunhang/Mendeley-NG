@@ -6,6 +6,7 @@ import {
   loadNotes,
   loadReading,
   saveAnnotations,
+  saveAnnotationsAsync,
   setNote,
   saveReading
 } from '../store'
@@ -213,9 +214,13 @@ export function registerLocalMarksIpc() {
   ipcMain.handle('annotations:load', () => loadAnnotations())
   // 整表覆盖。store 的写守卫在文件已存在但读不动时抛错，这里不吞掉它：
   // IPC 会以失败拒绝，渲染进程才会看到错误而不是一次 `{ok: true}`。
-  ipcMain.handle('annotations:save', (_e, list: Annotation[]) => {
+  ipcMain.handle('annotations:save', async (_e, list: Annotation[]) => {
     if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
-    saveAnnotations(list)
+    // A highlight is one user action but the table can be several megabytes.
+    // Awaiting the queued atomic write keeps the main process responsive and
+    // still answers only after the file is there, so the renderer's read-
+    // transform-save queue cannot run ahead of its own write.
+    await saveAnnotationsAsync(list)
     return { ok: true }
   })
 

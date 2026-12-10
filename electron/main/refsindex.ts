@@ -97,6 +97,15 @@ const emptyCache = (): RefsCache => ({ version: 1, entries: {} })
  */
 let cache: RefsCache | null = null
 
+/** Every write to the entry set goes through one of these two doors, so a
+ *  cached copy of the sorted keys can be trusted by identity. */
+let entriesVersion = 0
+function adoptCache(c: RefsCache): RefsCache {
+  cache = c
+  entriesVersion++
+  return c
+}
+
 function isEntry(x: unknown): x is RefEntry {
   if (!x || typeof x !== 'object') return false
   const e = x as RefEntry
@@ -131,12 +140,13 @@ function parseCache(raw: string): RefsCache {
 
 function loadCache(): RefsCache {
   if (cache) return cache
+  let loaded: RefsCache
   try {
-    cache = parseCache(fs.readFileSync(cacheFile(), 'utf-8'))
+    loaded = parseCache(fs.readFileSync(cacheFile(), 'utf-8'))
   } catch {
-    cache = emptyCache()
+    loaded = emptyCache()
   }
-  return cache
+  return adoptCache(loaded)
 }
 
 /** The same table, read off the event loop for the async IPC path. */
@@ -145,13 +155,28 @@ async function loadCacheAsync(): Promise<RefsCache> {
   if (cache) return cache
   if (!readingCache) {
     readingCache = fsp.readFile(cacheFile(), 'utf-8')
-      .then((raw) => (cache ??= parseCache(raw)))
-      .catch(() => (cache ??= emptyCache()))
+      .then((raw) => (cache ?? adoptCache(parseCache(raw))))
+      .catch(() => (cache ?? adoptCache(emptyCache())))
       .finally(() => {
         readingCache = null
       })
   }
   return readingCache
+}
+
+/** Both scan phases walked `Object.keys(c.entries).sort()` on every keystroke:
+ *  two O(N log N) sorts of the same several-thousand-key table, on the main
+ *  process, for the exact miss that also pays for the near-match fallback.
+ *  The order only changes when an entry is added, replaced or pruned, and all
+ *  of those bump `entriesVersion`, so the array is built once per table.
+ *  Entry *contents* may change without a version bump; the scan reads those
+ *  from `c.entries` each time, so this caches only the key order. */
+let sortedFor: { version: number; ids: string[] } | null = null
+function sortedDocIds(c: RefsCache): string[] {
+  if (sortedFor?.version === entriesVersion) return sortedFor.ids
+  const ids = Object.keys(c.entries).sort()
+  sortedFor = { version: entriesVersion, ids }
+  return ids
 }
 
 type PdfDoc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
@@ -501,6 +526,7 @@ export async function buildRefsIndex(
           // Cache the empty result too, so a paper with no list is not re-read
           // on every run; the reason travels back in `skipped`.
           c.entries[d.id] = { mtime, size: st.size, text: '', hay: '', page: got.page }
+          entriesVersion++
           reason = `${d.id}: 未找到 References`
         } else {
           c.entries[d.id] = {
@@ -510,6 +536,7 @@ export async function buildRefsIndex(
             hay: normaliseQuery(got.text),
             page: got.page
           }
+          entriesVersion++
         }
       } catch (e) {
         // One unreadable paper is recorded and left WITHOUT a cache entry, so the
@@ -533,7 +560,10 @@ export async function buildRefsIndex(
     if (!cancelled) {
       const live = new Set(list.map((d) => d.id))
       for (const id of Object.keys(c.entries)) {
-        if (!live.has(id)) delete c.entries[id]
+        if (!live.has(id)) {
+          delete c.entries[id]
+          entriesVersion++
+        }
       }
     }
     step(true)
@@ -560,7 +590,7 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
   const c = loadCache()
   const hits: RefHit[] = []
   let scanned = 0
-  for (const docId of Object.keys(c.entries).sort()) {
+  for (const docId of sortedDocIds(c)) {
     if (++scanned % CHUNK_DOCS === 0) yield
     const e = c.entries[docId]!
     if (!e.text) continue
@@ -633,7 +663,7 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
     return null
   }
   let nearScanned = 0
-  for (const docId of Object.keys(c.entries).sort()) {
+  for (const docId of sortedDocIds(c)) {
     if (++nearScanned % CHUNK_DOCS === 0) yield
     const e = c.entries[docId]!
     if (!e.text) continue

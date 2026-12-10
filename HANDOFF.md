@@ -1062,6 +1062,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （`1:` 不能误伤 `10:`）；`retrying` 单独上锁，失败仍留一行可操作文案。
   同类道理：`PdfViewer` 里「导入授权文件后再下载」成功后直接 `void download()`，
   凭据补齐后不该再要一次点击。
+- **关掉面板要真的停掉批次**：`AddByIdView` 的 `aliveRef` 在卸载时同时置
+  `stopRef.current = true`，「关闭」走 `close()`；`resolve` / `add` / `retryOne`
+  在每次 await 后复查，`finally` 也只在还活着时复位 `busy`。云端已经创建的条目
+  仍交给 `onAdded(created)`，别因为面板关了就把它们从库里藏起来。
+- **等待也要有可见状态**：PDF 解析那几秒由 `.pdf-opening` 的 `role="status"`
+  说明「正在打开 PDF…」，它不是可关闭的 `.pdf-msg`，冒烟里
+  `document.querySelector(".pdf-msg")` 读到的仍是该读的那条消息。
+  `SetupGuide` 唯一的错误行补 `role="alert"`。工具条计数与确认框里的书名号、
+  全角括号改成整句字典键：`'（{n}）'` 与 `'「{query}」'`，模板串里的标点
+  不会被 `interface-language-parity.test.ts` 的单引号字面量扫描抓到。
 
 ### 8.8 文件夹
 
@@ -1395,6 +1405,21 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `dead`；只看批前标志会留下卸载后在途的批次，reject 则只落到全局兜底横幅。
   批量导入与批量下载里被折叠成「失败 N 条」的 per-item `catch` 现在把原始原因
   写进 console，界面文案不变。
+- **最后一个用户动作触发的同步整表写**：`annotations:save` 走
+  `store.saveAnnotationsAsync()` → `shared/jsonWriteQueue.ts` 的 `queueJsonWrite`。
+  队列多收可选的 `tmpSuffix`，标注表传 `.queue.tmp`：启动批注同步仍用同步
+  `atomicWriteJson()` 的 `.tmp`，两者同名会在异步写还没写完时截断同一个临时文件。
+  handler 必须 `await` 写盘再回 `{ok:true}`，否则渲染端的读—改—写队列会读到
+  旧文件。`saveAnnotations()` 同步版保留给启动同步与单测（写守卫仍要求同步抛错）。
+- **参考文献扫描的键序按代次缓存**：`sortedDocIds(c)` 缓存
+  `Object.keys(c.entries).sort()`，两次扫描共用一份；`adoptCache()` 与 build 里
+  三处条目增删都递增 `entriesVersion`，保证建索引期间新增/剪掉的条目立刻对
+  搜索可见。条目内容仍每次从 `c.entries` 读，缓存的只是键的顺序。
+- **保存搜索的近义词门控只走一趟语料**：`savedCounts.ts` 用一组 `pending`
+  查询在 `haystack` 上走一次，得到和 `allowNearFor` 逐条调用完全相同的
+  `allowNear` 布尔值；`corpusWords` / `compactFoldedHay` 由 `savedSearch.ts`
+  透传给 `queryMatches`，让全库无词的保存搜索不必逐篇切词。这两项都不改变
+  答案，`tests/import-index-and-failure-surfaces.test.ts` 与旧逐条扫描逐值对照。
 
 ### 8.10 通用
 

@@ -49,6 +49,31 @@ describe('queueJsonWrite', () => {
     expect(fs.readFileSync(other, 'utf8')).toBe('{\n\t"b": 2\n}')
   })
 
+  it('lets one destination keep its synchronous writer without sharing a temp file', async () => {
+    const syncTmp = file + '.tmp'
+    // Stand in for the synchronous atomicWriteJson that the start-up
+    // annotation pass still uses on this destination.
+    fs.writeFileSync(syncTmp, 'a half-written synchronous temp file', 'utf8')
+    const asyncWrite = queueJsonWrite(file, { ok: true }, 1, '.queue.tmp')
+    expect(fs.readFileSync(syncTmp, 'utf8')).toBe('a half-written synchronous temp file')
+    await asyncWrite
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ ok: true })
+    expect(fs.existsSync(file + '.queue.tmp')).toBe(false)
+    // The queue must not have touched the other writer's temp file.
+    expect(fs.readFileSync(syncTmp, 'utf8')).toBe('a half-written synchronous temp file')
+  })
+
+  it('chains writes that use different suffixes for the same destination', async () => {
+    await Promise.all([
+      queueJsonWrite(file, { n: 1 }, undefined, '.a.tmp'),
+      queueJsonWrite(file, { n: 2 }, undefined, '.b.tmp'),
+      queueJsonWrite(file, { n: 3 }, undefined, '.a.tmp')
+    ])
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ n: 3 })
+    expect(fs.existsSync(file + '.a.tmp')).toBe(false)
+    expect(fs.existsSync(file + '.b.tmp')).toBe(false)
+  })
+
   it('is an async write, not a synchronous one', async () => {
     const order: string[] = []
     const run = queueJsonWrite(file, { done: true }).then(() => order.push('write'))

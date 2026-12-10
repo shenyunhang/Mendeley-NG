@@ -1542,9 +1542,11 @@ export default function App() {
       subtree: tree.subtree,
       testFor: (k) => FILTER_TEST[k as ListFilter],
       haystack,
-      foldedHay
+      foldedHay,
+      corpusWords,
+      compactFoldedHay
     }),
-    [saved, docs, tree, haystack, foldedHay]
+    [saved, docs, tree, haystack, foldedHay, corpusWords, compactFoldedHay]
   )
 
   // The anchor is an index into the current list, so anything that reshapes
@@ -2604,7 +2606,7 @@ export default function App() {
       vars: {
         n: list.length,
         subject: list.length === 1
-          ? `「${list[0]?.title || translator('无标题')}」`
+          ? translator('「{query}」', { query: list[0]?.title || translator('无标题') })
           : translator('选中的 {n} 条', { n: list.length })
       },
       ok: '移入回收站'
@@ -3640,7 +3642,7 @@ export default function App() {
                         : translator('选中的这些本地都已经有 PDF 了')
                     }
                   >
-                    {translator('下载 PDF')}{need ? `（${need}）` : ''}
+                    {translator('下载 PDF')}{need ? translator('（{n}）', { n: need }) : ''}
                   </button>
                 )
               })()}

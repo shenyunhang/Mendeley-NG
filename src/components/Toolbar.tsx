@@ -452,7 +452,7 @@ export default function Toolbar(p: Props) {
           onClick={() => p.onShowFilters(!p.showFilters)}
           title={t('按星标 / 未读 / 有没有 PDF / 归没归文件夹来收窄列表')}
         >
-          {t('筛选')}{p.filters.length ? `（${p.filters.length}）` : ''}
+          {t('筛选')}{p.filters.length ? t('（{n}）', { n: p.filters.length }) : ''}
         </button>
         {p.showFilters && (
           <FilterMenu

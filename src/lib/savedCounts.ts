@@ -1,6 +1,5 @@
 import type { SavedSearch } from '../../shared/types'
 import { normaliseQuery } from './searchScope'
-import { allowNearFor } from './searchMatch'
 import { savedSearchMatches } from './savedSearch'
 
 /**
@@ -30,6 +29,11 @@ interface CountsInput<T extends DocLike> {
   testFor: (key: string) => ((d: T) => boolean) | undefined
   haystack: Map<string, string>
   foldedHay: Map<string, string>
+  /** Optional accelerators built once per library change. They change no
+   *  answer; they only stop a saved query that cannot match anywhere from
+   *  splitting every paper into words once per saved search. */
+  corpusWords?: ReadonlySet<string>
+  compactFoldedHay?: Map<string, string>
 }
 
 export function countSavedSearches<T extends DocLike>({
@@ -38,7 +42,9 @@ export function countSavedSearches<T extends DocLike>({
   subtree,
   testFor,
   haystack,
-  foldedHay
+  foldedHay,
+  corpusWords,
+  compactFoldedHay
 }: CountsInput<T>): Map<string, number> {
   const counts = new Map<string, number>()
   const rules = saved.map((s) => {
@@ -46,14 +52,29 @@ export function countSavedSearches<T extends DocLike>({
     return {
       id: s.id,
       query: s,
+      q: normaliseQuery(s.query),
       folderIds: s.folderId ? new Set(subtree.get(s.folderId) ?? [s.folderId]) : null,
-      // Computed once per saved search, not once per paper.
+      // Prepared once per saved search, not once per paper. `allowNear` is
+      // filled in by the single haystack walk below.
       options: {
         foldedHay,
-        allowNear: allowNearFor(haystack.values(), normaliseQuery(s.query))
+        corpusWords,
+        compactFoldedHay,
+        allowNear: false
       }
     }
   })
+  /** `allowNearFor(hays, q)` answers "no hay contains q". Calling it once
+   *  per saved search made S walks of the whole haystack, and the worst case
+   *  was exactly the case that matters: a saved query matching nothing then
+   *  went on to try a near match on every paper. One walk with a shrinking
+   *  set of still-possible queries gives the same booleans. */
+  const pending = new Set(rules.filter((r) => !!r.q).map((r) => r.q))
+  for (const hay of haystack.values()) {
+    if (!pending.size) break
+    for (const q of pending) if (hay.includes(q)) pending.delete(q)
+  }
+  for (const r of rules) r.options.allowNear = !!r.q && pending.has(r.q)
   for (const d of docs) {
     for (const r of rules) {
       if (savedSearchMatches(d, r.query, testFor, haystack, r.folderIds, r.options)) {

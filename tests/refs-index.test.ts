@@ -455,6 +455,28 @@ describe('buildRefsIndex', () => {
     expect(saved.entries.ghost).toBeUndefined()
     expect(mod.searchRefs('ghost')).toEqual([])
   })
+
+  it('a cached key order is invalidated by both the build additions and the prune', async () => {
+    const a = doc('d1')
+    fs.writeFileSync(a.localPdf, 'x')
+    fs.writeFileSync(
+      cachePath,
+      JSON.stringify({
+        version: 1,
+        entries: { ghost: { mtime: 1, size: 1, text: 'ghost references', page: 2 } }
+      })
+    )
+    // Populate the sorted key array before the entry set changes.
+    expect(mod.searchRefs('ghost')).toHaveLength(1)
+    m.loadLibrary.mockReturnValue({ docs: [a], folders: [], syncedAt: '' })
+    await mod.buildRefsIndex()
+    expect(mod.searchRefs('Deep')).toHaveLength(1)
+    expect(mod.searchRefs('ghost')).toEqual([])
+    // The two scan phases must share the one cached order, not sort twice.
+    const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/refsindex.ts'), 'utf8')
+    expect((src.match(/for \(const docId of sortedDocIds\(c\)\)/g) ?? []).length).toBe(2)
+    expect(src).not.toContain('for (const docId of Object.keys(c.entries).sort())')
+  })
 })
 
 describe('searchRefs', () => {

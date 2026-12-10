@@ -26,7 +26,15 @@ export function savedSearchMatches<
   testFor: (key: string) => ((d: T) => boolean) | undefined,
   haystack: Map<string, string>,
   folderIds: Set<string> | null,
-  options?: { foldedHay?: Map<string, string>; allowNear?: boolean }
+  options?: {
+    foldedHay?: Map<string, string>
+    allowNear?: boolean
+    /** Both are pure accelerators: the corpus-wide word gate and the
+     *  prebuilt space-free form let a saved query with no possible near hit
+     *  answer without splitting every paper into words. */
+    corpusWords?: ReadonlySet<string>
+    compactFoldedHay?: Map<string, string>
+  }
 ): boolean {
   // A saved query must be compared with the same normalised term the live
   // search box uses, or its sidebar count disagrees with the list it opens.
@@ -39,7 +47,14 @@ export function savedSearchMatches<
     if (test && !test(d)) return false
   }
   if (folderIds && !(d.folder_uuids ?? []).some((f) => folderIds.has(f))) return false
-  if (q && !queryMatches(haystack.get(d.id) ?? '', q, options?.allowNear === true, options?.foldedHay?.get(d.id))) {
+  if (q && !queryMatches(
+    haystack.get(d.id) ?? '',
+    q,
+    options?.allowNear === true,
+    options?.foldedHay?.get(d.id),
+    options?.corpusWords,
+    options?.compactFoldedHay?.get(d.id)
+  )) {
     return false
   }
   return true

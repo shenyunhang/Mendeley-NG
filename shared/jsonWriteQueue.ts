@@ -25,11 +25,15 @@ const tails = new Map<string, Promise<void>>()
 export function queueJsonWrite(
   file: string,
   value: unknown,
-  space?: number | string
+  space?: number | string,
+  /** A destination that also has a synchronous writer (annotations.json)
+   *  must not share its `.tmp`, or the sync write truncates a temp file the
+   *  async one is still filling. Two atomic renames still decide the winner. */
+  tmpSuffix = '.tmp'
 ): Promise<void> {
   const previous = tails.get(file) ?? Promise.resolve()
   const run = previous.then(async () => {
-    const tmp = file + '.tmp'
+    const tmp = file + tmpSuffix
     await fsp.writeFile(tmp, JSON.stringify(value, null, space), 'utf-8')
     await fsp.rename(tmp, file)
   })

@@ -99,6 +99,13 @@ vi.mock('../electron/main/store', () => ({
     stub.state.annotations = list.map((a) => ({ ...a }))
     stub.state.savedAnnotations.push(list)
   },
+  // The renderer's write is the async queued door; the same failure must
+  // reject its promise rather than answer {ok:true} on an unchanged file.
+  saveAnnotationsAsync: async (list: Annotation[]) => {
+    if (stub.state.annotationsWriteError) throw new Error(stub.state.annotationsWriteError)
+    stub.state.annotations = list.map((a) => ({ ...a }))
+    stub.state.savedAnnotations.push(list)
+  },
   loadReading: () => {
     if (stub.state.readingReadError) throw new Error(stub.state.readingReadError)
     return { ...stub.state.reading }

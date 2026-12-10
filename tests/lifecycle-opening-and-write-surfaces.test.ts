@@ -1,0 +1,117 @@
+/**
+ * This round closes three kinds of gaps that the earlier suites do not cover:
+ * a pane whose in-flight batch outlives it, a reader that says nothing while
+ * a PDF parses, and the last user-triggered synchronous whole-table write.
+ * The pure answers are checked with the translator and the store; the React
+ * wiring is checked with source-string guards because these panes are not
+ * mounted in the Node test runner.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+import { makeTranslator } from '../src/lib/i18n'
+
+const read = (p: string): string =>
+  fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
+const app = () => read('src/App.tsx')
+
+describe('closing the identifier pane ends the batch', () => {
+  it('the unmount cleanup stops both loops and the close button uses it', () => {
+    const view = read('src/components/AddByIdView.tsx')
+    expect(view).toContain("import { useEffect, useMemo, useRef, useState } from 'react'")
+    expect(view).toContain('const aliveRef = useRef(true)')
+    expect(view).toContain('useEffect(() => () => {')
+    expect(view).toMatch(/aliveRef\.current = false\s+stopRef\.current = true\s+}, \[\]\)/)
+    expect(view).toContain('const close = () => {')
+    expect(view).toContain('onClick={close}')
+    expect(view).toContain('if (stopRef.current || !aliveRef.current) break')
+    expect(view).toContain('if (stopRef.current || !aliveRef.current) {')
+    expect(view).toContain('if (!aliveRef.current) return')
+    // Entries that reached the cloud are handed back even after a close.
+    const addBody = view.slice(view.indexOf('const add = async () =>'), view.indexOf('return ('))
+    expect(addBody.indexOf('onAdded(created)')).toBeLessThan(
+      addBody.indexOf('if (!aliveRef.current) return')
+    )
+    // The existing "three unlock paths" guard still holds.
+    expect((view.match(/finally \{/g) ?? []).length).toBe(3)
+    expect((view.match(/className="(?:primary )?mini-btn"/g) ?? []).length).toBe(4)
+  })
+})
+
+describe('errors and waits are announced on the two first-run paths', () => {
+  it('the setup guide error is an alert', () => {
+    expect(read('src/components/SetupGuide.tsx'))
+      .toContain('<p className="setup-err" role="alert">{err}</p>')
+  })
+
+  it('the reader shows a status that is not one of the dismissible messages', () => {
+    const viewer = read('src/components/PdfViewer.tsx')
+    expect(viewer).toContain('{!pdf && (')
+    expect(viewer).toContain('<div className="pdf-opening" role="status">{t(\'正在打开 PDF…\')}</div>')
+    // The smoke run reads the first `.pdf-msg`; an opening line must not
+    // become the banner it thinks is the reading-position message.
+    expect(viewer).not.toContain('className="pdf-msg" role="status">{t(\'正在打开 PDF…\')}')
+    const css = read('src/styles/pdf.css')
+    expect(css).toContain('.pdf-opening {')
+    expect(css).toContain('flex: 0 0 auto')
+    expect(css).toContain('background: var(--msg-bg)')
+    expect(css).toContain('color: var(--fg-dim)')
+  })
+
+  it('both new labels have an English answer', () => {
+    const zh = makeTranslator('zh')
+    const en = makeTranslator('en')
+    expect(zh('正在打开 PDF…')).toBe('正在打开 PDF…')
+    expect(en('正在打开 PDF…')).toBe('Opening PDF…')
+    expect(zh('（{n}）', { n: 3 })).toBe('（3）')
+    expect(en('（{n}）', { n: 3 })).toBe(' (3)')
+    expect(zh('「{query}」', { query: 'A Title' })).toBe('「A Title」')
+    expect(en('「{query}」', { query: 'A Title' })).toBe('"A Title"')
+  })
+})
+
+describe('the last full-width punctuation leaves the English interface', () => {
+  it('counts and quoted titles are whole dictionary keys', () => {
+    expect(app()).toContain("translator('「{query}」', { query: list[0]?.title || translator('无标题') })")
+    expect(app()).toContain("translator('（{n}）', { n: need })")
+    expect(read('src/components/Toolbar.tsx'))
+      .toContain("t('（{n}）', { n: p.filters.length })")
+    expect(app()).not.toContain('`「${')
+    expect(app()).not.toContain('`（${')
+    expect(read('src/components/Toolbar.tsx')).not.toContain('`（${')
+  })
+})
+
+describe('the highlight table is written off the main thread', () => {
+  it('the renderer-facing handler awaits a queued atomic write', () => {
+    const marks = read('electron/main/ipc/marks.ts')
+    expect(marks).toContain('saveAnnotationsAsync,')
+    expect(marks).toContain("ipcMain.handle('annotations:save', async (_e, list: Annotation[]) => {")
+    expect(marks).toContain('await saveAnnotationsAsync(list)')
+    // The start-up pass keeps its synchronous read-and-write block.
+    expect(marks).toContain('saveAnnotations(markPushedMany(loadAnnotations(), pushedNow))')
+    const store = read('electron/main/store.ts')
+    expect(store).toContain('export async function saveAnnotationsAsync(list: Annotation[]): Promise<void>')
+    expect(store).toContain("await queueJsonWrite(annFile(), list, 1, '.queue.tmp')")
+    expect(store).toContain('annCache = null')
+    expect(read('shared/jsonWriteQueue.ts')).toContain("tmpSuffix = '.tmp'")
+  })
+
+  it('the reference scan caches its key order and invalidates it on every write', () => {
+    const src = read('electron/main/refsindex.ts')
+    expect(src).toContain('function adoptCache(c: RefsCache): RefsCache')
+    expect(src).toContain('function sortedDocIds(c: RefsCache): string[]')
+    expect((src.match(/for \(const docId of sortedDocIds\(c\)\)/g) ?? []).length).toBe(2)
+    expect((src.match(/entriesVersion\+\+/g) ?? []).length).toBeGreaterThanOrEqual(4)
+    expect(src).toContain('const ids = Object.keys(c.entries).sort()')
+  })
+
+  it('saved-search counts share the corpus-wide near-match shortcuts', () => {
+    expect(read('src/lib/savedCounts.ts')).toContain('for (const hay of haystack.values())')
+    expect(read('src/lib/savedCounts.ts')).toContain('const pending = new Set(')
+    expect(read('src/lib/savedSearch.ts')).toContain('options?.corpusWords')
+    expect(read('src/lib/savedSearch.ts')).toContain("options?.compactFoldedHay?.get(d.id)")
+    expect(app()).toContain('corpusWords, compactFoldedHay')
+  })
+})

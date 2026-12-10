@@ -228,6 +228,26 @@ describe('标注表读取按文件戳复用解析结果', () => {
     fs.writeFileSync(file, JSON.stringify([mark('new'), mark('extra')]), 'utf8')
     expect(store.loadAnnotations().map((a) => a.id)).toEqual(['new', 'extra'])
   })
+
+  it('异步标注写用独立临时名，落盘后读缓存立刻失效', async () => {
+    const file = seed('annotations.json', [mark('old')])
+    expect(store.loadAnnotations()[0]!.id).toBe('old')
+    const p = store.saveAnnotationsAsync([mark('next')] as Annotation[])
+    expect(p).toBeInstanceOf(Promise)
+    await p
+    expect(store.loadAnnotations().map((a) => a.id)).toEqual(['next'])
+    expect(fs.existsSync(file + '.queue.tmp')).toBe(false)
+    expect(fs.existsSync(file + '.tmp')).toBe(false)
+  })
+
+  it('异步标注写也守住畸形表，拒绝时原文件逐字节不变', async () => {
+    const file = path.join(store.dataDir(), 'annotations.json')
+    const raw = '[{"id":"keep"},null]'
+    fs.writeFileSync(file, raw)
+    await expect(store.saveAnnotationsAsync([mark('next')] as Annotation[]))
+      .rejects.toThrow('含无效标注行')
+    expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+  })
 })
 
 describe('宽容的读取器不能让整表覆盖删掉畸形行', () => {

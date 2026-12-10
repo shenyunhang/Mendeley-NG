@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
 import { atomicWriteJson } from '../../shared/atomicJson'
+import { queueJsonWrite } from '../../shared/jsonWriteQueue'
 
 function dir() {
   const d = path.join(app.getPath('userData'), 'library')
@@ -626,5 +627,26 @@ export function saveAnnotations(list: Annotation[]) {
   assertAnnotationTable()
   if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
   atomicWriteJson(annFile(), list, 1)
+  annCache = null
+}
+
+/**
+ * The renderer's highlight edits go through here. A table with thousands of
+ * marks is several megabytes of pretty-printed JSON: stringify, write and
+ * rename all ran synchronously on the main process for every new highlight,
+ * so drawing a box could freeze the whole window. The shared JSON queue keeps
+ * writes for this destination in order and off libuv's blocking path while
+ * leaving the format and the `assertAnnotationTable` guard untouched.
+ *
+ * The synchronous version stays for the start-up annotation pass, whose
+ * read-and-write must be one atomic block. That pass writes `<file>.tmp`
+ * itself, so this queue uses a different temp name for the same destination;
+ * whichever atomic rename lands last wins, and the reader re-validates the
+ * nanosecond stamp before every read, so a late rename is seen.
+ */
+export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
+  assertAnnotationTable()
+  if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
+  await queueJsonWrite(annFile(), list, 1, '.queue.tmp')
   annCache = null
 }

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { alreadyHave, buildCandidateIndex } from '../lib/candidateDuplicates'
 import { candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels'
@@ -63,6 +63,20 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
    *  expensive rows in the list to recover from. */
   const [retrying, setRetrying] = useState<number | null>(null)
   const stopRef = useRef(false)
+  /** Closing the pane used to leave up to two hundred identifier lookups in
+   *  flight: the loops only checked the stop button, and every answer still
+   *  called setState on a pane that was no longer on screen. Both the stop
+   *  flag and the alive flag are set on unmount, so a close ends the batch at
+   *  the next await instead of after the last network round trip. */
+  const aliveRef = useRef(true)
+  useEffect(() => () => {
+    aliveRef.current = false
+    stopRef.current = true
+  }, [])
+  const close = () => {
+    stopRef.current = true
+    onClose()
+  }
   // Two hundred pasted queries can bring back two thousand candidate rows.
   // Drawing all of them on every checkbox press made the result pane the
   // last catalogue-sized list that could freeze on a single selection.
@@ -99,7 +113,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     const picks: string[] = []
     try {
       for (let i = 0; i < qs.length; i++) {
-        if (stopRef.current) break
+        if (stopRef.current || !aliveRef.current) break
         try {
           const cands = await window.api.resolveIdentifier(qs[i])
           out.push({ query: qs[i], cands })
@@ -111,16 +125,19 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           console.warn('[mendeley-ng] resolve identifier:', qs[i], failureDetail(e))
           out.push({ query: qs[i], cands: [], error: describeActionFailure(e, t) })
         }
-        setProgress({ done: i + 1, total: qs.length, phase: 'resolve' })
+        if (aliveRef.current) setProgress({ done: i + 1, total: qs.length, phase: 'resolve' })
       }
+      if (!aliveRef.current) return
       setFound(out.slice())
       setPicked(picks)
       if (stopRef.current) setMsg(t('已停止，查到的结果都留着'))
     } finally {
       // An exception outside the per-item catch used to leave the button at
       // 查询中… forever. The dialog is usable again whatever happened.
-      setBusy(false)
-      setProgress(null)
+      if (aliveRef.current) {
+        setBusy(false)
+        setProgress(null)
+      }
     }
   }
 
@@ -133,15 +150,17 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     setRetrying(qi)
     try {
       const cands = await window.api.resolveIdentifier(q)
+      if (!aliveRef.current) return
       const first = cands.findIndex((c) => !alreadyHave(c, index))
       setFound((prev) => prev.map((f, i) => (i === qi ? { query: q, cands } : f)))
       setPicked((prev) => replacePickedForQuery(prev, qi, first))
     } catch (e) {
       console.warn('[mendeley-ng] retry identifier:', q, failureDetail(e))
+      if (!aliveRef.current) return
       const text = describeActionFailure(e, t)
       setFound((prev) => prev.map((f, i) => (i === qi ? { query: q, cands: [], error: text } : f)))
     } finally {
-      setRetrying(null)
+      if (aliveRef.current) setRetrying(null)
     }
   }
 
@@ -154,7 +173,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     const failedKeys: string[] = []
     try {
       for (let i = 0; i < picked.length; i++) {
-        if (stopRef.current) {
+        if (stopRef.current || !aliveRef.current) {
           failedKeys.push(...picked.slice(i))
           break
         }
@@ -172,20 +191,25 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           console.warn('[mendeley-ng] create document:', k, failureDetail(e))
           failedKeys.push(k)
         }
-        setProgress({ done: i + 1, total: picked.length, phase: 'add' })
+        if (aliveRef.current) setProgress({ done: i + 1, total: picked.length, phase: 'add' })
       }
+      // The pane may be gone, but the entries that reached the cloud are not:
+      // hand them to the library even after a close.
+      onAdded(created)
+      if (!aliveRef.current) return
       setMsg(
         failedKeys.length
           ? t('已添加 {n} 条，失败 {m} 条', { n: created.length, m: failedKeys.length })
           : t('已添加 {n} 条', { n: created.length })
       )
-      onAdded(created)
       // Only the successful ones leave the list; the failed ones stay
       // selected so 添加选中项 is a retry of exactly what did not land.
       setPicked(failedKeys)
     } finally {
-      setBusy(false)
-      setProgress(null)
+      if (aliveRef.current) {
+        setBusy(false)
+        setProgress(null)
+      }
     }
   }
 
@@ -223,7 +247,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
         </button>
         <button
           className="mini-btn"
-          onClick={onClose}
+          onClick={close}
         >
           {t('关闭')}
         </button>
