@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonTransform } from '../../shared/jsonWriteQueue'
+import { ANNOTATION_REFRESH_DEBOUNCE_MS } from '../../src/lib/timing'
 
 /** `userData` does not change while the app runs, and every table read used
  *  to pay a `mkdirSync` syscall just to be told the folder is already there.
@@ -177,6 +178,12 @@ export function saveConfig(c: Config) {
   const tmp = cfgFile() + '.tmp'
   fs.writeFileSync(tmp, JSON.stringify(c, null, 2), 'utf-8')
   fs.renameSync(tmp, cfgFile())
+  // A write from this process is the one change the stamp may not see: a
+  // same-size config rewritten inside one filesystem timestamp tick keeps
+  // mtimeNs, ctimeNs and size, so the cached answer would keep describing
+  // the setting that was just replaced. Hand edits still go through the
+  // stamp, as they always did.
+  configCache = null
 }
 
 /**
@@ -745,6 +752,35 @@ export function saveAnnotations(list: Annotation[]) {
 }
 
 /**
+ * Tell the window that the table it last read is no longer the answer.
+ *
+ * The app holds a copy of the annotations only to say whether the Markdown
+ * export has anything to carry, and the reader writes new highlights without
+ * handing that copy back. So drawing a box in a PDF used to leave the menu
+ * disabled with a tooltip claiming the paper had no marks, while the export
+ * itself re-read the store and found them. A signal is cheaper and more
+ * honest than making every writer thread a new array through the renderer.
+ *
+ * Store is also imported by pure-Node tests whose electron mock has only
+ * `app`; there are no windows to tell in that case. The signal carries no
+ * data on purpose — the receiver coalesces and reads the fresh table itself.
+ */
+let annNotifyTimer: ReturnType<typeof setTimeout> | null = null
+function notifyAnnotationsChanged() {
+  // The start-up cloud pass writes once per paper. One signal per quiet
+  // window is enough, and the receiver takes its own quiet window on top.
+  if (annNotifyTimer !== null) return
+  annNotifyTimer = setTimeout(() => {
+    annNotifyTimer = null
+    const windows = BrowserWindow?.getAllWindows?.() ?? []
+    for (const w of windows) {
+      if (w.isDestroyed?.() || !w.webContents) continue
+      w.webContents.send('annotations:changed')
+    }
+  }, ANNOTATION_REFRESH_DEBOUNCE_MS)
+}
+
+/**
  * The single read-modify-write door for the annotation table.
  *
  * Every writer for `annotations.json` now goes through the same per-file
@@ -772,6 +808,7 @@ export async function queueAnnotationsTransform(
     return next
   }, 1, '.queue.tmp')
   annCache = null
+  notifyAnnotationsChanged()
 }
 
 /**
@@ -800,4 +837,5 @@ export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
     return list
   }, 1, '.queue.tmp')
   annCache = null
+  notifyAnnotationsChanged()
 }

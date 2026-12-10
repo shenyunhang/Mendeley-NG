@@ -98,6 +98,11 @@ export const EXPORT_LIBRARY_MESSAGE_VISIBLE_MS = 12000
  *  duration, but the bare-duration smoke gate also owns setTimeout literals. */
 export const REFERENCE_SEARCH_DEBOUNCE_MS = 250
 
+/** Writes can arrive in bursts: one page of highlights, or the whole
+ *  start-up cloud pass. Coalescing them into one fresh read keeps the export
+ *  menu honest without one IPC round trip per mark. */
+export const ANNOTATION_REFRESH_DEBOUNCE_MS = 250
+
 /** A cloud call that has not answered by now is a failure the reader can act
  *  on, not a sync button that stays busy for the rest of the session. Applies
  *  to JSON, token and metadata requests; the bytes of a PDF have their own,

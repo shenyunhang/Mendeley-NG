@@ -44,7 +44,9 @@ button.mini:hover {
 }
 .drop-root {
   flex: 1;
-  min-height: 24px;
+  /* The same 26px pointer baseline as button.mini and button.ol-row: when
+     the tree fills the sidebar this spacer is the whole drop target. */
+  min-height: 26px;
 }
 
 button.danger {

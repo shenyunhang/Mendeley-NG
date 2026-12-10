@@ -106,6 +106,9 @@ export interface Api {
   refsStatus: () => Promise<{ indexed: number; total: number } | { error: string }>
   onRefsProgress: (cb: (p: { done: number; total: number }) => void) => () => void
   loadAnnotations: () => Promise<Annotation[]>
+  /** The reader writes highlights on its own, without handing a copy back to
+   *  the app. This signal is what keeps the export menu's answer honest. */
+  onAnnotationsChanged: (cb: () => void) => () => void
   pullAnnotations: (docId: string) => Promise<CloudAnnotation[]>
   pushAnnotations: (
     docId: string,

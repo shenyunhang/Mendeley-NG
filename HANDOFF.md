@@ -388,6 +388,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   写是同一条链上的一步，不存在「对账读完、上一次本地写盘完成」之间的 IO 窗口。
   回调要返回 `docs` / `folders` / `trashedIds` / `syncedAt`，store 把真正写入的答案
   回给调用方，状态行与渲染端拿到的就是落盘的那一份，不能各说各话。
+- `saveConfig()` 写完显式作废 `configCache`：本进程一次同尺寸的原子改名可能落在
+  同一个文件系统时间戳刻度上，`mtimeNs:ctimeNs:size` 三元组不变时，只靠戳判断的
+  `loadConfig()` 会把刚写的新设置说成旧的；外部手改仍由戳兜住。
 - 配置写盘在渲染层统一走 `src/lib/configWrite.ts` 的 `writeConfig`。它把**错误对象**
   交给 App 注册的 reporter，由 App 用当前语言拼出可操作的一行；原始异常在这里只进
   console。不让「内存已更新、磁盘没写进去」无声发生，也不让英文模式看到中文报错。
@@ -874,15 +877,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `topOverlay`（settings → columns → sort → filters），状态与事件在
   `src/lib/hooks/useOverlayStack.ts`。App 的 Esc 分支只问一次 `closeTopOnEscape(e)`，
   返回 true 就停；退出阅读视图与清多选排在后面，不属于浮层。
-- ↑↓/Delete/Space/Ctrl+A 只在焦点不在 INPUT/TEXTAREA/按钮时当导航键；
-  Ctrl+F 用 capture 抢（App 先注册了 bubble 监听）。
+- ↑↓/Delete/Space/Ctrl+A 只在焦点不在 INPUT/TEXTAREA/按钮时当导航键，且只在
+  `library` 视图里当导航键；Ctrl+F 用 capture 抢（App 先注册了 bubble 监听）。
+  `src/lib/viewKeys.ts` 是「哪个视图拥有 Escape、哪个视图拥有列表键」的唯一规则：
+  `viewOwnsEscape` 让九个视图里除 library 外的八个都能用 Esc 退出，`libraryKeysActive`
+  挡住全局 `filteredRef` / `navRef` 在回收站、标注、全文等面板里继续操作一张没挂载的
+  表（以前在回收站按 Delete 会把看不见的文献移进回收站）。`leaveViewEffects` +
+  App 的 `leaveView()` 让 Esc 与关闭按钮共用同一个出口：离开全文要复位 body scope，
+  离开回收站要清选中，离开重新授权要关引导。快捷键表里
+  「关闭当前面板或回到列表」这句现在对得上实现。
+- `annotations.json` 每次成功落盘由 `store.ts` 推一次 `annotations:changed`
+  （主进程侧 250ms 合批），App 用 `onAnnotationsChanged` 订阅并再合批一次
+  `loadAnnotations()`，让 `anns` 这份只用于判断导出菜单有没有东西可带的副本跟上
+  阅读器自己写的高亮；信号不带行，接收端读的总是最新表。
 - 文件夹行是带 roving tab stop 的 div，不是按钮，`claimed` 看不见它。全局列表
   导航还要用 `src/lib/keyboardScope.ts` 的 `isTreeRowFocus` 挡一层，否则在文件夹行
   上按 Delete 会删掉列表里的文献。树自己接 ↑↓ 选行、←→ 折叠展开、Enter/Space
   选中，首尾行也要把方向键吞掉；F2 仍由 App 全局认，不受这条影响。
 - Esc / Ctrl+A 仍由 App 统一管理，但 handler 依赖数组现在带的是
-  `closeTopOnEscape`（hook 在四个浮层状态变化时重建它）、`folderId` 与 `view.kind`，
-  不再逐个列 `settings` / `showCols`。少任何一个都会让闭包抓到旧值，Esc 彻底没反应。
+  `closeTopOnEscape`（hook 在四个浮层状态变化时重建它）、`folderId`、`leaveView`
+  与 `view.kind`，不再逐个列 `settings` / `showCols`。少任何一个都会让闭包抓到
+  旧值，Esc 彻底没反应。
 - 改名请求带 `{ id, n }` 计数器，F2 由 App 全局认、`FolderTree` 用 effect 应答；
   没有打开文件夹、焦点在输入控件、焦点不在 `.pane-left`、或该行被筛选掉时都拒绝开框。
 - `onBlur` 在冒烟里要派发 `focusout`（React 把 `onBlur` 映射成 `focusout`），

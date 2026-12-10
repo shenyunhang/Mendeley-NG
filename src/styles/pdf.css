@@ -82,8 +82,13 @@
 .pdf-find > * {
   flex: 0 0 auto;
 }
+/* The find row scrolls sideways on a narrow pane. A fixed-width box made the
+   F3 buttons and the hit count the parts that scrolled out of sight, so the
+   input gives way first and keeps a usable minimum for the term. */
 .pdf-find input {
   width: 190px;
+  flex: 0 1 190px;
+  min-width: 90px;
 }
 .find-count {
   color: var(--fg-dim);
@@ -120,9 +125,13 @@
   position: relative;
 }
 
+/* The outline is a side column, not a fixed tax on the page beside it. It
+   keeps its 190px when the pane has room, yields on a narrow right pane, and
+   never becomes too thin to read a truncated heading. */
 .pdf-outline {
-  flex: 0 0 190px;
-  min-width: 0;
+  flex: 0 1 190px;
+  min-width: 120px;
+  max-width: 32%;
   overflow: auto;
   border-right: 1px solid var(--border);
   background: var(--surface);

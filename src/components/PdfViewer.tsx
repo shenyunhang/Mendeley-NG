@@ -423,15 +423,21 @@ export default memo(function PdfViewer({
   const resumeRef = useRef<Record<string, number>>({})
   const [resumeReady, setResumeReady] = useState(false)
   useEffect(() => {
-    window.api
+    // A reader who closes the PDF before this answers must not have the late
+    // value drive the resume state of a component that is already gone.
+    let dead = false
+    void window.api
       .loadReading()
       .then((m) => {
-        resumeRef.current = m ?? {}
+        if (!dead) resumeRef.current = m ?? {}
       })
       .catch(() => {
-        resumeRef.current = {}
+        if (!dead) resumeRef.current = {}
       })
-      .finally(() => setResumeReady(true))
+      .finally(() => {
+        if (!dead) setResumeReady(true)
+      })
+    return () => { dead = true }
   }, [])
 
   /** The document the newest render belongs to. A page turn and a document

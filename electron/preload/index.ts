@@ -146,6 +146,11 @@ const api: Api = {
   },
 
   loadAnnotations: () => ipcRenderer.invoke('annotations:load') as Promise<Annotation[]>,
+  onAnnotationsChanged: (cb: () => void) => {
+    const h = () => cb()
+    ipcRenderer.on('annotations:changed', h)
+    return () => ipcRenderer.removeListener('annotations:changed', h)
+  },
   pullAnnotations: (docId: string) =>
     ipcRenderer.invoke('annotations:pull', docId) as Promise<CloudAnnotation[]>,
   pushAnnotations: (

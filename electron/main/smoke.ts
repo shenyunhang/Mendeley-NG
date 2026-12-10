@@ -3599,11 +3599,14 @@ export async function runSmoke() {
     expect(
       'the settings sheet commits through the shared rule and the module uses it once',
       /from '[^']*pageBudgetCommit'/.test(settingsSrc ?? '') &&
-        callCount(settingsSrc ?? '', 'commitPageBudget') === 1 &&
+        // The sheet asks the shared rule whether its draft is a change;
+        // commitPageBudget is called inside that rule, not beside it.
+        callCount(settingsSrc ?? '', 'pendingBudgetChange') === 2 &&
+        callCount(settingsSrc ?? '', 'commitPageBudget') === 0 &&
         /from '[^']*fullTextPages'/.test(moduleSrc ?? '') &&
         callCount(moduleSrc ?? '', 'clampFullTextPages') === 1,
       {
-        wiring: callCount(settingsSrc ?? '', 'commitPageBudget'),
+        wiring: callCount(settingsSrc ?? '', 'pendingBudgetChange'),
         rule: callCount(moduleSrc ?? '', 'clampFullTextPages')
       }
     )
@@ -5977,7 +5980,7 @@ export async function runSmoke() {
     const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     expect(
       'all product catches go through a named door',
-      swallowed.length === 0 && ignores.length === 9 && reports.length === 7,
+      swallowed.length === 0 && ignores.length === 10 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 

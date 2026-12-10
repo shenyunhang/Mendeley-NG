@@ -78,6 +78,7 @@ import { paperForDoubleClick } from './lib/doubleClickRead'
 import { isTreeRowFocus } from './lib/keyboardScope'
 import {
   ALL_HAVE_PDF_MESSAGE_VISIBLE_MS,
+  ANNOTATION_REFRESH_DEBOUNCE_MS,
   BATCH_CLEAN_MESSAGE_VISIBLE_MS,
   BATCH_FAILED_MESSAGE_VISIBLE_MS,
   CITATION_COPIED_MESSAGE_VISIBLE_MS,
@@ -142,6 +143,7 @@ import { useExport } from './lib/hooks/useExport'
 import { useFlashMessage } from './lib/hooks/useFlashMessage'
 import { rememberRecentSearch, RECENT_SEARCH_SETTLE_MS } from './lib/recentSearches'
 import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
+import { leaveViewEffects, libraryKeysActive, viewOwnsEscape } from './lib/viewKeys'
 
 
 /**
@@ -617,8 +619,23 @@ export default function App() {
   }, [notes])
   /** Highlights and their notes, held only so the export menu can tell
    *  whether there is anything to carry.  The reader writes them on its own,
-   *  so the export itself reads the store again instead of trusting this. */
+   *  so the export itself reads the store again instead of trusting this.
+   *  The copy is kept current by the store's change signal: without it, the
+   *  first highlight drawn in a fresh library left the menu disabled with a
+   *  tooltip saying there were no marks at all. */
   const [anns, setAnns] = useState<Annotation[]>([])
+  const annRefreshTimer = useRef<number | null>(null)
+  const refreshAnns = useCallback(() => {
+    // A burst of writes is one answer, not one read per mark. The signal
+    // carries no rows so a coalesced read always sees the newest table.
+    if (annRefreshTimer.current !== null) return
+    annRefreshTimer.current = window.setTimeout(() => {
+      annRefreshTimer.current = null
+      void window.api.loadAnnotations()
+        .then((a) => setAnns(a ?? []))
+        .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
+    }, ANNOTATION_REFRESH_DEBOUNCE_MS)
+  }, [])
   /** One delete at a time: saveAnnotations rewrites the whole table, so an
    *  overlapping delete would put the row the first one removed back. */
   const [deletingAnn, setDeletingAnn] = useState(false)
@@ -661,6 +678,7 @@ export default function App() {
     })
     const onFocus = () => reloadNotes()
     window.addEventListener('focus', onFocus)
+    const offAnns = window.api.onAnnotationsChanged(refreshAnns)
     const offUpd = window.api.onUpdateState((s) => {
       setUpd(s)
       if (s.phase === 'downloaded') {
@@ -681,12 +699,17 @@ export default function App() {
     })
     return () => {
       if (updateIdleTimer.current !== null) window.clearTimeout(updateIdleTimer.current)
+      if (annRefreshTimer.current !== null) {
+        window.clearTimeout(annRefreshTimer.current)
+        annRefreshTimer.current = null
+      }
       window.removeEventListener('focus', onFocus)
       setConfigWriteReporter(null)
       setFailureSink(null)
+      offAnns()
       offUpd()
     }
-  }, [loadNotes, reloadNotes, language])
+  }, [loadNotes, reloadNotes, language, refreshAnns])
 
   /** Opening the trash and switching the theme, named because the toolbar
    *  asks for them rather than doing them. */
@@ -815,6 +838,21 @@ export default function App() {
     void writeConfig({ language: next })
   }
 
+  /** One way out of a middle-pane view, shared by Escape and the close
+   *  buttons. Leaving is not just `setView(LIBRARY)`: the body scope, the
+   *  setup sheet and the trash selection are state that belonged to the view
+   *  being left, and a second copy of those details always drifted. */
+  const leaveView = useCallback(() => {
+    const effects = leaveViewEffects(view.kind)
+    if (effects.closeSetup) setShowSetup(false)
+    if (effects.resetBodyScope) setScope((s) => (s === 'body' ? 'all' : s))
+    if (effects.clearTrashSelection) {
+      setPinned(null)
+      setSelId(null)
+    }
+    setView(LIBRARY)
+  }, [view.kind])
+
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       // Esc closes whatever is floating over the library, and only that:
@@ -836,14 +874,14 @@ export default function App() {
           deferUpdatePrompt()
           return
         }
-        // out of the reading view and back to the table, which is where the
-        // key is pressed from and the only place it can mean "leave". It
+        // out of whichever middle-pane view is on screen and back to the
+        // table. The shortcut sheet promises this for a panel, and six of
+        // them used to answer only to a mouse on their close button. It
         // comes after the cards so a press over an open card closes the card
-        // instead of leaving the reader still underneath it.
-        if (view.kind === 'reader' || view.kind === 'reauthorize') {
+        // instead of leaving the view still underneath it.
+        if (viewOwnsEscape(view.kind)) {
           e.preventDefault()
-          if (view.kind === 'reauthorize') setShowSetup(false)
-          setView(LIBRARY)
+          leaveView()
           return
         }
         // last: drop a multi-selection without touching the row that is
@@ -886,7 +924,11 @@ export default function App() {
         return
       }
       if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+        // "全选当前列表" is about the list the reader can see. The global
+        // handle below still points at the library while another view owns
+        // the middle pane, and selecting rows there is invisible in here.
+        if (!libraryKeysActive(view.kind)) return
         e.preventDefault()
         const all = filteredRef.current
         if (!all.length) return
@@ -896,7 +938,11 @@ export default function App() {
         lastIdx.current = null
         return
       }
-      if (!claimed && !inTreeRow && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Delete in the trash view used to move an invisible library row into
+      // that very trash; Enter and the arrows were answering for an unmounted
+      // table too. The reader's own onPaneKey stops propagation for its keys,
+      // so this guard only concerns the library's namesake shortcuts.
+      if (libraryKeysActive(view.kind) && !claimed && !inTreeRow && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.key === 'ArrowDown') {
           e.preventDefault()
           navRef.current.step(1)
@@ -970,7 +1016,7 @@ export default function App() {
     // once per change, and a closure over the view from the render it was
     // built in would go on answering for a view that has since been left —
     // which is how Esc stopped leaving the reader.
-  }, [bumpFont, closeTopOnEscape, deferUpdatePrompt, folderId, showUpdatePrompt, view.kind])
+  }, [bumpFont, closeTopOnEscape, deferUpdatePrompt, folderId, leaveView, showUpdatePrompt, view.kind])
 
   const docs = lib?.docs ?? EMPTY_LIBRARY_DOCS
   /** The row menu asks "which paper is this?" several times in one render,
@@ -3390,12 +3436,7 @@ export default function App() {
             status={ftStat}
             error={ftError}
             onRetry={retrySearch}
-            onClose={() => {
-              setView(LIBRARY)
-              // Leaving the body search must not leave the selector saying
-              // 正文 over a library table that is matching catalogue fields.
-              setScope((s) => (s === 'body' ? 'all' : s))
-            }}
+            onClose={leaveView}
             onBuild={async (rebuild) => {
               if (rebuild) {
                 const go = await askConfirm({
@@ -3584,11 +3625,7 @@ export default function App() {
         ) : view.kind === 'trash' ? (
           <TrashView
             docs={view.docs}
-            onClose={() => {
-              setPinned(null)
-              setSelId(null)
-              setView(LIBRARY)
-            }}
+            onClose={leaveView}
             onOpen={(d) => {
               // a trashed record is not in `docs`; openPaper holds the record
               // on its tab so the right pane has something to show later.
