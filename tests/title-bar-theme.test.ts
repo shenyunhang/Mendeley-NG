@@ -167,7 +167,7 @@ describe('the custom chrome stays wired end to end', () => {
     // it moved out of 更多 rather than being duplicated behind it
     expect(toolbar).not.toContain('p.onSync(true)')
     expect(settings).toContain('data-full-resync')
-    expect(settings).toContain('onClick={onFullResync}')
+    expect(settings).toContain('onClick={() => { commit(); onFullResync() }}')
     expect(settings).toContain('disabled={syncBusy}')
     expect(settings).toContain("t('重新全量同步')")
     expect(app).toContain('syncBusy={busy}')

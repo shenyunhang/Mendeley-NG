@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import type { ListFilter } from '../lib/filters'
 import { usePopSpot } from '../lib/popspot'
+import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { useI18n } from '../lib/i18nContext'
 
 interface Props {
@@ -45,6 +46,7 @@ export default function FilterMenu({
   const t = useI18n()
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
+  usePopoverFocus(anchor, card)
   /** Escape answers this card, not two layers at once, and gives the focus
    *  back to the button that opened it rather than dropping it on the body. */
   const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -59,6 +61,9 @@ export default function FilterMenu({
     <div
       className="col-picker filter-menu"
       ref={card}
+      role="dialog"
+      aria-label={t('筛选')}
+      tabIndex={-1}
       style={spot ?? undefined}
       onMouseLeave={onClose}
       onKeyDown={onCardKey}

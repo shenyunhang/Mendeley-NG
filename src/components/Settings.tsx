@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FtStatus, Language, SkyMode, Theme, UpdateState } from '../../shared/types'
 import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
 import { SKY_MODE_LABEL } from '../lib/i18n'
-import { commitPageBudget } from '../lib/pageBudgetCommit'
+import { pendingBudgetChange } from '../lib/pageBudgetCommit'
 import { shortcutRows } from '../lib/shortcutHelp'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateLine } from '../lib/updateText'
@@ -117,6 +117,21 @@ export default function Settings({
     if (pagesDirty) return
     setPages(formatFullTextPageBudget(ftPages, t('全部')))
   }, [ftPages, t, pagesDirty])
+  /** A ref, not the state, is what the exit path reads: setState is async and
+   *  a close in the same commit must see whether the text was already sent. */
+  const dirtyRef = useRef(false)
+  const pendingRef = useRef({ raw: pages, applied: ftPages, label: t('全部'), onFtPages })
+  pendingRef.current = { raw: pages, applied: ftPages, label: t('全部'), onFtPages }
+  // Closing the sheet is the last chance to apply an edit that never blurred.
+  // The in-sheet paths commit first; this covers an unmount nobody owns, such
+  // as an error boundary taking the pane down.
+  useEffect(() => () => {
+    if (!dirtyRef.current) return
+    dirtyRef.current = false
+    const p = pendingRef.current
+    const { applied, changed } = pendingBudgetChange(p.raw, p.applied, p.label)
+    if (changed) p.onFtPages(applied)
+  }, [])
   const sheet = useRef<HTMLDivElement>(null)
   useDialogFocus(sheet)
   const canDismiss = useVeilArm()
@@ -137,15 +152,23 @@ export default function Settings({
     sec?.scrollIntoView({ block: 'start' })
   }, [focus, t])
 
+  const pending = pendingBudgetChange(pages, ftPages, t('全部'))
   const commit = () => {
-    const { shown, applied } = commitPageBudget(pages, t('全部'))
-    setPages(shown)
+    if (!dirtyRef.current) return
+    dirtyRef.current = false
+    setPages(pending.shown)
     setPagesDirty(false)
     // Leaving the field after Enter used to commit a second time. The guard
     // refused it with "still in progress", and a change to the same value
     // drops the index again. Only a value that is actually different is a
     // change worth sending up.
-    if (applied !== ftPages) onFtPages(applied)
+    if (pending.changed) onFtPages(pending.applied)
+  }
+  /** Every close that starts inside the sheet commits before it goes, so a
+   *  value typed and never blurred is not silently discarded. */
+  const close = () => {
+    commit()
+    onClose()
   }
 
   // updateLine returns a key + vars now; render it through the translator so
@@ -161,7 +184,7 @@ export default function Settings({
     <div
       className="modal-veil"
       onMouseDown={(e) => {
-        if (canDismiss() && e.target === e.currentTarget) onClose()
+        if (canDismiss() && e.target === e.currentTarget) close()
       }}
     >
       <div
@@ -258,7 +281,7 @@ export default function Settings({
           <span className="set-path" title={nameTemplate || DEFAULT_PDF_TEMPLATE}>
             {nameTemplate || DEFAULT_PDF_TEMPLATE}
           </span>
-          <button onClick={onNameTemplate}>{t('修改…')}</button>
+          <button onClick={() => { commit(); onNameTemplate() }}>{t('修改…')}</button>
         </div>
         <div className="set-note">
           {t('可用')} {'{title} {year} {authors} {journal} {key} {type} {doi}'}
@@ -310,7 +333,7 @@ export default function Settings({
             data-full-resync
             disabled={syncBusy}
             title={t('忽略上次同步时间，重新拉全库；每次同步都会对账云端回收站')}
-            onClick={onFullResync}
+            onClick={() => { commit(); onFullResync() }}
           >
             {syncBusy ? t('同步中…') : t('重新全量同步')}
           </button>
@@ -327,14 +350,24 @@ export default function Settings({
             aria-describedby="settings-ft-pages-note"
             value={pages}
             onChange={(e) => {
+              dirtyRef.current = true
               setPagesDirty(true)
               setPages(e.target.value)
             }}
             onBlur={commit}
             onKeyDown={(e) => {
+              // Escape over a field with a change still in it commits first
+              // and stops there: one key press answers one layer. With no
+              // pending change it goes up to the window and closes the sheet.
+              if (e.key === 'Escape' && dirtyRef.current) {
+                e.preventDefault()
+                e.stopPropagation()
+                commit()
+                return
+              }
               // Enter also commits. Blur will fire afterwards if focus leaves
-              // the field, but commit() now refuses a value that is already
-              // applied, so the second press is not a second index rebuild.
+              // the field, but commit() refuses a run that is already clean,
+              // so the second press is not a second index rebuild.
               if (e.key === 'Enter') commit()
             }}
           />
@@ -351,6 +384,11 @@ export default function Settings({
               : t('还没建索引；改动后下次建索引生效')}
           </span>
         </div>
+        {pagesDirty && pending.changed && (
+          <div className="set-pending" role="status">
+            {t('改动还没生效，按 Enter 或点别处应用')}
+          </div>
+        )}
         <div className="set-note">
           {t('填「全部」索引整篇 PDF；也可以填 1–50 只索引前几页来省空间。前 3 页约 60 MB，全文约 293 MB。')}
         </div>
@@ -413,7 +451,7 @@ export default function Settings({
         </div>
 
         <div className="modal-acts">
-          <button className="primary" onClick={onClose}>
+          <button className="primary" onClick={close}>
             {t('完成')}
           </button>
         </div>

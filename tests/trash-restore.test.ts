@@ -62,6 +62,7 @@ vi.mock('../electron/main/store', () => ({
   loadConfig: () => ({ pdfDir: '/papers' }),
   // The read-only snapshot: never edited in place by a handler.
   readLibraryForUpdate: () => stub.state.library,
+  loadLibrarySnapshot: () => stub.state.library,
   ensureLibrary: () => ({
     docs: stub.state.library.docs.map((d) => ({ ...d })),
     folders: stub.state.library.folders.map((f) => ({ ...f })),
@@ -164,9 +165,9 @@ describe('trash:restore writes the row back to the local library', () => {
     expect(back.title).toBe('Restored paper')
     expect(stub.state.library.docs).toHaveLength(2)
     expect(stub.state.library.docs[1]?.localPdf).toBe('/papers/back.pdf')
-    // The folder listing still happens (async, off the main thread), but a
-    // row that already names its PDF is never re-matched.
-    expect(stub.state.attachCalls).toEqual(['/papers'])
+    // A row that already names its PDF is neither re-matched nor made to
+    // pay for a directory listing of every PDF on disk.
+    expect(stub.state.attachCalls).toEqual([])
     expect(stub.state.matchCalls).toEqual([])
   })
 

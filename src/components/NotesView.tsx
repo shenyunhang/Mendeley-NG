@@ -227,7 +227,7 @@ export default function NotesView({
               <div key={groupId} className="notes-group">
                 <div className="notes-doc" title={g.doc?.title ?? tr('(已不在库中)')}>
                   <span className="notes-count">{g.rows.length}</span>
-                  {g.doc?.title ?? tr('(已不在库中)')}
+                  <span className="notes-title">{g.doc?.title ?? tr('(已不在库中)')}</span>
                 </div>
                 {g.rows.slice(0, shownRows).map(({ a, doc, page }) => (
                   <div

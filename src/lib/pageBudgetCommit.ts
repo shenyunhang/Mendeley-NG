@@ -49,3 +49,24 @@ export function commitPageBudget(
     applied
   }
 }
+
+/**
+ * Whether the field is holding a change that has not been applied yet.
+ *
+ * The sheet commits on blur rather than on every keystroke because each
+ * change drops the index. A close that does not blur the field — Escape, or
+ * a button that closes the sheet in the same commit — used to throw the
+ * typed value away with no sign that anything had been lost. Comparing the
+ * same shared rule against the applied budget also gives the sheet one
+ * honest sentence to show while a change is pending. A typed value that
+ * clamps back to the applied number is not a pending change, so no phantom
+ * hint and no second index rebuild.
+ */
+export function pendingBudgetChange(
+  raw: string,
+  applied: number,
+  allPagesLabel = '全部'
+): PageBudgetCommit & { changed: boolean } {
+  const next = commitPageBudget(raw, allPagesLabel)
+  return { ...next, changed: next.applied !== applied }
+}

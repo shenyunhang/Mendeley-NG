@@ -243,6 +243,14 @@
   box-shadow: var(--shadow-pop);
   font-size: var(--fs-md);
 }
+/* The card takes focus when it opens so a keyboard reader hears its name.
+   A pointer-opened card should not grow a ring around its whole box; a
+   keyboard-opened one should still show where the focus went. */
+.col-picker:focus { outline: none; }
+.col-picker:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .col-picker-head {
   display: flex;
   align-items: center;
@@ -392,6 +400,15 @@
   font-weight: 600;
   position: sticky;
   top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A bare text node in a flex row is an anonymous flex item with
+   min-width:auto, so ellipsis on the container never applied and a long
+   title pushed the count badge out of the sticky header. */
+.notes-doc .notes-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

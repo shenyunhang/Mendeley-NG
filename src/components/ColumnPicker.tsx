@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { COLUMNS, COL_BY_KEY, DEFAULT_COLS, type ColKey } from '../lib/columns'
 import { usePopSpot } from '../lib/popspot'
+import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { useI18n } from '../lib/i18nContext'
 import type { SavedView } from '../../shared/types'
 
@@ -35,6 +36,7 @@ export default function ColumnPicker({
   const t = useI18n()
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
+  usePopoverFocus(anchor, card)
   const toggle = (k: ColKey) => {
     // the last column cannot be switched off: a table with no columns is not
     // a view of anything
@@ -68,6 +70,9 @@ export default function ColumnPicker({
     <div
       className="col-picker"
       ref={card}
+      role="dialog"
+      aria-label={t('列')}
+      tabIndex={-1}
       style={spot ?? undefined}
       onMouseLeave={onClose}
       onKeyDown={onCardKey}

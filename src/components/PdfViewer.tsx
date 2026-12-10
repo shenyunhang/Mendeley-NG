@@ -31,7 +31,7 @@ import {
 } from '../lib/pdfgeom'
 import { PrefetchCache } from '../lib/pdfcache'
 import { destroyLoadingTask } from '../lib/pdfTaskCleanup'
-import { noteForSelection } from '../lib/annotationNote'
+import { noteForSelection, pendingNoteFlush, type NoteDraft } from '../lib/annotationNote'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../lib/bitmapPixelSize'
 import { READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
 import { selectionRects, textInRect } from '../lib/pdfsel'
@@ -165,7 +165,28 @@ export default memo(function PdfViewer({
    *  change the selection: drawing a new highlight selects it without
    *  touching the box, so A's note sat there and Enter wrote it onto B.
    *  Deriving the shown value from `sel` makes every setter correct at once. */
-  const [noteDraft, setNoteDraft] = useState<{ id: string; text: string } | null>(null)
+  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null)
+  /** The box is unmounted whenever the selection changes, and React does not
+   *  fire focusout on an unmounted input. These refs let the exit path flush
+   *  the last draft to its own annotation without re-running an effect on
+   *  every keystroke. `noteDirty` is false once Enter or blur has written. */
+  const noteDraftRef = useRef(noteDraft)
+  noteDraftRef.current = noteDraft
+  const noteSelectionRef = useRef<{ id: string; note?: string | null } | null>(null)
+  const noteDirty = useRef(false)
+  const saveNoteRef = useRef<(id: string, text: string) => Promise<void>>(async () => {})
+  const flushNote = () => {
+    const pending = pendingNoteFlush(
+      noteDraftRef.current,
+      noteSelectionRef.current,
+      noteDirty.current
+    )
+    if (!pending) return
+    noteDirty.current = false
+    void saveNoteRef.current(pending.id, pending.text)
+  }
+  const flushNoteRef = useRef(flushNote)
+  flushNoteRef.current = flushNote
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   /** Whether a failed download was about the credential. It decides which
@@ -330,6 +351,7 @@ export default memo(function PdfViewer({
     describeFailure: (e, what) => friendlyError(e, t(what), t),
     describeStatus: (key, vars) => t(key, vars)
   })
+  saveNoteRef.current = saveNote
 
   // A heavily annotated paper, or a book with a long table of contents, used
   // to rebuild the whole sidebar on every zoom, find hit or selection. The
@@ -487,7 +509,12 @@ export default memo(function PdfViewer({
    *  save. The same call covers both exits, so there is one path to reason
    *  about. */
   useEffect(() => {
-    const onExit = () => savePosition(idRef.current, pageRef.current)
+    const onExit = () => {
+      savePosition(idRef.current, pageRef.current)
+      // The note box is going away with the window. Best effort, like the
+      // position: the renderer may disappear before the invoke settles.
+      flushNoteRef.current()
+    }
     window.addEventListener('beforeunload', onExit)
     return () => {
       window.removeEventListener('beforeunload', onExit)
@@ -1027,7 +1054,17 @@ export default memo(function PdfViewer({
   }
 
   const selected = anns.find((a) => a.id === sel) || null
+  noteSelectionRef.current = selected
   const note = noteForSelection(selected, noteDraft)
+  // One press or one click can unmount the box with a draft still in it.
+  // The cleanup runs before the next selection renders, so the text goes to
+  // the annotation it was typed against rather than being discarded.
+  useEffect(() => () => flushNoteRef.current(), [sel])
+  const commitNote = () => {
+    if (!selected) return
+    noteDirty.current = false
+    void saveNote(selected.id, note)
+  }
   const pageAnns = annsOn(page)
   // One sentence for the visible hint and its tooltip, translated as a whole
   // with the count as a placeholder.
@@ -1676,10 +1713,13 @@ export default memo(function PdfViewer({
             aria-label={t('笔记…')}
             placeholder={t('笔记…')}
             value={note}
-            onChange={(e) => setNoteDraft({ id: selected.id, text: e.target.value })}
-            onBlur={() => saveNote(selected.id, note)}
+            onChange={(e) => {
+              noteDirty.current = true
+              setNoteDraft({ id: selected.id, text: e.target.value })
+            }}
+            onBlur={commitNote}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') saveNote(selected.id, note)
+              if (e.key === 'Enter') commitNote()
             }}
             style={{ flex: 2, minWidth: 120 }}
           />

@@ -61,6 +61,14 @@
   flex: 1;
   min-width: 0;
 }
+/* A pending setting is not an error, but it must not look like the quiet
+   explanatory notes around it: the accent says "this one is still yours to
+   apply", and role=status lets a screen reader hear the change. */
+.set-pending {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  margin: 2px 0 2px var(--set-value-start);
+}
 /* A switch and its sentence share the control column. The box keeps its
    intrinsic size and the sentence takes the rest of the row, so a long
    Chinese label is not squeezed into a narrow wrapping column. */

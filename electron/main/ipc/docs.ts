@@ -64,10 +64,16 @@ export function registerDocsIpc() {
     // watermark must not move.
     let doc: Doc = { ...restored }
     // The queued mutator is a synchronous block, so the folder listing is
-    // read here rather than inside it. A row that already names a PDF simply
-    // skips the pure match below; the listing is async and cheap either way.
+    // read here rather than inside it. Restoring a paper whose row already
+    // names a PDF is the common case (trashing never deletes the file), and
+    // enumerating thousands of filenames for a match that cannot run was
+    // pure waste. The queued write still decides the row from its own fresh
+    // snapshot; a race that changes the row can only leave `names` empty,
+    // which the match treats as no answer, never as a wrong answer.
     const pdfDir = loadConfig().pdfDir
-    const names = pdfDir ? await readPdfNames(pdfDir) : []
+    const existing = loadLibrarySnapshot()?.docs.find((d) => d.id === id)
+    const needsMatch = !restored.localPdf && !existing?.localPdf
+    const names = pdfDir && needsMatch ? await readPdfNames(pdfDir) : []
     await queueLibraryWrite((lib) => {
       const i = lib.docs.findIndex((d) => d.id === id)
       doc = i >= 0 ? { ...lib.docs[i], ...restored } : { ...restored }

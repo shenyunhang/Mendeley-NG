@@ -204,7 +204,11 @@ describe('a right-click menu owns its keys and never translates reader data', ()
     const toolbar = read('src/components/Toolbar.tsx')
     expect((toolbar.match(/aria-expanded=\{p\./g) ?? []).length).toBe(3)
     for (const card of ['FilterMenu.tsx', 'SortMenu.tsx', 'ColumnPicker.tsx']) {
-      expect(read('src/components/' + card)).toContain('onKeyDown={onCardKey}')
+      const src = read('src/components/' + card)
+      expect(src).toContain('onKeyDown={onCardKey}')
+      expect(src).toContain('role="dialog"')
+      expect(src).toContain('tabIndex={-1}')
+      expect(src).toContain('usePopoverFocus(anchor, card)')
     }
     expect(read('src/components/ColumnPicker.tsx')).toContain('role="button"')
   })

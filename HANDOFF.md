@@ -924,8 +924,24 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   那一篇。标题、`ft-meta` 与 `.ft-near` 改成 flex 三段，长标题只裁 `.ft-name`，
   「相近」徽标不会被挤出可视区。
 - 设置里的页数框 Enter 仍直接提交（冒烟派发的是合成 keydown，没有真焦点，
-  `blur()` 不会触发 focusout）；防重复提交靠 `commit()` 比较 `applied !== ftPages`，
-  同值不再触发 `actionGuard` 的「还在进行中」误报，也不再白扔一次索引。
+  `blur()` 不会触发 focusout）；防重复提交靠 `dirtyRef` 只让未落盘的改动进
+  `commit()`，`pendingBudgetChange()` 比较 `pending.changed`（与
+  `commitPageBudget()` 同一条规则），同值不再触发 `actionGuard` 的
+  「还在进行中」误报，也不再白扔一次索引。
+- **输入框卸载不等于失焦**：页数框与高亮笔记框都是「只在某状态成立时才挂载」，
+  React 卸载 input 不派发 focusout。页数框由 `dirtyRef` + `pendingBudgetChange()`
+  在 Esc（脏时 `stopPropagation`，一次按键一层）、遮罩 / 完成 / 修改模板 / 全量同步
+  四条关闭路径与卸载 cleanup 里补提交，并给 `role="status"` 的
+  「改动还没生效」提示；笔记框由 `pendingNoteFlush(draft, selection, dirty)`
+  在 `[sel]` 的 effect cleanup 与 `beforeunload` / 卸载路径里 flush，草稿自带
+  annotation id，选中项已变或已消失也写回原标注，Enter / blur 清 `noteDirty`
+  避免重复写。两条纯规则在 `tests/unsaved-edits-and-focus-handoff.test.ts`。
+- **卡片是具名非模态对话框**：`FilterMenu` / `SortMenu` / `ColumnPicker` 带
+  `role="dialog"` + `aria-label` + `tabIndex={-1}`，用 `usePopoverFocus()` 打开时
+  聚焦卡片本身、卸载时只在焦点掉到 body / 已断连时归还给 anchor；不设
+  `aria-modal`、不困住 Tab，因为卡片的意义就是让底下的表格仍可见可用。
+  `RowMenu` 的六条关闭原因走 `menuCloseReturnsFocus(reason)`：只有
+  `outside`（按到了别的控件）不归还焦点，其余都还给右键那一行。
 - CSS 里写了 `:focus-visible` 不等于那个元素能拿焦点：接入引导的 Redirect URL
   从 `<code onClick>` 改成 `<button className="copyable">`（`first-run.css` 里
   用 `.setup button.copyable` 还原 monospace 外观），引文热区补 `role="button"`
@@ -1523,6 +1539,15 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   每帧一次 `requestAnimationFrame`；首次测量仍在 `useLayoutEffect` 里同步做，
   卸载 `cancelAnimationFrame`。改这块时别把首次 `place()` 也挪进帧回调，
   冒烟会看到卡片落在 CSS 静态位置。
+- **恢复一篇文献不再枚举整个 PDF 目录**：`trash:restore` 先用
+  `loadLibrarySnapshot()?.docs.find()` 看现有行与云端回执是否已带 `localPdf`，
+  只有确实要按标题找文件时才 `await readPdfNames()`。写队列头仍用自己的新鲜
+  快照决定最终行，短路只可能让 `names` 为空，匹配把它当作「没找到」而非错误答案。
+  `tests/trash-restore.test.ts` 断言已有 localPdf 时 `attachCalls` 为空。
+- **config:set 保持同步写，不进异步写队列**：`config.json` 只有几百字节，
+  `loadConfig()` 已有纳秒戳缓存，收益是几次微秒级 syscall；而同步恢复
+ （`saveConfig()` 在同步 pull、目录选择、窗口 chrome 与 smoke 收尾）无法
+  await 同一条链，改成异步会开出「异步 rename 覆盖同步写」的丢更新窗口。
 - **token 刷新落盘在 libuv**：`Mendeley.save()` 改 `await fsp.writeFile`，
   `doRefresh()` await 它；写失败不再静默，给一条具名 console 行，进程内 token 照旧有效。
 

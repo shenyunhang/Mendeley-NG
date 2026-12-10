@@ -253,7 +253,8 @@ describe('keyboard and pointer agree on what a control does', () => {
     expect(src).toContain('aria-pressed={language === \'en\'}')
     expect(src).toContain('aria-label={t(\'引文样式\')}')
     expect(src).toContain('aria-describedby="settings-ft-pages-note"')
-    expect(src).toContain('if (applied !== ftPages) onFtPages(applied)')
+    expect(src).toContain('if (pending.changed) onFtPages(pending.applied)')
+    expect(src).toContain('role="status"')
   })
 
   it('the remaining hits in a paper are a real press', () => {

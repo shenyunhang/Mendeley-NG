@@ -1176,6 +1176,7 @@ const EN: Record<string, string> = {
   '重试中…': 'Retrying…',
   '只重新查这一个标识符，其它结果和勾选都会保留':
     'Look up only this identifier again; other results and selections are kept',
+  '改动还没生效，按 Enter 或点别处应用': 'Not applied yet — press Enter or click away',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

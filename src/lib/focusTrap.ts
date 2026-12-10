@@ -20,3 +20,24 @@ export function nextFocusIndex(count: number, current: number, backwards: boolea
   if (current < 0) return backwards ? count - 1 : 0
   return (current + (backwards ? -1 : 1) + count) % count
 }
+
+/**
+ * Whether a floating card that just closed left focus with nobody.
+ *
+ * A non-modal popover takes focus when it opens but does not trap Tab: the
+ * point of a card is that the table underneath stays visible and reachable.
+ * Its close still has to hand focus back when the focused item was inside the
+ * card and is gone with it, otherwise the next Tab starts again at the top of
+ * the window and the reader loses their place. If another control or a modal
+ * already owns focus, handing it back would steal that focus instead.
+ *
+ * The shape is structural rather than a DOM node so this rule stays testable
+ * in the Node-only unit suite.
+ */
+export function shouldHandoffFocus(
+  active: { isConnected?: boolean; tagName?: string } | null | undefined
+): boolean {
+  if (!active) return true
+  if (active.tagName === 'BODY') return true
+  return !active.isConnected
+}

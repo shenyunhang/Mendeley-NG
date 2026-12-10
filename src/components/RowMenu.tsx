@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { menuKeyAction, nextMenuIndex } from '../lib/menuNav'
+import {
+  menuCloseReturnsFocus,
+  menuKeyAction,
+  nextMenuIndex,
+  type MenuCloseReason
+} from '../lib/menuNav'
 
 export interface RowMenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -49,11 +54,12 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
   const [pos, setPos] = useState({ left: x, top: y })
   const [active, setActive] = useState(-1)
 
-  const close = useCallback(() => {
+  const close = useCallback((reason: MenuCloseReason = 'escape') => {
     onClose()
-    // Closing from Escape or an outside press should not drop the keyboard
-    // reader on the body. The row is still there under the menu.
-    opener.current?.focus()
+    // A scroll, a resize, Tab or a chosen item all unmount the focused
+    // menuitem with the card. Only a press on another control has already
+    // put focus somewhere that belongs to that control.
+    if (menuCloseReturnsFocus(reason)) opener.current?.focus()
   }, [onClose])
 
   // Opened downwards and rightwards by default, then pulled back in when that
@@ -85,29 +91,31 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      // A press on another control owns the focus from here on; only Escape
-      // should hand it back to the row.
-      if (!ref.current?.contains(e.target as Node)) onClose()
+      // A press on another control owns the focus from here on; this is the
+      // one close that must not hand it back to the row.
+      if (!ref.current?.contains(e.target as Node)) close('outside')
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      close()
+      close('escape')
     }
+    const onScroll = () => close('scroll')
+    const onResize = () => close('resize')
     // capture, so a menu dismissed by a click on a row does not also let that
     // click through and open another one
     window.addEventListener('mousedown', onDown, true)
     window.addEventListener('keydown', onKey, true)
     // a scroll moves the rows out from under the menu, and a menu left behind
     // is worse than one dismissed
-    window.addEventListener('scroll', onClose, true)
-    window.addEventListener('resize', onClose)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('mousedown', onDown, true)
       window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('scroll', onClose, true)
-      window.removeEventListener('resize', onClose)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
     }
   }, [onClose, close])
 
@@ -115,7 +123,7 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
     // Tab moves on to the next control; a menu left floating behind that
     // focus is a menu that answers the wrong click.
     if (e.key === 'Tab') {
-      onClose()
+      close('tab')
       return
     }
     const action = menuKeyAction(e.key)
@@ -158,7 +166,7 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
             title={it.title}
             onFocus={() => setActive(i)}
             onClick={() => {
-              onClose()
+              close('choice')
               it.run?.()
             }}
           >

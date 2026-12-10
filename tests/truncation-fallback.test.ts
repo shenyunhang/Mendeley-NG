@@ -60,6 +60,8 @@ describe('every clipped string still has a way to be read', () => {
   it('the already-covered clipped rows keep their tooltips', () => {
     expect(read('src/components/DetailsPanel.tsx')).toContain('className="t" title={c.title}')
     expect(read('src/components/NotesView.tsx')).toContain('className="notes-doc" title=')
+    expect(read('src/components/NotesView.tsx')).toContain('className="notes-title"')
+    expect(read('src/styles/overlays.css')).toContain('.notes-doc .notes-title {')
     expect(read('src/components/ColumnPicker.tsx')).toContain('className="name" title={v.name}')
     expect(read('src/components/FullTextView.tsx')).toContain('title={status?.current}')
   })

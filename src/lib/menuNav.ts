@@ -23,6 +23,21 @@ export interface NavigableMenuItem {
   note?: boolean
 }
 
+/** Why a menu is going away. A press on another control has already decided
+ *  where focus belongs; every other close removes the focused menuitem from
+ *  the DOM and owes the keyboard reader their place back. */
+export type MenuCloseReason =
+  | 'escape'
+  | 'choice'
+  | 'tab'
+  | 'scroll'
+  | 'resize'
+  | 'outside'
+
+export function menuCloseReturnsFocus(reason: MenuCloseReason): boolean {
+  return reason !== 'outside'
+}
+
 export type MenuKeyAction =
   | 'close'
   | 'activate'
