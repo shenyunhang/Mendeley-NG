@@ -4,7 +4,8 @@ import { getWin } from '../window'
 
 /**
  * The references-search channels.  A build reads every local PDF, so it is
- * started on request and pushes its progress instead of blocking an invoke.
+ * started on request and pushes its progress while the build invoke stays
+ * open behind it; cancel needs its own channel for exactly that reason.
  * Search is driven across event-loop turns like the full-text scan, so a
  * large reference table cannot keep every other channel waiting.
  */

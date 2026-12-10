@@ -1660,6 +1660,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `.then` 回调都查 `alive` 与代次（取消 render task 是 resolve，不是 reject）。
   `RowMenu` 把 inline `onClose` 存进 ref，四个 capture 监听不再随父组件每次
   渲染拆装；卸载时 `confirmQueue.current.clear()` 拒绝 13 条悬挂的 `await askConfirm`。
+- **按住 `busy` 的每次 invoke 都要有天花板**：`MANUAL_SYNC_TIMEOUT_MS`（手动同步）
+  与 `IPC_CLOUD_ACTION_TIMEOUT_MS`（开回收站、补元数据、PATCH 字段、按标识符查询
+  与创建）在 `timing.ts` 里各自是一条具名决定；`useLibrary.sync` 超时后把
+  `IpcTimeoutError` 归一成既有 `{ error }` 形状，仍走失败横幅与「重试同步」。
+  纯本地通道（停止索引、打开全部标注）用 `IPC_STATUS_TIMEOUT_MS` 加
+  `unresponsiveIpcError()`：它不带 `timeout` 标记，分类器因此给「稍后重试」
+  而不是误导性的「检查网络」。`openTrash` / `openNotes` / `openImportFiles`
+  的 catch 与 skipped 横幅都查 `still(from)`，冒烟里的代次检查计数是 7。
+- **失败不能把门留在后面**：`parallelInOrder` 的 `failed` 标志让其余 worker
+  不再认领新项，拒答前 `Promise.allSettled(workers)` 等在途的云 POST 落地，
+  重试不会叠在旧通道上。`refsindex.buildRefsIndex` 在两次前置 await 失败时
+  复位 `building` / `activeCandidates`，否则整轮会话都答「已有一次索引在跑」；
+  `saveAnnotationsAsync` 写前用 `assertAnnotationRaw(list)` 校验新表，避免
+  一次畸形载荷把 `annotations.json` 永久锁死；`window.status()` 包 send，
+  关窗时的进度推送不再把 pull 变成原始 Node 错误。
+- **后台到达的卡片不抢焦点**：`src/lib/updatePromptFocus.ts` 的
+  `shouldTakePromptFocus` 只在焦点属于 body 或已卸载节点时把焦点交给更新卡片，
+  `useUpdatePromptFocus` 在卸载时只把焦点还给仍连接的 anchor；卡片本身
+  `tabIndex={-1}` 作为具名落点，不设 `aria-modal`，也不困住 Tab。
 
 ### 8.10 通用
 

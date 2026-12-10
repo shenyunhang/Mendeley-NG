@@ -11952,7 +11952,9 @@ export async function runSmoke() {
       expect(
         'every async answer checks the generation it started from',
         (appSrc.match(/const from = viewRef\.current\.read\(\)/g) ?? []).length === 3 &&
-          (appSrc.match(/!viewRef\.current\.still\(from\)/g) ?? []).length === 3 &&
+          // Three successes, three failures and the skipped-file banner all
+          // belong to the view that started the read.
+          (appSrc.match(/!viewRef\.current\.still\(from\)/g) ?? []).length === 7 &&
           appSrc.includes('createViewGeneration(view.kind)') &&
           appSrc.includes('if (!viewRef.current.still(from)) return'),
         {}

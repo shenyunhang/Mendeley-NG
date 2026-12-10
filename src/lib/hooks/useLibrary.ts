@@ -4,7 +4,7 @@ import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
 import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
 import { raceWithTimeout } from '../ipcTimeout'
-import { IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS } from '../timing'
+import { IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS, MANUAL_SYNC_TIMEOUT_MS } from '../timing'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { syncIdleDelayMs } from '../syncLine'
 
@@ -190,7 +190,13 @@ export function useLibrary(
       setBusy(true)
       onError(null)
       try {
-        const r = await window.api.sync(full).catch((e: unknown) => ({ error: String(e) }))
+        // A pressed sync owns `busy`, and the retry button on the failure
+        // banner is disabled by that same flag. An invoke with no clock used
+        // to keep both of them stuck for the rest of the session. The ceiling
+        // cannot cancel the pull, but it hands the normal `{ error }` branch
+        // the reason, releases the button and lets the reader ask again.
+        const r = await raceWithTimeout(window.api.sync(full), MANUAL_SYNC_TIMEOUT_MS)
+          .catch((e: unknown) => ({ error: String(e) }))
         if ('error' in r) {
           onError({ reason: r.error, full })
         } else {

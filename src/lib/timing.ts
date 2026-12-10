@@ -134,3 +134,19 @@ export const IPC_LOOKUP_TIMEOUT_MS = 20000
  *  nothing on screen says why the list is stale. Long enough for a cold
  *  incremental sync on a slow link, short enough to be a session, not forever. */
 export const STARTUP_SYNC_TIMEOUT_MS = 120000
+
+/** A sync the reader pressed is allowed to be much longer than the quiet
+ *  start-up pull: a full re-pull walks every page of the catalogue. It still
+ *  needs a ceiling, because the button owns `busy` and the retry button in
+ *  the failure banner is disabled by the same flag. A lost channel there
+ *  left the toolbar at 同步中… for the rest of the session with no way to
+ *  ask again. */
+export const MANUAL_SYNC_TIMEOUT_MS = 180000
+
+/** One cloud action behind one press: open the bin, look up metadata, patch a
+ *  record, resolve an identifier, or create a document. The main process
+ *  gives each individual request its own 30 s `AbortSignal.timeout`, but the
+ *  channel itself has no clock, and a catalogue lookup can chain requests.
+ *  Twice that leaves room for the real work without ever leaving a button at
+ *  查询中… or 保存中… forever. */
+export const IPC_CLOUD_ACTION_TIMEOUT_MS = 60000

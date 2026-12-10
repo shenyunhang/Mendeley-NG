@@ -27,6 +27,21 @@ export class IpcTimeoutError extends Error {
   }
 }
 
+/**
+ * The ceiling for a purely local channel.
+ *
+ * A cloud request that never answers should say "check your connection",
+ * which is why `IpcTimeoutError` carries the ASCII `timeout` marker. A local
+ * channel that never answers — a flag raised in the main process, a status
+ * read from a file — has nothing to do with the network, so saying "check
+ * your connection" sends the reader to fix the wrong thing. This error keeps
+ * the same shape and detail, without the marker, so the classifier answers
+ * with the neutral "try again" line instead.
+ */
+export function unresponsiveIpcError(ms: number): Error {
+  return new Error(`IPC 未在 ${ms} ms 内答复`)
+}
+
 export interface TimeoutClock {
   set: (fn: () => void, ms: number) => unknown
   clear: (handle: unknown) => void

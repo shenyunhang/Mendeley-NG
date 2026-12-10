@@ -12,6 +12,14 @@
  * index and writing into a pre-sized output slot. Order is preserved, one
  * rejection ends the batch, and no more than `concurrency` calls are in
  * flight. Nothing here imports Electron, a clock or a network client.
+ *
+ * A rejection also stops *new* work. The first version let the other workers
+ * keep claiming indices after `Promise.all` had already rejected: the caller
+ * saw a failure and could retry while up to `concurrency - 1` cloud POSTs
+ * were still landing, producing duplicate annotations that nobody was
+ * waiting for. Workers already inside a call cannot be cancelled from here,
+ * so the batch waits for those to settle before rejecting; a retry then
+ * starts from a quiet channel rather than on top of the old one.
  */
 export async function parallelInOrder<T, R>(
   items: readonly T[],
@@ -22,13 +30,29 @@ export async function parallelInOrder<T, R>(
   if (!items.length) return out
   const limit = Math.max(1, Math.min(items.length, Math.floor(concurrency) || 1))
   let next = 0
+  let failed = false
   const worker = async (): Promise<void> => {
     for (;;) {
+      if (failed) return
       const index = next++
       if (index >= items.length) return
-      out[index] = await work(items[index]!, index)
+      try {
+        out[index] = await work(items[index]!, index)
+      } catch (error) {
+        failed = true
+        throw error
+      }
     }
   }
-  await Promise.all(Array.from({ length: limit }, () => worker()))
+  const workers = Array.from({ length: limit }, () => worker())
+  try {
+    await Promise.all(workers)
+  } catch (error) {
+    // `Promise.all` has already attached a handler to every worker, so these
+    // are not unhandled rejections; this is only the wait for the calls that
+    // were in flight when the first one failed.
+    await Promise.allSettled(workers)
+    throw error
+  }
   return out
 }

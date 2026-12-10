@@ -463,8 +463,22 @@ export async function buildRefsIndex(
   }
   building = true
   cancelled = false
-  const c = await loadCacheAsync()
-  const list = await candidatesAsync()
+  // These two reads sit *outside* the try whose finally releases `building`.
+  // An unreadable cache or a rejected candidate scan used to leave that flag
+  // set for the rest of the process: every later build answered
+  // 「已有一次索引在跑」, cancel had nothing to stop, and the panel's only
+  // advice was to restart the app. The gate has to be released on every way
+  // out, including the short one before any paper was read.
+  let c: RefsCache
+  let list: Doc[]
+  try {
+    c = await loadCacheAsync()
+    list = await candidatesAsync()
+  } catch (e) {
+    building = false
+    activeCandidates = null
+    throw e
+  }
   activeCandidates = list
   const total = list.length
   const skipped: string[] = []

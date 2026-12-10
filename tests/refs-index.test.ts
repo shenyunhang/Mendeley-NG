@@ -89,6 +89,22 @@ afterEach(() => {
 })
 
 describe('buildRefsIndex', () => {
+  it('releases the build gate when the candidate read fails before any paper', async () => {
+    // The gate used to be set before two awaits that sat outside the try
+    // whose finally released it. One rejected snapshot read left 建索引
+    // answering 「已有一次索引在跑」 until the app was restarted.
+    m.loadLibrary.mockImplementationOnce(() => {
+      throw new Error('disk unreadable')
+    })
+    await expect(mod.buildRefsIndex()).rejects.toThrow('disk unreadable')
+    const a = doc('d1')
+    fs.writeFileSync(a.localPdf, 'x')
+    m.loadLibrary.mockReturnValue({ docs: [a], folders: [], syncedAt: '' })
+    const again = await mod.buildRefsIndex()
+    expect(again.skipped).not.toContain('已有一次索引在跑')
+    expect(again.indexed).toBe(1)
+  })
+
   it('skips an unchanged document and only reads the new one', async () => {
     const a = doc('d1')
     const b = doc('d2')
@@ -438,7 +454,7 @@ describe('buildRefsIndex', () => {
     expect(src).toContain('await queueJsonWrite(cacheFile(), c)')
     expect(src).toContain('await parallelInOrder(list, BUILD_LANES')
     expect(src).toContain('await save()')
-    expect(src).toContain('const list = await candidatesAsync()')
+    expect(src).toContain('list = await candidatesAsync()')
     expect(src).toContain('export async function refsStatusAsync()')
     expect(src).toContain('parallelInOrder(docs, CANDIDATE_LANES')
     expect(fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/refs.ts'), 'utf8'))

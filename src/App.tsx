@@ -90,6 +90,7 @@ import {
   DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS,
   FOLDER_NOOP_MESSAGE_VISIBLE_MS,
   IMPORT_FINISHED_MESSAGE_VISIBLE_MS,
+  IPC_CLOUD_ACTION_TIMEOUT_MS,
   IPC_STATUS_TIMEOUT_MS,
   OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
   RENAME_RESULT_MESSAGE_VISIBLE_MS,
@@ -134,7 +135,7 @@ import {
   summarizeImportAnswers,
   type ImportPdfAnswer
 } from './lib/importPdfBatch'
-import { raceWithTimeout } from './lib/ipcTimeout'
+import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
 import { documentDoi } from './lib/documentSourceLinks'
 import { createConfirmQueue, type ConfirmRequest, type Queued as QueuedConfirm } from './lib/confirmQueue'
@@ -501,7 +502,15 @@ export default function App() {
     if (refsStopping) return
     setRefsStopping(true)
     try {
-      const s = await window.api.cancelRefsIndex()
+      // A lost channel here used to leave 「正在停止…」 disabled for the rest
+      // of the run, with `if (refsStopping) return` refusing every later
+      // press. The channel only raises a flag, so its timeout is local and
+      // must not tell the reader to check the network.
+      const s = await raceWithTimeout(
+        window.api.cancelRefsIndex(),
+        IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
       if ('error' in s) reportRefsFailure(s.error, '停止索引失败')
       else setRefsStatus(s)
     } catch (e) {
@@ -753,13 +762,19 @@ export default function App() {
   const openTrash = () => {
     const from = viewRef.current.read()
     setPinned(null)
-    void window.api.listTrash().then((docs) => {
-      if (!viewRef.current.still(from)) return
-      setView({ kind: 'trash', docs })
-    }).catch((e) => {
-      console.warn('[mendeley-ng] open trash:', failureDetail(e))
-      setErr(friendlyError(e, translator('打开回收站失败'), translator))
-    })
+    // The bin is a paged cloud read plus a walk over the local PDF folder.
+    // A channel that never answered used to leave the press with no answer at
+    // all: the pin went away and nothing else changed. The ceiling turns it
+    // into the same visible, dismissible line as a real failure.
+    void raceWithTimeout(window.api.listTrash(), IPC_CLOUD_ACTION_TIMEOUT_MS)
+      .then((docs) => {
+        if (!viewRef.current.still(from)) return
+        setView({ kind: 'trash', docs })
+      }).catch((e) => {
+        if (!viewRef.current.still(from)) return
+        console.warn('[mendeley-ng] open trash:', failureDetail(e))
+        setErr(friendlyError(e, translator('打开回收站失败'), translator))
+      })
   }
   /** Both the bin row and the read-only panel can put a paper back or remove
    *  it for good.  One implementation, so the two cannot drift into asking
@@ -2584,11 +2599,18 @@ export default function App() {
   const openNotes = async () => {
     const from = viewRef.current.read()
     try {
-      const all = await window.api.loadAnnotations()
+      const all = await raceWithTimeout(
+        window.api.loadAnnotations(),
+        IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
       if (!viewRef.current.still(from)) return
       setAnns(all)
       setView({ kind: 'annotations', anns: all })
     } catch (e) {
+      // A late failure belongs to the view that asked, not to whichever one
+      // the reader moved on to while the annotation table was being read.
+      if (!viewRef.current.still(from)) return
       console.warn('[mendeley-ng] open annotations:', failureDetail(e))
       setErr(friendlyError(e, translator('打开全部标注失败'), translator))
     }
@@ -3111,6 +3133,7 @@ export default function App() {
       // the reader picked ten and saw eight, with nothing saying which two.
       // Name them while the readable ones continue down the same path.
       if (skipped.length) {
+        if (!viewRef.current.still(from)) return
         const names = formatFileNames(skipped)
         setErr(translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。', {
           n: skipped.length, names
@@ -3124,6 +3147,10 @@ export default function App() {
       for (const f of bibliographies) all.push(...parseAny(f.name, f.text ?? ''))
       setView({ kind: 'import', entries: all })
     } catch (e) {
+      // The file dialog can stay open for a while, and the reader can leave
+      // during it. A failure from that abandoned attempt must not raise the
+      // global banner on the view they are reading now.
+      if (!viewRef.current.still(from)) return
       console.warn('[mendeley-ng] openRefFiles:', failureDetail(e))
       setErr(friendlyError(e, translator('选择导入文件失败'), translator))
     }

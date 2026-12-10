@@ -95,7 +95,11 @@ describe('the reference-index build is stoppable and resumable', () => {
   it('App keeps the stopped state separate from a failure', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('if (r.cancelled) setRefsStopped(true)')
-    expect(app).toContain("const s = await window.api.cancelRefsIndex()")
+    // The stop channel only raises a flag. Its ceiling is local, so a lost
+    // channel must not be described as a network failure.
+    expect(app).toContain('raceWithTimeout(')
+    expect(app).toContain('window.api.cancelRefsIndex(),')
+    expect(app).toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
     expect(app).toContain('onCancel={() => void cancelRefsBuild()}')
     expect(app).toContain('stopped={refsStopped}')
     expect(app).toContain('stopping={refsStopping}')

@@ -10,6 +10,8 @@ import {
 import { byName } from '../lib/tree'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
+import { raceWithTimeout } from '../lib/ipcTimeout'
+import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabels'
@@ -277,7 +279,9 @@ export default memo(function DetailsPanel({
       }
     }
     try {
-      const updated = await window.api.patchDoc(id, body)
+      const updated = await raceWithTimeout(
+        window.api.patchDoc(id, body), IPC_CLOUD_ACTION_TIMEOUT_MS
+      )
       if (!scope.current.isCurrent(id, at)) return
       onSaved({ ...doc, ...updated })
       setFieldEdits({})
@@ -300,7 +304,9 @@ export default memo(function DetailsPanel({
     setMsg(null)
     setFlagsBusy(true)
     try {
-      const updated = await window.api.patchDoc(id, patch)
+      const updated = await raceWithTimeout(
+        window.api.patchDoc(id, patch), IPC_CLOUD_ACTION_TIMEOUT_MS
+      )
       if (!scope.current.isCurrent(id, at)) return
       onSaved({ ...doc, ...updated })
     } catch (e) {
@@ -339,7 +345,9 @@ export default memo(function DetailsPanel({
     setLooking(true)
     setMsg(null)
     try {
-      const list = await window.api.lookupMeta(id)
+      const list = await raceWithTimeout(
+        window.api.lookupMeta(id), IPC_CLOUD_ACTION_TIMEOUT_MS
+      )
       if (!scope.current.isCurrent(id, at)) return
       // The answer carries the id of the paper it was looked up for, so a
       // list that outlives its paper can neither be drawn nor applied.
@@ -362,7 +370,9 @@ export default memo(function DetailsPanel({
     if (saving || !scope.current.isCurrent(ownerId, at)) return
     setSaving(true)
     try {
-      const updated = await window.api.patchDoc(ownerId, c.patch)
+      const updated = await raceWithTimeout(
+        window.api.patchDoc(ownerId, c.patch), IPC_CLOUD_ACTION_TIMEOUT_MS
+      )
       if (!scope.current.isCurrent(ownerId, at)) return
       onSaved({ ...doc, ...updated })
       setCands(null)

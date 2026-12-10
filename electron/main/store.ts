@@ -877,6 +877,13 @@ export async function queueAnnotationsTransform(
  */
 export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
   if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
+  // Apply the same trust rules to the answer we are about to write as to the
+  // file we are about to replace. A list containing a string or a number used
+  // to be stringified happily: those rows were invisible on the next read,
+  // and the *next* write then hit `assertAnnotationRaw` on the now-invalid
+  // file and refused forever. One malformed IPC payload could lock the
+  // annotation table until somebody edited the JSON by hand.
+  assertAnnotationRaw(list)
   // The guard reads the whole table, so it belongs at the chain head on libuv
   // too: doing it before the await was a multi-megabyte synchronous read on
   // the main process for every new highlight, and it checked a file that a

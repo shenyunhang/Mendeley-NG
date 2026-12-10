@@ -7,6 +7,8 @@ import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { replacePickedForQuery } from '../lib/retryPicks'
 import { splitQueryBatch } from '../lib/queryBatches'
+import { raceWithTimeout } from '../lib/ipcTimeout'
+import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 
 interface Props {
   docs: Doc[]
@@ -122,7 +124,14 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       for (let i = 0; i < qs.length; i++) {
         if (stopRef.current || !aliveRef.current) break
         try {
-          const cands = await window.api.resolveIdentifier(qs[i])
+          // One lost channel used to freeze the whole batch: the loop checks
+          // `stopRef` only at the top, so 停止 could not interrupt an await
+          // that never settled and the progress bar sat at i / total for good.
+          // A ceiling makes it one failed row, which the per-item catch
+          // already knows how to show and keep going from.
+          const cands = await raceWithTimeout(
+            window.api.resolveIdentifier(qs[i]), IPC_CLOUD_ACTION_TIMEOUT_MS
+          )
           out.push({ query: qs[i], cands })
           // preselect the best non-duplicate candidate, so a single paste
           // followed by "add" does the obvious thing
@@ -161,7 +170,9 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
     if (!q || busy || retrying !== null) return
     setRetrying(qi)
     try {
-      const cands = await window.api.resolveIdentifier(q)
+      const cands = await raceWithTimeout(
+        window.api.resolveIdentifier(q), IPC_CLOUD_ACTION_TIMEOUT_MS
+      )
       if (!aliveRef.current) return
       const first = cands.findIndex((c) => !alreadyHave(c, index))
       setFound((prev) => prev.map((f, i) => (i === qi ? { query: q, cands } : f)))
@@ -198,7 +209,9 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
           // nor arXiv always maps to one, so fall back to journal here rather
           // than letting the whole paste fail
           const body = { type: 'journal', ...c.patch }
-          created.push(await window.api.createDoc(body))
+          created.push(await raceWithTimeout(
+            window.api.createDoc(body), IPC_CLOUD_ACTION_TIMEOUT_MS
+          ))
         } catch (e) {
           console.warn('[mendeley-ng] create document:', k, failureDetail(e))
           failedKeys.push(k)

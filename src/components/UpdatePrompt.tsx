@@ -1,4 +1,6 @@
+import { useRef } from 'react'
 import { useI18n } from '../lib/i18nContext'
+import { useUpdatePromptFocus } from '../lib/hooks/useUpdatePromptFocus'
 
 interface Props {
   /** The version whose installer is staged on disk. */
@@ -27,12 +29,17 @@ interface Props {
  */
 export default function UpdatePrompt({ version, onLater, onRestart, onChangelog }: Props) {
   const t = useI18n()
+  const card = useRef<HTMLDivElement>(null)
+  useUpdatePromptFocus(card)
   return (
     <div
+      ref={card}
       className="update-prompt"
       role="dialog"
       aria-modal="false"
       aria-live="polite"
+      aria-keyshortcuts="Escape"
+      tabIndex={-1}
       aria-labelledby="update-prompt-title"
       aria-describedby="update-prompt-note"
     >

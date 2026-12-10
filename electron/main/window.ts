@@ -30,7 +30,16 @@ export function setWin(w: BrowserWindow | null) {
  * that is the point of it.  A status nobody is listening for is not an error.
  */
 export function status(s: SyncStatus) {
-  win?.webContents.send('sync:status', s)
+  // `win` is only cleared on `closed`, and the webContents is destroyed
+  // before that. A sync still pushing progress while the window goes away
+  // used to throw "Object has been destroyed" out of the pull, whose catch
+  // then pushed one more status and rethrew a raw Node error to the caller.
+  // Progress with nobody listening is not a sync failure.
+  try {
+    win?.webContents.send('sync:status', s)
+  } catch {
+    // The window is closing; there is no receiver to report this to.
+  }
 }
 
 /**
