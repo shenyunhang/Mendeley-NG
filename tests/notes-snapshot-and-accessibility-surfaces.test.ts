@@ -19,6 +19,20 @@ import { MAX_MARKS_SKIPPED } from '../electron/main/ipc/marks'
 import { MAX_PX, MIN_PX } from '../src/lib/columns'
 import { makeTranslator, translatedKeys } from '../src/lib/i18n'
 
+// MAX_MARKS_SKIPPED is imported from the IPC module, whose import chain runs
+// store.ts at module load. That chain asks Electron for a path before the app
+// exists; in a pure-Node test process `app` is undefined on the Linux and
+// macOS runners. The other IPC-surface tests stub electron the same way.
+// The factory uses no outer bindings because vi.mock is hoisted.
+vi.mock('electron', () => ({
+  ipcMain: { handle: () => {} },
+  app: {
+    getPath: () => '/tmp/mendeley-ng-notes-surfaces-test',
+    getAppPath: () => '',
+    getVersion: () => '0.0.0'
+  }
+}))
+
 const ROOT = path.resolve(__dirname, '..')
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
