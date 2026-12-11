@@ -26,6 +26,7 @@
     "src/lib/annotationMerge.ts",
     "src/lib/annotationNote.ts",
     "src/lib/annotationRead.ts",
+    "src/lib/annotationWrite.ts",
     "src/lib/annotationSyncSkips.ts",
     "src/lib/batch.ts",
     "src/lib/batchGate.ts",
@@ -106,6 +107,7 @@
     "src/lib/tree.ts",
     "src/lib/updatePromptFocus.ts",
     "src/lib/updateText.ts",
+    "src/lib/undoStep.ts",
     "src/lib/view.ts",
     "src/lib/viewGeneration.ts",
     "src/lib/viewKeys.ts"

@@ -160,6 +160,22 @@ export const MANUAL_SYNC_TIMEOUT_MS = 180000
  *  查询中… or 保存中… forever. */
 export const IPC_CLOUD_ACTION_TIMEOUT_MS = 60000
 
+/** One item in a bounded batch is one cloud call behind `runBatch`. The pool
+ *  has no clock of its own: a worker stuck in a lost `invoke` kept every
+ *  `Promise.allSettled(workers)` pending, so a progress bar, the result line
+ *  and the undo registration all stayed on screen for the rest of the
+ *  session. Twice the main process's own request ceiling leaves room for a
+ *  chained call without letting one item freeze the other two lanes. */
+export const BATCH_ITEM_TIMEOUT_MS = IPC_CLOUD_ACTION_TIMEOUT_MS
+
+/** A queued write of a local JSON table. Reads get the short status ceiling,
+ *  but stringifying and writing a twelve-megabyte library or a large
+ *  annotation table on a busy disk legitimately takes longer; failing at
+ *  eight seconds would turn a slow disk into a false "try again later".
+ *  A lost channel is still bounded, so notes, highlights and the undo of a
+ *  merge cannot keep their busy flags forever. */
+export const IPC_LOCAL_WRITE_TIMEOUT_MS = 30000
+
 /** One ceiling for a whole manual annotation sync. The run holds the paper's
  *  write queue while it pulls the cloud copy, asks for a file hash and pushes
  *  every local-only highlight on three lanes. Each request has its own
@@ -175,3 +191,9 @@ export const ANNOTATION_SYNC_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
  *  dismissed. Same clock as the annotation sync: both are pressed, bounded
  *  cloud runs over many rows. */
 export const BATCH_APPLY_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
+
+/** A step of undo pops itself off the stack before it starts, so a channel
+ *  that never answers silently loses that step with no failure line. The
+ *  whole inverse batch gets the same clock as a full manual pull; its own
+ *  `runBatch` items have the shorter per-item ceiling above. */
+export const UNDO_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS

@@ -1287,6 +1287,36 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   presentational，屏幕阅读器根本到不了这两个操作；`:focus-within` 接住原来的
   行高亮，CSS 只剥掉 chrome 按钮外观、不覆盖 `button:focus-visible` 的焦点环。
 
+- **写门与批次池也有钟，读门之外不留半个门**：`src/lib/timing.ts` 的
+  `BATCH_ITEM_TIMEOUT_MS` 与 `IPC_CLOUD_ACTION_TIMEOUT_MS` 同源，`runBatch` 的每个
+  worker 用注入的 `TimeoutClock` 套 `raceWithTimeout`，超时走既有 `failedItems`
+  与「失败 N 条」；`parallelInOrder` 的 `Promise.allSettled(workers)` 不再被一个
+  失联 `invoke` 永远挂住。`IPC_LOCAL_WRITE_TIMEOUT_MS=30000` 是本地 JSON 表写入的
+  专用钟，比 8 秒状态读长，因为整表 stringify 加落盘在忙盘上本来就慢；
+  `src/lib/annotationWrite.ts` 的 `writeAnnotationTable()` 与 `annotationRead.ts`
+  对称，接住 App 删除标注与阅读器写队列两处，`DocumentNotes.save` 也用它解开
+  `draft.pending` 才让「笔记未保存，重试」出现。`src/lib/undoStep.ts` 的
+  `raceUndoStep()` 给「先弹栈再 await」的撤销一个 `UNDO_TIMEOUT_MS`，失联通道
+  现在出「撤销失败」而不是悄悄丢掉这一步。同一轮补的天花板还有
+  `restoreDoc`（它同时占着 `actionGuard` 的全局门）、`importPdf` 的三条通道、
+  查重合并的 `patchDoc` / `trashDoc` 链、`NotesView` 的剪贴板复制（`finally`
+  释放整屏 `copying`）；`DupesView` 的 `busy` 改成整张卡片单槽，两个组不再互相
+  覆盖「合并中…」。纯模块的注入式假时钟与接线判据在
+  `tests/bounded-writes-and-accessible-state.test.ts`。
+- **启动标注同步的独立 GET 不等写链**：`electron/main/ipc/marks.ts` 的 `syncDoc`
+  在 `queueAnnotationsTransform` 之前用 `settledWork(c.fileHash(docId))` 起跑，
+  到旧等待点才 `takeSettled`；`candidates` 本来就来自 await 之前的本地读，两件事
+  没有数据依赖。三通道的每篇少一次串行云往返，写失败或提前 return 也不会留下
+  没人接的拒绝。`tests/main-marks.test.ts` 用手控写链实测旧串行实现会被抓到。
+- **读不出来不能伪装成「还没有标注」**：`createDocumentLoad` 增可选 `onFailure`
+  回调（仍受代次门约束），`usePdfAnnotations` 的 loader 改走
+  `readAnnotationTable()`，失联或失败的读现在置 `loadFailed` 并给侧栏一行
+  `role="alert"` +「重新读取标注」按钮，按钮在 live region 之外；成功读会清掉
+  同一 docId 的失败标记。两张浮层卡片也把状态放进无障碍树：`FilterMenu` 的计数
+  用 `aria-describedby` + 整句 `'{n} 篇'` 描述复选框（可见数字不变，冒烟仍读
+  `span:last-child`），`SortMenu` 的 `.col-list` 是 `role="group"`，当前项
+  `aria-pressed`，箭头 `aria-hidden`，方向文字仍在按钮可访问名里。
+
 - **持有门控/busy 的等待一律有具名天花板**。`useConfig` 的 `getConfig()` 套
   `IPC_STATUS_TIMEOUT_MS`，失败只进 console，`finally` 仍把 `configHydrated`
   打开，否则持久化、恢复标签页与静默启动拉库全都停在 false 且没有任何提示；

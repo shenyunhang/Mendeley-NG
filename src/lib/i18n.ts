@@ -928,6 +928,8 @@ const EN: Record<string, string> = {
   '关闭 (Esc)': 'Close (Esc)',
   '关闭查找': 'Close find',
   '这篇还没有标注': 'This paper has no annotations yet',
+  '标注没读出来': 'Could not read the highlights',
+  '重新读取标注': 'Read highlights again',
   '打开': 'Open',
   // ---- whole-sentence confirmations, batch progress and batch results ----
   '彻底删除「{title}」？': 'Delete "{title}" permanently?',

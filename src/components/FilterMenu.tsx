@@ -76,20 +76,34 @@ export default function FilterMenu({
         </button>
       </div>
       <div className="col-list">
-        {ITEMS.map((it) => (
-          <div className="col-row" key={it.key}>
-            <label title={t(it.title)}>
-              <input
-                type="checkbox"
-                checked={on.includes(it.key)}
-                onChange={() => onToggle(it.key)}
-              />
-              {t(it.label)}
-            </label>
-            <span className="grow" />
-            <span className="dim-text">{counts[it.key]}</span>
-          </div>
-        ))}
+        {ITEMS.map((it) => {
+          // The number decides whether the card is worth opening. A screen
+          // reader used to hear only 「星标, checkbox」; describing the
+          // checkbox with the count as a whole sentence gives it the same
+          // decision without changing the visible number the smoke run reads.
+          const countId = `filter-count-${it.key}`
+          return (
+            <div className="col-row" key={it.key}>
+              <label title={t(it.title)}>
+                <input
+                  type="checkbox"
+                  aria-describedby={countId}
+                  checked={on.includes(it.key)}
+                  onChange={() => onToggle(it.key)}
+                />
+                {t(it.label)}
+              </label>
+              <span className="grow" />
+              <span
+                className="dim-text"
+                id={countId}
+                aria-label={t('{n} 篇', { n: counts[it.key] })}
+              >
+                {counts[it.key]}
+              </span>
+            </div>
+          )
+        })}
       </div>
       <div className="col-picker-foot">
         <button className="mini" disabled={!on.length} onClick={onClear}>

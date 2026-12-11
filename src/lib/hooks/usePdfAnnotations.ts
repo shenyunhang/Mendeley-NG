@@ -12,6 +12,8 @@ import {
 } from '../documentScope'
 import { friendlyError } from '../actionFailure'
 import { parallelInOrder } from '../parallelInOrder'
+import { readAnnotationTable } from '../annotationRead'
+import { writeAnnotationTable } from '../annotationWrite'
 
 /** One stable empty list, so a paper with no marks does not hand a new array
  *  to every memo that depends on `anns` on every render. */
@@ -78,22 +80,49 @@ export function usePdfAnnotations(o: {
     useState<ForDocument<string | null> | null>(null)
   const [justMadeAnswer, setJustMadeAnswer] =
     useState<ForDocument<string | null> | null>(null)
+  /** `true` answers "the read behind this paper failed", not "this paper has
+   *  no highlights". It carries its docId like the three states above. */
+  const [loadFailedAnswer, setLoadFailedAnswer] =
+    useState<ForDocument<boolean> | null>(null)
+
+  /** The write queue outlives the pane: a highlight already pressed should
+   *  still reach disk. Only its answer belongs to this component, so a write
+   *  finishing after the reader closed must not repaint anything. Declared
+   *  before the loader because a failed read is only worth reporting while
+   *  the reader is still mounted. */
+  const alive = useRef(true)
+  useEffect(() => () => { alive.current = false }, [])
 
   /**
    * The one read behind a generation guard. Built once and kept in a ref, as
    * `useUndo`'s stack is: it is started by an effect and outlives it, and it
    * must not close over a stale `docId`.
+   *
+   * `readAnnotationTable()` gives it the same ceiling as the other five read
+   * doors; a stalled channel used to leave the sidebar at 「这篇还没有标注」
+   * with every highlight rectangle gone and no way to ask again. The failure
+   * branch now also raises a retry line for exactly this paper.
    */
   const loader = useRef<DocumentLoad | null>(null)
   if (loader.current === null) {
     loader.current = createDocumentLoad<Annotation[]>(
-      (docId) =>
-        window.api
-          .loadAnnotations()
-          .then((all) => all.filter((a) => a.docId === docId)),
-      (state) => setAnnotationsAnswer(state),
-      NO_ANNOTATIONS
+      async (docId) =>
+        (await readAnnotationTable()).filter((a) => a.docId === docId),
+      (state) => {
+        setAnnotationsAnswer(state)
+        setLoadFailedAnswer({ docId: state.docId, value: false })
+      },
+      NO_ANNOTATIONS,
+      (docId) => {
+        if (alive.current) setLoadFailedAnswer({ docId, value: true })
+      }
     )
+  }
+
+  /** The button in the failed-read line asks the same load again. */
+  const retryAnnotations = () => {
+    setLoadFailedAnswer({ docId: o.docId, value: false })
+    loader.current?.start(o.docId)
   }
 
   // Load for this document. Cleanup invalidates the read on a switch or on
@@ -104,13 +133,8 @@ export function usePdfAnnotations(o: {
     return () => loader.current?.cancel()
   }, [o.docId])
 
-  /** The write queue outlives the pane: a highlight already pressed should
-   *  still reach disk. Only its answer belongs to this component, so a write
-   *  finishing after the reader closed must not repaint anything. */
-  const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
-
   const anns = valueForDocument(annotationsAnswer, o.docId) ?? NO_ANNOTATIONS
+  const loadFailed = valueForDocument(loadFailedAnswer, o.docId) === true
   /** `null` is a real answer here — "nothing selected" — and
    *  `valueForDocument` returns it for a matching document, `undefined` for
    *  another one. Both mean the same thing to the reader. */
@@ -144,9 +168,9 @@ export function usePdfAnnotations(o: {
     onError?: (error: unknown) => void
   ): Promise<boolean> => {
     const run = async (): Promise<boolean> => {
-      const all = await window.api.loadAnnotations()
+      const all = await readAnnotationTable()
       const next = await transform(all)
-      await window.api.saveAnnotations(next)
+      await writeAnnotationTable(next)
       // A write started under paper A must not repaint paper B, and one
       // finishing after the pane closed must not repaint anything at all.
       if (alive.current && docIdRef.current === docId) {
@@ -527,6 +551,8 @@ export function usePdfAnnotations(o: {
     remove,
     recolor,
     saveNote,
-    annsByPage
+    annsByPage,
+    loadFailed,
+    retryAnnotations
   }
 }

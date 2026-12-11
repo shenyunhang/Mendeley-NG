@@ -4,6 +4,8 @@ import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
+import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
+import { IPC_STATUS_TIMEOUT_MS } from '../lib/timing'
 import {
   RESULT_PAGE_SIZE,
   firstPage,
@@ -292,14 +294,24 @@ export default function NotesView({
                         if (copying) return
                         setCopying(true)
                         void runAcknowledgedAction(
-                          () => onCopy(a, doc),
+                          // `copying` disables every row's button, not just
+                          // this one. A clipboard channel that never answered
+                          // used to leave the whole pane disabled with no
+                          // failure line and no way to ask again.
+                          () => raceWithTimeout(
+                            onCopy(a, doc),
+                            IPC_STATUS_TIMEOUT_MS,
+                            () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+                          ),
                           '复制失败',
                           tr,
                           onErr
                         ).then((ok) => {
                           if (!aliveRef.current) return
-                          setCopying(false)
                           if (ok) flashCopied(tr('已复制'), 1800)
+                        }).finally(() => {
+                          // A failure must release the pane-wide gate too.
+                          if (aliveRef.current) setCopying(false)
                         })
                       }}
                     >

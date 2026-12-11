@@ -55,7 +55,12 @@ export function createDocumentLoad<T>(
   load: (docId: string) => Promise<T>,
   render: (state: ForDocument<T>) => void,
   /** What a failed read answers with. */
-  empty: T
+  empty: T,
+  /** Also tell the caller a read failed, so the empty answer can say so and
+   *  offer a retry. Optional: a caller that has no retry affordance keeps
+   *  exactly the old behaviour. Only the current generation is reported, so
+   *  an old paper's late failure cannot put an error line on the new one. */
+  onFailure?: (docId: string) => void
 ): DocumentLoad {
   let generation = 0
   return {
@@ -66,7 +71,9 @@ export function createDocumentLoad<T>(
           if (mine === generation) render({ docId, value })
         },
         () => {
-          if (mine === generation) render({ docId, value: empty })
+          if (mine !== generation) return
+          render({ docId, value: empty })
+          onFailure?.(docId)
         }
       )
     },

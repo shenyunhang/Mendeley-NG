@@ -1,4 +1,6 @@
 import { BATCH_LANES, BATCH_PROGRESS_STEPS } from './budgets'
+import { IpcTimeoutError, raceWithTimeout, type TimeoutClock } from './ipcTimeout'
+import { BATCH_ITEM_TIMEOUT_MS } from './timing'
 import { parallelInOrder } from './parallelInOrder'
 
 /**
@@ -20,6 +22,12 @@ import { parallelInOrder } from './parallelInOrder'
  * per document re-renders the table once per document. Completions arrive in
  * whatever order the cloud answers, so the counter is completion-driven.
  *
+ * Each worker also has a ceiling. The pool waits for every worker to settle,
+ * so one cloud call whose `invoke` never answered kept the whole batch, its
+ * progress bar, its result line and its undo registration pending forever.
+ * A timed-out item takes the same `failedItems` path as a rejected one, so
+ * the caller's existing "失败 N 条" message and retry list stay honest.
+ *
  * Nothing here touches React or the DOM: the caller owns the progress state.
  * It used to live inside App.tsx, which made it look like part of the
  * component's state machine when it is really a rule about batches.
@@ -28,7 +36,9 @@ export async function runBatch<T>(
   items: T[],
   name: (t: T) => string,
   run: (t: T) => Promise<void>,
-  onProgress: (done: number, total: number) => void
+  onProgress: (done: number, total: number) => void,
+  /** Injected so the stall can be tested without waiting a minute. */
+  clock?: TimeoutClock
 ): Promise<{ ok: number; failed: string[]; failedItems: T[] }> {
   if (!items.length) return { ok: 0, failed: [], failedItems: [] }
   const every = Math.max(1, Math.floor(items.length / BATCH_PROGRESS_STEPS))
@@ -39,7 +49,12 @@ export async function runBatch<T>(
     async (item) => {
       let failed = false
       try {
-        await run(item)
+        await raceWithTimeout(
+          run(item),
+          BATCH_ITEM_TIMEOUT_MS,
+          () => new IpcTimeoutError(BATCH_ITEM_TIMEOUT_MS),
+          clock
+        )
       } catch {
         // one failure must not abandon the rest of the batch
         failed = true

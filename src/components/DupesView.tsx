@@ -177,7 +177,11 @@ export default function DupesView({
                 </button>
                 <button
                   className="primary pane-head-btn"
-                  disabled={busy === g.key}
+                  // One busy slot for the whole pane: starting a second group
+                  // used to overwrite the first key, and the first group's
+                  // `finally` then cleared 「合并中…」 for a merge still in
+                  // flight.
+                  disabled={busy !== null}
                   onClick={async () => {
                     setBusy(g.key)
                     setMergeError(null)

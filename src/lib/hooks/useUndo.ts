@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { raceUndoStep } from '../undoStep'
 
 /**
  * One step of undo.  `run` is a closure rather than a description of the
@@ -48,7 +49,10 @@ export function useUndo(onError: (error: unknown) => void) {
     stackRef.current = stackRef.current.slice(0, -1)
     setUndo(stackRef.current)
     try {
-      await top.run()
+      // The step is already off the stack. A bounded wait turns a lost
+      // channel into the same named 「撤销失败」 line that a rejection gets,
+      // instead of losing the action without saying anything.
+      await raceUndoStep(top.run)
     } catch (e) {
       // The app names this action in the reader's language. A Node error code
       // is neither a sentence nor something to do next.

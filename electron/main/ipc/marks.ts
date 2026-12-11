@@ -28,6 +28,7 @@ import {
   createStartupMarksBudget,
   STARTUP_MARKS_DEADLINE_SUBJECT
 } from '../../../shared/startupMarksBudget'
+import { settledWork, takeSettled } from '../../../shared/settledWork'
 
 /** A page can carry dozens of new highlights. Three in flight matches the
  *  start-up annotation pool: enough to stop the serial wait, small enough
@@ -173,6 +174,16 @@ export function registerMarksIpc() {
         // Everything local-only already lives in the file, so keeping it out
         // of the merge leaves the current file authoritative for those rows.
         const cloudOwned = merged.filter((m) => !!m.remoteId)
+        // `candidates` came from the fresh read above, before any await, so
+        // the filehash request has no data dependency on the merge write.
+        // Start it here and hold the answer as a value: the start-up pass is
+        // three papers wide and each paper used to pay one GET plus one
+        // queued write end to end. `settledWork` keeps every early return
+        // (no candidates, no cloud rows, a failed write) from abandoning a
+        // rejection that nobody is waiting for.
+        const hashReady = candidates.length
+          ? settledWork(c.fileHash(docId))
+          : null
         // With no remote rows the merge changes nothing; skip the write and
         // its read guard instead of rewriting the whole file per paper.
         if (cloudOwned.length) {
@@ -188,8 +199,8 @@ export function registerMarksIpc() {
         // snapshot: local-only rows in `merged` are a copy of that read, so
         // deriving the list there would add no freshness. `findAnnotation`
         // below is the guard that keeps a mark deleted mid-await unuploaded.
-        if (!candidates.length) return
-        const hash = await c.fileHash(docId)
+        if (!hashReady) return
+        const hash = takeSettled(await hashReady)
         if (!hash) return
         /** One full-table write per paper, not one per highlight. The fresh
          *  read stays inside the loop so a mark deleted while the cloud was

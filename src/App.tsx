@@ -96,6 +96,7 @@ import {
   FOLDER_NOOP_MESSAGE_VISIBLE_MS,
   IMPORT_FINISHED_MESSAGE_VISIBLE_MS,
   IPC_CLOUD_ACTION_TIMEOUT_MS,
+  IPC_PDF_DOWNLOAD_TIMEOUT_MS,
   IPC_STATUS_TIMEOUT_MS,
   OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
   RENAME_RESULT_MESSAGE_VISIBLE_MS,
@@ -144,6 +145,7 @@ import {
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { readAnnotationTable } from './lib/annotationRead'
+import { writeAnnotationTable } from './lib/annotationWrite'
 import { resolveSelected, stepIndex } from './lib/selectedDoc'
 import type { RowMenuAnchor } from './lib/contextMenuKey'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
@@ -805,7 +807,13 @@ export default function App() {
       try {
         let back: Doc
         try {
-          back = await window.api.restoreDoc(id)
+          // The same ceiling as every other one-press cloud action. This
+          // one also owns the global action guard, so a lost channel used to
+          // lock folder picks, resyncs and the bin's destructive actions too.
+          back = await raceWithTimeout(
+            window.api.restoreDoc(id),
+            IPC_CLOUD_ACTION_TIMEOUT_MS
+          )
         } catch (e) {
           // The main process only writes library.json after the cloud
           // confirms; leaving the row in the bin is the truthful outcome
@@ -2699,7 +2707,7 @@ export default function App() {
         return
       }
       const next = fresh.filter((a) => a.id !== id)
-      await window.api.saveAnnotations(next)
+      await writeAnnotationTable(next)
       setAnns(next)
       setView((v) => (v.kind === 'annotations' ? { ...v, anns: next } : v))
       // the cloud copy is deleted after the local one is safely written, and a
@@ -3091,7 +3099,14 @@ export default function App() {
             // callers that cannot declare a size up front.
             if (!isImportPdfSizeAllowed(buf.byteLength)) return { name: f.name, tooLarge: true }
             const ids = await extractIds(buf)
-            const doc = await window.api.importPdf(f.name, buf, ids)
+            // The main process gives the signed upload its own ceiling, but
+            // an `invoke` has no clock. A lost channel here held one of the
+            // three lanes forever, so 「正在导入 PDF」 and the stop button
+            // never left and the failure/retry list was never written.
+            const doc = await raceWithTimeout(
+              window.api.importPdf(f.name, buf, ids),
+              IPC_PDF_DOWNLOAD_TIMEOUT_MS
+            )
             pending.push(doc)
             if (pending.length >= IMPORT_PDF_FLUSH_EVERY) flush()
             return { name: f.name, doc }
@@ -3756,10 +3771,23 @@ export default function App() {
               }
               let updated: Doc
               try {
-                updated = hadPatch ? await window.api.patchDoc(keeper.id, patch) : keeper
+                // The merge holds 「合并中…」 across one patch and a chain of
+                // trash calls. Each gets the same ceiling as the other
+                // one-press cloud actions, so a lost channel ends in the
+                // existing 「已改动的部分可以撤销」 line instead of a card
+                // that stays busy forever.
+                updated = hadPatch
+                  ? await raceWithTimeout(
+                    window.api.patchDoc(keeper.id, patch),
+                    IPC_CLOUD_ACTION_TIMEOUT_MS
+                  )
+                  : keeper
                 patched = hadPatch
                 for (const o of others) {
-                  const r = await window.api.trashDoc(o.id)
+                  const r = await raceWithTimeout(
+                    window.api.trashDoc(o.id),
+                    IPC_CLOUD_ACTION_TIMEOUT_MS
+                  )
                   if (!r.ok) {
                     failWithUndo(translator('合并没能完成：「{title}」没有被移入回收站。已改动的部分可以撤销。', {
                       title: o.title || translator('无标题')

@@ -58,13 +58,16 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
       onKeyDown={onCardKey}
     >
       <div className="col-picker-head">
-        <b>{t('排序')}</b>
+        <b id="sort-card-title">{t('排序')}</b>
         <span className="grow" />
         <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
           ✕
         </button>
       </div>
-      <div className="col-list">
+      {/* One mutually exclusive set. `aria-pressed` says which row is the
+          active sort; the arrows are decoration, while the written direction
+          already sits in the active button's accessible name. */}
+      <div className="col-list" role="group" aria-labelledby="sort-card-title">
         {SORT_KEYS.map((k) => {
           const mine = sort.key === k
           const [up, down] = SORT_DIR_TEXT[k]
@@ -74,6 +77,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
               <button
                 className="sort-pick"
                 data-sort={k}
+                aria-pressed={mine}
                 title={
                   mine
                     ? t('{dir}　·　点一下反过来', { dir: dirText })
@@ -81,7 +85,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
                 }
                 onClick={() => onPick(k)}
               >
-                <span className="sort-arrow">
+                <span className="sort-arrow" aria-hidden="true">
                   {mine ? (sort.dir === 1 ? '▲' : '▼') : ''}
                 </span>
                 {t(SORT_LABEL[k])}

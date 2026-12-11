@@ -32,6 +32,9 @@ const stub = vi.hoisted(() => {
     annotationsReadError: string | null
     annotationsWriteError: string | null
     readingReadError: string | null
+    /** Holds the queued merge write so a test can see whether an independent
+     *  cloud request was started while the write chain was busy. */
+    transformGate: (() => Promise<void>) | null
   } = {
     annotations: [],
     annotationReads: 0,
@@ -46,7 +49,8 @@ const stub = vi.hoisted(() => {
     clientFail: null,
     annotationsReadError: null,
     annotationsWriteError: null,
-    readingReadError: null
+    readingReadError: null,
+    transformGate: null
   }
   const client = {
     listAnnotations: async (docId: string) => {
@@ -127,6 +131,7 @@ vi.mock('../electron/main/store', () => ({
     stub.state.annotationReads++
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     if (stub.state.annotationsWriteError) throw new Error(stub.state.annotationsWriteError)
+    if (stub.state.transformGate) await stub.state.transformGate()
     const next = await mutator(stub.state.annotations.map((a) => ({ ...a })))
     stub.state.annotations = next.map((a) => ({ ...a }))
     stub.state.savedAnnotations.push(next)
@@ -192,6 +197,13 @@ function cloud(over: Partial<CloudAnnotation> = {}): CloudAnnotation {
   }
 }
 
+/** A promise the test resolves by hand, so the write chain can be held. */
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>((res) => { resolve = res })
+  return { promise, resolve }
+}
+
 async function invoke(name: string, ...args: unknown[]): Promise<unknown> {
   const h = stub.handlers.get(name)
   if (!h) throw new Error('channel not registered: ' + name)
@@ -218,6 +230,7 @@ beforeEach(() => {
   stub.state.annotationsReadError = null
   stub.state.annotationsWriteError = null
   stub.state.readingReadError = null
+  stub.state.transformGate = null
 })
 
 describe('the harness', () => {
@@ -359,6 +372,38 @@ describe('annotations:syncAtStart', () => {
     expect(stub.state.annotationReads).toBe(1 + 1 + 3 + 1)
     expect(stub.state.savedAnnotations).toHaveLength(1)
     expect(stub.state.annotations.map((a) => a.remoteId)).toEqual(['R1', 'R2', 'R3'])
+  })
+
+  it('asks for the filehash while the merged rows are still being written', async () => {
+    stub.state.annotations = [
+      ann({ id: 'L1', pos: [{ page: 3, x: 1, y: 2, w: 3, h: 4 }] })
+    ]
+    stub.state.cloudByDoc.set('d1', [cloud({ id: 'C1' })])
+    stub.state.hashByDoc.set('d1', 'sha1-hash')
+    let hashAsked = false
+    const originalHash = stub.client.fileHash
+    stub.client.fileHash = async (docId: string) => {
+      hashAsked = true
+      return originalHash(docId)
+    }
+    const write = deferred()
+    stub.state.transformGate = () => write.promise
+    try {
+      const running = invoke('annotations:syncAtStart')
+      // Let the cloud answer, the fresh read and the queued write start.
+      for (let i = 0; i < 8; i++) await Promise.resolve()
+      // With the old serial shape the hash request only started after the
+      // write resolved, so this was false while the chain was held.
+      expect(hashAsked).toBe(true)
+      write.resolve()
+      const r = (await running) as { pulled: number; pushed: number }
+      expect(r.pulled).toBe(1)
+      expect(r.pushed).toBe(1)
+      expect(stub.state.created[0]).toMatchObject({ filehash: 'sha1-hash' })
+    } finally {
+      stub.client.fileHash = originalHash
+      write.resolve()
+    }
   })
 
   it('does not push when the cloud has no filehash for the paper', async () => {

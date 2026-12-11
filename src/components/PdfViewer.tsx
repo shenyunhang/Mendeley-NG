@@ -350,7 +350,9 @@ export default memo(function PdfViewer({
     remove,
     recolor,
     saveNote,
-    annsByPage
+    annsByPage,
+    loadFailed,
+    retryAnnotations
   } = usePdfAnnotations({
     docId: doc.id,
     sizes,
@@ -1871,7 +1873,19 @@ export default memo(function PdfViewer({
                     {a.note || a.text || t(a.type === 'note' ? '笔记' : '高亮')}
                   </button>
                 ))}
-            {side === 'anns' && !annsByPage.length && (
+            {/* A failed read is not an empty paper. The old branch answered
+                「这篇还没有标注」 and hid every highlight rectangle with no
+                error line and no way to ask again. The live region is only
+                the sentence, so the retry button stays out of it. */}
+            {side === 'anns' && loadFailed && (
+              <div className="empty ann-load-failed">
+                <p role="alert">{t('标注没读出来')}</p>
+                <button className="ft-empty-action" onClick={retryAnnotations}>
+                  {t('重新读取标注')}
+                </button>
+              </div>
+            )}
+            {side === 'anns' && !annsByPage.length && !loadFailed && (
               <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
                 {t('这篇还没有标注')}
               </div>

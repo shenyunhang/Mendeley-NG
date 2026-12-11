@@ -152,6 +152,23 @@
   font-size: var(--fs-md);
 }
 
+/* A failed annotation read says so and offers the one press that asks again.
+   It used to wear the empty-paper line while the whole table was unreadable.
+   Padding stays on the 8px baseline, and the sentence keeps full-strength
+   --fg so the recovery path is not the dimmest text in the column. */
+.ann-load-failed {
+  margin: 8px;
+  padding: 8px;
+  text-align: left;
+}
+.ann-load-failed p {
+  margin: 0 0 8px;
+  color: var(--fg);
+}
+.ann-load-failed .ft-empty-action {
+  margin-top: 0;
+}
+
 /* Outline headings and annotation rows are buttons now, so they answer
    Enter and Space and can hold focus. Strip the raised button chrome back
    to a flat list row, and keep the 26px hit area every other small press

@@ -1,5 +1,5 @@
-import { raceWithTimeout, unresponsiveIpcError } from './ipcTimeout'
-import { IPC_STATUS_TIMEOUT_MS } from './timing'
+import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
+import { IPC_LOCAL_WRITE_TIMEOUT_MS, IPC_STATUS_TIMEOUT_MS } from './timing'
 
 type Notes = Record<string, string>
 interface NoteApi {
@@ -32,7 +32,12 @@ export class DocumentNotes {
   private revision = 0
   status: 'idle' | 'loading' | 'ready' | 'error' = 'idle'
 
-  constructor(private api: NoteApi, private onSaveResult: (id: string, saved: boolean) => void) {}
+  constructor(
+    private api: NoteApi,
+    private onSaveResult: (id: string, saved: boolean) => void,
+    /** Injected so a write that never answers can be tested without a clock. */
+    private clock?: TimeoutClock
+  ) {}
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -121,7 +126,19 @@ export class DocumentNotes {
     // 同篇按失焦顺序写入；另一篇不必等。旧回执只确认自己的草稿。
     const write = previous.then(async () => {
       try {
-        if (!(await this.api.setNote(id, text)).ok) throw new Error('笔记写入未确认')
+        // `fetchSaved` has a ceiling on the read door; this is the write
+        // door. A lost `notes:set` used to hold `draft.pending` forever, so
+        // the next save returned the same pending promise, 「笔记未保存，重试」
+        // never appeared and every later note from this paper stayed queued
+        // behind a write that had no answer. The existing catch and finally
+        // turn the timeout into a failed draft and free the chain.
+        const answer = await raceWithTimeout(
+          this.api.setNote(id, text),
+          IPC_LOCAL_WRITE_TIMEOUT_MS,
+          () => unresponsiveIpcError(IPC_LOCAL_WRITE_TIMEOUT_MS),
+          this.clock
+        )
+        if (!answer.ok) throw new Error('笔记写入未确认')
         const next: Notes = Object.assign(Object.create(null), this.saved)
         if (text) next[id] = text
         else delete next[id]
