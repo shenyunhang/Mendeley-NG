@@ -168,7 +168,11 @@ describe('the reader scroll and the main-process guards stay cheap', () => {
 
   it('a template rename does not reopen the index once per moved PDF', () => {
     const files = read('electron/main/ipc/files.ts')
-    expect(files).toContain('moved = lib.docs.filter((d) => touched.has(d.id))')
+    // Only the rows that actually moved are visited: the old map + filter
+    // walked the whole cached library twice for one template rename.
+    expect(files).toContain('draft.replaceDoc(id, (d) => ({ ...d, localPdf: to }))')
+    expect(files).toContain('if (row) moved.push(row)')
+    expect(files).not.toContain('moved = lib.docs.filter')
     expect(files).toContain('indexAddedMany(moved)')
     expect(files).toContain('RENAME_YIELD_EVERY')
     expect(files).not.toContain('fs.renameSync(')

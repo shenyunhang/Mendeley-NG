@@ -117,6 +117,7 @@ const EN: Record<string, string> = {
   '回收站': 'Trash',
   '保存搜索': 'Save search',
   '撤销': 'Undo',
+  '撤销中…': 'Undoing…',
   '撤销：{label}': 'Undo: {label}',
   '切到深色主题': 'Switch to dark theme',
   '切到浅色主题': 'Switch to light theme',

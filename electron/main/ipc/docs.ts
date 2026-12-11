@@ -27,9 +27,9 @@ export function registerDocsIpc() {
     // yet: the cloud PATCH has already succeeded, so its result must be
     // persisted even on a machine that has never synced or whose cache was
     // deleted. Rows are replaced, never edited in place (see store.ts).
-    await queueLibraryWrite((lib) => {
-      const i = lib.docs.findIndex((d) => d.id === id)
-      if (i >= 0) lib.docs[i] = { ...lib.docs[i], ...updated }
+    await queueLibraryWrite((_lib, draft) => {
+      // One row by id, not a scan of the whole cached library per PATCH.
+      draft.replaceDoc(id, (d) => ({ ...d, ...updated }))
     })
     return updated
   })
@@ -94,9 +94,11 @@ export function registerDocsIpc() {
     let doc: Doc = { ...restored }
     const needsMatch = !restored.localPdf && !existing?.localPdf
     const names = needsMatch && namesReady ? takeSettled(await namesReady) : []
-    await queueLibraryWrite((lib) => {
-      const i = lib.docs.findIndex((d) => d.id === id)
-      doc = i >= 0 ? { ...lib.docs[i], ...restored } : { ...restored }
+    await queueLibraryWrite((_lib, draft) => {
+      // The queued write decides the row from its own fresh snapshot: a star
+      // or tag edited while the restore was in flight lives in that row.
+      const found = draft.docById(id)
+      doc = found ? { ...found, ...restored } : { ...restored }
       // Trashing never removes the local PDF, but a bare cloud record has no
       // localPdf. Match it by title the same way the bin list does, so the
       // restored paper opens offline on the first click again.
@@ -105,9 +107,9 @@ export function registerDocsIpc() {
         matchPdfFiles([row], pdfDir, names)
         doc = row
       }
-      lib.docs = i >= 0
-        ? lib.docs.map((d, n) => (n === i ? doc : d))
-        : [...lib.docs, doc]
+      // One indexed cell write, or one append; no full-table map per restore.
+      if (found) draft.replaceDoc(id, () => doc)
+      else draft.addDoc(doc)
     })
     return doc
   })
@@ -123,9 +125,11 @@ export function registerDocsIpc() {
     async (_e, folderId: string, docId: string) => {
       const c = ensureClient()
       await c.addToFolder(folderId, docId)
-      await queueLibraryWrite((lib) => {
-        lib.docs = lib.docs.map((d) =>
-          d.id === docId && !(d.folder_uuids ?? []).includes(folderId)
+      await queueLibraryWrite((_lib, draft) => {
+        // A folder move touches exactly one row; walking all 5,700 to find it
+        // made a batch of moves quadratically expensive on the main process.
+        draft.replaceDoc(docId, (d) =>
+          !(d.folder_uuids ?? []).includes(folderId)
             ? { ...d, folder_uuids: [...(d.folder_uuids ?? []), folderId] }
             : d
         )
@@ -139,12 +143,11 @@ export function registerDocsIpc() {
     async (_e, folderId: string, docId: string) => {
       const c = ensureClient()
       await c.removeFromFolder(folderId, docId)
-      await queueLibraryWrite((lib) => {
-        lib.docs = lib.docs.map((d) =>
-          d.id === docId
-            ? { ...d, folder_uuids: (d.folder_uuids ?? []).filter((f) => f !== folderId) }
-            : d
-        )
+      await queueLibraryWrite((_lib, draft) => {
+        draft.replaceDoc(docId, (d) => ({
+          ...d,
+          folder_uuids: (d.folder_uuids ?? []).filter((f) => f !== folderId)
+        }))
       })
       return { ok: true }
     }
@@ -183,8 +186,8 @@ export function registerDocsIpc() {
   ipcMain.handle('doc:create', async (_e, body: Record<string, unknown>) => {
     const c = ensureClient()
     const doc = await c.createDocument(body)
-    await queueLibraryWrite((lib) => {
-      lib.docs = [...lib.docs, doc]
+    await queueLibraryWrite((_lib, draft) => {
+      draft.addDoc(doc)
     })
     return doc
   })
@@ -287,8 +290,8 @@ export function registerDocsIpc() {
           doc.file_attached = true
         }
       }
-      await queueLibraryWrite((lib) => {
-        if (!lib.docs.some((d) => d.id === doc.id)) lib.docs = [...lib.docs, doc]
+      await queueLibraryWrite((_lib, draft) => {
+        if (!draft.hasDoc(doc.id)) draft.addDoc(doc)
       })
       indexAdded(doc)
       return doc

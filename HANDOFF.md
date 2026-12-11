@@ -387,7 +387,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `queueLibraryWrite()`，磁盘两步用 `fs.promises`，固定 `<file>.tmp` 名靠队列串行
   才安全。队列头才读新鲜快照、跑 mutator、`JSON.stringify`，所以两次编辑不会互相
   覆盖，失败的任务也不会毒化队列；`libraryCache` 在 rename 后显式作废。
-  mutator 必须**替换**行而不是原地改行，因为数组里的行与只读缓存共享对象。
+  mutator 必须**替换**行而不是原地改行，因为数组里的行与只读缓存共享对象；
+  现在 mutator 收到 `(lib, draft)`，`draft.replaceDoc(id, ...)` 换掉的是
+  `libraryForWrite()` 那张新数组的一个槽位，行对象仍是新建的，不是改缓存行。
   `saveLibraryFromSync(reconcile)` 也进同一条队列，`library.ts` 会 await 它再发
   `done`；同步的 `loadLibrary()` / `ensureLibrary()` / `saveLibrary()` 留给自检与测试，
   真实 handler 不再用它们。三方对账由 `library.ts` 把规则作为回调交给
@@ -1267,6 +1269,28 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都要，子层也要排。
 
 ### 8.9 性能与测量
+
+- **一批本地编辑共用一份带索引的草稿，不再每行扫全库**：`shared/libraryWriteDraft.ts`
+  的 `createLibraryWriteDraft()` 一次建 `id -> 行号` Map，只有数组身份变了才重建；
+  `replaceDoc()` 写单格并记一条 O(1) 撤销项，`begin`/`commit`/`rollback` 让抛错的
+  mutator 仍只撤回自己那一步，`addDoc` 复用索引、`removeDoc` 主动失效。`store.ts` 的
+  `queueLibraryWrite()` 现在把 `(lib, draft)` 交给每个 mutator，每 8 个（
+  `WRITE_BATCH_YIELD_EVERY`）用一次 `setImmediate` 让进度事件、配置写入与阅读位置
+  通过，整批仍只做一次 12MB 原子写。`docs.ts` 的 patch / 恢复 / 加减文件夹 / 新建 /
+  导入与 `files.ts` 的模板改名 / 下载都改成按 id 写单格；`pdf:reattach` 这类真要遍历
+  全表的保持原样。两个 `main-ipc-*.test.ts` 的写队列桩也走真实草稿
+  （`tests/indexed-write-batch-and-undo-gate.test.ts` 有 5700 行 × 100 次只建一次索引、
+  逐值与 `findIndex` 对照、回滚与让出轮数的实测）。
+- **一次只撤销一步，并且把「正在撤销」说出来**：`src/lib/undoStep.ts` 的
+  `createUndoGate()` 在第一个 await 之前同步占用，`useUndo` 的 `finally` 释放；两次
+  Ctrl+Z 落在同一 tick 时第二次不再弹掉下一步、也不会与上一步的云调用交错。
+  `Toolbar` 用 `undoing` 把菜单项改成「撤销中…」并禁用，词典补 `撤销中…`。
+- **保存中的候选行不再整行压暗**：`first-run.css` 的
+  `.cand-row[aria-disabled='true']` 原来 `opacity: 0.45`，浅色主题下标题与年份在
+  `--panel` / `--cand-hover` 上都掉到 4.5:1 以下；改用 `--fg-dim` 的 inset 竖条与
+  `cursor: progress`，状态本身仍由 `aria-busy` 和「保存中…」可访问名播报。顺带把
+  `.cand-row:hover .n` 提到 `--fg`，修掉浅色悬停时 4.40:1 的年份行。对比度数字由
+  新测试从真实主题 token 实算。
 
 - **互不依赖的两段 IO 一起起跑，答案仍分别校验**：`electron/main/pdfTail.ts` 的
   `pullPdfTail()` 把 `/files` 云分页与本地 PDF 目录列举同时起跑，两者都 settle

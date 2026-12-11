@@ -1,0 +1,142 @@
+/**
+ * The indexed draft behind one batch of queued library edits.
+ *
+ * `library.json` holds about 5,700 rows. A batch of small edits used to give
+ * every mutator a fresh copy of the whole docs array and then let it run its
+ * own `findIndex`, so a hundred stars or field patches paid a hundred full
+ * table scans plus a hundred array copies, all inside one synchronous block
+ * on the main process event loop. Reads of the cache are already O(1) through
+ * the renderer's `docsById`; writes were the last place still walking rows.
+ *
+ * The draft keeps one `id -> row number` Map for the whole batch and rebuilds
+ * it only when the array identity changes (an ordering or shape edit), which
+ * is exactly when it can no longer be trusted. `replaceDoc` writes one cell
+ * in place and records an O(1) undo entry, so a mutator that throws halfway
+ * still cannot leave a half-applied edit behind: `rollback` restores those
+ * cells, and the queue restores the array references around them.
+ *
+ * This module is deliberately pure: no Electron, no filesystem, no clock.
+ * The queue decides when to yield and when to persist; the draft only decides
+ * where a row is and how to undo one edit.
+ */
+
+export interface IndexedRow {
+  id: string
+}
+
+export interface WriteLibraryLike<T extends IndexedRow> {
+  docs: T[]
+}
+
+export interface LibraryWriteDraft<T extends IndexedRow> {
+  /** -1 when absent, the same answer `docs.findIndex` used to give. */
+  indexOfDoc(id: string): number
+  hasDoc(id: string): boolean
+  docById(id: string): T | undefined
+  /** Replace one row in O(1); returns the new row, or undefined when absent. */
+  replaceDoc(id: string, change: (row: T) => T): T | undefined
+  /** Shape edit: copy the array, drop the row and invalidate the index. */
+  removeDoc(id: string): boolean
+  /** Append without invalidating the index: earlier positions do not move. */
+  addDoc(row: T): void
+  /** Failure isolation for one mutator. */
+  begin(): void
+  commit(): void
+  rollback(): void
+  /** Diagnostics and tests: how many O(rows) index builds the batch paid. */
+  rebuilds(): number
+}
+
+/** A batch lets queued IPC and progress events through every eight mutators. */
+export const WRITE_BATCH_YIELD_EVERY = 8
+
+/** How many event-loop turns a batch of `length` mutators needs. */
+export function yieldsForBatch(length: number, every = WRITE_BATCH_YIELD_EVERY): number {
+  if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(every) || every <= 0) return 0
+  return Math.floor((length - 1) / every)
+}
+
+export function createLibraryWriteDraft<T extends IndexedRow>(
+  lib: WriteLibraryLike<T>
+): LibraryWriteDraft<T> {
+  let indexed: T[] | null = null
+  let byId: Map<string, number> | null = null
+  let builds = 0
+  let undo: { array: T[]; at: number; row: T }[] = []
+
+  /** First occurrence wins, exactly like `findIndex` on duplicate ids. */
+  const index = (): Map<string, number> => {
+    if (indexed !== lib.docs || !byId) {
+      const next = new Map<string, number>()
+      for (let i = 0; i < lib.docs.length; i++) {
+        const id = lib.docs[i]?.id
+        if (id !== undefined && !next.has(id)) next.set(id, i)
+      }
+      byId = next
+      indexed = lib.docs
+      builds++
+    }
+    return byId
+  }
+  const invalidate = (): void => {
+    indexed = null
+    byId = null
+  }
+
+  const indexOfDoc = (id: string): number => index().get(id) ?? -1
+
+  return {
+    indexOfDoc,
+    hasDoc: (id) => indexOfDoc(id) >= 0,
+    docById: (id) => {
+      const at = indexOfDoc(id)
+      return at < 0 ? undefined : lib.docs[at]
+    },
+    replaceDoc: (id, change) => {
+      const map = index()
+      const at = map.get(id)
+      if (at === undefined) return undefined
+      const before = lib.docs[at]!
+      const after = change(before)
+      undo.push({ array: lib.docs, at, row: before })
+      lib.docs[at] = after
+      if (after.id !== id) {
+        map.delete(id)
+        if (!map.has(after.id)) map.set(after.id, at)
+      }
+      return after
+    },
+    removeDoc: (id) => {
+      const at = indexOfDoc(id)
+      if (at < 0) return false
+      const next = lib.docs.slice()
+      next.splice(at, 1)
+      lib.docs = next
+      invalidate()
+      return true
+    },
+    addDoc: (row) => {
+      const map = index()
+      const next = lib.docs.slice()
+      next.push(row)
+      lib.docs = next
+      if (!map.has(row.id)) map.set(row.id, next.length - 1)
+      indexed = next
+    },
+    begin: () => {
+      undo = []
+    },
+    commit: () => {
+      undo = []
+    },
+    rollback: () => {
+      for (let i = undo.length - 1; i >= 0; i--) {
+        const step = undo[i]!
+        step.array[step.at] = step.row
+      }
+      undo = []
+      invalidate()
+    },
+    rebuilds: () => builds
+  }
+}

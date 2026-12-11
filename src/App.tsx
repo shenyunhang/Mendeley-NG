@@ -2047,7 +2047,7 @@ export default function App() {
     clear: clearBatch
   } = useFlashMessage()
 
-  const { undo, pushUndo, doUndo, undoRef } = useUndo((e) =>
+  const { undo, undoing, pushUndo, doUndo, undoRef } = useUndo((e) =>
     setErr(friendlyError(e, translator('撤销失败'), translator))
   )
   navRef.current = {
@@ -3443,6 +3443,7 @@ export default function App() {
         onDeleteView={deleteView}
         onUndo={doUndo}
         undoLabel={undo.length ? undo[undo.length - 1].label : null}
+        undoing={undoing}
         onNotes={() => void openNotes()}
         onTrash={openTrash}
         canSaveSearch={!!(query.trim() || folderId || filters.length)}

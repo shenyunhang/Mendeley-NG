@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { raceUndoStep } from '../undoStep'
+import { createUndoGate, raceUndoStep } from '../undoStep'
 
 /**
  * One step of undo.  `run` is a closure rather than a description of the
@@ -29,7 +29,9 @@ interface UndoEntry {
  */
 export function useUndo(onError: (error: unknown) => void) {
   const [undo, setUndo] = useState<UndoEntry[]>([])
+  const [undoing, setUndoing] = useState(false)
   const stackRef = useRef<UndoEntry[]>([])
+  const gate = useRef(createUndoGate())
 
   /** Most recent last, capped: an undo stack that grows without bound is a
    *  memory leak dressed up as a feature. */
@@ -43,7 +45,10 @@ export function useUndo(onError: (error: unknown) => void) {
 
   const doUndo = useCallback(async () => {
     const top = stackRef.current[stackRef.current.length - 1]
-    if (!top) return
+    // The gate is a ref, not state: two Ctrl+Z presses in one tick would both
+    // read `undoing === false` and start two overlapping cloud rollbacks.
+    if (!top || !gate.current.claim()) return
+    setUndoing(true)
     // pop first, so a failure cannot leave the same step to be retried
     // forever against a cloud that has already moved on
     stackRef.current = stackRef.current.slice(0, -1)
@@ -57,6 +62,9 @@ export function useUndo(onError: (error: unknown) => void) {
       // The app names this action in the reader's language. A Node error code
       // is neither a sentence nor something to do next.
       onError(e)
+    } finally {
+      gate.current.release()
+      setUndoing(false)
     }
   }, [onError])
 
@@ -67,5 +75,5 @@ export function useUndo(onError: (error: unknown) => void) {
     void doUndo()
   }
 
-  return { undo, pushUndo, doUndo, undoRef }
+  return { undo, undoing, pushUndo, doUndo, undoRef }
 }

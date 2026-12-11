@@ -109,18 +109,21 @@ export function registerFilesIpc() {
       }
       if (renamed) {
         let moved: Doc[] = []
-        await queueLibraryWrite((lib) => {
-          lib.docs = lib.docs.map((d) => {
-            const to = touched.get(d.id)
-            return to ? { ...d, localPdf: to } : d
-          })
+        await queueLibraryWrite((_lib, draft) => {
+          // Only the papers that actually moved are touched. The old map +
+          // filter walked the entire cached library twice per template rename,
+          // once to find the rows and once to collect them for the index.
+          moved = []
+          for (const [id, to] of touched) {
+            const row = draft.replaceDoc(id, (d) => ({ ...d, localPdf: to }))
+            if (row) moved.push(row)
+          }
           // The papers have moved, so the paths the index recorded for them
           // are now names that do not exist. The text is still the right text
           // — it came from the same file — but the entry is made to say where
           // it is now, or the next thing that compares the two decides a paper
           // changed because it moved, and reads a library's worth of PDFs to
           // find out that it did not.
-          moved = lib.docs.filter((d) => touched.has(d.id))
         })
         indexAddedMany(moved)
       }
@@ -186,11 +189,13 @@ export function registerFilesIpc() {
       // a star, tag or folder edited while the download was in flight lives
       // in that fresh row, and replacing the whole row would drop it.
       let indexed: Doc | null = null
-      await queueLibraryWrite((lib) => {
-        const i = lib.docs.findIndex((d) => d.id === docId)
-        if (i < 0) return
-        lib.docs[i] = { ...lib.docs[i]!, localPdf: dest, file_attached: true }
-        indexed = lib.docs[i]!
+      await queueLibraryWrite((_lib, draft) => {
+        // One indexed cell write; the fresh row is the one the index sees.
+        indexed = draft.replaceDoc(docId, (d) => ({
+          ...d,
+          localPdf: dest,
+          file_attached: true
+        })) ?? null
       })
       // a paper pulled down from the cloud is as new to the index as one that
       // was imported; it has to be searchable for the same reason

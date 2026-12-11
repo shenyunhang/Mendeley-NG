@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LibraryWriteDraft } from '../shared/libraryWriteDraft'
 
 /**
  * A restore is not only a cloud call. `trash:restore` used to answer with the
@@ -57,7 +58,9 @@ vi.mock('electron', () => ({
 
 vi.mock('../electron/main/library', () => ({ ensureClient: () => stub.client }))
 
-vi.mock('../electron/main/store', () => ({
+vi.mock('../electron/main/store', async () => {
+  const { createLibraryWriteDraft } = await import('../shared/libraryWriteDraft')
+  return {
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadConfig: () => ({ pdfDir: '/papers' }),
   // The read-only snapshot: never edited in place by a handler.
@@ -71,13 +74,15 @@ vi.mock('../electron/main/store', () => ({
   // A queued local write keeps the old watermark; saveLibraryFromSync is the
   // only writer allowed to advance it. The mutator gets fresh arrays over the
   // current rows, and the harness commits the result as its "file".
-  queueLibraryWrite: async (mutate: (lib: Library) => void) => {
+  queueLibraryWrite: async (
+    mutate: (lib: Library, draft: LibraryWriteDraft<Doc>) => void
+  ) => {
     const lib: Library = {
       docs: [...stub.state.library.docs],
       folders: [...stub.state.library.folders],
       syncedAt: stub.state.library.syncedAt
     }
-    mutate(lib)
+    mutate(lib, createLibraryWriteDraft(lib))
     stub.state.saved.push({ docs: lib.docs, folders: lib.folders })
     stub.state.library = lib
   },
@@ -95,7 +100,8 @@ vi.mock('../electron/main/store', () => ({
   loadReading: () => ({}),
   saveReading: () => {},
   dataDir: () => '/tmp/mendeley-ng-trash-restore-test/library'
-}))
+  }
+})
 
 vi.mock('../electron/main/pdfindex', () => ({
   // The folder is read once, before the queued write; matching is pure.

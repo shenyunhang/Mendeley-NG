@@ -6,6 +6,11 @@ import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonTransform } from '../../shared/jsonWriteQueue'
+import {
+  createLibraryWriteDraft,
+  WRITE_BATCH_YIELD_EVERY,
+  type LibraryWriteDraft
+} from '../../shared/libraryWriteDraft'
 import { ANNOTATION_REFRESH_DEBOUNCE_MS } from '../../src/lib/timing'
 
 /** `userData` does not change while the app runs, and every table read used
@@ -431,7 +436,7 @@ function libraryForWrite(): Library {
 
 /** One caller's edit, waiting for the next turn of the write chain. */
 interface QueuedEdit {
-  mutate: (lib: Library) => void
+  mutate: (lib: Library, draft: LibraryWriteDraft<Doc>) => void
   resolve: () => void
   reject: (error: unknown) => void
 }
@@ -457,8 +462,18 @@ let pendingEdits: QueuedEdit[] | null = null
  * the same turn share one snapshot read and one atomic write, and each still
  * gets its own answer: a mutator that throws rejects only its own promise and
  * cannot discard the edits around it.
+ *
+ * The whole batch shares one indexed draft instead of giving every mutator a
+ * fresh copy of 5,700 rows to walk. A star, a PATCH or a download asks the
+ * draft for its row by id in O(1); only an edit that reorders or reshapes the
+ * array invalidates the index. `begin`/`rollback` keep the old failure
+ * isolation with O(1) undo entries, and a `setImmediate` every eight
+ * mutators lets progress events, config writes and reading positions through
+ * instead of holding the main process event loop for the entire batch.
  */
-export function queueLibraryWrite(mutate: (lib: Library) => void): Promise<void> {
+export function queueLibraryWrite(
+  mutate: (lib: Library, draft: LibraryWriteDraft<Doc>) => void
+): Promise<void> {
   if (!pendingEdits) {
     const batch: QueuedEdit[] = []
     pendingEdits = batch
@@ -470,18 +485,29 @@ export function queueLibraryWrite(mutate: (lib: Library) => void): Promise<void>
       if (pendingEdits === batch) pendingEdits = null
       const failed = new Map<number, unknown>()
       try {
-        let lib = libraryForWrite()
+        const lib = libraryForWrite()
+        const draft = createLibraryWriteDraft(lib)
         let changed = false
         for (let i = 0; i < batch.length; i++) {
-          // Each mutator gets its own shallow snapshot. Callers replace rows
-          // rather than edit them in place, so a mutator that throws halfway
-          // through cannot leave a half-applied edit in the shared library.
-          const next = { docs: [...lib.docs], folders: [...lib.folders], syncedAt: lib.syncedAt }
+          // A hundred stars used to be one synchronous block. Yield between
+          // groups, never inside a mutator: read, edit and decide are still
+          // one atomic step at the head of the single write chain.
+          if (i > 0 && i % WRITE_BATCH_YIELD_EVERY === 0) {
+            await new Promise<void>((r) => setImmediate(r))
+          }
+          const before = { docs: lib.docs, folders: lib.folders }
+          draft.begin()
           try {
-            batch[i].mutate(next)
-            lib = next
+            batch[i]!.mutate(lib, draft)
+            draft.commit()
             changed = true
           } catch (error) {
+            // Only this caller's edit is undone. Cell writes are restored in
+            // reverse, array replacements by their saved references, and the
+            // index is rebuilt for the next mutator that needs it.
+            draft.rollback()
+            lib.docs = before.docs
+            lib.folders = before.folders
             failed.set(i, error)
           }
         }

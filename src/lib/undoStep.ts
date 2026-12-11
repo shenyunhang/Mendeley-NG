@@ -27,3 +27,35 @@ export function raceUndoStep(
     clock
   )
 }
+
+/**
+ * One undo step at a time.
+ *
+ * A batch rollback can hold cloud calls for as long as `UNDO_TIMEOUT_MS`.
+ * Ctrl+Z twice inside that window used to pop two different steps and run
+ * their cloud calls against each other, while the menu kept naming the next
+ * undo as if nothing were in flight. The gate is claimed synchronously before
+ * the first `await` — React state would arrive a render too late for a pair
+ * of keypresses in the same tick — and released in `finally`, so a rejection
+ * or a timeout cannot leave the stack permanently locked.
+ */
+export interface UndoGate {
+  claim(): boolean
+  release(): void
+  busy(): boolean
+}
+
+export function createUndoGate(): UndoGate {
+  let held = false
+  return {
+    claim: () => {
+      if (held) return false
+      held = true
+      return true
+    },
+    release: () => {
+      held = false
+    },
+    busy: () => held
+  }
+}

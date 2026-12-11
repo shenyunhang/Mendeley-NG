@@ -180,6 +180,41 @@ describe('edits queued in one turn share a single disk write', () => {
   })
 })
 
+describe('a batch shares one indexed draft', () => {
+  it('applies cell writes by id and rolls back only the mutator that threw', async () => {
+    const results = await Promise.allSettled([
+      mod.queueLibraryWrite((_lib, draft) => {
+        draft.replaceDoc('a', (d) => ({ ...d, title: 'first' }))
+      }),
+      mod.queueLibraryWrite((_lib, draft) => {
+        draft.replaceDoc('a', (d) => ({ ...d, title: 'doomed' }))
+        throw new Error('bad edit')
+      }),
+      mod.queueLibraryWrite((_lib, draft) => {
+        draft.replaceDoc('a', (d) => ({ ...d, title: 'third' }))
+        draft.addDoc(doc('extra'))
+      })
+    ])
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
+    expect(readFile().docs.map((d) => [d.id, d.title]))
+      .toEqual([['a', 'third'], ['extra', 'extra']])
+  })
+
+  it('a long batch with yields still writes the library exactly once', async () => {
+    const write = vi.spyOn(fsp, 'writeFile')
+    await Promise.all(
+      Array.from({ length: 25 }, (_, i) =>
+        mod.queueLibraryWrite((_lib, draft) => {
+          draft.replaceDoc('a', (d) => ({ ...d, title: `pass ${i}` }))
+        })
+      )
+    )
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(readFile().docs[0]?.title).toBe('pass 24')
+    expect(readFile().docs).toHaveLength(1)
+  })
+})
+
 describe('the write path leaves the main thread free', () => {
   it('uses async disk IO and one queue for every library writer', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/store.ts'), 'utf8')

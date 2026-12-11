@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { LibraryWriteDraft } from '../shared/libraryWriteDraft'
 
 /**
  * Behaviour cover for the two channels that put PDF bytes on disk.
@@ -74,7 +75,9 @@ vi.mock('electron', () => ({
 
 vi.mock('../electron/main/library', () => ({ ensureClient: () => stub.client }))
 
-vi.mock('../electron/main/store', () => ({
+vi.mock('../electron/main/store', async () => {
+  const { createLibraryWriteDraft } = await import('../shared/libraryWriteDraft')
+  return {
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadConfig: () => ({ pdfDir: stub.state.pdfDir, pdfNameTemplate: '{title}' }),
   loadLibrary: () => ({ docs: stub.state.docs, folders: [] }),
@@ -82,9 +85,11 @@ vi.mock('../electron/main/store', () => ({
   // The queued write hands the handler a fresh array of the current rows.
   // Mutators replace rows, so the harness commits the resulting array back as
   // its "file", which is what the assertions below read.
-  queueLibraryWrite: async (mutate: (lib: { docs: Doc[]; folders: unknown[] }) => void) => {
+  queueLibraryWrite: async (
+    mutate: (lib: { docs: Doc[]; folders: unknown[] }, draft: LibraryWriteDraft<Doc>) => void
+  ) => {
     const lib = { docs: [...stub.state.docs], folders: [] as unknown[] }
-    mutate(lib)
+    mutate(lib, createLibraryWriteDraft(lib))
     stub.state.docs = lib.docs
     stub.state.saved.push({ docs: lib.docs, folders: lib.folders })
   },
@@ -98,7 +103,8 @@ vi.mock('../electron/main/store', () => ({
   setReadingAsync: async () => {},
   saveConfig: () => {},
   dataDir: () => '/tmp/mendeley-ng-files-test/library'
-}))
+  }
+})
 
 vi.mock('../electron/main/ftops', () => ({
   ftDocs: () => [],

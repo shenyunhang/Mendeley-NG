@@ -218,9 +218,20 @@
 .cand-row:hover {
   background: var(--cand-hover);
 }
+/* --fg-dim on the light theme's hover surface is 4.40:1, just under AA for
+   the year and source line. The hover state is the moment the row is being
+   read, so the secondary text takes the full-strength ink there. */
+.cand-row:hover .n {
+  color: var(--fg);
+}
+/* The save state is already in the accessibility tree through aria-busy and
+   the row's "保存中…" name. Dimming the whole row to 0.45 used to take the
+   title, the year, the source and both badges below 4.5:1 in both themes for
+   as long as the PATCH took. An inset rule in --fg-dim is a second, readable
+   cue, same shape as the duplicate mark but a different token. */
 .cand-row[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
+  box-shadow: inset 3px 0 0 var(--fg-dim);
+  cursor: progress;
 }
 .cand-row[aria-disabled='true']:hover {
   background: transparent;

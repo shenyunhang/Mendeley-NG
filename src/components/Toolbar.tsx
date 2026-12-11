@@ -126,6 +126,9 @@ interface Props {
   // Incidental, and kept off the bar for that reason.
   onUndo: () => void
   undoLabel: string | null
+  /** A rollback holds cloud calls for a while; the menu says so instead of
+   *  offering the next undo while the previous one is still running. */
+  undoing: boolean
   onNotes: () => void
   onTrash: () => void
   canSaveSearch: boolean
@@ -217,8 +220,10 @@ export default function Toolbar(p: Props) {
     },
     { sep: true },
     {
-      label: p.undoLabel ? t('撤销：{label}', { label: p.undoLabel }) : t('撤销'),
-      disabled: !p.undoLabel,
+      label: p.undoing
+        ? t('撤销中…')
+        : p.undoLabel ? t('撤销：{label}', { label: p.undoLabel }) : t('撤销'),
+      disabled: !p.undoLabel || p.undoing,
       title: t('撤销上一次批量操作  (Ctrl+Z)'),
       run: () => p.onUndo()
     },
