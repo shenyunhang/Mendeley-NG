@@ -249,30 +249,38 @@ export default function NotesView({
                     key={a.id}
                     data-id={doc?.id ?? ''}
                     className="notes-row"
-                    role="button"
-                    tabIndex={0}
-                    title={
-                      doc
-                        ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
-                        : tr('这篇已不在库中')
-                    }
+                    // An ARIA button makes its children presentational, so
+                    // 复制 and 删除 could not be reached by a screen reader.
+                    // The open press is a native button now: it owns
+                    // Enter/Space and the focus ring, while the whole row
+                    // still answers a mouse click.
                     onClick={() => doc && onOpen(doc, page)}
-                    onKeyDown={(e) => {
-                      // The copy/delete buttons inside own their own keys; only
-                      // answer Enter/Space when the row itself holds focus.
-                      if (e.target !== e.currentTarget) return
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        if (doc) onOpen(doc, page)
-                      }
-                    }}
                   >
-                    <span className="ann-dot" style={{ background: a.color }} />
-                    <span className="pg">p{page}</span>
-                    <span className="notes-text" title={shownAnnotationLabel(a, tr)}>
-                      {shownAnnotationLabel(a, tr)}
-                    </span>
-                    <span className="grow" />
+                    <button
+                      type="button"
+                      className="notes-row-open"
+                      aria-label={
+                        doc
+                          ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
+                          : tr('这篇已不在库中')
+                      }
+                      title={
+                        doc
+                          ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
+                          : tr('这篇已不在库中')
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (doc) onOpen(doc, page)
+                      }}
+                    >
+                      <span className="ann-dot" style={{ background: a.color }} />
+                      <span className="pg">p{page}</span>
+                      <span className="notes-text" title={shownAnnotationLabel(a, tr)}>
+                        {shownAnnotationLabel(a, tr)}
+                      </span>
+                      <span className="grow" />
+                    </button>
                     <button
                       className="notes-act"
                       title={tr('复制这条标注的文本')}

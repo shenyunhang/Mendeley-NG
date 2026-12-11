@@ -373,6 +373,35 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The saved-view row hosts a real 删除 button, so the row itself cannot be
+   an ARIA button: children-presentational used to hide that button from a
+   screen reader. The apply press is a native button that keeps the row's
+   flat look and its 26px hit-area floor; the focus ring comes from the
+   shared button rule. */
+.col-views .ol-row-open {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 26px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  text-align: left;
+}
+.col-views .ol-row-open:hover:not(:disabled),
+.col-views .ol-row-open:active:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.col-views .ol-row:focus-within {
+  background: var(--hover);
+}
 
 .ann-dot {
   display: inline-block;
@@ -468,6 +497,34 @@
   cursor: pointer;
 }
 .notes-row:hover {
+  background: var(--bg-3);
+}
+/* The annotation row hosts two real buttons. A role="button" row made them
+   presentational to a screen reader, so the open press is a native button
+   with the flat look of the row; the shared button:focus-visible ring stays. */
+.notes-row-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 26px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  text-align: left;
+}
+.notes-row-open:hover:not(:disabled),
+.notes-row-open:active:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.notes-row:focus-within {
   background: var(--bg-3);
 }
 .notes-row .pg {
@@ -590,9 +647,6 @@ button.star:active:not(:disabled) {
 }
 .sort-pick:focus-visible {
   background: var(--hover);
-}
-.notes-row:focus-visible {
-  background: var(--bg-3);
 }
 /* these rows are composite controls with a keyboard path, so a press needs
    the same visible receipt as .row:active rather than only a hover wash */

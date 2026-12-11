@@ -473,8 +473,14 @@ export async function buildRefsIndex(
   let c: RefsCache
   let list: Doc[]
   try {
-    c = await loadCacheAsync()
-    list = await candidatesAsync()
+    // Neither read depends on the other, and the cold candidate scan walks
+    // thousands of PDF paths while the cache read parses a multi-megabyte
+    // table. `refsStatusAsync` already starts them together; doing it here
+    // too means the gate that makes readers wait pays the larger of the two
+    // rather than their sum, with the same catch releasing `building`.
+    const [cache, candidateDocs] = await Promise.all([loadCacheAsync(), candidatesAsync()])
+    c = cache
+    list = candidateDocs
   } catch (e) {
     building = false
     activeCandidates = null

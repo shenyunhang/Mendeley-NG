@@ -143,22 +143,26 @@ export default function ColumnPicker({
             <div
               key={v.id}
               className="ol-row"
-              role="button"
-              tabIndex={0}
-              aria-label={v.name}
+              // An ARIA button makes its children presentational: the 删除
+              // button inside could not be reached by a screen reader at all.
+              // The apply press is a real button now, while the whole row
+              // still answers a mouse click.
               onClick={() => onApplyView(v)}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  onApplyView(v)
-                }
-              }}
               title={`${v.name} · ${v.cols
                 .map((k) => t(COL_BY_KEY.get(k as ColKey)?.label || 'PDF'))
                 .join(' · ')}`}
             >
-              <span className="name" title={v.name}>{v.name}</span>
+              <button
+                type="button"
+                className="ol-row-open"
+                aria-label={v.name}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onApplyView(v)
+                }}
+              >
+                <span className="name" title={v.name}>{v.name}</span>
+              </button>
               <span className="acts">
                 <button
                   className="mini"

@@ -213,7 +213,13 @@ describe('a right-click menu owns its keys and never translates reader data', ()
       expect(src).toContain('tabIndex={-1}')
       expect(src).toContain('usePopoverFocus(anchor, card)')
     }
-    expect(read('src/components/ColumnPicker.tsx')).toContain('role="button"')
+    // The saved-view row is no longer an ARIA button: its ✕ delete button
+    // was hidden from screen readers by children-presentational. The apply
+    // press is a native button with the same keyboard and focus promise.
+    const picker = read('src/components/ColumnPicker.tsx')
+    expect(picker).toContain('className="ol-row-open"')
+    expect(picker).not.toContain('role="button"')
+    expect(read('src/styles/overlays.css')).toContain('.col-views .ol-row-open {')
   })
 })
 

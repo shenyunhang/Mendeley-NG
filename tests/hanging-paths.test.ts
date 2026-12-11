@@ -31,7 +31,10 @@ describe('the updater cannot keep a dead promise in its single slot', () => {
     expect(src).toContain('export const UPDATE_DOWNLOAD_TIMEOUT_MS')
     expect(src).toContain('raceWithTimeout(')
     expect(src).toContain('autoUpdater.checkForUpdates(),')
-    expect(src).toContain('autoUpdater.downloadUpdate(),')
+    // The transfer is bound to a local `const` so the in-flight flag can be
+    // released on the raw promise instead of on the race's loser.
+    expect(src).toContain('const transfer = autoUpdater.downloadUpdate()')
+    expect(src).toContain('settledWork(transfer)')
     expect(src).toContain('new IpcTimeoutError(UPDATE_CHECK_TIMEOUT_MS)')
     expect(src).toContain('new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)')
     expect(src).toContain('.catch((e: unknown) => reportUpdateError(e))')

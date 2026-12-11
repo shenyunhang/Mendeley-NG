@@ -1038,6 +1038,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   没有实现方向键漫游就别挂 `role="tablist"`。主输入三处补整句 `aria-label`，
   `MenuButton` 的分隔线与说明分别用 `role="separator"` 与 `role="presentation"`，
   PDF 点的三态给 `role="img"` + `aria-label`。
+- 容器上挂 `role="button"` 会让子元素在无障碍树里变成 presentational，
+  行内的真按钮因此完全不可达。回收站先做了拆分，本轮把 `ColumnPicker`
+  的已保存视图、`DupesView` 的组内行、`NotesView` 的标注行补齐：容器只留
+  鼠标 `onClick`（冒烟按的是行），主操作改原生
+  `button.{ol-row-open,trash-row-open,notes-row-open}`，`type="button"` +
+  `aria-label` + `stopPropagation`，CSS 剥掉按钮外观但保留
+  `button:focus-visible` 的 `--focus-ring` 与 26px 热区下限，行高亮从
+  `:focus-visible` 换 `:focus-within`。`isClaimedFocus()` 认 `BUTTON`
+  tagName，所以原生按钮照样挡住窗口级快捷键抢 Enter。
+  `DetailsPanel` 的候选行、阅读器高亮矩形、虚拟结果卡是无内嵌控件的
+  单动作面，仍保留 `role="button"`。
 
 ### 8.5 图标与视觉
 
@@ -1860,6 +1871,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   前者改用 `box-shadow: inset 3px 0 0 var(--accent)` 加「已在库中」徽标
   作第二线索，与 `.trash-row.dup-row` 同型；后者直接去掉 opacity，
   `--fg-dim` 在两套主题、四种底色上都是 4.57–7.71:1。
+
+- **后台链不但要限并发，还要限总长**：`shared/startupMarksBudget.ts` 的
+  `createStartupMarksBudget()` 给 `annotations:syncAtStart` 三通道领取文献的
+  整段过程一个 `STARTUP_MARKS_DEADLINE_MS`（与 `PAGED_COLLECT_TIMEOUT_MS` 同源）。
+  每篇的单个请求都有 `AbortSignal.timeout`，但在慢链路上每篇都刚好成功时，
+  两千篇有标注的文献会让后台请求与整表写持续数小时，且没有开关能停。
+  超时不取消已在途的单篇，只停止领取；未开始的篇数进 `skippedTotal`，
+  `skipped` 只加一条具名样本，答案形状与静默语义不变。
+- **不依赖云答复的本地 IO 一律提前起跑并托管答案**：`trash:restore` 的
+  `readPdfNames()` 与 `doc:importPdf` 的 `fsp.mkdir()` 现在都在云调用前用
+  `settledWork()` 起跑，在旧代码等待的位置 `takeSettled()` 取回。云调用
+  失败或提前返回都不会留下未处理拒绝；`refsindex.buildRefsIndex` 的
+  `loadCacheAsync()` 与 `candidatesAsync()` 也改成一次 `Promise.all`，
+  与 `refsStatusAsync()` 口径一致，省掉冷缓存扫描与多 MB 缓存解析之和。
+- **race 超时不能释放真正资源的旗标**：`raceWithTimeout()` 不取消
+  `autoUpdater.downloadUpdate()`。`updater.ts` 的 `downloadInFlight` 现在挂在
+  原始 `transfer` 的 `settledWork()` 答案上，而不是挂在 race 结果的
+  `finally`；否则 300 秒超时后仍活着的传输会与重试、静默周期检查或第二次
+  `update-available` 叠出第二份写同一安装包的传输。
 
 ### 8.10 通用
 

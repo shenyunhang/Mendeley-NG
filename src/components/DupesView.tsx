@@ -215,30 +215,39 @@ export default function DupesView({
                       : '{title}　没有本地文件，点一下看详情',
                     { title: d.title ?? '' }
                   )}
-                  // The CSS already draws a focus ring for these rows; a div
-                  // that opens a paper on click needs to announce and answer
-                  // the keyboard too, or the ring describes nothing.
-                  role="button"
-                  tabIndex={0}
+                  // An ARIA button makes its children presentational: 设为保留
+                  // could not be reached by a screen reader at all. Following
+                  // the bin rows, the open press is a native button that owns
+                  // Enter/Space and the focus ring, while the whole row still
+                  // answers a mouse click.
                   onClick={() => onOpen(d)}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget) return
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      onOpen(d)
-                    }
-                  }}
                 >
-                  <span className="t">
-                    {d.title || t('(无标题)')}
-                    {d.localPdf ? '' : ' ·'}
-                  </span>
-                  <span className="n">
-                    {d.authors?.[0]?.last_name ?? ''}
-                    {d.year ? ` ${d.year}` : ''}
-                    {d.source ? ` · ${d.source}` : ''}
-                    {t(d.localPdf ? ' · 有PDF' : ' · 无PDF')}
-                  </span>
+                  <button
+                    type="button"
+                    className="trash-row-open"
+                    aria-label={t(
+                      d.localPdf
+                        ? '{title}　点一下打开 PDF'
+                        : '{title}　没有本地文件，点一下看详情',
+                      { title: d.title ?? '' }
+                    )}
+                    aria-current={d.id === openId ? 'true' : undefined}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onOpen(d)
+                    }}
+                  >
+                    <span className="t">
+                      {d.title || t('(无标题)')}
+                      {d.localPdf ? '' : ' ·'}
+                    </span>
+                    <span className="n">
+                      {d.authors?.[0]?.last_name ?? ''}
+                      {d.year ? ` ${d.year}` : ''}
+                      {d.source ? ` · ${d.source}` : ''}
+                      {t(d.localPdf ? ' · 有PDF' : ' · 无PDF')}
+                    </span>
+                  </button>
                   {d.id === keeper.id ? (
                     <span className="badge">{t('保留')}</span>
                   ) : (

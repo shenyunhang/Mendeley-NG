@@ -24,6 +24,10 @@ import {
   mergeCloudAnnotations
 } from '../../../src/lib/annotationMerge'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
+import {
+  createStartupMarksBudget,
+  STARTUP_MARKS_DEADLINE_SUBJECT
+} from '../../../shared/startupMarksBudget'
 
 /** A page can carry dozens of new highlights. Three in flight matches the
  *  start-up annotation pool: enough to stop the serial wait, small enough
@@ -97,9 +101,10 @@ export function registerMarksIpc() {
    *
    * Only those papers are asked about: a library-wide pull of annotations
    * would turn "a start-up sync nobody notices" into thousands of requests.
-   * It runs in the background, one paper at a time, and never rejects — the
-   * renderer has no banner to show and the cached marks stay on screen. Each
-   * paper is its own unit, so one broken id cannot stop the rest.
+   * It runs in the background on three lanes within one overall budget, and
+   * never rejects — the renderer has no banner to show and the cached marks
+   * stay on screen. Each paper is its own unit, so one broken id cannot stop
+   * the rest.
    *
    * Writing back always re-reads the file and only adds or updates the fields
    * the cloud owns, because the reader may be drawing a highlight while this
@@ -230,11 +235,20 @@ export function registerMarksIpc() {
         recordSkip(docId + ': ' + String(e))
       }
     }
-    let next = 0
+    // The pool bounds concurrency, not the length of the chain. Every paper
+    // has its own request timeouts, but on a slow link each one can succeed
+    // just inside them: a library with thousands of annotated papers then
+    // keeps a background cascade of requests and whole-table writes alive
+    // for hours after launch, with no switch anywhere to stop it. One clock
+    // for the whole pass ends the claiming at the same ceiling a manual pull
+    // gets. Papers already in flight still finish their own request; the
+    // ones never claimed are counted in the honest diagnostic total, with a
+    // single named line in the bounded sample instead of one per paper.
+    const budget = createStartupMarksBudget(docIds.length)
     const worker = async () => {
       for (;;) {
-        const i = next++
-        if (i >= docIds.length) return
+        const i = budget.claim()
+        if (i === null) return
         // One paper is its own unit, so a broken id cannot stop the rest.
         await syncDoc(docIds[i]!)
       }
@@ -245,6 +259,13 @@ export function registerMarksIpc() {
         () => worker()
       )
     )
+    const unclaimed = docIds.length - budget.claimed()
+    if (unclaimed > 0) {
+      out.skippedTotal += unclaimed
+      if (out.skipped.length < MAX_MARKS_SKIPPED) {
+        out.skipped.push(`${STARTUP_MARKS_DEADLINE_SUBJECT}: ${unclaimed} papers not started`)
+      }
+    }
     return out
   })
 }

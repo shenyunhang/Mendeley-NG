@@ -318,9 +318,18 @@ button.mini:active:not(:disabled) {
 button.mini:disabled {
   opacity: 0.35;
 }
-.dupe-group .trash-row:focus-visible,
-.trash-list .trash-row:focus-visible {
+/* Both lists moved their open press into a real button, so focus lands on
+   that button rather than on the row. :focus-within keeps the row highlight
+   the old focused role="button" row used to own. */
+.dupe-group .trash-row:focus-within,
+.trash-list .trash-row:focus-within {
   background: var(--hover);
+}
+/* The duplicate group's second line is a fixed-width hint, not a shrinkable
+   column: with the title and author inside one button the title keeps the
+   ellipsis and the year / source / PDF state stay on one line. */
+.dupe-group .trash-row .trash-row-open .n {
+  flex: 0 0 auto;
 }
 .dupe-group .trash-row:active,
 .trash-list .trash-row:active {

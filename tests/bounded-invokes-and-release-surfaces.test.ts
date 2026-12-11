@@ -185,7 +185,10 @@ describe('a rejected build or write leaves no gate behind', () => {
   it('the build gate is released before the first paper is read', () => {
     const src = read('electron/main/refsindex.ts')
     expect(src).toContain('building = true')
-    expect(src).toContain('list = await candidatesAsync()')
+    // The two gate reads now start together; the old serial
+    // `list = await candidatesAsync()` no longer appears, but the same
+    // catch still releases `building` when either one is rejected.
+    expect(src).toContain('Promise.all([loadCacheAsync(), candidatesAsync()])')
     expect(src).toContain('building = false')
     expect(src).toContain('activeCandidates = null')
     expect(src).toContain('throw e')

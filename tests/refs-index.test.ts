@@ -454,7 +454,10 @@ describe('buildRefsIndex', () => {
     expect(src).toContain('await queueJsonWrite(cacheFile(), c)')
     expect(src).toContain('await parallelInOrder(list, BUILD_LANES')
     expect(src).toContain('await save()')
-    expect(src).toContain('list = await candidatesAsync()')
+    // Both cold reads now start together before the build pool; the old
+    // serial `list = await candidatesAsync()` was replaced by the same
+    // two readers inside one Promise.all.
+    expect(src).toContain('Promise.all([loadCacheAsync(), candidatesAsync()])')
     expect(src).toContain('export async function refsStatusAsync()')
     expect(src).toContain('parallelInOrder(docs, CANDIDATE_LANES')
     expect(fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/refs.ts'), 'utf8'))

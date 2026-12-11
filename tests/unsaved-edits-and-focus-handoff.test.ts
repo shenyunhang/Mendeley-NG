@@ -184,7 +184,13 @@ describe('a restore does not enumerate the PDF folder it cannot use', () => {
     const docs = read('electron/main/ipc/docs.ts')
     expect(docs).toContain('const existing = loadLibrarySnapshot()?.docs.find((d) => d.id === id)')
     expect(docs).toContain('const needsMatch = !restored.localPdf && !existing?.localPdf')
-    expect(docs).toContain('const names = pdfDir && needsMatch ? await readPdfNames(pdfDir) : []')
+    // The listing now starts before the cloud restore and is held as a
+    // value, so the short circuit is a `null` held answer rather than a
+    // later `await readPdfNames(...)`; the queued write still sees `[]`
+    // when the row already names a PDF or the cloud answer has one.
+    expect(docs).toContain('pdfDir && !existing?.localPdf')
+    expect(docs).toContain('settledWork(readPdfNames(pdfDir))')
+    expect(docs).toContain('takeSettled(await namesReady)')
     expect(docs).toContain('await queueLibraryWrite((lib) => {')
   })
 })

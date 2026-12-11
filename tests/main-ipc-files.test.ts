@@ -194,7 +194,11 @@ describe('the harness', () => {
         expect(src).toContain('settledWork(fsp.mkdir(dir, { recursive: true }))')
         expect(src).toContain('takeSettled(await dirReady)')
       } else {
-        expect(src, file).toContain('await fsp.mkdir(dir, { recursive: true })')
+        // The import starts its mkdir with the cloud upload and holds the
+        // answer, so the old bare `await fsp.mkdir(...)` after the upload is
+        // gone; `takeSettled` unwraps it at the same point in the handler.
+        expect(src, file).toContain('settledWork(fsp.mkdir(dir, { recursive: true }))')
+        expect(src, file).toContain('takeSettled(await dirReady)')
       }
       expect(src, file).not.toContain('fs.mkdirSync(dir')
     }

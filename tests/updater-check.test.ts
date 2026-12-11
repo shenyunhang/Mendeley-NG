@@ -260,6 +260,37 @@ describe('the download nobody asked for', () => {
     expect(stub.state.states.some((s) => s.phase === 'error')).toBe(true)
   })
 
+  it('a timed-out transfer still owns the flag until the real transfer settles', async () => {
+    // A race cannot cancel electron-updater's HttpExecutor. Releasing the
+    // single slot when the *race* gives up used to let a retry start a second
+    // transfer that writes the same installer while the first is still alive.
+    const { UPDATE_DOWNLOAD_TIMEOUT_MS } = await import('../electron/main/updater')
+    vi.useFakeTimers()
+    let finish!: (paths: string[]) => void
+    stub.state.transfer = new Promise((resolve) => { finish = resolve })
+    try {
+      const a = check(false)
+      emitter().emit('update-available', { version: '2.0.0' })
+      stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
+      await a
+      expect(stub.state.downloads).toBe(1)
+      await vi.advanceTimersByTimeAsync(UPDATE_DOWNLOAD_TIMEOUT_MS + 1)
+      // The ceiling has fired and the auto transfer's catch has reported it.
+      expect(stub.state.states.some((s) => s.phase === 'error')).toBe(true)
+      const retry = download()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(stub.state.downloads).toBe(1)
+      expect(await retry).toEqual({ ok: true })
+      // Only the real answer releases the slot.
+      finish([])
+      await vi.advanceTimersByTimeAsync(0)
+      emitter().emit('update-available', { version: '2.0.0' })
+      expect(stub.state.downloads).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a manual retry returns the transfer failure as its own verdict', async () => {
     stub.state.downloadError = new Error('offline verdict')
     const a = check(false)

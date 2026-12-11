@@ -118,13 +118,19 @@ describe('the duplicate browser is translated and keyboard reachable', () => {
 
   it('a row announces and answers the keyboard', () => {
     const src = dupes()
-    expect(src).toContain('role="button"')
-    expect(src).toContain('tabIndex={0}')
-    expect(src).toContain("e.key === 'Enter' || e.key === ' '")
+    // Same split as the bin rows: a role="button" row made its own 设为保留
+    // button presentational to a screen reader. Enter/Space and the focus
+    // ring belong to the native open button now, so the old role, tabIndex
+    // and onKeyDown strings are gone rather than merely renamed.
+    expect(src).not.toContain('role="button"')
+    expect(src).toContain('className="trash-row-open"')
+    expect(src).toContain("type=\"button\"")
+    expect(src).toContain("aria-current={d.id === openId ? 'true' : undefined}")
     expect(src).toContain('await onMerge(g, keeper)')
     expect(src).toContain('} finally {')
     expect(src).toContain('setBusy(null)')
-    expect(read('src/styles/tree-actions.css')).toContain('.dupe-group .trash-row:focus-visible')
+    expect(read('src/styles/tree-actions.css'))
+      .toContain('.dupe-group .trash-row:focus-within')
   })
 
   it('its Chinese wording is unchanged', () => {

@@ -10,6 +10,7 @@ import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
+import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   IMPORT_PDF_TOO_LARGE,
   isImportPdfSizeAllowed,
@@ -65,6 +66,22 @@ export function registerDocsIpc() {
 
   ipcMain.handle('trash:restore', async (_e, id: string) => {
     const c = ensureClient()
+    // The queued mutator is a synchronous block, so the folder listing is
+    // read outside it. Restoring a paper whose row already names a PDF is
+    // the common case (trashing never deletes the file), and enumerating
+    // thousands of filenames for a match that cannot run was pure waste.
+    // The listing also does not depend on the cloud answer: start it before
+    // the network round trip, so a slow restore pays the larger of the two
+    // waits. `settledWork` holds a refused readdir as a value, otherwise a
+    // failed cloud call would leave the abandoned promise as an unhandled
+    // rejection. The queued write still decides the row from its own fresh
+    // snapshot; a race that changes the row can only leave `names` empty,
+    // which the match treats as no answer, never as a wrong answer.
+    const pdfDir = loadConfig().pdfDir
+    const existing = loadLibrarySnapshot()?.docs.find((d) => d.id === id)
+    const namesReady = pdfDir && !existing?.localPdf
+      ? settledWork(readPdfNames(pdfDir))
+      : null
     const restored = await c.restoreDocument(id)
     // The cloud answer alone leaves the disk behind. A restore that only
     // changes React state makes the next incremental pull disagree with the
@@ -75,17 +92,8 @@ export function registerDocsIpc() {
     // restore is a local edit, not a completed pull, so the incremental
     // watermark must not move.
     let doc: Doc = { ...restored }
-    // The queued mutator is a synchronous block, so the folder listing is
-    // read here rather than inside it. Restoring a paper whose row already
-    // names a PDF is the common case (trashing never deletes the file), and
-    // enumerating thousands of filenames for a match that cannot run was
-    // pure waste. The queued write still decides the row from its own fresh
-    // snapshot; a race that changes the row can only leave `names` empty,
-    // which the match treats as no answer, never as a wrong answer.
-    const pdfDir = loadConfig().pdfDir
-    const existing = loadLibrarySnapshot()?.docs.find((d) => d.id === id)
     const needsMatch = !restored.localPdf && !existing?.localPdf
-    const names = pdfDir && needsMatch ? await readPdfNames(pdfDir) : []
+    const names = needsMatch && namesReady ? takeSettled(await namesReady) : []
     await queueLibraryWrite((lib) => {
       const i = lib.docs.findIndex((d) => d.id === id)
       doc = i >= 0 ? { ...lib.docs[i], ...restored } : { ...restored }
@@ -221,6 +229,13 @@ export function registerDocsIpc() {
       if (!isImportPdfSizeAllowed(bytes?.byteLength)) throw new Error(IMPORT_PDF_TOO_LARGE)
       const c = ensureClient()
       const buf = Buffer.from(bytes)
+      // The local directory does not depend on the cloud answer. Its mkdir
+      // overlaps the upload instead of adding one more disk wait after it;
+      // the held answer is only unwrapped at the point the old code waited,
+      // so a rejected upload cannot leave an unhandled rejection behind.
+      const cfg = loadConfig()
+      const dir = cfg.pdfDir || DEFAULT_PDF_DIR
+      const dirReady = settledWork(fsp.mkdir(dir, { recursive: true }))
       const created = await c.createDocumentFromFile(name, buf)
       // The server reads metadata out of the PDF itself — title, authors, year
       // and identifiers all come back filled in for a real paper, and that is
@@ -258,9 +273,7 @@ export function registerDocsIpc() {
       }
       // keep a local copy next to the rest of the library so it opens without
       // another round trip to the cloud
-      const cfg = loadConfig()
-      const dir = cfg.pdfDir || DEFAULT_PDF_DIR
-      await fsp.mkdir(dir, { recursive: true })
+      takeSettled(await dirReady)
       const wanted = pdfNameFor(doc, name, cfg.pdfNameTemplate)
       // Two papers can legitimately want the same file name. Overwriting the
       // first PDF with the second used to leave one paper pointing at the

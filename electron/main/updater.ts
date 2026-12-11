@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
 import { IpcTimeoutError, raceWithTimeout } from '../../src/lib/ipcTimeout'
+import { settledWork } from '../../shared/settledWork'
 
 // One definition, in shared/types, re-exported so callers that imported it
 // from here keep working.  Two interfaces with the same name drift: the field
@@ -240,15 +241,23 @@ export const UPDATE_DOWNLOAD_TIMEOUT_MS = 300_000
 function startDownload(): Promise<void> | null {
   if (downloadInFlight || downloaded) return null
   downloadInFlight = true
-  return raceWithTimeout(
-    autoUpdater.downloadUpdate(),
-    UPDATE_DOWNLOAD_TIMEOUT_MS,
-    () => new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)
-  )
-    .then(() => undefined)
-    .finally(() => {
+  const transfer = autoUpdater.downloadUpdate()
+  // `raceWithTimeout` gives up on a stalled transfer but cannot cancel it:
+  // electron-updater's HttpExecutor keeps its socket and its handlers until
+  // the real promise settles. Releasing the flag on the race's loser let a
+  // timed-out download still in progress overlap with a retry, a quiet
+  // scheduled check or a second update-available event -- two transfers
+  // writing the same installer. The flag belongs to the raw transfer, and
+  // the held answer keeps a late rejection from becoming an unhandled one.
+  const held = settledWork(transfer)
+  void held.then(() => {
     downloadInFlight = false
   })
+  return raceWithTimeout(
+    transfer,
+    UPDATE_DOWNLOAD_TIMEOUT_MS,
+    () => new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)
+  ).then(() => undefined)
 }
 
 /**
