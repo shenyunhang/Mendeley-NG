@@ -565,6 +565,11 @@ const EN: Record<string, string> = {
   '导入没有成功：{names}。请检查文件是否可以读取，然后重新拖入重试':
     'Nothing was imported: {names}. Check that the files can be read, then drag them in again',
   '上一次导入还没完成': 'The previous import is still running',
+  '{n} 个 PDF 超过 {size} MB，已跳过：{names}。':
+    'Skipped {n} PDFs larger than {size} MB: {names}.',
+  '有 {n} 个文件还没导入': '{n} files were not imported',
+  '不用重新找文件，直接再试一次': 'Try these same files again without picking them again',
+  '重试这些文件': 'Retry these files',
   '选择导入文件失败': 'Could not choose files to import',
   '有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。':
     '{n} files could not be read and were skipped: {names}. Check that they are still there and readable, then choose them again.',

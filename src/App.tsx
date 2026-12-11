@@ -27,6 +27,11 @@ import {
   PROJECT_URL
 } from '../shared/types'
 import { clampFullTextPages, formatFullTextPageBudget } from '../shared/fullTextPages'
+import {
+  isImportPdfSizeAllowed,
+  isImportPdfTooLargeError,
+  MAX_IMPORT_PDF_BYTES
+} from '../shared/ipcInputCaps'
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
 import { runBatch } from './lib/batch'
@@ -42,13 +47,9 @@ import type { Language } from '../shared/types'
 import {
   isMetadataScope,
   normaliseQuery,
-  scopeHay,
   type SearchScope
 } from './lib/searchScope'
-import {
-  compactForComparison,
-  foldSeparators
-} from './lib/searchMatch'
+import { createHayCache } from './lib/haystacks'
 import { createViewGeneration } from './lib/viewGeneration'
 import FolderTree from './components/FolderTree'
 import TrashView from './components/TrashView'
@@ -137,8 +138,10 @@ import {
   IMPORT_PDF_LANES,
   formatFileNames,
   progressEvery,
+  retryableImportPdfFiles,
   summarizeImportAnswers,
-  type ImportPdfAnswer
+  type ImportPdfAnswer,
+  type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
@@ -1120,49 +1123,20 @@ export default function App() {
   const deferredHitQuery = useDeferredValue(view.kind === 'fulltext' ? ftQuery : query)
 
   /**
-   * One pre-built haystack per document.  Building them on every keystroke
-   * over 5600 documents, several of which have a full abstract, is what
-   * turns typing into a stutter; they only change when a document or a note
-   * does.
+   * The haystack, its separator-folded form, the corpus-wide word set and
+   * the space-free comparison form all answer the same question about the
+   * same rows. Four memos used to walk the library four times and rebuild
+   * every long string whenever `docs` got a new identity — a star toggle, a
+   * patch to one row, a flush of eight imported papers. `createHayCache`
+   * keeps those forms on the `Doc` object that produced them, so a
+   * single-row change recomputes one row. One walk here fills all four
+   * tables from the same forms object; the answers are unchanged.
    */
-  const haystack = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const d of docs) m.set(d.id, scopeHay(d, scope, noteMap[d.id]))
-    return m
-  }, [docs, noteMap, scope])
-
-  /** The separator-folded form, built once per library change rather than
-   *  once per keystroke per paper. It is only ever used for comparison; no
-   *  offset is ever taken from it. */
-  const foldedHay = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const [id, h] of haystack) m.set(id, foldSeparators(h))
-    return m
-  }, [haystack])
-
-  /**
-   * Every word that occurs in any of those folded haystacks. The word-level
-   * near fallback can only succeed when at least one query word really occurs
-   * in the corpus; asking this set once per query keeps a nonsense word from
-   * splitting all several thousand haystacks into word arrays on every key.
-   * It changes no answer, only how quickly "no paper can match" is reached.
-   */
-  const corpusWords = useMemo(() => {
-    const words = new Set<string>()
-    for (const folded of foldedHay.values()) {
-      for (const word of folded.split(' ')) if (word) words.add(word)
-    }
-    return words
-  }, [foldedHay])
-
-  /** The space-free comparison form, also built once per library change.
-   *  Rebuilding it for each of several thousand papers on each keystroke was
-   *  allocating that many long strings for a question about one short word. */
-  const compactFoldedHay = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const [id, folded] of foldedHay) m.set(id, compactForComparison(folded))
-    return m
-  }, [foldedHay])
+  const hayCache = useMemo(() => createHayCache(), [])
+  const { haystack, foldedHay, compactFoldedHay, corpusWords } = useMemo(
+    () => hayCache.build(docs, scope, (id) => noteMap[id]),
+    [docs, noteMap, scope, hayCache]
+  )
 
   const startView = libraryStartView(cachePhase, docs.length, hasToken, showSetup)
   const setup = view.kind === 'reauthorize' ? 'token'
@@ -3027,6 +3001,8 @@ export default function App() {
    *  to be the one long action in the window with no way out: the only
    *  choices were waiting through every timeout or closing the window. */
   const [importRun, setImportRun] = useState<{ done: number; total: number; stopping: boolean } | null>(null)
+  /** Sources that did not import, kept for the one-press retry. */
+  const [retryImport, setRetryImport] = useState<ImportPdfSource[] | null>(null)
   const importStop = useRef(false)
   const { message: importMsg, flash: flashImport } = useFlashMessage()
 
@@ -3043,19 +3019,28 @@ export default function App() {
    * the entire library once per paper. The stop stays cooperative and
    * prefix-shaped, same as the confirmed bibliography import.
    */
-  const importPdfFiles = async (
-    files: { name: string; readBytes: () => Promise<ArrayBuffer> }[]
-  ) => {
+  const importPdfFiles = async (files: ImportPdfSource[]) => {
     if (importing.current) {
       flashImport(translator('上一次导入还没完成'), IMPORT_FINISHED_MESSAGE_VISIBLE_MS)
       return
     }
     importing.current = true
     importStop.current = false
+    setRetryImport(null)
     try {
-      setImportRun({ done: 0, total: files.length, stopping: false })
+      // A three-lane pool holds three whole PDFs in memory at once. Reading
+      // a gigabyte-sized scan before asking whether it is worth reading is
+      // what freezes the window on one bad drop, so the size is checked
+      // before the read when the caller knows it.
+      const accepted: ImportPdfSource[] = []
+      const skipped: string[] = []
+      for (const f of files) {
+        if (f.size !== undefined && !isImportPdfSizeAllowed(f.size)) skipped.push(f.name)
+        else accepted.push(f)
+      }
+      setImportRun({ done: 0, total: accepted.length, stopping: false })
       let done = 0
-      const every = progressEvery(files.length, BATCH_PROGRESS_STEPS)
+      const every = progressEvery(accepted.length, BATCH_PROGRESS_STEPS)
       const pending: Doc[] = []
       const flush = () => {
         if (!pending.length) return
@@ -3063,11 +3048,14 @@ export default function App() {
         setLib((l) => (l ? { ...l, docs: [...l.docs, ...rows] } : l))
       }
       const { answers, attempted, stopped } = await runStoppableBatch(
-        files,
+        accepted,
         IMPORT_PDF_LANES,
         async (f): Promise<ImportPdfAnswer> => {
           try {
             const buf = await f.readBytes()
+            // The post-read boundary covers a file that changed size and
+            // callers that cannot declare a size up front.
+            if (!isImportPdfSizeAllowed(buf.byteLength)) return { name: f.name, tooLarge: true }
             const ids = await extractIds(buf)
             const doc = await window.api.importPdf(f.name, buf, ids)
             pending.push(doc)
@@ -3075,11 +3063,12 @@ export default function App() {
             return { name: f.name, doc }
           } catch (e) {
             console.warn('[mendeley-ng] importPdf:', f.name, failureDetail(e))
+            if (isImportPdfTooLargeError(e)) return { name: f.name, tooLarge: true }
             return { name: f.name, error: e }
           } finally {
             done++
-            if (done % every === 0 || done === files.length) {
-              setImportRun({ done, total: files.length, stopping: importStop.current })
+            if (done % every === 0 || done === accepted.length) {
+              setImportRun({ done, total: accepted.length, stopping: importStop.current })
             }
           }
         },
@@ -3087,8 +3076,17 @@ export default function App() {
       )
       // In-flight papers must land even when the reader pressed stop.
       flush()
-      const { docs, failed, firstError } = summarizeImportAnswers(answers)
+      const { docs, failed, tooLarge, firstError } = summarizeImportAnswers(answers)
+      const oversized = [...skipped, ...tooLarge]
       const ok = docs.length
+      const parts: string[] = []
+      if (oversized.length) {
+        parts.push(translator('{n} 个 PDF 超过 {size} MB，已跳过：{names}。', {
+          n: oversized.length,
+          size: Math.round(MAX_IMPORT_PDF_BYTES / (1024 * 1024)),
+          names: formatFileNames(oversized)
+        }))
+      }
       // The old line said 导入完成 even when every file failed, and the red
       // banner beside it said `Error: ...`. It also never said which files
       // failed, so a hundred-PDF drop offered no way to pick them out again.
@@ -3098,16 +3096,22 @@ export default function App() {
           ? translator('导入没有成功：{names}。请检查文件是否可以读取，然后重新拖入重试', { names })
           : translator('{ok} 篇导入成功，{failed} 篇失败：{names}。可以重新拖入失败的文件再试',
               { ok, failed: failed.length, names })
-        setErr(translator('{what}。{detail}', {
+        parts.push(translator('{what}。{detail}', {
           what, detail: describeActionFailure(firstError, translator)
         }))
       }
+      if (parts.length) setErr(parts.join(' '))
+      // The failed files and the untouched tail of a stopped run still hold
+      // their read thunks, so one press starts the same batch again instead
+      // of asking the reader to find the files a second time.
+      const retry = retryableImportPdfFiles(accepted, answers, attempted)
+      setRetryImport(retry.length ? retry : null)
       // A stop raised after the last file was claimed is not a truncated run:
       // do not tell the reader there are papers left to drag in again.
-      const cutShort = stopped && attempted < files.length
+      const cutShort = stopped && attempted < accepted.length
       const finished = cutShort
         ? translator('已停止，导入了 {n} 篇，剩下的可以重新拖入', { n: ok })
-        : ok === 1 && files.length === 1
+        : ok === 1 && accepted.length === 1
           ? translator('导入完成')
           : ok > 0
             ? translator('已导入 {n} 篇', { n: ok })
@@ -3128,7 +3132,7 @@ export default function App() {
     )
     if (!files.length) return
     await importPdfFiles(
-      files.map((f) => ({ name: f.name, readBytes: () => f.arrayBuffer() }))
+      files.map((f) => ({ name: f.name, size: f.size, readBytes: () => f.arrayBuffer() }))
     )
   }
 
@@ -3136,7 +3140,11 @@ export default function App() {
    *  Their bytes are already in memory, so the thunk only hands them over. */
   const importPickedPdfs = (pdfs: PickedImportPdf[]) =>
     importPdfFiles(
-      pdfs.map((f) => ({ name: f.name, readBytes: () => Promise.resolve(f.bytes) }))
+      pdfs.map((f) => ({
+        name: f.name,
+        size: f.bytes.byteLength,
+        readBytes: () => Promise.resolve(f.bytes)
+      }))
     )
 
   /**
@@ -3455,6 +3463,22 @@ export default function App() {
         </div>
       )}
       {importMsg && <div className="pdf-msg" role="status">{importMsg}</div>}
+      {retryImport && !importRun && (
+        <div className="import-retry">
+          <span role="status">{translator('有 {n} 个文件还没导入', { n: retryImport.length })}</span>
+          <button
+            className="pane-head-btn"
+            title={translator('不用重新找文件，直接再试一次')}
+            onClick={() => {
+              const sources = retryImport
+              setRetryImport(null)
+              void importPdfFiles(sources)
+            }}
+          >
+            {translator('重试这些文件')}
+          </button>
+        </div>
+      )}
       {dropping && <div className="drop-veil">{translator('松手即导入 PDF')}</div>}
       {ask && (
         <AskDialog

@@ -216,8 +216,10 @@ describe('the corpus-word shortcut in matchQuery', () => {
     expect(source).toContain('if (corpusWords && !wanted.some(')
     expect(source).toContain('const compactFolded = compactFoldedHay ?? compactForComparison(folded)')
     const app = read('src/App.tsx')
-    expect(app).toContain('const corpusWords = useMemo(')
-    expect(app).toContain('const compactFoldedHay = useMemo(')
+    // The four tables are one cached walk now; what matters is that both
+    // accelerators still reach the predicate from that single place.
+    expect(app).toContain('const { haystack, foldedHay, compactFoldedHay, corpusWords } = useMemo(')
+    expect(app).toContain('hayCache.build(docs, scope, (id) => noteMap[id])')
     expect(app).toContain('computeLibrarySearch({')
     expect(app).toContain('compactFoldedHay,')
     // The three inline call sites moved into the one place that walks the

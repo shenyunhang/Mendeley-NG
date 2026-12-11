@@ -55,7 +55,8 @@ describe('an in-order summary of a concurrent import', () => {
   })
 
   it('an empty answer list is a real answer, not a crash', () => {
-    expect(summarizeImportAnswers([])).toEqual({ docs: [], failed: [], firstError: null })
+    expect(summarizeImportAnswers([]))
+      .toEqual({ docs: [], failed: [], tooLarge: [], firstError: null })
   })
 
   it('a failure with no error object still gets a generic sentence', () => {
@@ -155,11 +156,13 @@ describe('the failure sentence and its wiring', () => {
     expect(run).toContain('IMPORT_PDF_LANES')
     expect(run).toContain('IMPORT_PDF_FLUSH_EVERY')
     expect(run).toContain('summarizeImportAnswers(answers)')
-    expect(run).toContain('stopped && attempted < files.length')
+    expect(run).toContain('stopped && attempted < accepted.length')
     expect(run).toContain('formatFileNames(failed)')
-    expect(run).toContain('progressEvery(files.length, BATCH_PROGRESS_STEPS)')
+    expect(run).toContain('progressEvery(accepted.length, BATCH_PROGRESS_STEPS)')
     expect(run).toContain('stopping: importStop.current')
     expect(run).toContain('flush()')
+    expect(run).toContain('retryableImportPdfFiles(accepted, answers, attempted)')
+    expect(run).toContain('isImportPdfSizeAllowed(buf.byteLength)')
     expect(run).not.toContain('for (let i = 0; i < files.length; i++)')
     // one setLib, inside the flush, instead of one per imported paper
     expect(run.match(/setLib\(/g)).toHaveLength(1)

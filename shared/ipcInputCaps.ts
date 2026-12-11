@@ -39,6 +39,20 @@ export const MAX_EXPORT_PATH_LENGTH = 4096
 /** A page can carry dozens of new highlights, not thousands. */
 export const MAX_PUSH_HIGHLIGHTS = 200
 
+/** One dropped PDF is read whole into memory before it is uploaded and
+ *  copied next to the library. Journal papers are megabytes; a scanned
+ *  volume can be gigabytes. Holding that buffer three times over in
+ *  a three-lane pool is what turns one oversized drop into a frozen window,
+ *  so the renderer checks the size before the read and the main process
+ *  checks the bytes it actually received. */
+export const MAX_IMPORT_PDF_BYTES = 256 * 1024 * 1024
+/** Stable ASCII verdict from the main-process guard. The renderer turns it
+ *  into a sentence in the reader's language instead of showing a raw error. */
+export const IMPORT_PDF_TOO_LARGE = 'pdf too large'
+
+/** A whole-library citation list is the largest legitimate clipboard write. */
+export const MAX_CLIPBOARD_TEXT = MAX_EXPORT_TEXT
+
 /** Same diagnostic sample convention as the indexers and the annotation
  *  start-up pass: show a few failed copies, report the real total. */
 export const MAX_LEAVE_FAILED_SAMPLE = 30
@@ -48,6 +62,30 @@ export const MAX_LEAVE_FAILED_SAMPLE = 30
  *  their callers; a bound on *size* is not a bound on meaning. */
 export function isWithinLength(value: unknown, cap: number): boolean {
   return typeof value === 'string' && value.length <= cap
+}
+
+/** One number decides both the pre-read check on `File.size` and the
+ *  post-read check on `ArrayBuffer.byteLength`. A missing or non-numeric
+ *  size is not a reason to refuse a file: the post-read check still owns
+ *  the boundary, so this rule is only used where a size is supplied. */
+export function isImportPdfSizeAllowed(
+  size: unknown,
+  cap: number = MAX_IMPORT_PDF_BYTES
+): boolean {
+  return typeof size === 'number' && Number.isFinite(size) && size >= 0 && size <= cap
+}
+
+/** The main-process guard's verdict, recognised at the import pool so the
+ *  reader sees the same sentence as a file skipped before the read. */
+export function isImportPdfTooLargeError(error: unknown): boolean {
+  const detail = error instanceof Error ? error.message
+    : typeof error === 'string' ? error
+      : error && typeof error === 'object' && 'error' in error
+        ? (error as { error: unknown }).error
+        : null
+  // ipcRenderer wraps a rejected handler's message in its own prefix, so
+  // the ASCII verdict has to be found, not compared byte-for-byte.
+  return typeof detail === 'string' && detail.includes(IMPORT_PDF_TOO_LARGE)
 }
 
 /** One bounded prefix in dialog order plus the honest count of the rest,

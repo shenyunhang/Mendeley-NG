@@ -26,17 +26,30 @@ export const IMPORT_PDF_FLUSH_EVERY = 8
 /** How many file names a banner spells before falling back to a count. */
 export const IMPORT_NAMES_SHOWN = 3
 
+/** A PDF is read once, at its turn in the pool. `size` lets the caller skip
+ *  an oversized file before that read; a dropped `File` reports it, and a
+ *  picked PDF measures the bytes it already holds. */
+export interface ImportPdfSource {
+  name: string
+  readBytes: () => Promise<ArrayBuffer>
+  size?: number
+}
+
 export interface ImportPdfAnswer {
   name: string
   /** The document the cloud created, or nothing if this file failed. */
   doc?: Doc
   /** The original failure, kept for the console and the failure classifier. */
   error?: unknown
+  /** Refused because the bytes were too large. Not a network or disk fault,
+   *  and not a file the reader should be invited to retry as-is. */
+  tooLarge?: boolean
 }
 
 export interface ImportPdfSummary {
   docs: Doc[]
   failed: string[]
+  tooLarge: string[]
   firstError: unknown
 }
 
@@ -49,16 +62,41 @@ export function summarizeImportAnswers(
 ): ImportPdfSummary {
   const docs: Doc[] = []
   const failed: string[] = []
+  const tooLarge: string[] = []
   let firstError: unknown = null
   for (const answer of answers) {
     if (answer.doc) {
       docs.push(answer.doc)
+    } else if (answer.tooLarge) {
+      tooLarge.push(answer.name)
     } else {
       failed.push(answer.name)
       firstError ??= answer.error ?? null
     }
   }
-  return { docs, failed, firstError }
+  return { docs, failed, tooLarge, firstError }
+}
+
+/**
+ * The exact sources worth offering as one-click retry: files whose import
+ * failed, plus the untouched suffix of a stopped run. A file refused for
+ * size is deliberately left out — retrying it would read and refuse it
+ * again — and the answers are a contiguous prefix, so index i still means
+ * `files[i]`.
+ */
+export function retryableImportPdfFiles<T extends ImportPdfSource>(
+  files: readonly T[],
+  answers: readonly ImportPdfAnswer[],
+  attempted: number
+): T[] {
+  const out: T[] = []
+  for (let i = 0; i < Math.min(attempted, answers.length); i++) {
+    const a = answers[i]!
+    if (!a.doc && !a.tooLarge) out.push(files[i]!)
+  }
+  const tail = Math.max(0, Math.min(attempted, files.length))
+  for (let i = tail; i < files.length; i++) out.push(files[i]!)
+  return out
 }
 
 /** A banner that named every file in a hundred-PDF batch would be unreadable.

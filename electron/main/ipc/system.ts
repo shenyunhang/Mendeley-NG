@@ -14,7 +14,9 @@ import {
 } from '../../../shared/importFileRules'
 import {
   isWithinExportPayloadCaps,
+  isWithinLength,
   limitExportPlanFiles,
+  MAX_CLIPBOARD_TEXT,
   MAX_LEAVE_FAILED_SAMPLE
 } from '../../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
@@ -145,7 +147,14 @@ export function registerSystemIpc(demoMode = false) {
   // clipboard is deterministic, and it lets the smoke run read back what was
   // copied instead of trusting that a write happened.
   ipcMain.handle('clipboard:write', (_e, text: string) => {
-    clipboard.writeText(String(text ?? ''))
+    // A whole-library citation list is the largest legitimate copy. Anything
+    // bigger is a runaway string, and `clipboard.writeText` would put it on
+    // the OS clipboard synchronously on the main thread. Refuse rather than
+    // freezing the window; the callers already treat `false` as a failed copy
+    // with a visible line instead of a false "已复制".
+    const value = text == null ? '' : text
+    if (!isWithinLength(value, MAX_CLIPBOARD_TEXT)) return false
+    clipboard.writeText(value)
     return true
   })
   ipcMain.handle('clipboard:read', () => clipboard.readText())

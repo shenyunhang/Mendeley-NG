@@ -10,6 +10,7 @@ import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
+import { IMPORT_PDF_TOO_LARGE, isImportPdfSizeAllowed, isWithinLength, MAX_EXPORT_PATH_LENGTH } from '../../../shared/ipcInputCaps'
 import type { Doc } from '../../../shared/types'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
@@ -195,6 +196,14 @@ export function registerDocsIpc() {
   ipcMain.handle(
     'doc:importPdf',
     async (_e, name: string, bytes: ArrayBuffer, ids: { doi?: string; arxiv?: string }) => {
+      // The renderer skips an oversized file before reading it, but the bytes
+      // still cross this boundary on their own: a `File` whose size changed
+      // between the drop and the read, or any caller of the channel, has to
+      // be refused before `Buffer.from` copies it and the cloud upload runs.
+      // The verdict is a stable ASCII string the import pool classifies into
+      // a sentence in the reader's language.
+      if (!isWithinLength(name, MAX_EXPORT_PATH_LENGTH)) throw new Error('file name too long')
+      if (!isImportPdfSizeAllowed(bytes?.byteLength)) throw new Error(IMPORT_PDF_TOO_LARGE)
       const c = ensureClient()
       const buf = Buffer.from(bytes)
       const created = await c.createDocumentFromFile(name, buf)

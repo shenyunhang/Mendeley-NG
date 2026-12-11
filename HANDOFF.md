@@ -1205,6 +1205,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `stopRef.current = true`，「关闭」走 `close()`；`resolve` / `add` / `retryOne`
   在每次 await 后复查，`finally` 也只在还活着时复位 `busy`。云端已经创建的条目
   仍交给 `onAdded(created)`，别因为面板关了就把它们从库里藏起来。
+- **过界载荷在读之前就挡住，失败批次给一键重试**：`shared/ipcInputCaps.ts` 的
+  `MAX_IMPORT_PDF_BYTES=256MB` 与 `isImportPdfSizeAllowed()` 同时在拖入文件的
+  `File.size`、`readBytes()` 之后的 `byteLength` 和主进程 `doc:importPdf`
+  入口把门；超限回 ASCII `IMPORT_PDF_TOO_LARGE`，渲染端 `isImportPdfTooLargeError()`
+  认到后归入 `tooLarge`，与真正的失败分开报整句字典提示。
+  `clipboard:write` 用 `MAX_CLIPBOARD_TEXT` 拒绝超大文本并回 `false`，调用方
+  已有的「复制失败」链路照常出可见文案。`importPdfBatch.ts` 的
+  `retryableImportPdfFiles()` 取失败文件与被停止批次的未动后缀，App 把读取
+  thunk 留在 `retryImport` 状态里，`.import-retry` 行的「重试这些文件」一次按键
+  重跑，不必让用户重新找文件；超限文件不进重试名单。
 - **等待也要有可见状态**：PDF 解析那几秒由 `.pdf-opening` 的 `role="status"`
   说明「正在打开 PDF…」，它不是可关闭的 `.pdf-msg`，冒烟里
   `document.querySelector(".pdf-msg")` 读到的仍是该读的那条消息。
@@ -1226,6 +1236,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ### 8.9 性能与测量
 
+- **单行编辑不该重算全库字符串**：`src/lib/haystacks.ts` 的 `createHayCache()`
+  用 `WeakMap<Doc, Cached>` 按 `Doc` 对象身份缓存 hay / folded / compact / words
+  四份形式，缓存判据同时看 scope 与该篇笔记。App 的四个 `useMemo` 合成一次
+  `hayCache.build(docs, scope, (id) => noteMap[id])`，一次遍历填满四张表。
+  打星、PATCH 一行、导入批次 flush 都只替换那几行的对象，其余行直接复用
+  forms；换 scope 或换整库仍全部重算，答案与旧四个 memo 逐值一致
+  （`tests/haystack-cache-and-import-retry.test.ts` 逐 scope 对照）。
 - **能一次算完的判据别在渲染期反复算**：`src/lib/ignoredGroups.ts` 给「不是重复」
   的每组 id 算一个排序后的 key，`DupesView` 用 `Set` 分出 open / put 两组并给行上的
   「已放下」徽标用同一个索引。旧规则是组数 × 忽略数的 `some` + 两次 sort + join，

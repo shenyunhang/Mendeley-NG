@@ -50,6 +50,7 @@
     "src/lib/findScan.ts",
     "src/lib/flash.ts",
     "src/lib/focusTrap.ts",
+    "src/lib/haystacks.ts",
     "src/lib/folderForDoc.ts",
     "src/lib/importDuplicateIndex.ts",
     "src/lib/importPdfBatch.ts",
