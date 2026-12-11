@@ -1,6 +1,7 @@
 import { reportFailure, FAILURE } from '../../../shared/failures'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { HIGHLIGHT_UNDO_WINDOW_MS } from '../timing'
+import { ANNOTATION_SYNC_TIMEOUT_MS, HIGHLIGHT_UNDO_WINDOW_MS } from '../timing'
+import { createActionDeadline } from '../actionDeadline'
 import type { Annotation, PdfPos } from '../../../shared/types'
 import { DEFAULT_HIGHLIGHT_COLOR, fromCloudPositions, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
 import {
@@ -134,7 +135,13 @@ export function usePdfAnnotations(o: {
 
   const enqueueWrite = (
     transform: AnnotationTransform,
-    docId: string
+    docId: string,
+    /** The manual sync reports its own classified failure. Letting the queue
+     *  report the same rejection as 「保存高亮失败」 used to cover the sync
+     *  line, or vice versa, depending on which promise settled last. */
+    report = true,
+    /** The caller owns the failure line when `report` is false. */
+    onError?: (error: unknown) => void
   ): Promise<boolean> => {
     const run = async (): Promise<boolean> => {
       const all = await window.api.loadAnnotations()
@@ -158,9 +165,12 @@ export function usePdfAnnotations(o: {
     // the queue for the next edit.
     writeQueue.current = writeQueue.current.then(run, run).catch((e) => {
       console.warn('[mendeley-ng] saveAnnotations:', e)
-      o.onMsg(o.describeFailure
-        ? o.describeFailure(e, '保存高亮失败')
-        : friendlyError(e, '保存高亮失败'))
+      if (report) {
+        o.onMsg(o.describeFailure
+          ? o.describeFailure(e, '保存高亮失败')
+          : friendlyError(e, '保存高亮失败'))
+      }
+      onError?.(e)
       return false
     })
     return writeQueue.current
@@ -267,16 +277,34 @@ export function usePdfAnnotations(o: {
     }
   }
 
+  /** The timeout releases the busy flag at once, but the run itself still
+   *  owns the paper's write queue until its last cloud call settles. Without
+   *  this gate a second press queues another whole sync behind that held
+   *  queue and the reader sees the sync line twice for one button. */
+  const syncHeld = useRef(false)
+
   /** Pull cloud annotations, merge them in, then push anything local-only.
    *  The whole run holds the write queue, so a highlight made while the
-   *  cloud is answering cannot be overwritten by a snapshot taken at start. */
+   *  cloud is answering cannot be overwritten by a snapshot taken at start.
+   *  One deadline bounds the whole run and every step in it, because the
+   *  queue is exactly what must never be held forever. */
   const syncCloud = async () => {
-    if (o.busy) return
-    const docId = o.docId
-    o.onBusy(true)
     const statusLine = (key: string, vars?: Record<string, string | number>) =>
       o.describeStatus ? o.describeStatus(key, vars) : key
+    if (o.busy) return
+    if (syncHeld.current) {
+      o.onMsg(statusLine('上一次同步还在收尾，请稍后再试。'))
+      return
+    }
+    const docId = o.docId
+    o.onBusy(true)
     o.onMsg(statusLine('正在与云端同步…'))
+    const deadline = createActionDeadline(ANNOTATION_SYNC_TIMEOUT_MS)
+    let syncFailure: unknown = null
+    /** The timeout ends the visible run at once, but the pool's last worker
+     *  can still report a step. A late progress line must not cover the
+     *  classified failure the reader needs to act on. */
+    let settled = false
     let pushed = 0
     let cloudCount = 0
     /** A refused upload leaves its highlight local-only for the next
@@ -287,8 +315,9 @@ export function usePdfAnnotations(o: {
     let failed = 0
     let hash: string | null = ''
     try {
-      const saved = await enqueueWrite(async (all) => {
-        const cloud = await window.api.pullAnnotations(docId)
+      const run = enqueueWrite(async (all) => {
+        const cloud = await deadline.race(window.api.pullAnnotations(docId))
+        deadline.check()
         cloudCount = cloud.length
         // The file as it is when this write gets its turn, not as it was
         // when the button was pressed.
@@ -322,7 +351,8 @@ export function usePdfAnnotations(o: {
         // local-only ones survive; anything we knew from the cloud but that
         // the cloud no longer lists was deleted elsewhere, so it is dropped
         const localOnly = mine.filter((a) => !a.remoteId)
-        const docHash = await window.api.fileHash(docId)
+        const docHash = await deadline.race(window.api.fileHash(docId))
+        deadline.check()
         hash = docHash
         // Report real cloud round trips, not the loop that pastes the answers
         // back: by the time the pool resolves, every upload has already ended
@@ -331,6 +361,7 @@ export function usePdfAnnotations(o: {
         const progressEvery = Math.max(1, Math.ceil(total / SYNC_PROGRESS_STEPS))
         let attempted = 0
         const reportStep = () => {
+          if (settled) return
           if (attempted < total && attempted % progressEvery === 0) {
             o.onMsg(statusLine('正在与云端同步… 已处理 {done}/{total} 条', {
               done: attempted,
@@ -343,11 +374,17 @@ export function usePdfAnnotations(o: {
         // are in flight while the queue is held.
         const uploaded = docHash
           ? await parallelInOrder(localOnly, SYNC_PUSH_LANES, async (a) => {
+              // Outside the inner try: a run that has used up its budget
+              // must not start another upload, and must not have that
+              // refusal counted as one more refused highlight.
+              deadline.check()
               try {
                 const items = await posFor(a)
                 if (!items.length) return null
                 try {
-                  const created = await window.api.pushAnnotations(docId, docHash, items)
+                  const created = await deadline.race(
+                    window.api.pushAnnotations(docId, docHash, items)
+                  )
                   return created[0]?.id ? { a, id: created[0].id, items } : null
                 } catch {
                   /* leave it local-only and try again next time, but count
@@ -361,6 +398,7 @@ export function usePdfAnnotations(o: {
               }
             })
           : []
+        deadline.check()
         for (const r of uploaded) {
           if (r) {
             r.a.remoteId = r.id
@@ -373,10 +411,22 @@ export function usePdfAnnotations(o: {
           ...merged,
           ...localOnly
         ]
-      }, docId)
-      // A failed write already said so on the way out; a success line here
+      }, docId, false, (error) => { syncFailure = error })
+      // The clock releases the busy flag even if the queue is still held;
+      // the gate above keeps a second press from stacking another run.
+      syncHeld.current = true
+      void run.finally(() => { syncHeld.current = false })
+      const saved = await deadline.race(run)
+      // A failed write says its own classified reason here; a success line
       // would cover it with an answer that never reached disk.
-      if (!saved) return
+      if (!saved) {
+        if (syncFailure) {
+          o.onMsg(o.describeFailure
+            ? o.describeFailure(syncFailure, '同步失败')
+            : friendlyError(syncFailure, '同步失败'))
+        }
+        return
+      }
       if (failed) {
         o.onMsg(statusLine('云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去', {
           n: cloudCount,
@@ -395,6 +445,7 @@ export function usePdfAnnotations(o: {
         ? o.describeFailure(e, '同步失败')
         : friendlyError(e, '同步失败'))
     } finally {
+      settled = true
       o.onBusy(false)
     }
   }

@@ -218,7 +218,7 @@ describe('the corpus-word shortcut in matchQuery', () => {
     const app = read('src/App.tsx')
     // The four tables are one cached walk now; what matters is that both
     // accelerators still reach the predicate from that single place.
-    expect(app).toContain('const { haystack, foldedHay, compactFoldedHay, corpusWords } = useMemo(')
+    expect(app).toContain('const { haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion } = useMemo(')
     expect(app).toContain('hayCache.build(docs, scope, (id) => noteMap[id])')
     expect(app).toContain('computeLibrarySearch({')
     expect(app).toContain('compactFoldedHay,')

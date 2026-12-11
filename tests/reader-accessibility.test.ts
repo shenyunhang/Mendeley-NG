@@ -144,8 +144,9 @@ describe('the write queue and start-up cannot fail silently', () => {
     expect(hook).toContain("o.describeFailure(e, '保存高亮失败')")
     expect(hook).toContain("console.warn('[mendeley-ng] saveAnnotations:'")
     expect(hook).toContain('return false')
-    expect(hook).toContain('const saved = await enqueueWrite(')
-    expect(hook).toContain('if (!saved) return')
+    expect(hook).toContain('const run = enqueueWrite(')
+    expect(hook).toContain('const saved = await deadline.race(run)')
+    expect(hook).toContain('if (!saved) {')
   })
 
   it('a start-up rejection is logged before the process exits', () => {

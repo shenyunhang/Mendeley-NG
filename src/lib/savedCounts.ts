@@ -17,11 +17,17 @@ import { savedSearchMatches } from './savedSearch'
  * traversal is inverted: docs outside, saved searches inside, and the count
  * accumulates in place. The answer is the same Map with one entry for every
  * saved search, including the zeros.
+ *
+ * `createSavedCountCounter` keeps the same rules but remembers each row's
+ * answers. A star toggle replaces exactly one `Doc` object; the other few
+ * thousand keep their identity and their derived search strings, so asking
+ * every saved-search predicate again for them is the last N×S hot path
+ * behind an ordinary click.
  */
 
 type DocLike = { id: string; starred?: boolean; folder_uuids?: string[] | null }
 
-interface CountsInput<T extends DocLike> {
+export interface CountsInput<T extends DocLike> {
   docs: T[]
   saved: SavedSearch[]
   /** `tree.subtree`: a folder id plus everything nested under it. */
@@ -36,19 +42,24 @@ interface CountsInput<T extends DocLike> {
   compactFoldedHay?: Map<string, string>
 }
 
-export function countSavedSearches<T extends DocLike>({
-  docs,
-  saved,
-  subtree,
-  testFor,
-  haystack,
-  foldedHay,
-  corpusWords,
-  compactFoldedHay
-}: CountsInput<T>): Map<string, number> {
-  const counts = new Map<string, number>()
-  const rules = saved.map((s) => {
-    counts.set(s.id, 0)
+interface Rule<T extends DocLike> {
+  id: string
+  query: SavedSearch
+  q: string
+  folderIds: Set<string> | null
+  options: {
+    foldedHay: Map<string, string>
+    corpusWords?: ReadonlySet<string>
+    compactFoldedHay?: Map<string, string>
+    allowNear: boolean
+    q: string
+  }
+}
+
+/** Shared by the reference walk and the cached counter, so the two cannot
+ *  drift on normalisation, folder expansion or the near-match gate. */
+function prepareRules<T extends DocLike>(input: CountsInput<T>): Rule<T>[] {
+  const rules = input.saved.map((s) => {
     // One normalisation per saved search, shared by the haystack gate and
     // the per-paper predicate below. Passing it through `options.q` keeps
     // `savedSearchMatches` identical for callers that do not prepare it.
@@ -57,13 +68,13 @@ export function countSavedSearches<T extends DocLike>({
       id: s.id,
       query: s,
       q,
-      folderIds: s.folderId ? new Set(subtree.get(s.folderId) ?? [s.folderId]) : null,
+      folderIds: s.folderId ? new Set(input.subtree.get(s.folderId) ?? [s.folderId]) : null,
       // Prepared once per saved search, not once per paper. `allowNear` is
       // filled in by the single haystack walk below.
       options: {
-        foldedHay,
-        corpusWords,
-        compactFoldedHay,
+        foldedHay: input.foldedHay,
+        corpusWords: input.corpusWords,
+        compactFoldedHay: input.compactFoldedHay,
         allowNear: false,
         q
       }
@@ -75,17 +86,102 @@ export function countSavedSearches<T extends DocLike>({
    *  went on to try a near match on every paper. One walk with a shrinking
    *  set of still-possible queries gives the same booleans. */
   const pending = new Set(rules.filter((r) => !!r.q).map((r) => r.q))
-  for (const hay of haystack.values()) {
+  for (const hay of input.haystack.values()) {
     if (!pending.size) break
     for (const q of pending) if (hay.includes(q)) pending.delete(q)
   }
   for (const r of rules) r.options.allowNear = !!r.q && pending.has(r.q)
-  for (const d of docs) {
+  return rules
+}
+
+function matchesFor<T extends DocLike>(d: T, r: Rule<T>, input: CountsInput<T>): boolean {
+  return savedSearchMatches(
+    d, r.query, input.testFor, input.haystack, r.folderIds, r.options
+  )
+}
+
+export function countSavedSearches<T extends DocLike>(
+  input: CountsInput<T>
+): Map<string, number> {
+  const rules = prepareRules(input)
+  const counts = new Map<string, number>(rules.map((r) => [r.id, 0]))
+  for (const d of input.docs) {
     for (const r of rules) {
-      if (savedSearchMatches(d, r.query, testFor, haystack, r.folderIds, r.options)) {
-        counts.set(r.id, (counts.get(r.id) ?? 0) + 1)
-      }
+      if (matchesFor(d, r, input)) counts.set(r.id, (counts.get(r.id) ?? 0) + 1)
     }
   }
   return counts
+}
+
+export interface CachedCountsInput<T extends DocLike> extends CountsInput<T> {
+  /** A stable token for one row's derived search forms. `createHayCache`
+   *  hands it out: unchanged `Doc` objects keep their token, a patched row
+   *  gets a new one. */
+  versionFor: (d: T) => number
+  /** A token for the corpus-wide word set, which gates near matches for
+   *  every row even when that row's own forms did not change. */
+  corpusVersion: number
+}
+
+interface CachedAnswers {
+  key: string
+  answers: Uint8Array
+}
+
+export interface SavedCountCounter {
+  counts<T extends DocLike>(input: CachedCountsInput<T>): Map<string, number>
+}
+
+/**
+ * Remember each row's yes/no answer to every saved search.
+ *
+ * The cache is a `WeakMap` keyed on the `Doc` object, so a replaced row is
+ * a miss and a removed row is collected. The key beside the answers names
+ * everything an answer can depend on beyond that row: the shape of every
+ * rule, the corpus-wide near-match gate, the corpus word set, the number of
+ * rows and this row's own form token. `testFor` is a pure lookup of static
+ * predicates over the row's fields, so it needs no key of its own.
+ *
+ * Nothing here changes the answer; it only decides which rows have to be
+ * asked again. `countSavedSearches` stays as the byte-for-byte reference
+ * the tests compare against.
+ */
+export function createSavedCountCounter(): SavedCountCounter {
+  const cache = new WeakMap<object, CachedAnswers>()
+  return {
+    counts<T extends DocLike>(input: CachedCountsInput<T>): Map<string, number> {
+      const rules = prepareRules(input)
+      const shape = rules.map((r) => [
+        r.id,
+        r.q,
+        r.query.starred ? '1' : '0',
+        (r.query.filters ?? []).join(','),
+        r.query.folderId ?? '',
+        r.folderIds ? [...r.folderIds].sort().join(',') : ''
+      ].join('\u0000')).join('\u0001')
+      const near = rules.map((r) => (r.options.allowNear ? '1' : '0')).join('')
+      const key = [shape, near, input.corpusVersion, input.docs.length].join('\u0002')
+      const totals = new Array<number>(rules.length).fill(0)
+      for (const d of input.docs) {
+        // The row's own token is part of the key too: a star toggle leaves
+        // the rules alone but replaces the object and its derived forms.
+        const docKey = `${key}\u0003${input.versionFor(d)}`
+        let hit = cache.get(d)
+        if (!hit || hit.key !== docKey) {
+          const answers = new Uint8Array(rules.length)
+          for (let i = 0; i < rules.length; i++) {
+            if (matchesFor(d, rules[i]!, input)) answers[i] = 1
+          }
+          hit = { key: docKey, answers }
+          cache.set(d, hit)
+        }
+        for (let i = 0; i < rules.length; i++) {
+          if (hit.answers[i]) totals[i] = (totals[i] ?? 0) + 1
+        }
+      }
+      return new Map<string, number>(
+        rules.map((r, i) => [r.id, totals[i] ?? 0] as [string, number])
+      )
+    }
+  }
 }

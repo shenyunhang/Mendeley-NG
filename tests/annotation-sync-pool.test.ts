@@ -37,9 +37,10 @@ describe('the manual annotation sync', () => {
   })
 
   it('still holds the write queue and still answers with the true counts', () => {
-    expect(hook).toContain('const saved = await enqueueWrite(')
-    expect(hook).toContain('if (!saved) return')
-    expect(hook).toContain('const docHash = await window.api.fileHash(docId)')
+    expect(hook).toContain('const run = enqueueWrite(')
+    expect(hook).toContain('const saved = await deadline.race(run)')
+    expect(hook).toContain('if (!saved) {')
+    expect(hook).toContain('const docHash = await deadline.race(window.api.fileHash(docId))')
     expect(hook).toContain('hash = docHash')
     expect(hook).toContain('SYNC_PUSH_LANES')
     expect(hook).toContain('parallelInOrder(localOnly, SYNC_PUSH_LANES')

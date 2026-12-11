@@ -113,7 +113,7 @@ describe('the highlight table is written off the main thread', () => {
   })
 
   it('saved-search counts share the corpus-wide near-match shortcuts', () => {
-    expect(read('src/lib/savedCounts.ts')).toContain('for (const hay of haystack.values())')
+    expect(read('src/lib/savedCounts.ts')).toContain('for (const hay of input.haystack.values())')
     expect(read('src/lib/savedCounts.ts')).toContain('const pending = new Set(')
     expect(read('src/lib/savedSearch.ts')).toContain('options?.corpusWords')
     expect(read('src/lib/savedSearch.ts')).toContain("options?.compactFoldedHay?.get(d.id)")

@@ -1023,6 +1023,8 @@ const EN: Record<string, string> = {
     'Notes for paper {id} were not saved. The draft is still in this window; retry from that paper’s details.',
   // ---- annotation sync progress and result ----
   '正在与云端同步…': 'Syncing with the cloud…',
+  '上一次同步还在收尾，请稍后再试。':
+    'The previous sync is still finishing. Please try again in a moment.',
   '正在与云端同步… 已处理 {done}/{total} 条':
     'Syncing with the cloud… {done} of {total} handled',
   '云端 {n} 条 · 新上传 {pushed} 条': '{n} in the cloud · {pushed} newly uploaded',

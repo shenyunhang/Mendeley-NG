@@ -1266,6 +1266,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   因为 `runStoppableBatch` 只在领取下一个 index 前问 `shouldStop()`，挂在途的
   worker 会让「导入中」永远不落地，且卸载 cleanup 现在也抬 `stopRef`。
   本地一律用 `unresponsiveIpcError`，不带 `timeout` 标记，免得报「检查网络」。
+- **一次云动作是一整个时钟，不是每步各一个**。`src/lib/actionDeadline.ts` 的
+  `createActionDeadline()` 给整段持有资源的动作一个 deadline：`check()` 在每步前后
+  拦住过期后还要开工，`race()` 让每个 await 最多用掉剩余预算，外层再 `race()` 整段
+  `Promise`。`ANNOTATION_SYNC_TIMEOUT_MS` / `BATCH_APPLY_TIMEOUT_MS` 都与
+  `MANUAL_SYNC_TIMEOUT_MS` 同源。`usePdfAnnotations.syncCloud` 用它包住拉云端、
+  取 hash、三通道推高亮与整段 `enqueueWrite`，`syncHeld` ref 防止超时放开 busy 后
+  再排一次仍占着写队列的同步；`enqueueWrite` 的 `report` 关掉后由 `syncFailure`
+  统一出一句分类文案，不会与队列自己的「保存高亮失败」互相覆盖。
+  `BatchEdit.run` 用它包住 `onApply`，超时后 `aria-busy` 松开、Esc / 取消 / 重试
+  重新可用，已改动的行仍能撤销。超时错误带 ASCII `timeout`，走 network 文案。
 - `React.StrictMode` 会让同一实例 mount → cleanup → mount 且复用 ref：
   `useFullText` 只写 cleanup 的 `alive` 会让第二次挂载后三条索引命令的 IPC
   照跑、渲染端答案全被丢掉。带 `alive` 的 effect 必须在 setup 里先重置为
@@ -1276,8 +1286,15 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   四份形式，缓存判据同时看 scope 与该篇笔记。App 的四个 `useMemo` 合成一次
   `hayCache.build(docs, scope, (id) => noteMap[id])`，一次遍历填满四张表。
   打星、PATCH 一行、导入批次 flush 都只替换那几行的对象，其余行直接复用
-  forms；换 scope 或换整库仍全部重算，答案与旧四个 memo 逐值一致
+  forms；  换 scope 或换整库仍全部重算，答案与旧四个 memo 逐值一致
   （`tests/haystack-cache-and-import-retry.test.ts` 逐 scope 对照）。
+  `HayForms.version` 是每行 forms 重算才递增的稳定 token，`HayDerived.corpusVersion`
+  只在语料词集合真的变了才递增；`src/lib/savedCounts.ts` 的
+  `createSavedCountCounter()` 用这两个 token 加规则形状、`allowNear` 向量、文献数，
+  把每篇对每个保存搜索的判定缓存在 `WeakMap<Doc, …>` 里。App 的 `savedCounts`
+  改走 `savedCounter.counts(...)`，打星只重问一行而不是 N × S 次谓词；
+  `countSavedSearches()` 保留为逐值对照的参考实现，两者共用 `prepareRules()`，
+  不许各备一套规则。
 - **能一次算完的判据别在渲染期反复算**：`src/lib/ignoredGroups.ts` 给「不是重复」
   的每组 id 算一个排序后的 key，`DupesView` 用 `Set` 分出 open / put 两组并给行上的
   「已放下」徽标用同一个索引。旧规则是组数 × 忽略数的 `some` + 两次 sort + join，

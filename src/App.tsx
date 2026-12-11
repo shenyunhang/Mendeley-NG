@@ -38,7 +38,7 @@ import { runBatch } from './lib/batch'
 import { BATCH_PROGRESS_STEPS, DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOWNLOAD_LANES } from './lib/budgets'
 import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
-import { countSavedSearches } from './lib/savedCounts'
+import { createSavedCountCounter } from './lib/savedCounts'
 import { rowMenuFacts } from './lib/rowMenuFacts'
 import { computeLibrarySearch } from './lib/librarySearch'
 import { makeTranslator, translate } from './lib/i18n'
@@ -1137,7 +1137,7 @@ export default function App() {
    * tables from the same forms object; the answers are unchanged.
    */
   const hayCache = useMemo(() => createHayCache(), [])
-  const { haystack, foldedHay, compactFoldedHay, corpusWords } = useMemo(
+  const { haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion } = useMemo(
     () => hayCache.build(docs, scope, (id) => noteMap[id]),
     [docs, noteMap, scope, hayCache]
   )
@@ -1673,9 +1673,12 @@ export default function App() {
   }
 
   /** One walk over the library answers every saved-search badge, instead of
-   *  one `docs.filter` per saved search on every sync, import or star toggle. */
+   *  one `docs.filter` per saved search. The counter also keeps each row's
+   *  answers keyed on the row's own derived forms, so a star toggle asks the
+   *  saved-search predicates again for exactly one row instead of N×S. */
+  const savedCounter = useMemo(() => createSavedCountCounter(), [])
   const savedCounts = useMemo(
-    () => countSavedSearches({
+    () => savedCounter.counts({
       docs,
       saved,
       subtree: tree.subtree,
@@ -1683,9 +1686,12 @@ export default function App() {
       haystack,
       foldedHay,
       corpusWords,
-      compactFoldedHay
+      compactFoldedHay,
+      corpusVersion,
+      versionFor: (d) => hayCache.formsFor(d, scope, noteMap[d.id]).version
     }),
-    [saved, docs, tree, haystack, foldedHay, corpusWords, compactFoldedHay]
+    [saved, docs, tree, haystack, foldedHay, corpusWords, compactFoldedHay,
+      corpusVersion, noteMap, scope, hayCache, savedCounter]
   )
 
   // The anchor is an index into the current list, so anything that reshapes

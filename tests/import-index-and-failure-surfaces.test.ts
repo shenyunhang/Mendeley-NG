@@ -171,7 +171,7 @@ describe('saved-search badges come from one walk over the library', () => {
     // The near-match gate is now derived from one walk over the haystack,
     // not one `allowNearFor(haystack.values(), …)` per saved search.
     const src = read('src/lib/savedCounts.ts')
-    expect(src).toContain('for (const hay of haystack.values())')
+    expect(src).toContain('for (const hay of input.haystack.values())')
     expect(src).toContain('const pending = new Set(')
     expect(src).not.toContain('allowNearFor(haystack.values()')
     expect(app()).toContain('corpusWords, compactFoldedHay')
@@ -191,11 +191,11 @@ describe('saved-search badges come from one walk over the library', () => {
   })
 
   it('walks docs once and never builds an intermediate filtered array', () => {
-    expect(app()).toContain('countSavedSearches({')
+    expect(app()).toContain('savedCounter.counts({')
     expect(app()).toContain('subtree: tree.subtree')
     expect(app()).not.toMatch(/docs\.filter\(\(d\) =>\s*savedSearchMatches\(/)
     const src = read('src/lib/savedCounts.ts')
-    expect(src).toContain('for (const d of docs)')
+    expect(src).toContain('for (const d of input.docs)')
     expect(src).toContain('for (const r of rules)')
     expect(src).not.toContain('docs.filter(')
     expect(read('tsconfig.node.json')).toContain('"src/lib/savedCounts.ts"')

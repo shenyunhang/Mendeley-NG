@@ -11643,7 +11643,7 @@ export async function runSmoke() {
         'name, count, restored filters and type all come from the same field',
         appSrc.includes('filters: [...filters]') &&
           appSrc.includes('s.filters?.filter(') &&
-          appSrc.includes('countSavedSearches({') &&
+          appSrc.includes('savedCounter.counts({') &&
           typesSrc.includes('filters?: string[]'),
         {}
       )

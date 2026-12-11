@@ -158,7 +158,7 @@ describe('a partially applied batch keeps its own retry', () => {
   it('run only closes on success and names the reason on failure', () => {
     const edit = read('src/components/BatchEdit.tsx')
     const run = edit.slice(edit.indexOf('const run = async () => {')).split('  return (')[0]!
-    expect(run).toContain('await onApply(op, val.trim())')
+    expect(run).toContain('createActionDeadline(BATCH_APPLY_TIMEOUT_MS).race(onApply(op, val.trim()))')
     expect(run).toContain('onClose()')
     expect(run).toContain('} catch (e) {')
     expect(run).toContain("console.warn('[mendeley-ng] batch edit:'")

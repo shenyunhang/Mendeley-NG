@@ -3,6 +3,8 @@ import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
+import { createActionDeadline } from '../lib/actionDeadline'
+import { BATCH_APPLY_TIMEOUT_MS } from '../lib/timing'
 
 export type BatchOp = 'tag-add' | 'tag-del' | 'type' | 'starred' | 'read'
 
@@ -132,7 +134,12 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
     setBusy(true)
     setError('')
     try {
-      await onApply(op, val.trim())
+      // The batch is one cloud call per selected row on three lanes. Its
+      // tail can hang without any of the individual calls hanging, and the
+      // dialog blocks Esc, Cancel and Retry for as long as `busy` is set.
+      // The ceiling releases the modal with a classified reason and leaves
+      // the retry here; the already-patched rows can still be undone.
+      await createActionDeadline(BATCH_APPLY_TIMEOUT_MS).race(onApply(op, val.trim()))
       onClose()
     } catch (e) {
       console.warn('[mendeley-ng] batch edit:', failureDetail(e))

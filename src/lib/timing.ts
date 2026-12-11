@@ -159,3 +159,19 @@ export const MANUAL_SYNC_TIMEOUT_MS = 180000
  *  Twice that leaves room for the real work without ever leaving a button at
  *  查询中… or 保存中… forever. */
 export const IPC_CLOUD_ACTION_TIMEOUT_MS = 60000
+
+/** One ceiling for a whole manual annotation sync. The run holds the paper's
+ *  write queue while it pulls the cloud copy, asks for a file hash and pushes
+ *  every local-only highlight on three lanes. Each request has its own
+ *  `AbortSignal.timeout`, but a lost channel used to hold the queue, the
+ *  reader's busy flag and the retry path for as long as it liked. Matches the
+ *  ceiling of a full manual library pull: a healthy link finishes far below
+ *  it, and a stalled one cannot freeze edits of this paper any longer. */
+export const ANNOTATION_SYNC_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
+
+/** A batch edit sends one cloud call per selected paper on three lanes. The
+ *  dialog owns `aria-busy` and blocks Esc, Cancel and Retry while it waits, so
+ *  a tail that never answers traps the reader in a modal that cannot be
+ *  dismissed. Same clock as the annotation sync: both are pressed, bounded
+ *  cloud runs over many rows. */
+export const BATCH_APPLY_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS

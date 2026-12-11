@@ -33,6 +33,9 @@ export interface HayForms {
   /** Words of the folded hay, empty ones removed. Duplicates are harmless:
    *  the consumer accumulates them into a Set. */
   words: string[]
+  /** Stable for this row's forms. Increments only when they are recomputed,
+   *  so a consumer can cache per-row answers without watching `docs` itself. */
+  version: number
 }
 
 export interface HayDerived {
@@ -40,6 +43,11 @@ export interface HayDerived {
   foldedHay: Map<string, string>
   compactFoldedHay: Map<string, string>
   corpusWords: Set<string>
+  /** Increments only when the union of words changed from the last build.
+   *  A star toggle recomputes one row's identical forms and leaves this
+   *  token alone; adding a paper with a new word advances it, because that
+   *  changes the corpus-wide near-match gate for every other row. */
+  corpusVersion: number
 }
 
 /** What one row's last computation depended on. */
@@ -62,6 +70,9 @@ export interface HayCache {
 
 export function createHayCache(): HayCache {
   const cache = new WeakMap<Doc, Cached>()
+  let formVersion = 0
+  let corpusVersion = 0
+  let lastWords = new Set<string>()
 
   const formsFor = (d: Doc, scope: SearchScope, note?: string): HayForms => {
     const hit = cache.get(d)
@@ -70,7 +81,9 @@ export function createHayCache(): HayCache {
     const folded = foldSeparators(hay)
     const words: string[] = []
     for (const word of folded.split(' ')) if (word) words.push(word)
-    const forms: HayForms = { hay, folded, compact: compactForComparison(folded), words }
+    const forms: HayForms = {
+      hay, folded, compact: compactForComparison(folded), words, version: ++formVersion
+    }
     cache.set(d, { scope, note, forms })
     return forms
   }
@@ -89,7 +102,13 @@ export function createHayCache(): HayCache {
         compactFoldedHay.set(d.id, forms.compact)
         for (const word of forms.words) corpusWords.add(word)
       }
-      return { haystack, foldedHay, compactFoldedHay, corpusWords }
+      // The word set is what gates near matches in `queryMatches`. Compare
+      // it with the previous build rather than bumping on every recompute:
+      // a star toggle takes this path only for one row, with identical words.
+      if (corpusWords.size !== lastWords.size ||
+          [...corpusWords].some((w) => !lastWords.has(w))) corpusVersion++
+      lastWords = corpusWords
+      return { haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion }
     }
   }
 }
