@@ -141,13 +141,16 @@ describe.skipIf(!process.env.CHROMIUM_BIN)('手动同步失败后的界面恢复
     const address = server.address()
     if (!address || typeof address === 'string') throw Error('本地验证服务器未启动')
     const profile = await mkdtemp(join(tmpdir(), 'sync-ui-test-'))
+    // Worst case is every wait() polling all 200 x 10ms turns (~2s of
+    // virtual time each) across ~25 waits/clicks, so the budget has to be
+    // above ~50s or a slow-but-correct run gets its DOM dumped too early.
     try {
       const { stdout } = await promisify(execFile)(process.env.CHROMIUM_BIN!, [
         '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run', '--disable-sync',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--user-data-dir=${profile}`,
-        '--window-size=1280,800', '--virtual-time-budget=10000', '--dump-dom', `http://127.0.0.1:${address.port}/${route}`
-      ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })
+        '--window-size=1280,800', '--virtual-time-budget=60000', '--dump-dom', `http://127.0.0.1:${address.port}/${route}`
+      ], { timeout: 180000, maxBuffer: 4 * 1024 * 1024 })
       expect(stdout.match(/<title>([^<]*)<\/title>/)?.[1]).toBe('PASS')
     } finally { await rm(profile, { recursive: true, force: true, maxRetries: 4 }) }
-  }, 45000)
+  }, 200000)
 })

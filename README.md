@@ -428,9 +428,12 @@ git push origin vX.Y.Z
 gate 会把附注 tag 对象的 sha、它指向的 commit sha、checkout 的 HEAD sha 和线上
 latest release 打进日志与 job summary，并把 commit sha 作为 `gate` 的 output 传给
 三个 `package` job 与 `publish`，各自断言 `git rev-parse HEAD` 等于它；最后 `publish`
-用 `gh release create --target <commit>` 把 Release 绑到这个 commit（`--verify-tag`
-只检查远端 tag 存在，不负责绑定）。手动运行（`workflow_dispatch`）没有 tag，不做这一步
-绑定；tag 是谁打的、commit 是否经过评审仍不在门禁范围内。
+在 `gh release create` 之前用 `git ls-remote origin refs/tags/<tag>^{}` 读远端 tag
+的 commit（附注 tag 要 peel `^{}`）并断言仍等于 gate 记录的 sha。commit 绑定靠这两个
+断言：GitHub 的 Create a release API 在 tag 已存在时忽略 `target_commitish`，所以
+`--target` 并不绑定 Release；`--verify-tag` 只检查远端 tag 存在。手动运行
+（`workflow_dispatch`）没有 tag，不做这一步绑定；tag 是谁打的、commit 是否经过评审
+仍不在门禁范围内。
 
 公开仓库的标准 runner 免费、不限分钟，产物存储也免费。
 

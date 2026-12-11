@@ -44,7 +44,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  fs.rmSync(m.dir, { recursive: true, force: true })
+  fs.rmSync(m.dir, { recursive: true, force: true, maxRetries: 4 })
 })
 
 describe('stamp-checked library cache', () => {

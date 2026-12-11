@@ -7,7 +7,8 @@
  *     version pointing at different code (v0.1.135 -> dcdc7c8 vs main 4c7f190).
  *  2. Which source commit does the annotated tag object point at? The sha is
  *     printed, recorded in the job summary and exported as `commit` so every
- *     package job can assert its checkout is exactly that commit.
+ *     package job, the publish checkout and the remote tag read immediately
+ *     before `gh release create` can assert it is exactly that commit.
  *  3. Does the local package version agree with package.json and
  *     package-lock.json?
  *
@@ -70,7 +71,8 @@ console.log('tag object sha:  ' + tagObject)
 console.log('tag -> commit:   ' + commit)
 // A local `--tag` run is not the tag-push checkout, so HEAD is unrelated to
 // the named tag. Only the CI path binds HEAD and exports the commit to the
-// package jobs (and from there to `gh release create --target`).
+// package jobs (and from there to the publish checkout's HEAD assertion and
+// its remote-tag assertion before `gh release create`).
 let head = ''
 if (explicitTag) {
   console.log(`checkout HEAD:   not checked (explicit --tag ${tag}); HEAD binding applies only to the CI tag-push gate`)
@@ -146,7 +148,7 @@ if (summary) {
     `| package version | \`${pkg}\` |`,
     `| online latest release | \`${latest || '(none)'}\` |`,
     '',
-    'Each package job and `publish` assert `git rev-parse HEAD` equals this commit; `gh release create --target <commit>` binds the Release to it (`--verify-tag` only checks that the remote tag exists).',
+    'Each package job and `publish` assert `git rev-parse HEAD` equals this commit, and `publish` asserts the remote tag peels to it immediately before `gh release create`. GitHub ignores `target_commitish` (`--target`) for an existing tag, so those assertions bind the Release to this commit; `--verify-tag` only checks that the remote tag exists.',
     ''
   ].join('\n'))
 }

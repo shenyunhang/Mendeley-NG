@@ -67,6 +67,43 @@ it('keeps the publish job scripts free of npm dependencies', () => {
   }
 })
 
+/** The publish job's verifier scripts import the declared js-yaml
+ *  devDependency. Its checkout is fresh, so `npm ci` has to stay wired before
+ *  they run, or the release fails after all three package jobs passed. */
+it('installs devDependencies before the publish job runs the verifier scripts', () => {
+  const release = fs.readFileSync('.github/workflows/release.yml', 'utf8')
+  const publish = release.slice(release.indexOf('\n  publish:'))
+  const npmCi = publish.indexOf('- run: npm ci')
+  const byteVerifier = publish.indexOf('node scripts/verify-update-manifest.mjs windows')
+  const assetVerifier = publish.indexOf('node scripts/verify-release-assets.mjs all')
+  expect(publish).toContain('js-yaml')
+  expect(npmCi, 'publish job must run npm ci').toBeGreaterThan(-1)
+  expect(byteVerifier).toBeGreaterThan(npmCi)
+  expect(assetVerifier).toBeGreaterThan(npmCi)
+})
+
+/** spctl writes its verdict to stderr and exits non-zero on a rejection, so
+ *  both streams and both outcomes must be read before deciding. */
+it('reads a Gatekeeper verdict from stdout and stderr on both outcomes', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { verdictFromOutput } from './scripts/signcheck.mjs'
+    const cases = [
+      ['', 'accepted', 'accepted'],
+      ['accepted', '', 'accepted'],
+      ['', 'rejected', 'rejected'],
+      [null, null, 'rejected']
+    ]
+    for (const [out, err, want] of cases) {
+      const got = verdictFromOutput(out, err)
+      if (got !== want) throw new Error(JSON.stringify([out, err]) + ' -> ' + got + ', expected ' + want)
+    }
+    console.log('ok')
+  `], { encoding: 'utf8' })
+  expect(result.stderr).toBe('')
+  expect(result.stdout).toContain('ok')
+  expect(result.status).toBe(0)
+})
+
 /**
  * The Linux runtime acceptance step asks scripts/packaged-exe.mjs for the
  * unpacked executable. electron-builder's LinuxPackager names it after the

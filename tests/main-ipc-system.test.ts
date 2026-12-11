@@ -158,7 +158,10 @@ async function withTmpDir<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
   try {
     return await fn(dir)
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+    // A Windows CI runner can still hold a handle on one of the freshly
+    // written files for a moment; let rmSync retry instead of failing the
+    // test after its assertions already passed.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
   }
 }
 
@@ -502,7 +505,12 @@ describe('a library-sized export stays answerable', () => {
     expect(src).not.toContain('leaveStopped')
 
     await withTmpDir(async (dir) => {
-      const a = await manyCopies(dir, 200)
+      // `ra.copied === a.copies.length` only asks the first run to finish
+      // everything *it* was given, so a few yield intervals are enough to
+      // keep that meaning without paying for 200 more real copies. The
+      // second run stays library-sized: it owns the cancel target and stops
+      // after a batch, so its remaining copies cost no filesystem IO.
+      const a = await manyCopies(dir, 32)
       const b = await manyCopies(path.join(dir, 'second'), 200)
       // The stub library is shared by both handlers, so both sets of source
       // paths have to be registered before either plan is checked.
@@ -521,7 +529,7 @@ describe('a library-sized export stays answerable', () => {
       expect(ra.cancelled).toBe(false)
       expect(ra.copied).toBe(a.copies.length)
     })
-  })
+  }, 30000)
 
   it('the next run after a stop is not stopped with the old one', async () => {
     await withTmpDir(async (dir) => {

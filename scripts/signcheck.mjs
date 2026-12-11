@@ -18,10 +18,11 @@
 // or deleted certificate secret must then fail loudly instead of silently
 // degrading to an unsigned build.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { root } from './_shared.mjs'
 
 // Resolve from the repository, not process.cwd(): `npm run signcheck` is
@@ -146,19 +147,27 @@ function checkWindows(names) {
   )
 }
 
+/** Pure verdict parsing, exported so the both-streams/both-outcomes rule can
+ *  be unit-tested without macOS or a real Gatekeeper assessment. */
+export const verdictFromOutput = (stdout, stderr) =>
+  /\baccepted\b/.test(String(stdout ?? '') + String(stderr ?? '')) ? 'accepted' : 'rejected'
+
 /** spctl writes its verdict to stderr and exits non-zero on a rejection, so
- *  both streams and both outcomes have to be read before deciding. */
+ *  both streams and both outcomes have to be read before deciding.
+ *  execFileSync returns only stdout on success (its thrown error is the only
+ *  place stderr shows up), which loses a verdict written to stderr by a
+ *  successful spctl. spawnSync exposes stdout, stderr and status in one
+ *  result, so the same concatenation applies to both the 0 and non-zero paths. */
 const gatekeeperVerdict = (full) => {
-  let output = ''
-  try {
-    output = execFileSync('spctl', ['-a', '-vv', '-t', 'install', full], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe']
-    })
-  } catch (e) {
-    output = String(e.stdout ?? '') + String(e.stderr ?? '')
+  const result = spawnSync('spctl', ['-a', '-vv', '-t', 'install', full], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  if (result.error) {
+    console.error('could not run spctl: ' + result.error.message)
+    return 'rejected'
   }
-  return /\baccepted\b/.test(output) ? 'accepted' : 'rejected'
+  return verdictFromOutput(result.stdout, result.stderr)
 }
 
 /** Collect the .app bundles unzip left in the temp dir, without descending
@@ -227,8 +236,14 @@ function checkLinux(names) {
   for (const name of installers) console.log('  packaged ' + name)
 }
 
-const names = listDist()
-if (process.platform === 'win32') checkWindows(names)
-else if (process.platform === 'darwin') checkMacos(names)
-else if (process.platform === 'linux') checkLinux(names)
-else console.log('no signature check is defined for ' + process.platform)
+// Importing this file for verdictFromOutput must not assess dist/ as a side
+// effect; only the CLI entry point runs the platform-specific checks.
+const isDirectRun = process.argv[1] &&
+  path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
+if (isDirectRun) {
+  const names = listDist()
+  if (process.platform === 'win32') checkWindows(names)
+  else if (process.platform === 'darwin') checkMacos(names)
+  else if (process.platform === 'linux') checkLinux(names)
+  else console.log('no signature check is defined for ' + process.platform)
+}

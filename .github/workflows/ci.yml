@@ -57,6 +57,13 @@ jobs:
         shell: bash
         run: |
           chrome="$(command -v google-chrome)"
+          # Fail loudly if the runner image stops shipping google-chrome: an
+          # empty or non-executable CHROMIUM_BIN would silently skip the
+          # browser interaction tests instead of running them.
+          if [ -z "$chrome" ] || [ ! -f "$chrome" ] || [ ! -x "$chrome" ]; then
+            echo "google-chrome is not a non-empty executable file: '${chrome}'"
+            exit 1
+          fi
           echo "CHROMIUM_BIN=$chrome" >> "$GITHUB_ENV"
 
       - name: Run tests

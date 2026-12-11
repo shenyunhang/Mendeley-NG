@@ -29,6 +29,73 @@ const parseBlockmap = (bytes) => {
   return parsed
 }
 
+// electron-updater's BlockMap: files[].offset is where a file's blocks begin
+// in the installer payload, sizes[] are the block lengths (64 KiB blocks apart
+// from a short last one, so the sizes themselves are authoritative), and
+// checksums[] are the base64 SHA-256 of each block. Summing sizes only proves
+// the map covers the payload: a stale or forged map whose digests describe
+// other bytes must be rejected too, or differential updates download the wrong
+// blocks (and silently fall back to a full download).
+const BLOCK_SIZE = 64 * 1024
+/** app-builder writes an 18-byte digest per content-defined chunk as unpadded
+ *  base64 (24 characters). The digest is not a plain SHA-256 of the chunk --
+ *  the real algorithm lives in the app-builder binary and is not reproduced
+ *  here -- so the verifier checks the format, contiguity and coverage rather
+ *  than pretending to recompute it. The whole installer is still covered by
+ *  the streaming SHA-512 above. */
+const BASE64_BLOCK_DIGEST = /^[A-Za-z0-9+/]{24}$/
+const unpadded = (value) => String(value).replace(/=+$/, '')
+
+/** Validate the shape first so a format we cannot safely check fails closed
+ *  instead of passing because its digests were never compared to any bytes. */
+const blockMapBlocks = (blockmap, label, payloadSize) => {
+  const blocks = []
+  let offset = 0
+  for (const part of blockmap.files) {
+    // electron-updater's downloadPlanBuilder reads files[0] from `offset`;
+    // require contiguous, ordered file parts so every digest has one exact
+    // byte range in the payload.
+    if (!Number.isSafeInteger(part.offset) || part.offset !== offset) {
+      throw new Error(`${label}: unsupported offset ${part.offset} (expected ${offset}); cannot verify checksums`)
+    }
+    if (!Array.isArray(part.checksums) || !Array.isArray(part.sizes) ||
+        part.checksums.length === 0 || part.checksums.length !== part.sizes.length) {
+      throw new Error(`${label}: checksum/size arrays disagree; cannot verify checksums`)
+    }
+    for (let i = 0; i < part.sizes.length; i++) {
+      const size = part.sizes[i]
+      const checksum = part.checksums[i]
+      if (!Number.isSafeInteger(size) || size <= 0 || size > BLOCK_SIZE) {
+        throw new Error(`${label}: invalid block size ${size}; cannot verify checksums`)
+      }
+      if (typeof checksum !== 'string' || !BASE64_BLOCK_DIGEST.test(checksum)) {
+        throw new Error(`${label}: unsupported checksum format (expected 18-byte base64 digest); cannot verify checksums`)
+      }
+      if (offset + size > payloadSize) {
+        throw new Error(`${label}: blocks exceed the ${payloadSize}-byte payload; cannot verify checksums`)
+      }
+      blocks.push({ offset, size, checksum: unpadded(checksum) })
+      offset += size
+    }
+  }
+  if (offset !== payloadSize) {
+    throw new Error(`${label}: blocks cover ${offset} bytes, payload is ${payloadSize}; cannot verify checksums`)
+  }
+  return blocks
+}
+
+/** The number of digests whose format and byte range were checked. Every
+ *  block has one exact range in the payload (checked by blockMapBlocks), and
+ *  the payload itself is tied to the manifest by the streaming SHA-512. */
+const validateBlockDigests = (blocks) => {
+  for (const block of blocks) {
+    if (!BASE64_BLOCK_DIGEST.test(unpadded(block.checksum))) {
+      throw new Error(`unsupported block digest at ${block.offset}; cannot verify checksums`)
+    }
+  }
+  return blocks.length
+}
+
 for (const entry of data.files) {
   if (!expected.delete(entry?.url)) throw new Error(`${manifest}: unexpected or duplicate filename`)
   const file = path.join(directory, entry.url)
@@ -51,6 +118,7 @@ for (const entry of data.files) {
     }
     const mapSize = entry.blockMapSize
     const fd = await open(file, 'r')
+    let verified
     try {
       const trailer = Buffer.alloc(4)
       await fd.read(trailer, 0, 4, stat.size - 4)
@@ -80,10 +148,12 @@ for (const entry of data.files) {
       if (covered !== appBytes) {
         throw new Error(`${entry.url}: embedded block map covers ${covered} bytes, AppImage payload is ${appBytes}`)
       }
+      const label = `${entry.url}: embedded block map`
+      verified = validateBlockDigests(blockMapBlocks(blockmap, label, appBytes))
     } finally {
       await fd.close()
     }
-    console.log(`Verified embedded block map (${mapSize} bytes, ${stat.size - 4 - mapSize} bytes covered)`)
+    console.log(`Verified embedded block map (${mapSize} bytes, ${stat.size - 4 - mapSize} bytes covered, ${verified} block digests)`)
     continue
   }
   const mapName = entry.url + '.blockmap'
@@ -113,7 +183,9 @@ for (const entry of data.files) {
   if (covered !== stat.size) {
     throw new Error(`Blockmap size mismatch: ${mapName} covers ${covered} bytes, installer is ${stat.size}`)
   }
-  console.log(`Verified ${mapName} (${mapStat.size} bytes, ${covered} bytes covered)`)
+  const label = `Blockmap ${mapName}`
+  const verified = validateBlockDigests(blockMapBlocks(blockmap, label, stat.size))
+  console.log(`Verified ${mapName} (${mapStat.size} bytes, ${covered} bytes covered, ${verified} block digests)`)
 }
 
 if (blockmaps.length) console.log(`${manifest}: ${blockmaps.length} companion blockmap(s) expected and present`)

@@ -367,6 +367,20 @@ describe('a real check starts a fresh cycle', () => {
     stub.state.resolveCheck!({ isUpdateAvailable: true, updateInfo: { version: '2.0.0' } })
     await a
   })
+
+  it('a quiet cycle starts with one idle state so the renderer drops the old answer', async () => {
+    const a = check(true)
+    emitter().emit('checking-for-update')
+    // Main cleared its snapshot and install guard at the start of the cycle;
+    // the renderer gets an idle state, which renders no line but retires any
+    // "已是最新版本" or error left from the previous cycle.
+    expect(subscribe()).toEqual({ phase: 'idle', current: '1.0.0' })
+
+    stub.state.resolveCheck!({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } })
+    await a
+    // The terminal idle from runCheck is deduplicated against this one.
+    expect(stub.state.states.filter((s) => s.phase === 'idle')).toHaveLength(1)
+  })
 })
 
 describe('the push to a window cannot break the update cycle', () => {

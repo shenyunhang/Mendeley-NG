@@ -12,17 +12,21 @@ import { expect, it } from 'vitest'
  */
 const root = path.resolve(__dirname, '..')
 
+/** Only the files that render the labels. src/lib/i18n.ts contains every
+ *  Chinese label as a dictionary key, so including it would let a changed
+ *  button label pass as long as its translation was still in the dictionary.
+ *  The guard has to look at the `t('...')` / `translator('...')` call sites. */
 function sources(): string {
   const out: string[] = []
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === '.workbuddy') continue
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) walk(full)
-      else if (/\.(ts|tsx)$/.test(entry.name)) out.push(fs.readFileSync(full, 'utf8'))
+      else if (entry.name.endsWith('.tsx')) out.push(fs.readFileSync(full, 'utf8'))
     }
   }
-  walk(path.join(root, 'src'))
+  walk(path.join(root, 'src', 'components'))
+  out.push(fs.readFileSync(path.join(root, 'src', 'App.tsx'), 'utf8'))
   return out.join('\n')
 }
 

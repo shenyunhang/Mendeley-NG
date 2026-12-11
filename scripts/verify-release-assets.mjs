@@ -44,12 +44,26 @@ const installerExtensions = /\.(?:exe|dmg|zip|AppImage)$/i
 const expectedFiles = []
 const expectedInstallers = new Set()
 
+/** Split the manifest into `- url:` entries so a field like blockMapSize can
+ *  be attributed to the entry it belongs to. An unanchored search over the
+ *  whole file accepts a stray top-level field or another entry's field. */
+const manifestEntries = (text) => {
+  const starts = [...text.matchAll(/^(\s*)-\s*url:\s*(\S+)\s*$/gm)]
+  return starts.map((match, index) => ({
+    url: match[2],
+    indent: match[1].length,
+    body: text.slice(match.index + match[0].length,
+      index + 1 < starts.length ? starts[index + 1].index : text.length)
+  }))
+}
+
 for (const item of wanted) {
   const assets = expectedAssets(item, version)
   exists(assets.manifest)
   expectedFiles.push(assets.manifest)
   const text = fs.readFileSync(path.join(directory, assets.manifest), 'utf8')
-  const urls = [...text.matchAll(/^\s*-\s*url:\s*(\S+)\s*$/gm)].map((m) => m[1])
+  const entries = manifestEntries(text)
+  const urls = entries.map((entry) => entry.url)
   if (urls.length !== assets.installers.length) {
     fail(`${assets.manifest} lists ${urls.length} files; expected ${assets.installers.length}`)
   }
@@ -70,8 +84,23 @@ for (const item of wanted) {
     exists(name)
     expectedFiles.push(name)
   }
-  if (assets.embeddedBlockMap && !/blockMapSize:\s*[1-9]\d*/.test(text)) {
-    fail(`${assets.manifest} has no blockMapSize; the AppImage has no embedded block map`)
+  if (assets.embeddedBlockMap) {
+    // Bind the marker to the AppImage's own `- url:` entry: a blockMapSize
+    // elsewhere in the manifest (top level, a comment, another entry) is not
+    // proof that this AppImage carries an embedded block map.
+    const appImage = assets.installers.find((name) => name.endsWith('.AppImage'))
+    const appImageEntry = entries.find((entry) => entry.url === appImage)
+    // A field line belongs to the `- url:` entry only when it is indented
+    // deeper than that entry; top-level `path:`/`blockMapSize:` lines are not.
+    const fieldLines = appImageEntry ? appImageEntry.body.split(/\r?\n/)
+      .filter((line) => /^\s*/.exec(line)[0].length > appImageEntry.indent && /^\s*blockMapSize:/.test(line)) : []
+    if (fieldLines.length !== 1) {
+      fail(`${assets.manifest} has no blockMapSize on the AppImage entry ${appImage}; the AppImage has no embedded block map`)
+    }
+    const field = /^\s*blockMapSize:\s*(\S+)\s*$/.exec(fieldLines[0])
+    if (!field || !/^[1-9]\d*$/.test(field[1])) {
+      fail(`${assets.manifest} has an invalid blockMapSize (${field?.[1]}) on the AppImage entry ${appImage}; expected a positive integer`)
+    }
   }
   if (!listMode) {
     console.log(`${item}: ${assets.manifest}, ${assets.installers.length} installer(s), ` +

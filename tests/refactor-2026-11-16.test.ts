@@ -214,6 +214,19 @@ describe('source-string guards for the optimisation pass', () => {
     expect(read('package.json')).toContain('"verify:build"')
   })
 
+  it('Linux CI still wires CHROMIUM_BIN to a checked Chrome executable', () => {
+    const ci = read('.github/workflows/ci.yml')
+    expect(ci).toContain('Enable offline browser interaction tests on Linux')
+    expect(ci).toContain('command -v google-chrome')
+    // The step must assert the resolved path before exporting it, so a runner
+    // image without google-chrome fails instead of disabling the browser tests.
+    expect(ci).toContain('[ -z "$chrome" ]')
+    expect(ci).toContain('[ ! -f "$chrome" ]')
+    expect(ci).toContain('[ ! -x "$chrome" ]')
+    expect(ci).toContain('echo "CHROMIUM_BIN=$chrome" >> "$GITHUB_ENV"')
+    expect(ci.indexOf('CHROMIUM_BIN=')).toBeLessThan(ci.indexOf('- name: Run tests'))
+  })
+
   it('both workflows use node24 action majors and a current node-version', () => {
     for (const f of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
       const src = read(f)

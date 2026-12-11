@@ -260,9 +260,11 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
 
-      # The gate's annotated tag -> commit sha must also pin this checkout:
-      # `--verify-tag` only checks that the remote tag exists, and gh would
-      # otherwise create the Release against the default branch's HEAD.
+      # The gate's annotated tag -> commit sha must also pin this checkout.
+      # `--verify-tag` only checks that the remote tag exists; GitHub's Create
+      # a release API ignores target_commitish (--target) when the tag already
+      # exists, so the Release is bound by this HEAD assertion and the remote
+      # tag assertion below, not by --target.
       - name: Assert the publishing checkout is the tag's commit
         shell: bash
         run: |
@@ -312,6 +314,34 @@ jobs:
         shell: bash
         run: node scripts/verify-release-assets.mjs all
 
+      # GitHub ignores target_commitish (--target) when the tag already
+      # exists, so --target does not bind the Release to the gate's commit.
+      # Assert the remote tag still peels to that exact commit immediately
+      # before gh release create; annotated tags peel through the ^{} ref,
+      # lightweight tags resolve directly. The checkout HEAD assertion above
+      # and this remote-tag assertion are the actual commit binding.
+      - name: Assert the remote tag still points at the gate's commit
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          expected='${{ needs.gate.outputs.tag_commit }}'
+          if [ -z "$expected" ]; then
+            echo "refusing to publish: gate did not export tag_commit"
+            exit 1
+          fi
+          refs=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          echo "$refs"
+          sha=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1; exit }')
+          if [ -z "$sha" ]; then
+            sha=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag" '$2 == ref { print $1; exit }')
+          fi
+          echo "remote tag -> commit: $sha"
+          echo "gate commit:          $expected"
+          if [ -z "$sha" ] || [ "$sha" != "$expected" ]; then
+            echo "refusing to publish: remote tag $tag no longer points at the gate's commit"
+            exit 1
+          fi
+
       - name: Attach every installer and update manifest to the release
         shell: bash
         env:
@@ -341,8 +371,9 @@ jobs:
             exit 1
           fi
           (cd dist && sha256sum -- "${files[@]#dist/}" > SHA256SUMS.txt)
-          # --target binds the Release to the gate's commit; --verify-tag only
-          # checks that the remote tag exists.
+          # --verify-tag only checks that the remote tag exists. --target is
+          # ignored by the API for an existing tag: the commit binding is the
+          # checkout HEAD assertion and the remote-tag assertion above.
           gh release create "$GITHUB_REF_NAME" "${files[@]}" dist/SHA256SUMS.txt \
             --target '${{ needs.gate.outputs.tag_commit }}' --verify-tag \
             --notes "$(git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME")" --generate-notes

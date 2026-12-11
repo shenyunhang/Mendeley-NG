@@ -199,9 +199,12 @@ PACKAGE_INSTALLER_DRY_RUN=1 node scripts/package-installer.mjs windows
   做 semver 数值单调比较（公开仓库 + `contents: read` 的 `GITHUB_TOKEN` 即可，404 视为
   首次发布），并把 tag 对象 sha、tag→commit sha、HEAD sha 与线上 latest 写进日志和
   job summary，commit sha 作为 `gate` output 传给三个 `package` job 与 `publish` 断言
-  `git rev-parse HEAD`；`publish` 再用 `gh release create --target <commit>` 把 Release
-  绑到这个 commit（`--verify-tag` 只检查远端 tag 存在，不负责绑定）。手动运行没有 tag，
-  这一层绑定不适用于它，也不能证明 tag 是谁打的或 commit 经过评审。
+  `git rev-parse HEAD`；`publish` 还在 `gh release create` 前用
+  `git ls-remote origin refs/tags/<tag>^{}`（附注 tag peel `^{}`）读远端 tag 的 commit
+  并断言仍等于该 sha。commit 绑定由这两个断言完成：tag 已存在时 GitHub 的 Create a
+  release API 忽略 `target_commitish`，`--target` 不负责绑定；`--verify-tag` 只检查远端
+  tag 存在。手动运行没有 tag，这一层绑定不适用于它，也不能证明 tag 是谁打的或 commit
+  经过评审。
 - 三个 `package` job 在各自 runner 上构建一次、验一次产物，然后调
   `node scripts/package-installer.mjs <平台>`（与本地 `dist:*` 同一脚本，统一
   `--publish never`，不重复 `npm run build`）。打包版验收：Windows 跑 `npm run demo`
@@ -216,8 +219,10 @@ PACKAGE_INSTALLER_DRY_RUN=1 node scripts/package-installer.mjs windows
   下载产物后重跑三平台 `node scripts/verify-update-manifest.mjs <平台>` 核对字节，再跑
   `node scripts/verify-release-assets.mjs all`（点齐文件、拒绝重复 URL 与多余安装包）并确认
   恰好 3 份伴随 `.blockmap`。`all --list` 打印这份精确清单，`gh release create` 的附件与
-  `sha256sum` 的输入都取自它，`SHA256SUMS.txt` 作为额外附件；`--target <commit>` 才把
-  Release 绑到 gate 记录的 commit。`build-*` 与手动运行仅保留 30 天 Actions 产物，
+  `sha256sum` 的输入都取自它，`SHA256SUMS.txt` 作为额外附件；把 Release 绑到 gate 记录
+  的 commit 的是「checkout HEAD 断言 + `gh release create` 前的远端 tag commit 断言」，
+  不是 `--target`（tag 已存在时 API 忽略 `target_commitish`）。`build-*` 与手动运行仅保留
+  30 天 Actions 产物，
   构建 job 本身只有仓库内容读取权限。tag 可以指向任意提交，不能假定它走过 CI。
 - Linux CI 还使用本机 Chrome 和合成 IPC 运行首次使用、重新授权、离线重读三条交互测试；本地用 `CHROMIUM_BIN` 指定 Chromium 可执行文件可复现。
 - **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个本地桌面会话，还要量按键那一帧

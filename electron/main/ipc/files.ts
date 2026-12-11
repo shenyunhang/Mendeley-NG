@@ -13,6 +13,10 @@ import { claimRenameTargets } from '../../../shared/renameClaims'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { isWithinLength, MAX_PDF_NAME_TEMPLATE, MAX_SEARCH_QUERY } from '../../../shared/ipcInputCaps'
 
+type PdfDownloadResult =
+  | { ok: false; error: string }
+  | { ok: true; path: string; size: number }
+
 const fsp = fs.promises
 const RENAME_CHECK_LANES = 4
 const RENAME_APPLY_LANES = 4
@@ -143,7 +147,12 @@ export function registerFilesIpc() {
     return rows
   })
 
-  ipcMain.handle('pdf:download', async (_e, docId: string) => {
+  /** One transfer per document, across every caller. App's batchDownload
+   *  owns a gate for its own list, but PdfViewer calls this channel directly;
+   *  without a per-doc lock the two can name the same PDF twice and leave the
+   *  second copy orphaned while library.json points at whichever write won. */
+  const downloadsInFlight = new Map<string, Promise<PdfDownloadResult>>()
+  const runPdfDownload = async (docId: string): Promise<PdfDownloadResult> => {
     try {
       const c = ensureClient()
       const meta = await c.fileMeta(docId)
@@ -169,17 +178,32 @@ export function registerFilesIpc() {
       const dest = await writeUniquePdfAsync(dir, wanted, buf)
       // Every candidate name is taken: skip rather than overwrite a PDF.
       if (!dest) return { ok: false, error: '没有可用的文件名' }
-      const attached: Doc = { ...doc, localPdf: dest, file_attached: true }
+      // Merge into the queue head, not the row read before the cloud calls:
+      // a star, tag or folder edited while the download was in flight lives
+      // in that fresh row, and replacing the whole row would drop it.
+      let indexed: Doc | null = null
       await queueLibraryWrite((lib) => {
-        lib.docs = lib.docs.map((d) => (d.id === docId ? attached : d))
+        const i = lib.docs.findIndex((d) => d.id === docId)
+        if (i < 0) return
+        lib.docs[i] = { ...lib.docs[i]!, localPdf: dest, file_attached: true }
+        indexed = lib.docs[i]!
       })
       // a paper pulled down from the cloud is as new to the index as one that
       // was imported; it has to be searchable for the same reason
-      indexAdded(attached)
+      if (indexed) indexAdded(indexed)
       return { ok: true, path: dest, size: buf.length }
     } catch (e) {
       return { ok: false, error: String(e) }
     }
+  }
+  ipcMain.handle('pdf:download', (_e, docId: string) => {
+    const existing = downloadsInFlight.get(docId)
+    if (existing) return existing
+    const task = runPdfDownload(docId).finally(() => {
+      if (downloadsInFlight.get(docId) === task) downloadsInFlight.delete(docId)
+    })
+    downloadsInFlight.set(docId, task)
+    return task
   })
 
   // There is deliberately no channel that reads an arbitrary renderer-supplied

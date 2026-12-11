@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { build } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -78,15 +78,6 @@ const server = createServer((req, res) => {
   } else res.writeHead(404).end()
 })
 
-beforeAll(async () => {
-  const built = await build({ root: resolve('src'), configFile: false, envFile: false, publicDir: false,
-    plugins: [react()], logLevel: 'silent', build: { write: false, minify: false } })
-  if (Array.isArray(built) || !('output' in built)) throw Error('未生成渲染端资源')
-  for (const f of built.output) files.set('/' + f.fileName, f.type === 'asset' ? f.source : f.code)
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-}, 60000)
-afterAll(() => new Promise<void>((r) => server.close(() => r())))
-
 interface Probe {
   states: {
     name: string
@@ -96,32 +87,46 @@ interface Probe {
   menu: { opened: boolean, popRegion: string, itemRegion: string }
 }
 
-it.skipIf(!process.env.CHROMIUM_BIN)('every empty part of the chrome row drags the window and controls keep their clicks', async () => {
-  const address = server.address()
-  if (!address || typeof address === 'string') throw Error('本地验证服务器未启动')
-  const profile = await mkdtemp(join(tmpdir(), 'title-bar-drag-'))
-  try {
-    const { stdout } = await promisify(execFile)(process.env.CHROMIUM_BIN!, [
-      '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run', '--disable-sync',
-      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--user-data-dir=${profile}`,
-      '--window-size=1500,950', '--virtual-time-budget=8000', '--dump-dom',
-      `http://127.0.0.1:${address.port}/`
-    ], { timeout: 30000, maxBuffer: 8 * 1024 * 1024 })
-    const m = stdout.match(/<pre id="probe">([\s\S]*?)<\/pre>/)
-    expect(m, '探针没有产出结果').not.toBeNull()
-    const data: Probe = JSON.parse(m![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
-    expect(data.states.length).toBe(2)
-    for (const state of data.states) {
-      // Zero blanks means the hit test found something else over the row.
-      expect(state.blank.length, `${state.name}: 工具栏没有可命中的空白`).toBeGreaterThan(3)
-      for (const p of state.blank) expect(p.region, `${state.name}: x=${p.x} 的空白不可拖动`).toBe('drag')
-      expect(state.controls.length).toBeGreaterThan(5)
-      for (const p of state.controls) {
-        expect(p.region, `${state.name}: x=${p.x} 的 ${p.tag} 被拖动区吞掉`).toBe('no-drag')
+// The build and the local server belong to the browser probe, not to the
+// pure-Node suite. Skipping the suite (rather than only its `it`) keeps
+// Windows/macOS and the release gate from paying for Vite on every run.
+describe.skipIf(!process.env.CHROMIUM_BIN)('自定义标题栏的拖动区域', () => {
+  beforeAll(async () => {
+    const built = await build({ root: resolve('src'), configFile: false, envFile: false, publicDir: false,
+      plugins: [react()], logLevel: 'silent', build: { write: false, minify: false } })
+    if (Array.isArray(built) || !('output' in built)) throw Error('未生成渲染端资源')
+    for (const f of built.output) files.set('/' + f.fileName, f.type === 'asset' ? f.source : f.code)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  }, 60000)
+  afterAll(() => new Promise<void>((r) => server.close(() => r())))
+
+  it('every empty part of the chrome row drags the window and controls keep their clicks', async () => {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('本地验证服务器未启动')
+    const profile = await mkdtemp(join(tmpdir(), 'title-bar-drag-'))
+    try {
+      const { stdout } = await promisify(execFile)(process.env.CHROMIUM_BIN!, [
+        '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run', '--disable-sync',
+        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--user-data-dir=${profile}`,
+        '--window-size=1500,950', '--virtual-time-budget=8000', '--dump-dom',
+        `http://127.0.0.1:${address.port}/`
+      ], { timeout: 30000, maxBuffer: 8 * 1024 * 1024 })
+      const m = stdout.match(/<pre id="probe">([\s\S]*?)<\/pre>/)
+      expect(m, '探针没有产出结果').not.toBeNull()
+      const data: Probe = JSON.parse(m![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
+      expect(data.states.length).toBe(2)
+      for (const state of data.states) {
+        // Zero blanks means the hit test found something else over the row.
+        expect(state.blank.length, `${state.name}: 工具栏没有可命中的空白`).toBeGreaterThan(3)
+        for (const p of state.blank) expect(p.region, `${state.name}: x=${p.x} 的空白不可拖动`).toBe('drag')
+        expect(state.controls.length).toBeGreaterThan(5)
+        for (const p of state.controls) {
+          expect(p.region, `${state.name}: x=${p.x} 的 ${p.tag} 被拖动区吞掉`).toBe('no-drag')
+        }
       }
-    }
-    expect(data.menu.opened, '设置菜单没有打开').toBe(true)
-    expect(data.menu.popRegion).toBe('no-drag')
-    expect(data.menu.itemRegion).toBe('no-drag')
-  } finally { await rm(profile, { recursive: true, force: true, maxRetries: 4 }) }
-}, 45000)
+      expect(data.menu.opened, '设置菜单没有打开').toBe(true)
+      expect(data.menu.popRegion).toBe('no-drag')
+      expect(data.menu.itemRegion).toBe('no-drag')
+    } finally { await rm(profile, { recursive: true, force: true, maxRetries: 4 }) }
+  }, 45000)
+})

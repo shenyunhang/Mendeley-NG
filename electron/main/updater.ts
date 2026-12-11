@@ -296,8 +296,16 @@ function installHandlers() {
 
   autoUpdater.on('checking-for-update', () => {
     const realCheck = checkStarted
+    const quiet = isQuietCycle()
     resetCycleState()
-    if (realCheck && !isQuietCycle()) send({ phase: 'checking' })
+    if (!realCheck) return
+    // A quiet cycle must still retire the previous answer in the renderer.
+    // resetCycleState() clears main's snapshot, downloaded and deferredVersion,
+    // but a renderer that heard the old "downloaded" keeps the restart card,
+    // the status-bar button and an install channel that now answers {ok:false}.
+    // `idle` renders no line, so this is a reset rather than an announcement.
+    if (quiet) reportTerminal({ phase: 'idle' })
+    else send({ phase: 'checking' })
   })
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
