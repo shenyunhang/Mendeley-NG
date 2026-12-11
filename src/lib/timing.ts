@@ -118,6 +118,15 @@ export const CLOUD_REQUEST_TIMEOUT_MS = 30000
  *  room than a catalogue call without being allowed to hang forever. */
 export const CLOUD_DOWNLOAD_TIMEOUT_MS = 300000
 
+/** The button that starts one PDF download owns `busy` in the reader. The
+ *  main process already gives the signed request and the byte stream the
+ *  ceiling above, but an Electron invoke has no clock of its own: a lost
+ *  channel left `下载中…` on the button with no failure line and no retry.
+ *  One catalogue-call of margin keeps the renderer from calling a download
+ *  failed just as the main process is answering it. */
+export const IPC_PDF_DOWNLOAD_TIMEOUT_MS =
+  CLOUD_DOWNLOAD_TIMEOUT_MS + CLOUD_REQUEST_TIMEOUT_MS
+
 /** An IPC status read that never answers leaves a pane at "正在读取…" with
  *  no retry button at all. Short enough to be felt as a hiccup, long enough
  *  that a cold index-file read under a busy disk is not called a failure. */

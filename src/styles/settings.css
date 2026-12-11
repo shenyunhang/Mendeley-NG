@@ -25,7 +25,19 @@
 }
 .set-key {
   flex: 0 0 var(--set-key-width);
+  min-width: 0;
+  /* An unusually long label wraps instead of pushing the value column off
+     the sheet. The two themes keep the same grid because both read this
+     one variable. */
+  overflow-wrap: anywhere;
   color: var(--fg-dim);
+}
+/* English labels are words, not two or three glyphs. 92px made
+   "Pages indexed per paper" and "Starfield background" wrap onto a second
+   line, so those two rows were taller than the rest of the label/value
+   grid. The document's lang already follows the interface language. */
+html[lang='en'] .settings {
+  --set-key-width: 136px;
 }
 .set-val {
   min-width: 44px;

@@ -411,12 +411,16 @@
 .cand-row:active:not([aria-disabled='true']) {
   background: var(--btn-hover);
 }
+/* These two outrank the global native-control ring and clear its outline,
+   so a translucent 2.19:1 / 1.44:1 mix was the only indicator the setup
+   guide's copy button and its two id fields had. Focus gets the same solid
+   token as every other control; --accent-ring stays for decorative insets. */
 .setup button.copyable:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--accent-ring);
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 .setup-id:focus {
-  box-shadow: 0 0 0 2px var(--accent-ring);
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 .setup-err {
   padding-left: 10px;

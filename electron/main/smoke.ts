@@ -1264,10 +1264,15 @@ export async function runSmoke() {
   // that is open, pre-filled with the name it already has — and not the API
   // call: giving a real folder a new name is not a smoke run's business.
   const f2Name = (folderNames as string[]).find((n) => n && !n.includes('全部文献')) ?? ''
+  // A real pointer press focuses the row it lands on; `element.click()` in
+  // an executeJavaScript call does not. Picking a menu item now hands focus
+  // back to its opener instead of dropping it on <body>, so leaving the
+  // caret on that toolbar button would make the F2 rule correctly refuse
+  // the rename. Focus the row the same way a real press does before asking.
   await w.webContents.executeJavaScript(
     '(()=>{const f=[...document.querySelectorAll(".folder-row")]'
     + '.find(e=>((e.querySelector(".name")||{}).textContent||"")==='
-    + JSON.stringify(f2Name) + ');if(f)f.click();return 1})()'
+    + JSON.stringify(f2Name) + ');if(f){f.focus();f.click()}return 1})()'
   )
   await wait(400)
   // dispatched on whatever has the focus, because that is what the shortcut

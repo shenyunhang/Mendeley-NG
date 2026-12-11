@@ -80,9 +80,16 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    *  that has since gone must not set status or blank a working search.
    *  The writes themselves belong to the main process and keep running. */
   const alive = useRef(true)
-  useEffect(() => () => {
-    alive.current = false
-    search.current?.cancel()
+  useEffect(() => {
+    // React 18 StrictMode mounts, cleans up and mounts the same instance
+    // again with its refs intact. A cleanup-only effect left `alive` false
+    // for the second mount, so the three index commands really ran in the
+    // main process while every renderer answer was silently dropped.
+    alive.current = true
+    return () => {
+      alive.current = false
+      search.current?.cancel()
+    }
   }, [])
 
   const wasBuilding = useRef(false)

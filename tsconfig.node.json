@@ -36,6 +36,7 @@
     "src/lib/columns.ts",
     "src/lib/budgets.ts",
     "src/lib/confirmQueue.ts",
+    "src/lib/contextMenuKey.ts",
     "src/lib/continuousScroll.ts",
     "src/lib/documentNotes.ts",
     "src/lib/documentScope.ts",

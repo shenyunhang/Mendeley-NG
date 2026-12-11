@@ -10,7 +10,13 @@ import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
-import { IMPORT_PDF_TOO_LARGE, isImportPdfSizeAllowed, isWithinLength, MAX_EXPORT_PATH_LENGTH } from '../../../shared/ipcInputCaps'
+import {
+  IMPORT_PDF_TOO_LARGE,
+  isImportPdfSizeAllowed,
+  isWithinLength,
+  MAX_EXPORT_PATH_LENGTH,
+  MAX_SEARCH_QUERY
+} from '../../../shared/ipcInputCaps'
 import type { Doc } from '../../../shared/types'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
@@ -184,6 +190,10 @@ export function registerDocsIpc() {
    *  needs a token, but the whole thing is still useful without one: the DOI
    *  then falls back to Crossref, which is anonymous. */
   ipcMain.handle('meta:resolve', async (_e, value: string) => {
+    // The value goes into two catalogue URLs, and the renderer's ceiling
+    // only bounds the wait, not the payload. The two search channels use
+    // the same bound and the same "empty answer means refused" convention.
+    if (!isWithinLength(value, MAX_SEARCH_QUERY)) return []
     let bearer: string | undefined
     try {
       bearer = await ensureClient().bearer()

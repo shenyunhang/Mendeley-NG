@@ -39,6 +39,21 @@ export const MAX_EXPORT_PATH_LENGTH = 4096
 /** A page can carry dozens of new highlights, not thousands. */
 export const MAX_PUSH_HIGHLIGHTS = 200
 
+/** `annotations:save` overwrites the whole table in one stringify. A very
+ *  large library with highlights on most pages is still a few thousand rows;
+ *  this leaves room for an order of magnitude more before refusing. */
+export const MAX_ANNOTATION_ROWS = 20_000
+
+/** One paper's note is local text, not a corpus. `notes:set` rewrites the
+ *  whole notes file after splicing this string in. */
+export const MAX_NOTE_TEXT = 256 * 1024
+/** A document id is a cloud UUID; the path cap is a generous shape bound. */
+export const MAX_NOTE_DOC_ID_LENGTH = 4096
+
+/** Stable ASCII verdict from the save-dialog guard. The renderer recognises
+ *  the prefix and turns it into a whole sentence in the reader's language. */
+export const EXPORT_TEXT_TOO_LARGE = 'export text too long'
+
 /** One dropped PDF is read whole into memory before it is uploaded and
  *  copied next to the library. Journal papers are megabytes; a scanned
  *  volume can be gigabytes. Holding that buffer three times over in
@@ -86,6 +101,40 @@ export function isImportPdfTooLargeError(error: unknown): boolean {
   // ipcRenderer wraps a rejected handler's message in its own prefix, so
   // the ASCII verdict has to be found, not compared byte-for-byte.
   return typeof detail === 'string' && detail.includes(IMPORT_PDF_TOO_LARGE)
+}
+
+/** Two whole-table write doors share these shape-and-size rules. Refuse
+ *  rather than truncate: a truncated annotation table would silently delete
+ *  the reader's highlights, and a truncated note would silently delete the
+ *  end of what they wrote. */
+export function isAnnotationTableAllowed(
+  items: unknown,
+  cap: number = MAX_ANNOTATION_ROWS
+): boolean {
+  if (!Array.isArray(items)) return false
+  const room = Number.isFinite(cap) && cap > 0 ? Math.max(1, Math.floor(cap)) : MAX_ANNOTATION_ROWS
+  return items.length <= room
+}
+
+export function isNoteInputAllowed(
+  docId: unknown,
+  text: unknown,
+  textCap: number = MAX_NOTE_TEXT
+): boolean {
+  if (!isWithinLength(docId, MAX_NOTE_DOC_ID_LENGTH)) return false
+  const room = Number.isFinite(textCap) && textCap > 0 ? Math.floor(textCap) : MAX_NOTE_TEXT
+  return isWithinLength(text, room)
+}
+
+/** The save-dialog guard's verdict, recognised at the export calls so the
+ *  reader sees the same sentence whichever format exceeded the bound. */
+export function isExportTextTooLargeError(error: unknown): boolean {
+  const detail = error instanceof Error ? error.message
+    : typeof error === 'string' ? error
+      : error && typeof error === 'object' && 'error' in error
+        ? (error as { error: unknown }).error
+        : null
+  return typeof detail === 'string' && detail.includes(EXPORT_TEXT_TOO_LARGE)
 }
 
 /** One bounded prefix in dialog order plus the honest count of the rest,

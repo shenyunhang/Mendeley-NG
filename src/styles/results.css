@@ -237,7 +237,12 @@
   color: inherit;
   background: none;
   border: none;
-  opacity: 0.65;
+  /* The `×` that dismisses an error is the one control the reader needs
+     most when something went wrong. Inheriting --err and then discounting
+     it to 0.65 put the resting state at 2.84:1 on the light wash, below
+     the 3:1 floor the other non-text indicators in this project keep.
+     Hover and focus-visible used to be the only states that measured up. */
+  opacity: 1;
 }
 .err-close:hover:not(:disabled) {
   background: none;

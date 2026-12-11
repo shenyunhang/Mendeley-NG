@@ -13,7 +13,11 @@ import {
   setReadingAsync
 } from '../store'
 import type { Annotation, CloudAnnotation, PdfPos } from '../../../shared/types'
-import { isValidHighlightBatch } from '../../../shared/ipcInputCaps'
+import {
+  isAnnotationTableAllowed,
+  isNoteInputAllowed,
+  isValidHighlightBatch
+} from '../../../shared/ipcInputCaps'
 import {
   applyMergedAnnotations,
   markPushedMany,
@@ -255,7 +259,10 @@ export function registerLocalMarksIpc() {
   // 整表覆盖。store 的写守卫在文件已存在但读不动时抛错，这里不吞掉它：
   // IPC 会以失败拒绝，渲染进程才会看到错误而不是一次 `{ok: true}`。
   ipcMain.handle('annotations:save', async (_e, list: Annotation[]) => {
-    if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
+    // A shape check alone still lets the whole-write channel carry an
+    // unbounded table into one JSON.stringify on the main thread. Refuse
+    // rather than truncate: a prefix here would silently delete marks.
+    if (!isAnnotationTableAllowed(list)) throw new Error('标注列表格式不正确或超出上限，原文件未被替换。')
     // A highlight is one user action but the table can be several megabytes.
     // Awaiting the queued atomic write keeps the main process responsive and
     // still answers only after the file is there, so the renderer's read-
@@ -272,6 +279,10 @@ export function registerLocalMarksIpc() {
   // chain, so two papers saved at the same time both survive and the long
   // notes file never blocks the main process.
   ipcMain.handle('notes:set', async (_e, docId: string, text: string) => {
+    // The destination rewrites the whole notes file. A size bound here
+    // stops one oversized paste from turning every later note write into a
+    // multi-hundred-megabyte read-modify-write on the main process.
+    if (!isNoteInputAllowed(docId, text)) throw new Error('笔记内容超出上限，原文件未被替换。')
     await setNoteAsync(docId, text)
     return { ok: true }
   })

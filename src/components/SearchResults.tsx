@@ -6,6 +6,7 @@ import { matchDoc, partsToPlainText, type DocMatch, type Part } from '../lib/mat
 import { normaliseQuery } from '../lib/searchScope'
 import { useI18n } from '../lib/i18nContext'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
+import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
 
 interface Props {
   docs: Doc[]
@@ -20,7 +21,7 @@ interface Props {
   onSelect: (d: Doc, index: number, mod: { shift: boolean; add: boolean }) => void
   /** A click on the empty part of the result list. */
   onClearSelection: () => void
-  onContextMenu?: (d: Doc, e: React.MouseEvent) => void
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
   multi: string[]
   /** base UI font size; the card height follows it */
   fontSize: number
@@ -157,6 +158,13 @@ export default memo(function SearchResults({
                   'res-row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
                 }
                 role="button"
+                // The selected / multi-selected answer is otherwise only a
+                // background colour and an inset rule, neither of which is
+                // in the accessibility tree. It also decides which ids a
+                // drag carries, so the state has to be nameable.
+                aria-pressed={selectedId === d.id || picked}
+                aria-haspopup="menu"
+                aria-keyshortcuts="Shift+F10 ContextMenu"
                 tabIndex={0}
                 draggable
                 onDragStart={(e) => {
@@ -171,6 +179,15 @@ export default memo(function SearchResults({
                   onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
                 }
                 onKeyDown={(e) => {
+                  // The result card has its own row menu: announce it and
+                  // give the keyboard the same way in as the table row.
+                  if (isContextMenuKey(e)) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (!multiSet.has(d.id)) onSelect(d, vi.index, { shift: false, add: false })
+                    onContextMenu?.(d, rowMenuAnchorFor(e.currentTarget))
+                    return
+                  }
                   if (e.key !== 'Enter' && e.key !== ' ') return
                   e.preventDefault()
                   onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })

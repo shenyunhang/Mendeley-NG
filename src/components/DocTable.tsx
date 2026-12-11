@@ -15,6 +15,7 @@ import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import { isListBlank } from '../lib/listBlank'
 import { useDragX } from '../lib/useDragX'
 import { useI18n } from '../lib/i18nContext'
+import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
 
 interface Props {
   docs: Doc[]
@@ -29,7 +30,7 @@ interface Props {
   onToggleStar: (d: Doc) => void
   /** Right click.  The raw event is passed through so the caller can put the
    *  menu where the pointer actually is. */
-  onContextMenu?: (d: Doc, e: React.MouseEvent) => void
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
   /** ids of every row in the current multi-selection */
   multi: string[]
   /** base UI font size; the row height follows it, so the virtualiser has to
@@ -383,6 +384,7 @@ export default memo(function DocTable({
                   aria-selected={selectedId === d.id || picked}
                   tabIndex={0}
                   aria-haspopup="menu"
+                  aria-keyshortcuts="Shift+F10 ContextMenu"
                   // A double click on a row asks to read this paper in the
                   // whole window; the window-level handler owns the gesture.
                   {...READ_ON_DOUBLE_CLICK_PROPS}
@@ -417,6 +419,21 @@ export default memo(function DocTable({
                       onSelect(d, vi.index, { shift: false, add: false })
                     }
                     onContextMenu?.(d, e)
+                  }}
+                  onKeyDown={(e) => {
+                    // `aria-haspopup="menu"` is a promise. Chromium does not
+                    // synthesise `onContextMenu` from the context-menu key or
+                    // Shift+F10, so without this branch a keyboard reader
+                    // could never reach the copy / star / folder / delete
+                    // actions the row advertises. The row's focus is also
+                    // what RowMenu remembers as its opener.
+                    if (!isContextMenuKey(e)) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (!multiSet.has(d.id)) {
+                      onSelect(d, vi.index, { shift: false, add: false })
+                    }
+                    onContextMenu?.(d, rowMenuAnchorFor(e.currentTarget))
                   }}
                   // Only the three values the virtualiser owns stay inline;
                   // the static chrome is .doc-row, so the type scale comes

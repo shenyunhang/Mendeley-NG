@@ -144,6 +144,7 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import type { RowMenuAnchor } from './lib/contextMenuKey'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
 import { documentDoi } from './lib/documentSourceLinks'
 import { createConfirmQueue, type ConfirmRequest, type Queued as QueuedConfirm } from './lib/confirmQueue'
@@ -1057,7 +1058,10 @@ export default function App() {
           return
         }
       }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+      // Caps Lock or a held Shift turns the key into 'F'. The reader's PDF
+      // find already answers both cases, and the shortcut help promises one
+      // key, so the library search must not silently ignore half of them.
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
         e.preventDefault()
         searchRef.current?.focus()
         searchRef.current?.select()
@@ -1290,7 +1294,13 @@ export default function App() {
     })
     if (!go) return
     try {
-      const r = await window.api.trashDoc(id)
+      // The confirm box has closed by now, so a channel that never answers
+      // leaves the press with no answer at all: no busy line, no retry, and
+      // the row still on screen. The same ceiling as the other one-press
+      // cloud actions turns it into the existing actionable error line.
+      const r = await raceWithTimeout(
+        window.api.trashDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS
+      )
       if (!r.ok) {
         setErr(translator('移入回收站失败：云端没有确认，这条还在库里。'))
         return
@@ -2525,7 +2535,14 @@ export default function App() {
   /** Starred / read / tags.  These are per-user flags rather than metadata,
    *  so they are patched straight away instead of waiting for a save button. */
   const setFlags = useCallback(async (d: Doc, patch: Partial<Doc>) => {
-    const updated = await window.api.patchDoc(d.id, patch as Record<string, unknown>)
+    // The fourth `patchDoc` call site was the one without a ceiling. It is
+    // also the base of starring, of the row-menu's batch flags and of undo:
+    // a lost channel froze the star without an error line, and stalled the
+    // whole batch progress before its undo entry was recorded.
+    const updated = await raceWithTimeout(
+      window.api.patchDoc(d.id, patch as Record<string, unknown>),
+      IPC_CLOUD_ACTION_TIMEOUT_MS
+    )
     const merged = { ...d, ...updated }
     setLib((l) => (l ? { ...l, docs: l.docs.map((x) => (x.id === d.id ? merged : x)) } : l))
   }, [])
@@ -2533,7 +2550,7 @@ export default function App() {
   /** The row menu and the star button are props of a memoised, virtualised
    *  table. Rebuilding their closures on every unrelated render made the
    *  memo do no work at all; the visible feedback still names the action. */
-  const openRowMenu = useCallback((d: Doc, e: React.MouseEvent) => {
+  const openRowMenu = useCallback((d: Doc, e: RowMenuAnchor) => {
     e.preventDefault()
     setMenu({ x: e.clientX, y: e.clientY, docId: d.id })
   }, [])

@@ -891,6 +891,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   失败经 `p.onErr` 出可操作文案；以前只 console 一行，已有索引的用户会看到
   「还没有索引。」且没有「建索引」按钮，也没有重试入口。
 
+- `aria-haspopup="menu"` 必须有键盘通路：Chromium 不会把 `ContextMenu` 键或
+  Shift+F10 变成 React 的 `onContextMenu`。`src/lib/contextMenuKey.ts` 的
+  `isContextMenuKey` / `rowMenuAnchorFor` 是两处行组件共用的唯一规则，
+  `RowMenuAnchor` 是 `openRowMenu` 接受的形状（React 鼠标事件天然满足），
+  `aria-keyshortcuts` 把组合键写进无障碍树。行的焦点同时是 `RowMenu` 记住的
+  opener，所以键盘打开、Escape 归还焦点沿用同一套逻辑。
 - 一次 Esc 只关最上面一层：capture 阶段接键 → `preventDefault` + `stopPropagation`
   → 只关自己这层，浮层分支排在「退出视图」之前；`AskDialog` / `BatchEdit` /
   `RowMenu` 都别漏 `stopPropagation`，`<select>` 最容易漏。
@@ -1027,6 +1033,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   PDF 点的三态给 `role="img"` + `aria-label`。
 
 ### 8.5 图标与视觉
+
+- 不透明度折扣和令牌一样要过对比度：`results.css` 的 `.err-close` 继承 `--err`
+  再乘 0.65，落在 8% 的 `--err` wash 上，浅色主题只有 2.84:1，低于本项目给
+  非文本指示器定的 3:1。默认态改成 `opacity: 1`，hover / focus-visible 的
+  `1` 保留，`:disabled` 的 0.3 不受约束。`tests/last-bounded-waits-and-keyboard-menu.test.ts`
+  用两套主题 × 两种表面实算 AA 文本阈值并验证旧值确实不达标。故障态也不许
+  冒充加载态：`RefsView` 的 `role="status"` 在 `status === null` 而 `error` 已有
+  时改说「参考文献索引状态暂时读不到」。
 
 - 当前图标是 Mendeley 官方图形标记 + 紫→青水平渐变；改图标只动
   `scripts/make-icon.mjs` 的形状表，改色只改 paint 不动形状。
@@ -1235,6 +1249,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都要，子层也要排。
 
 ### 8.9 性能与测量
+
+- **持有门控/busy 的等待一律有具名天花板**。`useConfig` 的 `getConfig()` 套
+  `IPC_STATUS_TIMEOUT_MS`，失败只进 console，`finally` 仍把 `configHydrated`
+  打开，否则持久化、恢复标签页与静默启动拉库全都停在 false 且没有任何提示；
+  `DocumentNotes.fetchSaved` 的 `loadNotes()` 同样套本地天花板，超时经既有
+  `catch` 变 `status='error'` 才出现「重新读取笔记」按钮；阅读器单份 PDF 下载用
+  `IPC_PDF_DOWNLOAD_TIMEOUT_MS`（主进程字节流天花板 + 一次目录请求的余量）；
+  App 的 `setFlags` 是第四个 `patchDoc` 调用点，也补 `IPC_CLOUD_ACTION_TIMEOUT_MS`，
+  打星、批量标记与撤销共用它；`ImportView` 的 `createDoc` 补同一天花板，
+  因为 `runStoppableBatch` 只在领取下一个 index 前问 `shouldStop()`，挂在途的
+  worker 会让「导入中」永远不落地，且卸载 cleanup 现在也抬 `stopRef`。
+  本地一律用 `unresponsiveIpcError`，不带 `timeout` 标记，免得报「检查网络」。
+- `React.StrictMode` 会让同一实例 mount → cleanup → mount 且复用 ref：
+  `useFullText` 只写 cleanup 的 `alive` 会让第二次挂载后三条索引命令的 IPC
+  照跑、渲染端答案全被丢掉。带 `alive` 的 effect 必须在 setup 里先重置为
+  `true`，与 `useContinuousPages` 一致。
 
 - **单行编辑不该重算全库字符串**：`src/lib/haystacks.ts` 的 `createHayCache()`
   用 `WeakMap<Doc, Cached>` 按 `Doc` 对象身份缓存 hay / folded / compact / words

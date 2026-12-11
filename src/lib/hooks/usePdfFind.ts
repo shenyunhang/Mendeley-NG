@@ -101,10 +101,18 @@ export function usePdfFind(o: {
   const closeFind = useCallback(() => {
     scan.current?.cancel()
     queryDriven.current = false
+    // The bar lives inside the pane whose keydown handler owns the paging
+    // shortcuts. Closing unmounts the focused input, so the caret used to
+    // fall to <body> and Space / PageDown / Home / End stopped answering
+    // until the reader clicked the page again. Only take focus back when
+    // the find box itself owned it: Escape pressed over the article, or a
+    // note box that happens to be focused, must not be moved.
+    const returning = !!paneRef.current && findInput.current === document.activeElement
     setFindQ('')
     setFindAt(0)
     setFindOpen(false)
-  }, [])
+    if (returning) paneRef.current?.focus()
+  }, [paneRef])
 
   /**
    * The word the library was searched for, marked on the paper.

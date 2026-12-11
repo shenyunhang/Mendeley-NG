@@ -143,7 +143,9 @@ export default function RefsView({
                 indexed: status.indexed,
                 total: status.total
               })
-            : t('正在读取索引状态…')}
+            : error
+              ? t('参考文献索引状态暂时读不到')
+              : t('正在读取索引状态…')}
         </span>
         <button
           className="pane-head-btn"

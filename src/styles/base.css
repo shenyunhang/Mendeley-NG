@@ -289,6 +289,23 @@ textarea:focus-visible {
     outline-offset: 1px;
     box-shadow: none;
   }
+  /* Selection and state marks are all inset box-shadows plus a translucent
+     background in the normal themes, and forced colours paints over both.
+     A selected row that is not the focused row used to have no visible
+     state at all, even though the accessibility tree said it was selected. */
+  .res-row.sel,
+  .row.sel,
+  .folder-row.sel,
+  .trash-row.dup-row,
+  .dupe-gone .dupe-head {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  /* The three PDF states keep their filled / hollow / small shapes, just
+     with the reader's chosen system colours instead of theme tokens. */
+  .pdf-dot { background: Highlight; }
+  .pdf-dot.cloud { background: Canvas; border-color: CanvasText; opacity: 1; }
+  .pdf-dot.no-pdf { background: GrayText; }
 }
 
 /* One highlight for every occurrence of the search word, in every pane and

@@ -34,7 +34,8 @@ import { PrefetchCache } from '../lib/pdfcache'
 import { destroyLoadingTask } from '../lib/pdfTaskCleanup'
 import { noteForSelection, pendingNoteFlush, type NoteDraft } from '../lib/annotationNote'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../lib/bitmapPixelSize'
-import { READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
+import { IPC_PDF_DOWNLOAD_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
+import { raceWithTimeout } from '../lib/ipcTimeout'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import type { LinkBox } from '../lib/pdflinks'
@@ -1391,7 +1392,12 @@ export default memo(function PdfViewer({
               <div
                 key={`c-${i}-${j}`}
                 className="cite-hot"
-                role="button"
+                // While highlighting is on the layer has no pointer events
+                // and leaves the tab order, so advertising a button here
+                // put a dozen unactivatable entries in the reader's button
+                // list. The role comes back with the layer.
+                role={marking ? undefined : 'button'}
+                aria-hidden={marking || undefined}
                 tabIndex={marking ? -1 : 0}
                 aria-label={t('引文 [{nums}]', { nums: m.nums.join(', ') })}
                 style={{
@@ -1450,7 +1456,14 @@ export default memo(function PdfViewer({
     setDownloadNeedsToken(false)
     setMsg(t('正在从云端下载…'))
     try {
-      const r = await window.api.downloadPdf(doc.id)
+      // The `{ error }` reply and the rejected IPC call were both covered,
+      // but a channel that never answered still held `busy` and the
+      // 「正在从云端下载…」 line for the rest of the session. The ceiling is
+      // longer than a catalogue call because a large PDF over a slow link is
+      // real work; it is still shorter than forever.
+      const r = await raceWithTimeout(
+        window.api.downloadPdf(doc.id), IPC_PDF_DOWNLOAD_TIMEOUT_MS
+      )
       if (r.ok && r.path) {
         setMsg(t('已保存到 {path}', { path: r.path }))
         onLocalPdf?.(doc.id, r.path)
@@ -1805,7 +1818,14 @@ export default memo(function PdfViewer({
                   ? t('无匹配')
                   : ''}
           </span>
-          <button title={t('关闭 (Esc)')} aria-label={t('关闭查找')} onClick={closeFind}>
+          <button
+            title={t('关闭 (Esc)')}
+            aria-label={t('关闭查找')}
+            // The press itself focuses this button, which unmounts with the
+            // bar. Give the caret back to the pane so the paging keys the
+            // shortcut list promises keep working without another click.
+            onClick={() => { closeFind(); paneRef.current?.focus() }}
+          >
             ×
           </button>
         </div>

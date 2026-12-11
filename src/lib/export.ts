@@ -181,7 +181,12 @@ export function toAnnotationsMarkdown(
       const yx = x.pos?.[0]?.y ?? 0
       const yy = y.pos?.[0]?.y ?? 0
       if (yx !== yy) return yy - yx
-      return String(x.created ?? '').localeCompare(String(y.created ?? ''))
+      // `created` is an ISO timestamp, so lexical order is chronological
+      // order. Building a Collator for every tied pair on a whole-library
+      // annotation export bought nothing over two string comparisons.
+      const cx = String(x.created ?? '')
+      const cy = String(y.created ?? '')
+      return cx < cy ? -1 : cx > cy ? 1 : 0
     })
 
   const section = (title: string, d: Doc | undefined, list: Annotation[]): string => {

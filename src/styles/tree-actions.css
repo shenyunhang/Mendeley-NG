@@ -75,6 +75,14 @@ button.danger:hover:not(:disabled) {
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
+/* The import preview names a duplicate with a 「重复」 badge. An inset
+   left rule is the second, non-colour cue: whole-row opacity dimmed the
+   title, author, checkbox and badge together to 1.89–3.73:1 in the two
+   themes. Inset rather than border-left so the checkbox column stays on
+   the same 8px grid as every other row. */
+.trash-row.dup-row {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 /* the row that survives a merge; it had its background as a literal, so in
    the light theme the one row you are being asked to keep was dark green */
 .trash-row.keeper {

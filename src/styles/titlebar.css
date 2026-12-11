@@ -66,9 +66,12 @@ html.custom-title-bar .window-button:active {
   box-shadow: none;
   color: var(--fg);
 }
+/* The window controls clear the native outline with a more specific rule,
+   so their ring has to be the solid focus token too: the translucent mix
+   was only 2.19:1 on the dark title bar and 1.44:1 on the light one. */
 html.custom-title-bar .window-button:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px var(--accent-ring);
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
 html.custom-title-bar .title-bar-mark {

@@ -50,9 +50,10 @@ interface Props {
  * the same gesture.
  *
  * Arrow keys, Home/End, Enter/Space and Escape work here too. Opening the
- * menu from the keyboard lands on the first live item, and Escape gives the
- * focus back to the button that opened it rather than dropping it on the
- * body — a keyboard reader should end up where they started.
+ * menu from the keyboard lands on the first live item, and both Escape and
+ * picking a choice give the focus back to the button that opened it rather
+ * than dropping it on the body — a keyboard reader should end up where
+ * they started.
  */
 export default function MenuButton({ label, title, disabled, primary, items }: Props) {
   const [open, setOpen] = useState(false)
@@ -176,8 +177,12 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
                 title={it.title}
                 onFocus={() => setActive(i)}
                 onClick={() => {
-                  setOpen(false)
-                  setActive(-1)
+                  // `close()` also gives the focus back to the opener. A
+                  // mouse press and the keyboard's `activate` both land
+                  // here, so dismissing without it unmounted the focused
+                  // menuitem and dropped the caret on <body> — the next
+                  // Tab started again from the top of the window.
+                  close()
                   it.run?.()
                 }}
               >

@@ -8,6 +8,8 @@ import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { useI18n } from '../lib/i18nContext'
 import { candidateTypeLabel } from '../lib/candidateLabels'
+import { raceWithTimeout } from '../lib/ipcTimeout'
+import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 
 interface Props {
   entries: Entry[]
@@ -46,7 +48,11 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
    *  real documents that the library still has to show. */
   const stopRef = useRef(false)
   const aliveRef = useRef(true)
-  useEffect(() => () => { aliveRef.current = false }, [])
+  // Leaving the pane through a view change or Esc unmounts it without going
+  // through 「停止」 or 「关闭」. Only the close button used to raise the
+  // cooperative flag, so those paths kept writing to the cloud after the
+  // preview was gone.
+  useEffect(() => () => { aliveRef.current = false; stopRef.current = true }, [])
   /** One normalising walk over the library, then one O(1) lookup per entry.
    *  Building the sets inside the state initialiser used to repeat the whole
    *  library once per entry, on the main thread, before the first row drew. */
@@ -88,7 +94,15 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
         IMPORT_LANES,
         async (i, index) => {
           try {
-            return await window.api.createDoc(entryToBody(entries[i]!))
+            // `shouldStop` is only asked before a worker takes the next
+            // index, so one cloud call that never answers held the pool,
+            // 「导入中」 and the progress counter forever. The ceiling
+            // cannot cancel the write, but it lets the ordinary failure
+            // path count this entry as failed and keep it selected.
+            return await raceWithTimeout(
+              window.api.createDoc(entryToBody(entries[i]!)),
+              IPC_CLOUD_ACTION_TIMEOUT_MS
+            )
           } catch (e) {
             // A 401, a quota and an invalid field all look the same in the
             // "失败 N 条" banner, so the specific reason at least has to be
@@ -178,8 +192,12 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
         {entries.slice(0, limit).map((e, i) => (
           <div
             key={i}
-            className="trash-row"
-            style={skip.has(i) ? { opacity: 0.45 } : undefined}
+            // A duplicate is already named by a badge on this row. Dimming
+            // the whole row as well pushed the title, author, checkbox and
+            // badge below WCAG AA in both themes for a second, redundant
+            // signal; the left rule says the same thing without touching
+            // any text colour or interactive control.
+            className={'trash-row' + (skip.has(i) ? ' dup-row' : '')}
             title={e.title}
           >
             <input

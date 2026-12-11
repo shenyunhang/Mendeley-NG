@@ -14,8 +14,13 @@ import type { Folder } from '../../shared/types'
  * that a difference in case alone does not push two spellings of one name
  * to opposite ends of the list.
  */
-export const byName = (a: Folder, b: Folder) =>
-  a.name.localeCompare(b.name, 'zh', { numeric: true, sensitivity: 'base' })
+/** `localeCompare` builds a Collator on every call. Folder order is derived
+ *  three times in the same render chain — the tree, the sorted list and the
+ *  details panel — so one module-level collator removes O(F log F) object
+ *  constructions without changing a single comparison. */
+const NAME_ORDER = new Intl.Collator('zh', { numeric: true, sensitivity: 'base' })
+
+export const byName = (a: Folder, b: Folder) => NAME_ORDER.compare(a.name, b.name)
 
 interface Tree {
   /** folders with no parent, in display order */

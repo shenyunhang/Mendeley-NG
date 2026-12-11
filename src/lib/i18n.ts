@@ -1215,6 +1215,9 @@ const EN: Record<string, string> = {
     'Only {n} PDFs can be planned at once. {m} were left out; export them in several smaller batches.',
   'PDF 文件名模板太长，请缩短后重试':
     'The PDF file name template is too long. Shorten it and try again.',
+  '导出内容太大，请缩小导出范围后重试。':
+    'This export is too large to write in one file. Choose a smaller selection and try again.',
+  '参考文献索引状态暂时读不到': 'References index status is unavailable',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

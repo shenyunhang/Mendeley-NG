@@ -172,6 +172,7 @@ export function useLibrary(
     })
     return () => {
       dead = true
+      startupAlive.current = false
       if (syncIdleTimer.current !== null) clearTimeout(syncIdleTimer.current)
       syncIdleTimer.current = null
       offSync()
@@ -232,9 +233,15 @@ export function useLibrary(
    * kind of error that gets read.
    */
   const startedSync = useRef(false)
+  const startupAlive = useRef(true)
   useEffect(() => {
     if (!syncOnStart || hasToken !== true || startedSync.current) return
     startedSync.current = true
+    // A one-shot effect can still outlive its owner (HMR, a window rebuilt
+    // around a new root). Late answers must not publish a pull into a hook
+    // that has gone, nor kick off the two background passes on its behalf.
+    // The ref lives on the hook, not in this effect's cleanup: the deps can
+    // change while the pull is in flight, and a re-run is not an unmount.
     // The local cache read is async. Capturing `started` before it settled
     // used to tell the three-way reconcile that the cached library was empty,
     // so an in-flight local edit looked like a local addition to an empty
@@ -248,6 +255,7 @@ export function useLibrary(
       // to hold this one-shot effect — and its "already started" gate — for
       // the rest of the session, with no visible line and no second attempt.
       const r = await raceWithTimeout(window.api.sync(false), STARTUP_SYNC_TIMEOUT_MS)
+      if (!startupAlive.current) return
       if (r && !('error' in r)) {
         applyPull(r, started, startedFolders)
         // The papers are not the only thing with a cloud copy. A highlight

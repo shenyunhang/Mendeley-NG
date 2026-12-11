@@ -10,8 +10,9 @@ import {
   toRis
 } from '../export'
 import { friendlyError } from '../actionFailure'
+import { isExportTextTooLargeError } from '../../../shared/ipcInputCaps'
 import { shownSkipCount } from '../../../shared/skipSample'
-import { raceWithTimeout } from '../ipcTimeout'
+import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
 import type { Translator } from '../i18n'
 import type { ConfirmRequest } from '../confirmQueue'
 import {
@@ -19,8 +20,18 @@ import {
   EXPORT_BIBLIOGRAPHY_MESSAGE_VISIBLE_MS,
   EXPORT_LEAVE_CANCEL_TIMEOUT_MS,
   EXPORT_LIBRARY_MESSAGE_VISIBLE_MS,
-  EXPORT_NOTES_MESSAGE_VISIBLE_MS
+  EXPORT_NOTES_MESSAGE_VISIBLE_MS,
+  IPC_STATUS_TIMEOUT_MS
 } from '../timing'
+
+/** One visible line for a refused save. The main process answers with a
+ *  stable ASCII verdict; translating it here keeps the raw token out of the
+ *  status line and gives the reader the one next step that helps. */
+function saveTextFailure(error: string, t: Translator): string {
+  return isExportTextTooLargeError(error)
+    ? t('导出内容太大，请缩小导出范围后重试。')
+    : friendlyError(error, t('导出失败'), t)
+}
 
 /**
  * Everything that writes the library out to a file or the clipboard: the
@@ -112,7 +123,7 @@ export function useExport({
       const r = await window.api.saveText(
         `library.${fmt}`, text, kind, fmt, t('导出为 {kind}', { kind })
       )
-      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
+      if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
           t('已导出 {n} 条到 {path}', { n: target.length, path: r.path }),
@@ -147,7 +158,7 @@ export function useExport({
         'md',
         t('导出为 {kind}', { kind: t('笔记（Markdown）') })
       )
-      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
+      if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
           t('已导出 {n} 条笔记到 {path}', { n: withNotes.length, path: r.path }),
@@ -187,7 +198,10 @@ export function useExport({
    */
   const exportAnnotations = async () => {
     try {
-      const all = await window.api.loadAnnotations()
+      const all = await raceWithTimeout(
+        window.api.loadAnnotations(), IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
       const pickedIds = new Set(target.map((d) => d.id))
       const allIds = new Set(docs.map((d) => d.id))
       const picked = all.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
@@ -199,7 +213,7 @@ export function useExport({
         'md',
         t('导出为 {kind}', { kind: t('标注（Markdown）') })
       )
-      if (r.error) setErr(friendlyError(r.error, t('导出失败'), t))
+      if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
           t('已导出 {n} 条标注到 {path}', { n: picked.length, path: r.path }),
@@ -230,7 +244,16 @@ export function useExport({
     // choosing nothing is the reader changing their mind, not a failure
     if (!dir) return
     const withPdf = target.filter((d) => d.localPdf).map((d) => d.localPdf!)
-    const plan = withPdf.length ? await window.api.pdfPlan(withPdf) : { copies: [], bytes: 0, overflow: 0 }
+    // The plan and the two fresh reads hold `leaveBusyRef` for their whole
+    // wait. An unresponsive local channel used to leave the menu item
+    // disabled for the rest of the session with no progress subscription
+    // and no line saying why. Local timeouts get the neutral failure line.
+    const plan = withPdf.length
+      ? await raceWithTimeout(
+        window.api.pdfPlan(withPdf), IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
+      : { copies: [], bytes: 0, overflow: 0 }
     // The plan is bounded in the main process. Quoting an overflowing plan as
     // if it covered the whole library would be the same silent truncation the
     // file picker already learned to answer with a sentence and a next step.
@@ -255,8 +278,14 @@ export function useExport({
     }
     // Two independent local reads; one round trip rather than two.
     const [fresh, freshNotes] = await Promise.all([
-      window.api.loadAnnotations(),
-      window.api.loadNotes()
+      raceWithTimeout(
+        window.api.loadAnnotations(), IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      ),
+      raceWithTimeout(
+        window.api.loadNotes(), IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
     ])
     const allIds = new Set(docs.map((d) => d.id))
     const pickedIds = new Set(target.map((d) => d.id))

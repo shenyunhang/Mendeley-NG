@@ -63,13 +63,18 @@
   border: 1.5px solid var(--ok);
   opacity: 0.8;
 }
-/* nothing at all: smaller and barely there, so the eye skips the column
-   instead of stopping on a mark whose whole meaning is "no" */
+/* Nothing at all: smaller so the eye skips the column instead of stopping
+   on a mark whose whole meaning is "no". It is still a three-state status
+   image, and 1.4.11 asks for 3:1 on the graphic itself. The old 0.45
+   --muted dot measured 1.36–1.60:1 on the row surfaces, which made "no
+   PDF" indistinguishable from a faint rendering artefact. --star-off is
+   the token the project already calibrated for non-text indicators, so
+   the dot keeps its quiet size and colour without an opacity discount. */
 .pdf-dot.no-pdf {
   width: 7px;
   height: 7px;
-  background: var(--muted);
-  opacity: 0.45;
+  background: var(--star-off);
+  opacity: 1;
 }
 
 /* The header and the rows are two scroll boxes; the one below drives this

@@ -1,6 +1,8 @@
 import { clampToRange } from '../../../shared/clamp'
 import { MAX_FONT_SIZE, MIN_FONT_SIZE, restoredFontSize } from '../../../shared/fontSize'
 import { writeConfig } from '../configWrite'
+import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
+import { IPC_STATUS_TIMEOUT_MS } from '../timing'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SavedSearch, SavedView } from '../../../shared/types'
 import {
@@ -116,7 +118,15 @@ export function useConfig() {
     // goes away while the read is in flight, neither the eighteen writes nor
     // that gate should land after unmount.
     let dead = false
-    window.api.getConfig().then((c) => {
+    // `configHydrated` gates every persistence effect, the restored tabs and
+    // the quiet start-up pull. An invoke with no ceiling used to hold that
+    // gate at false for the whole session: the app looked ordinary, but
+    // nothing the reader changed was ever written back. A late answer still
+    // cannot land because `dead` is checked inside the `then`.
+    raceWithTimeout(
+      window.api.getConfig(), IPC_STATUS_TIMEOUT_MS,
+      () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+    ).then((c) => {
       if (dead) return
       setPdfDir(c.pdfDir)
       setSaved(c.savedSearches ?? [])
@@ -171,10 +181,12 @@ export function useConfig() {
         ids: c.openPaperIds ?? [],
         activeId: c.activePaperId ?? null
       })
-    }).catch(() => {
-      // The defaults in state are already a usable config.  A failed read is
-      // not a reason to leave persistence disabled forever, and it is not a
-      // banner on start-up either.
+    }).catch((e: unknown) => {
+      // The defaults in state are already a usable config.  A failed or
+      // unresponsive read is not a reason to leave persistence disabled
+      // forever, and it is not a banner on start-up either: the detail is
+      // for the console, and `finally` still opens the gate.
+      console.warn('[mendeley-ng] getConfig:', e)
     }).finally(() => { if (!dead) setConfigHydrated(true) })
     return () => { dead = true }
   }, [])

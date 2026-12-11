@@ -13,10 +13,12 @@ import {
   type PickedImportFile
 } from '../../../shared/importFileRules'
 import {
+  EXPORT_TEXT_TOO_LARGE,
   isWithinExportPayloadCaps,
   isWithinLength,
   limitExportPlanFiles,
   MAX_CLIPBOARD_TEXT,
+  MAX_EXPORT_TEXT,
   MAX_LEAVE_FAILED_SAMPLE
 } from '../../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
@@ -463,6 +465,13 @@ export function registerSystemIpc(demoMode = false) {
     'dialog:saveText',
     async (_e, name: string, text: string, kind: string, ext: string, title?: string) => {
       if (!getWin()) return { canceled: true }
+      // Every other argument here has a bound (basename, extension regex,
+      // dialog label). The text is the one unbounded string crossing this
+      // channel; `clipboard:write` and `export:leave` already answer with
+      // the same MAX_EXPORT_TEXT. Refuse before the dialog opens: asking
+      // where to save a file we will not write is a worse answer than a line
+      // explaining the limit.
+      if (!isWithinLength(text, MAX_EXPORT_TEXT)) return { error: EXPORT_TEXT_TOO_LARGE }
       const cfg = loadConfig()
       // Both come from the renderer.  Neither is a path the dialog has to
       // honour: keep only a filename for the starting point and an ordinary

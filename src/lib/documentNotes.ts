@@ -1,3 +1,6 @@
+import { raceWithTimeout, unresponsiveIpcError } from './ipcTimeout'
+import { IPC_STATUS_TIMEOUT_MS } from './timing'
+
 type Notes = Record<string, string>
 interface NoteApi {
   loadNotes(): Promise<Notes>
@@ -57,7 +60,16 @@ export class DocumentNotes {
     // used to wake the whole search memo chain after every focus reload.
     let dirty = false
     try {
-      const next: Notes = Object.assign(Object.create(null), await this.api.loadNotes())
+      // `status === 'loading'` disables the textarea and makes `edit()` drop
+      // every keystroke. Only `error` shows the retry button, and only a
+      // rejection reaches that branch: an invoke that never answered left
+      // the panel at 「正在读取本地笔记…」 accepting nothing forever. The
+      // local ceiling goes through the same `catch`, so the existing retry
+      // button is the one way out. No network is involved in this read.
+      const next: Notes = Object.assign(Object.create(null), await raceWithTimeout(
+        this.api.loadNotes(), IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      ))
       if (!sameNotes(this.saved, next)) {
         this.saved = next
         dirty = true
