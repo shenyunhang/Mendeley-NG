@@ -82,6 +82,7 @@ export default memo(function PdfViewer({
   hitQuery,
   refDoc,
   linkDoc,
+  linkVersion,
   onOpenDoc,
   confirm
 }: {
@@ -102,6 +103,9 @@ export default memo(function PdfViewer({
    *  a paper already on the shelf is a paper to open here, and not a reason
    *  to leave for a landing page in a browser. */
   linkDoc?: (url: string) => Doc | null
+  /** Content version of the identifier index behind `linkDoc`. The function
+   *  itself is stable; this number changes only when the answers change. */
+  linkVersion?: number
   /** Open another paper in place of this one. */
   onOpenDoc?: (id: string) => void
   /** The app's one confirmation box.  Deleting an annotation is the only
@@ -1223,13 +1227,15 @@ export default memo(function PdfViewer({
   revealRef.current = reveal
   const openDocRef = useRef(onOpenDoc)
   openDocRef.current = onOpenDoc
+  const linkDocRef = useRef(linkDoc)
+  linkDocRef.current = linkDoc
 
   const built = useRef<{
     links: Record<number, LinkBox[]>
     marking: boolean
-    own: ((url: string) => Doc | null) | undefined
+    version: number | undefined
     out: Record<number, ReactNode>
-  }>({ links: {}, marking: false, own: undefined, out: {} })
+  }>({ links: {}, marking: false, version: undefined, out: {} })
 
   const linkLayers = useMemo(() => {
     const last = built.current
@@ -1245,12 +1251,14 @@ export default memo(function PdfViewer({
       // the pages are walked in batches in the background.
       // the library can change under a page that has already been built — a
       // sync finishing, a paper added — and a link that has since been found
-      // on the shelf has to be rebuilt like any other
+      // on the shelf has to be rebuilt like any other. `linkVersion` is a
+      // content version: a star toggle or a download flush does not change it,
+      // so this stays a cache hit instead of rebuilding a thousand anchors.
       if (
         last.out[n] !== undefined &&
         last.links[n] === links[n] &&
         last.marking === marking &&
-        last.own === linkDoc
+        last.version === linkVersion
       ) {
         out[n] = last.out[n]
         continue
@@ -1262,7 +1270,7 @@ export default memo(function PdfViewer({
         // instead of the PDF on their own disk.  A link to the paper being
         // read is left alone, because opening it here would look like nothing
         // happened at all.
-        const hit = l.url ? linkDoc?.(l.url) ?? null : null
+        const hit = l.url ? linkDocRef.current?.(l.url) ?? null : null
         const own = hit && hit.id !== doc.id ? hit : null
         return (
           <a
@@ -1296,9 +1304,9 @@ export default memo(function PdfViewer({
         )
       })
     }
-    built.current = { links, marking, own: linkDoc, out }
+    built.current = { links, marking, version: linkVersion, out }
     return out
-  }, [links, marking, linkDoc, doc.id])
+  }, [links, marking, linkVersion, doc.id])
 
   const linkMarks = (n: number) => linkLayers[n] ?? null
 

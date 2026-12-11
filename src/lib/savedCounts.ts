@@ -49,10 +49,14 @@ export function countSavedSearches<T extends DocLike>({
   const counts = new Map<string, number>()
   const rules = saved.map((s) => {
     counts.set(s.id, 0)
+    // One normalisation per saved search, shared by the haystack gate and
+    // the per-paper predicate below. Passing it through `options.q` keeps
+    // `savedSearchMatches` identical for callers that do not prepare it.
+    const q = normaliseQuery(s.query)
     return {
       id: s.id,
       query: s,
-      q: normaliseQuery(s.query),
+      q,
       folderIds: s.folderId ? new Set(subtree.get(s.folderId) ?? [s.folderId]) : null,
       // Prepared once per saved search, not once per paper. `allowNear` is
       // filled in by the single haystack walk below.
@@ -60,7 +64,8 @@ export function countSavedSearches<T extends DocLike>({
         foldedHay,
         corpusWords,
         compactFoldedHay,
-        allowNear: false
+        allowNear: false,
+        q
       }
     }
   })

@@ -10,6 +10,7 @@ import {
 import { normaliseQuery } from '../lib/searchScope'
 import { markAllTerms } from '../lib/match'
 import { paperTitleLine } from '../lib/paperTitleLine'
+import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
 
@@ -106,7 +107,10 @@ export default function RefsView({
     }
     return [...m.entries()]
       .map(([id, hs]) => ({ id, hs, d: byId.get(id) }))
-      .sort((a, b) => (a.d?.title ?? a.id).localeCompare(b.d?.title ?? b.id))
+      // The library's one shared collator: `localeCompare` constructs a new
+      // Intl.Collator on every comparison, which is the cost already removed
+      // from the main table's title column.
+      .sort((a, b) => TITLE_ORDER.compare(a.d?.title ?? a.id, b.d?.title ?? b.id))
   }, [hits, byId])
 
   // A surname shared by hundreds of papers puts hundreds of groups here, each

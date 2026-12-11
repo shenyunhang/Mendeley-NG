@@ -359,3 +359,39 @@ export function docForUrl(ix: IdIndex, url: string): Doc | null {
   if (ids.doi) ids.doi = ids.doi.replace(/\/+$/, '')
   return docByIds(ix, ids)
 }
+
+/**
+ * A content version of the identifier index, for caching link overlays.
+ *
+ * `idIndex` is rebuilt whenever `docs` gets a new array, which happens for a
+ * star toggle or a download flush as well as for a real sync. Keying a cache
+ * on the index object's identity therefore rebuilt every anchor on the page
+ * for an edit that changed no identifier at all. The lookup functions can be
+ * stable callbacks reading a ref, but the cache still has to notice a paper
+ * actually arriving on the shelf, so the version describes the *answers*:
+ * which identifiers resolve to which paper, and the title shown when they do.
+ *
+ * Two rolling 32-bit hashes keep this to one cheap walk of the two maps and
+ * one number crossing into the reader. Insertion order is deterministic (it
+ * follows the library order), so an unchanged index answers the same value.
+ */
+export function idIndexVersion(ix: IdIndex): number {
+  let a = 2166136261
+  let b = 0x9e3779b9
+  const mix = (s: string) => {
+    for (let i = 0; i < s.length; i++) {
+      a = Math.imul(a ^ s.charCodeAt(i), 16777619)
+      b = Math.imul(b ^ s.charCodeAt(i), 2246822519) + 0x165667b1
+      b |= 0
+    }
+    a = Math.imul(a ^ 0xff, 16777619)
+    b = Math.imul(b ^ 0xff, 2246822519) + 0x165667b1
+    b |= 0
+  }
+  mix('doi')
+  for (const [k, d] of ix.doi) mix(`${k}\u0000${d.id}\u0000${d.title ?? ''}`)
+  mix('arxiv')
+  for (const [k, d] of ix.arxiv) mix(`${k}\u0000${d.id}\u0000${d.title ?? ''}`)
+  // One number, so the memoised reader can compare it in constant time.
+  return (a >>> 0) * 0x100000000 + (b >>> 0)
+}

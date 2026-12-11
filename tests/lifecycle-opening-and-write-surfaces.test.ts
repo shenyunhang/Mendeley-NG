@@ -74,7 +74,7 @@ describe('errors and waits are announced on the two first-run paths', () => {
 describe('the last full-width punctuation leaves the English interface', () => {
   it('counts and quoted titles are whole dictionary keys', () => {
     expect(app()).toContain("translator('「{query}」', { query: list[0]?.title || translator('无标题') })")
-    expect(app()).toContain("translator('（{n}）', { n: need })")
+    expect(app()).toContain("translator('（{n}）', { n: needPdfCount })")
     expect(read('src/components/Toolbar.tsx'))
       .toContain("t('（{n}）', { n: p.filters.length })")
     expect(app()).not.toContain('`「${')

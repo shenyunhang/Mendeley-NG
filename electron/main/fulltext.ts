@@ -1,4 +1,5 @@
 import { clampToRange } from '../../shared/clamp'
+import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample, resetSkipSample } from '../../shared/skipSample'
 import {
   corpusReadIsCurrent,
@@ -1416,6 +1417,10 @@ let searchGeneration = 0
  *  long. A newer query abandons the old one at the next slice: the renderer
  *  already drops stale answers, so stopping the work early changes no answer. */
 export async function ftSearchAsync(q: string): Promise<FtHit[]> {
+  // Check the raw length before the normalising regex: a phrase that is
+  // longer than any readable query is also a huge pattern for every
+  // `indexOf` over the corpus.
+  if (!isWithinLength(q, MAX_SEARCH_QUERY)) return []
   const needle = q.trim().toLowerCase().replace(/\s+/g, ' ')
   if (needle.length < 2) return []
   const mine = ++searchGeneration

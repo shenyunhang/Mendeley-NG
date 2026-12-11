@@ -1204,6 +1204,12 @@ const EN: Record<string, string> = {
   '一次最多选 {n} 个文件，另外 {m} 个还没导入，请分批再选一次。':
     'A single selection can hold {n} files. {m} were left out; pick them in another, smaller batch.',
   '文件夹与保存的搜索': 'Folders and saved searches',
+  // Bounded IPC payloads answer with a sentence and a next step instead of
+  // quietly writing a prefix of somebody's library.
+  '一次最多规划 {n} 份 PDF，另外 {m} 份没能算进来，请分几次导出。':
+    'Only {n} PDFs can be planned at once. {m} were left out; export them in several smaller batches.',
+  'PDF 文件名模板太长，请缩短后重试':
+    'The PDF file name template is too long. Shorten it and try again.',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

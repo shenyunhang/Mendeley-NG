@@ -12,6 +12,12 @@ import {
   limitPickedFilePaths,
   type PickedImportFile
 } from '../../../shared/importFileRules'
+import {
+  isWithinExportPayloadCaps,
+  limitExportPlanFiles,
+  MAX_LEAVE_FAILED_SAMPLE
+} from '../../../shared/ipcInputCaps'
+import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
 
@@ -165,7 +171,9 @@ export function registerSystemIpc(demoMode = false) {
     if (!getWin()) return null
     const cfg = loadConfig()
     const r = await dialog.showOpenDialog(getWin()!, {
-      title: title || '选择文件夹',
+      // Same display-string bound as `dialog:saveText` and `dialog:openFiles`:
+      // a title crosses IPC and goes straight to the OS dialog.
+      title: dialogLabel(title, '选择文件夹'),
       properties: ['openDirectory', 'createDirectory'],
       defaultPath: cfg.exportDir || app.getPath('downloads')
     })
@@ -191,12 +199,19 @@ export function registerSystemIpc(demoMode = false) {
    * same filename and the second one must not overwrite the first.
    */
   ipcMain.handle('export:pdfPlan', async (_e, files: string[]) => {
+    // Eight lanes bound concurrency, not the payload: an unbounded `files`
+    // would still allocate a full `sizes` array, stat every path and build a
+    // full `copies` reply on the main thread. Take a bounded prefix in the
+    // order the caller supplied and report the rest, so the confirmation
+    // dialog never quotes a plan that silently left files out.
+    const plan = limitExportPlanFiles(Array.isArray(files) ? files : [])
+    const planFiles = plan.files
     const allowed = libraryPdfGuard()
     // Statting is read-only and can run a few at a time, but the answers are
     // put back in input order: the target names are handed out in that order,
     // and two papers with the same basename must keep their -2/-3 suffixes
     // stable whether the disk happened to answer fast or slowly.
-    const sizes = await parallelInOrder(files, PDF_PLAN_LANES, async (f) => {
+    const sizes = await parallelInOrder(planFiles, PDF_PLAN_LANES, async (f) => {
       // Only library PDFs may be planned: a source that is not a registered
       // attachment (or inside pdfDir) is dropped rather than copied.
       if (!allowed(f)) return null
@@ -209,12 +224,12 @@ export function registerSystemIpc(demoMode = false) {
     const taken = new Map<string, number>()
     const copies: { from: string; to: string }[] = []
     let bytes = 0
-    for (let i = 0; i < files.length; i++) {
+    for (let i = 0; i < planFiles.length; i++) {
       const size = sizes[i]
       // Zero is a valid size for an empty file; only the explicit null
       // marker drops a row.
       if (size === null || size === undefined) continue
-      const f = files[i]!
+      const f = planFiles[i]!
       const base = path.basename(f)
       const dot = base.lastIndexOf('.')
       const stem = dot > 0 ? base.slice(0, dot) : base
@@ -224,7 +239,7 @@ export function registerSystemIpc(demoMode = false) {
       copies.push({ from: f, to: `pdf/${n ? `${stem}-${n + 1}${ext}` : base}` })
       bytes += size
     }
-    return { copies, bytes }
+    return { copies, bytes, overflow: plan.overflow }
   })
 
   /** A run of thousands of copies is long enough that stopping it is a real
@@ -264,6 +279,14 @@ export function registerSystemIpc(demoMode = false) {
       const run = { stopped: false }
       activeLeaveRun = run
       try {
+        // Four lanes bound concurrency, but not how many files, copies or
+        // bytes the renderer can hand over. A prefix of somebody's "take
+        // everything with me" folder would be worse than a refusal, so an
+        // oversized payload gets the same visible `{ error }` verdict as any
+        // other failed export.
+        if (!isWithinExportPayloadCaps(dir, files, copies)) {
+          return { error: '导出内容超出上限，请缩小导出范围后重试。' }
+        }
         // Every name below is renderer-supplied.  Joining one straight onto
         // the chosen folder lets `../` or an absolute path write outside it,
         // so resolve every destination first and refuse the whole run if any
@@ -291,7 +314,10 @@ export function registerSystemIpc(demoMode = false) {
         )
         say({ phase: 'files', done: safeFiles.length, total: safeFiles.length, bytes: 0 })
 
-        const failed: { from: string; error: string }[] = []
+        // A bounded diagnostic sample with an honest total: shipping every
+        // failure across IPC is wasteful, but quoting the sample's length as
+        // the failure count is a lie about how much actually made it out.
+        const failedSample = makeSkipSample<{ from: string; error: string }>()
         let bytes = 0
         let done = 0
 
@@ -350,7 +376,7 @@ export function registerSystemIpc(demoMode = false) {
             const c = batch[k]!
             const a = answers[k]!
             bytes += a.size
-            if (a.error) failed.push({ from: c.from, error: a.error })
+            if (a.error) recordSkipSample(failedSample, { from: c.from, error: a.error }, MAX_LEAVE_FAILED_SAMPLE)
             done++
             // every fiftieth, plus the last: five thousand sends would cost
             // more than the copying, and nothing in between is worth seeing
@@ -369,8 +395,9 @@ export function registerSystemIpc(demoMode = false) {
         return {
           dir,
           files: safeFiles.map((f) => f.name),
-          copied: done - failed.length,
-          failed,
+          copied: done - failedSample.total,
+          failed: failedSample.rows,
+          failedTotal: failedSample.total,
           bytes,
           cancelled: run.stopped && done < safeCopies.length
         }

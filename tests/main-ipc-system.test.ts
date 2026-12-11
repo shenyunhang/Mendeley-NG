@@ -274,7 +274,7 @@ describe('export:pdfPlan', () => {
   })
 
   it('an empty plan costs nothing', async () => {
-    expect(await invoke('export:pdfPlan', [])).toEqual({ copies: [], bytes: 0 })
+    expect(await invoke('export:pdfPlan', [])).toEqual({ copies: [], bytes: 0, overflow: 0 })
   })
 
   it('filters out a source that is not a library PDF', async () => {

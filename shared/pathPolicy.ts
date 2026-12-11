@@ -1,6 +1,11 @@
 import path from 'node:path'
 import { isSkyMode, MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, type AppConfig } from './types'
 import { isAllowedFontSize } from './fontSize'
+import {
+  isWithinLength,
+  MAX_EXPORT_PATH_LENGTH,
+  MAX_PDF_NAME_TEMPLATE
+} from './ipcInputCaps'
 
 /**
  * The trust boundary between the renderer and the file system.
@@ -268,6 +273,11 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
       if (key === 'fontSize' && !isAllowedFontSize(value)) continue
     } else if (TEXT.has(key)) {
       if (typeof value !== 'string') continue
+      // `config:set` writes synchronously on the main thread, and a rename
+      // template is expanded once per local PDF. Drop an oversized one rather
+      // than persisting a string that would cost that on every later rename.
+      if (key === 'pdfNameTemplate' && !isWithinLength(value, MAX_PDF_NAME_TEMPLATE)) continue
+      if ((key === 'pdfDir' || key === 'exportDir') && !isWithinLength(value, MAX_EXPORT_PATH_LENGTH)) continue
       if (key === 'theme' && value !== 'dark' && value !== 'light' && value !== 'system') continue
       if (key === 'skyMode' && !isSkyMode(value)) continue
       if (key === 'language' && value !== 'zh' && value !== 'en') continue

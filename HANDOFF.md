@@ -284,7 +284,8 @@ src/
   lib/batch.ts          批量动作的进度节流与失败名单，不碰 React
   styles.css            样式唯一入口，只有一串按原顺序排列的 @import
   styles/               样式分片，规则顺序不可重排；starfield.css 引用四型随机星图并只做合成器动效
-shared/                  三端共享：类型、规则常量、原子写、安全策略、索引规则
+shared/                  三端共享：类型、规则常量、原子写、安全策略、IPC 载荷上界、索引规则
+                         ipcInputCaps.ts：跨 IPC 的条数/长度上界与「前缀+overflow / 整批拒绝」两类规则
                          indexedFileRules.ts：两套索引共用的文件判定、片段与进度
                          fulltextRules.ts：全文表的形状、偏移、页码与 worker 故障
                          librarySync.ts：把云端回答变成同步提议的三条纯规则
@@ -546,6 +547,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `shared/importFileRules.ts`，一次可混选，渲染层分流后 PDF 走与拖放同一条
   `doc:importPdf`。别把它改成「渲染层给路径、主进程读字节」的形状。
 - `shell:openExternal` 只放行 `http:` / `https:`（`isSafeExternalUrl`）。
+- **并发池限的是「同时几件」，不是「总共几件」**。所有跨 IPC 载荷的条数与长度上界
+  集中在 `shared/ipcInputCaps.ts`：`pdf:rename` 模板、两个搜索通道的查询串、
+  `export:pdfPlan` 的文件数、整个 `export:leave` 载荷、`annotations:push` 批次，
+  以及 `safeConfigPatch` 的模板与目录文本。上限都远高于界面能产生的真实值，
+  所以合法动作的答案一字不变。形状分三类，别混用：`limitExportPlanFiles` 取有序前缀
+  并回 `overflow`（渲染层出整句提示与下一步，跟 `limitPickedFilePaths` 同规约）；
+  `isWithinExportPayloadCaps` 与 `isValidHighlightBatch` 超限时**整批拒绝**
+  （前者走既有 `{ error }`，后者 reject 由标注层当作「仍是本地高亮」），
+  因为截断一份导出目录或按下标配对的云端 id 会把错的东西说成对的。
+  `export:leave` 的 `failed` 是 `skipSample` 的 30 条样本，真实数在 `failedTotal`，
+  渲染端必须 `shownSkipCount(failedTotal, failed.length)` 才不会把 5000 说成 30。
 - `theme:system` 是主进程单向告知 OS 深浅色与系统强调色（`SystemTheme`），渲染层
   只读、不传路径：`getSystemTheme` 取初值，`onSystemTheme` 订阅 `nativeTheme` 变化
   与窗口重新聚焦时的推送。
@@ -1259,6 +1271,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   模块级复用一个 `Intl.Collator`，只为读长度别用 `filter()` 建五个数组。
   列表、筛选计数与近义标记共用一次遍历（`src/lib/librarySearch.ts`），三个
   `useMemo` 各自扫全库会让按键白付两遍。
+- **「库换了身份」不等于「答案变了」**。单行打星会 `l.docs.map` 生成新数组，
+  于是 `refIx` 也换新对象；`refDocFor` / `linkDocFor` 若以 `[refIx]` 建 callback，
+  就会击穿 `memo(PdfViewer)` 并让每页已缓存的近千个链接锚点全部重建。现在两个
+  callback 空依赖、经 `refIxRef` 读索引，另传 `idIndexVersion(refIx)` 的**内容版本**
+  给阅读器：只有标识符真到达/离开或标题变了才失效缓存，答案一字不变。
+  同理，`savedSearchMatches` 接可选的预算 `q`，`countSavedSearches` 把每条保存搜索
+  的 `normaliseQuery` 结果透传下去，省掉 文献数 × 保存搜索数 次 trim/lower/正则；
+  批量下载按钮上的数字改 `useMemo` 的单趟计数，不再是 JSX 里每次 render 的
+  `filter().length`；`NotesView` 的 ISO 时间串用 `<`/`>`，`RefsView` 复用
+  `TITLE_ORDER`，不再每次比较新建 `Intl.Collator`。
+  `tests/ipc-input-caps-and-identity-surfaces.test.ts` 逐值对照这几处改动的答案。
 - 没人回答的查询只发一个稳定的空数组：`useFullText` 的 `NO_HITS` 是模块级常量，
   `FullTextView` 里按 `hits` 分组的 `useMemo` 才不会因 App 任意状态变化重算。
   同理，纯规则给出的字典 key + vars 不要在调用点先插值成整句再交给 `t()`：

@@ -123,8 +123,14 @@ export default function NotesView({
       out.push({ a, doc, page })
     }
     // newest first: "what did I just mark" is asked more often than "what did
-    // I mark two years ago"
-    return out.sort((x, y) => String(y.a.created ?? '').localeCompare(String(x.a.created ?? '')))
+    // I mark two years ago". `created` is an ISO timestamp, so its codepoint
+    // order is its chronological order; `localeCompare` here built a fresh
+    // collator for every one of the O(A log A) comparisons.
+    return out.sort((x, y) => {
+      const a = String(y.a.created ?? '')
+      const b = String(x.a.created ?? '')
+      return a < b ? -1 : a > b ? 1 : 0
+    })
   }, [anns, byId, deferredQuery, onlyNotes])
 
   /** Grouped by document, so a paper with six highlights reads as one block

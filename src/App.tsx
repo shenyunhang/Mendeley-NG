@@ -123,7 +123,7 @@ import { PaneBoundary } from './components/PaneBoundary'
 import { updateIdleDelayMs } from './lib/updateText'
 import { extractIds } from './lib/pdfmeta'
 import { buildTree, byName } from './lib/tree'
-import { docForRef, docForUrl, idIndex } from './lib/refly'
+import { docForRef, docForUrl, idIndex, idIndexVersion } from './lib/refly'
 import { useConfig } from './lib/hooks/useConfig'
 import { useFullText } from './lib/hooks/useFullText'
 import { useUndo } from './lib/hooks/useUndo'
@@ -1794,6 +1794,15 @@ export default function App() {
     () => docs.filter((d) => multiSet.has(d.id)),
     [docs, multiSet]
   )
+  /** The number on the batch download button. It used to be an IIFE in the
+   *  JSX that filtered the whole selection on every render — including every
+   *  progress tick of the very download the button starts. One counted loop
+   *  on the already-memoised selection, and no intermediate array. */
+  const needPdfCount = useMemo(() => {
+    let n = 0
+    for (const d of selectedDocs) if (d.file_attached && !d.localPdf) n++
+    return n
+  }, [selectedDocs])
 
   /** What an export or a batch action applies to: the multi-selection when
    *  there is one, else the single selected row, else the whole view. */
@@ -2167,6 +2176,12 @@ export default function App() {
           outcome.plan = await window.api.renamePdfs(next, false)
         })
         const preview = outcome.plan
+        // An oversized template is refused before a single file is read. Say
+        // so instead of letting an empty preview read as "nothing to rename".
+        if (planned && preview?.error) {
+          setErr(translator('PDF 文件名模板太长，请缩短后重试'))
+          return
+        }
         if (!planned || !preview || !preview.total) return
         const go = await askConfirm({
           title: '按新模板要改名 {n} 个本地 PDF',
@@ -3202,8 +3217,17 @@ export default function App() {
    * not something to answer by walking five thousand papers each time.
    */
   const refIx = useMemo(() => idIndex(docs), [docs])
-  const refDocFor = useCallback((entry: string) => docForRef(refIx, entry), [refIx])
-  const linkDocFor = useCallback((url: string) => docForUrl(refIx, url), [refIx])
+  /** A star toggle replaces one row in `docs`, so `refIx` is a new object but
+   *  its answers are unchanged. Passing the lookup functions as `[refIx]`
+   *  callbacks broke `memo(PdfViewer)` and invalidated the cached anchors of
+   *  every built page on each such edit. Read the index through a ref instead
+   *  and hand the reader a content version for the one case that really does
+   *  need a rebuild: an identifier arriving or leaving the library. */
+  const refIxRef = useRef(refIx)
+  refIxRef.current = refIx
+  const linkVersion = useMemo(() => idIndexVersion(refIx), [refIx])
+  const refDocFor = useCallback((entry: string) => docForRef(refIxRef.current, entry), [])
+  const linkDocFor = useCallback((url: string) => docForUrl(refIxRef.current, url), [])
 
   /** Two stable callbacks for the memoised reader. An inline arrow here made
    *  `memo` useless: App re-renders for a keystroke or a sync push, both props
@@ -3248,6 +3272,7 @@ export default function App() {
       // and for every link out of the paper, so one that points at a paper
       // already on the shelf opens here instead of in a browser
       linkDoc={linkDocFor}
+      linkVersion={linkVersion}
       onOpenDoc={readerOpenDoc}
     />
   ) : null
@@ -3840,22 +3865,17 @@ export default function App() {
               <button onClick={() => copyCitation(selectedDocs)}>
                 {translator('复制引文')}
               </button>
-              {(() => {
-                const need = needsPdf(selectedDocs).length
-                return (
-                  <button
-                    disabled={!need || !!dlRun}
-                    onClick={() => void batchDownload(selectedDocs)}
-                    title={
-                      need
-                        ? translator('把选中的 {n} 篇里本地还没有的 PDF 从云端下载下来', { n: need })
-                        : translator('选中的这些本地都已经有 PDF 了')
-                    }
-                  >
-                    {translator('下载 PDF')}{need ? translator('（{n}）', { n: need }) : ''}
-                  </button>
-                )
-              })()}
+              <button
+                disabled={!needPdfCount || !!dlRun}
+                onClick={() => void batchDownload(selectedDocs)}
+                title={
+                  needPdfCount
+                    ? translator('把选中的 {n} 篇里本地还没有的 PDF 从云端下载下来', { n: needPdfCount })
+                    : translator('选中的这些本地都已经有 PDF 了')
+                }
+              >
+                {translator('下载 PDF')}{needPdfCount ? translator('（{n}）', { n: needPdfCount }) : ''}
+              </button>
               <button
                 onClick={() => setBatchEdit(true)}
                 title={translator('给选中的每一条统一加标签、改类型、设星标或已读')}

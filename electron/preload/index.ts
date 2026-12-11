@@ -64,6 +64,7 @@ const api: Api = {
     ipcRenderer.invoke('export:pdfPlan', files) as Promise<{
       copies: { from: string; to: string }[]
       bytes: number
+      overflow: number
     }>,
   /** The whole library, in one folder.  Returns what landed and what did not. */
   leaveLibrary: (
@@ -76,6 +77,7 @@ const api: Api = {
       files?: string[]
       copied?: number
       failed?: { from: string; error: string }[]
+      failedTotal?: number
       bytes?: number
       error?: string
       cancelled?: boolean
@@ -112,6 +114,7 @@ const api: Api = {
       renamed: number
       skipped: number
       sample: string[]
+      error?: string
     }>,
 
   ftStatus: () => ipcRenderer.invoke('ft:status') as Promise<FtStatus>,

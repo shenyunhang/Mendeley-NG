@@ -34,13 +34,19 @@ export function savedSearchMatches<
      *  answer without splitting every paper into words. */
     corpusWords?: ReadonlySet<string>
     compactFoldedHay?: Map<string, string>
+    /** The normalised term, prepared once per saved search by the caller.
+     *  Without it this predicate used to trim, lowercase and regex-collapse
+     *  the same string once for every (paper, saved search) pair: with the
+     *  saved-search cap that is hundreds of thousands of regex passes for a
+     *  badge that only ever needed one answer. */
+    q?: string
   }
 ): boolean {
   // A saved query must be compared with the same normalised term the live
   // search box uses, or its sidebar count disagrees with the list it opens.
   // `allowNear` is computed once by the caller for the whole haystack; doing
   // it here would rescan every paper once per paper.
-  const q = normaliseQuery(s.query)
+  const q = options?.q ?? normaliseQuery(s.query)
   if (s.starred && !d.starred) return false
   for (const k of s.filters ?? []) {
     const test = testFor(k)

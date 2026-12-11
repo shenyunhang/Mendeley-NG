@@ -10,6 +10,7 @@ import {
   toRis
 } from '../export'
 import { friendlyError } from '../actionFailure'
+import { shownSkipCount } from '../../../shared/skipSample'
 import { raceWithTimeout } from '../ipcTimeout'
 import type { Translator } from '../i18n'
 import type { ConfirmRequest } from '../confirmQueue'
@@ -229,7 +230,17 @@ export function useExport({
     // choosing nothing is the reader changing their mind, not a failure
     if (!dir) return
     const withPdf = target.filter((d) => d.localPdf).map((d) => d.localPdf!)
-    const plan = withPdf.length ? await window.api.pdfPlan(withPdf) : { copies: [], bytes: 0 }
+    const plan = withPdf.length ? await window.api.pdfPlan(withPdf) : { copies: [], bytes: 0, overflow: 0 }
+    // The plan is bounded in the main process. Quoting an overflowing plan as
+    // if it covered the whole library would be the same silent truncation the
+    // file picker already learned to answer with a sentence and a next step.
+    if (plan.overflow) {
+      setErr(t('一次最多规划 {n} 份 PDF，另外 {m} 份没能算进来，请分几次导出。', {
+        n: withPdf.length - plan.overflow,
+        m: plan.overflow
+      }))
+      return
+    }
     let copies: { from: string; to: string }[] = []
     if (plan.copies.length) {
       const go = await askConfirm({
@@ -284,7 +295,10 @@ export function useExport({
         if (!r.cancelled) {
           const bits = [t('{n} 篇', { n: target.length }), t('{n} 个文件', { n: files.length })]
           if (copies.length) bits.push(t('{n} 份 PDF', { n: r.copied ?? 0 }))
-          if (r.failed?.length) bits.push(t('{n} 份失败', { n: r.failed.length }))
+          // `failed` is a bounded sample; `failedTotal` is how many copies
+          // really failed. Quoting the sample's length would understate it.
+          const failed = shownSkipCount(r.failedTotal, r.failed?.length ?? 0)
+          if (failed) bits.push(t('{n} 份失败', { n: failed }))
           line = t('已放到 {dir}：{bits}', { dir, bits: bits.join(' · ') })
         }
         flashBatch(line, EXPORT_LIBRARY_MESSAGE_VISIBLE_MS)

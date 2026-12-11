@@ -11,6 +11,7 @@ import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { Doc } from '../../../shared/types'
 import { claimRenameTargets } from '../../../shared/renameClaims'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
+import { isWithinLength, MAX_PDF_NAME_TEMPLATE, MAX_SEARCH_QUERY } from '../../../shared/ipcInputCaps'
 
 const fsp = fs.promises
 const RENAME_CHECK_LANES = 4
@@ -29,6 +30,13 @@ export function registerFilesIpc() {
   ipcMain.handle(
     'pdf:rename',
     async (_e, template: string, apply: boolean) => {
+      // `pdfNameFor` runs the template's split and several regex replacements
+      // once per local PDF. A template is a handful of placeholders and
+      // `pdfNameFor` truncates its output to 150 characters anyway, so an
+      // oversized one is pure main-thread cost with the same answer.
+      if (!isWithinLength(template, MAX_PDF_NAME_TEMPLATE)) {
+        return { total: 0, renamed: 0, skipped: 0, sample: [], error: 'template too long' }
+      }
       // A template rename touches every PDF in the library. Stat and rename
       // used to be synchronous in one loop, so the main process could not
       // answer anything else for the length of the whole batch. The rows are
@@ -206,5 +214,7 @@ export function registerFullTextIpc() {
   })
   // The scan is driven across event-loop turns, so a slow phrase does not
   // keep config writes, reading positions and progress events waiting.
-  ipcMain.handle('ft:search', (_e, q: string) => ftSearchAsync(q))
+  ipcMain.handle('ft:search', (_e, q: string) =>
+    isWithinLength(q, MAX_SEARCH_QUERY) ? ftSearchAsync(q) : []
+  )
 }

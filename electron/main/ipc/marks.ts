@@ -13,6 +13,7 @@ import {
   setReadingAsync
 } from '../store'
 import type { Annotation, CloudAnnotation, PdfPos } from '../../../shared/types'
+import { isValidHighlightBatch } from '../../../shared/ipcInputCaps'
 import {
   applyMergedAnnotations,
   markPushedMany,
@@ -51,6 +52,13 @@ export function registerMarksIpc() {
   ipcMain.handle(
     'annotations:push',
     async (_e, docId: string, filehash: string, items: HighlightToPush[]) => {
+      // The caller pairs every returned cloud id by index with its local
+      // highlight, so truncating an oversized batch would silently attach
+      // ids to the wrong ones. Refuse it whole; the caller already treats a
+      // rejected push as "still local-only, try again next time".
+      if (!isValidHighlightBatch(items)) {
+        throw new Error('高亮批次超出上限，云端未做任何改动。')
+      }
       const c = ensureClient()
       // Results must stay in the order of `items`: the caller pairs each
       // returned cloud id with the local highlight that produced it.

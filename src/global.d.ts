@@ -55,6 +55,8 @@ export interface Api {
   pdfPlan: (files: string[]) => Promise<{
     copies: { from: string; to: string }[]
     bytes: number
+    /** How many of the supplied files were left out of the bounded plan. */
+    overflow: number
   }>
   leaveLibrary: (
     dir: string,
@@ -64,7 +66,9 @@ export interface Api {
     dir?: string
     files?: string[]
     copied?: number
+    /** A bounded sample of copy failures; `failedTotal` is their real count. */
     failed?: { from: string; error: string }[]
+    failedTotal?: number
     bytes?: number
     error?: string
     cancelled?: boolean
@@ -89,6 +93,8 @@ export interface Api {
     renamed: number
     skipped: number
     sample: string[]
+    /** A stable code when the template was refused before any file was read. */
+    error?: string
   }>
   ftStatus: () => Promise<FtStatus>
   ftBuild: (rebuild?: boolean) => Promise<FtStatus>

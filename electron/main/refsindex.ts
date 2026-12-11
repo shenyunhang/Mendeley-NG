@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { app } from 'electron'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
+import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { progressAllowed, sameIndexedFile, snippetAround } from '../../shared/indexedFileRules'
 import { isRefHead } from '../../src/lib/refly'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
@@ -732,6 +733,9 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 /** Drive the reference scan across event-loop turns. A newer query abandons
  *  the old one at the next slice; the renderer already drops stale answers. */
 export async function searchRefsAsync(query: string): Promise<RefHit[]> {
+  // Normalisation plus `hay.indexOf(needle, from)` over every indexed paper:
+  // bound the pattern before it reaches either, as `ftSearchAsync` does.
+  if (!isWithinLength(query, MAX_SEARCH_QUERY)) return []
   const needle = normaliseQuery(query)
   if (needle.length < MIN_QUERY) return []
   const mine = ++searchGeneration
