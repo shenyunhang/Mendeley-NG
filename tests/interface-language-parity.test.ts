@@ -158,13 +158,19 @@ describe('the trash browser speaks the interface language and answers the keyboa
 
   it('a row announces and answers the keyboard, with its buttons independent', () => {
     const src = trash()
-    expect(src).toContain('role="button"')
-    expect(src).toContain('tabIndex={0}')
-    expect(src).toContain('aria-pressed={d.id === openId}')
-    expect(src).toContain("if (e.target !== e.currentTarget) return")
-    expect(src).toContain("e.key === 'Enter' || e.key === ' '")
+    // The row itself must not be an ARIA button: its children are three real
+    // buttons, and children-presentational used to hide 恢复 / 彻底删除 from
+    // a screen reader entirely. The open press owns focus and Enter/Space as
+    // a native control instead.
+    expect(src).not.toContain('role="button"')
+    expect(src).not.toContain('aria-pressed={d.id === openId}')
+    expect(src).toContain('className="trash-row-open"')
+    expect(src).toContain("type=\"button\"")
+    expect(src).toContain("aria-current={d.id === openId ? 'true' : undefined}")
+    expect(src).toContain('aria-label={openHint}')
     expect(src).toContain('e.stopPropagation()')
     expect(src).toContain('aria-label={t(\'在回收站里筛选\')}')
+    expect(read('src/styles/tree-actions.css')).toContain('.trash-list .trash-row:focus-within')
   })
 
   it('counts and tooltips are whole dictionary sentences', () => {

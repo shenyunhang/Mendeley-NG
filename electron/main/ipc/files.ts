@@ -12,6 +12,7 @@ import type { Doc } from '../../../shared/types'
 import { claimRenameTargets } from '../../../shared/renameClaims'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { isWithinLength, MAX_PDF_NAME_TEMPLATE, MAX_SEARCH_QUERY } from '../../../shared/ipcInputCaps'
+import { settledWork, takeSettled } from '../../../shared/settledWork'
 
 type PdfDownloadResult =
   | { ok: false; error: string }
@@ -154,6 +155,19 @@ export function registerFilesIpc() {
   const downloadsInFlight = new Map<string, Promise<PdfDownloadResult>>()
   const runPdfDownload = async (docId: string): Promise<PdfDownloadResult> => {
     try {
+      // Resolve the local row before the network calls. If the library has no
+      // document with this id, the bytes would land on disk with no record
+      // able to open them — an orphan PDF. Refusing used to happen only after
+      // two cloud round trips and a download of the entire file, so a stale
+      // tab cost a full PDF transfer before it said "请先同步".
+      const doc = loadLibrarySnapshot()?.docs.find((d) => d.id === docId)
+      if (!doc) return { ok: false, error: '本地库里没有这篇文献，请先同步' }
+      const cfg = loadConfig()
+      const dir = cfg.pdfDir || DEFAULT_PDF_DIR
+      // Creating the folder is independent of the two cloud calls. Start it
+      // with them, but hold the answer as a value: an early return must not
+      // abandon a rejecting promise in the middle of a weak-network walk.
+      const dirReady = settledWork(fsp.mkdir(dir, { recursive: true }))
       const c = ensureClient()
       const meta = await c.fileMeta(docId)
       if (!meta) return { ok: false, error: '云端没有这篇的附件' }
@@ -161,17 +175,7 @@ export function registerFilesIpc() {
       // A 200 with an empty body is not a PDF: do not write a zero-byte file
       // or point localPdf at one.  Same guard as doc:importPdf.
       if (!buf.length) return { ok: false, error: '下载内容为空' }
-      // Resolve the local row before writing anything. If the library has no
-      // document with this id, the bytes would land on disk with no record
-      // able to open them — an orphan PDF — so refuse the download instead.
-      const doc = loadLibrarySnapshot()?.docs.find((d) => d.id === docId)
-      if (!doc) return { ok: false, error: '本地库里没有这篇文献，请先同步' }
-      const cfg = loadConfig()
-      const dir = cfg.pdfDir || DEFAULT_PDF_DIR
-      // The handler is already async after two cloud round trips; creating
-      // the folder must not pin the main process to a filesystem syscall
-      // while the download is being committed.
-      await fsp.mkdir(dir, { recursive: true })
+      takeSettled(await dirReady)
       const wanted = pdfNameFor(doc, meta.file_name, cfg.pdfNameTemplate)
       // The write claims the free name atomically; a concurrent download that
       // won the race makes this one fall through to the next candidate.

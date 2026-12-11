@@ -830,31 +830,37 @@ export default function App() {
       }
     })
   const purgeTrashed = async (id: string) => {
-    const d = view.kind === 'trash' ? view.docs.find((x) => x.id === id) : undefined
-    const go = await askConfirm({
-      title: '彻底删除「{title}」？',
-      vars: { title: d?.title || translator('无标题') },
-      body: '此操作不可恢复，云端那条记录也会一并删掉。',
-      ok: '彻底删除'
+    // A purge and a restore both rewrite the same cloud list and the same
+    // bin view. They share the one gate with the restore, so a confirmation
+    // left open during a restore cannot delete a paper that is being put
+    // back, and a second press cannot send the destructive call twice.
+    await actionGuard.run('彻底删除文献', async () => {
+      const d = view.kind === 'trash' ? view.docs.find((x) => x.id === id) : undefined
+      const go = await askConfirm({
+        title: '彻底删除「{title}」？',
+        vars: { title: d?.title || translator('无标题') },
+        body: '此操作不可恢复，云端那条记录也会一并删掉。',
+        ok: '彻底删除'
+      })
+      if (!go) return
+      let r: { ok: boolean }
+      try {
+        r = await window.api.purgeDoc(id)
+      } catch (e) {
+        setErr(translator('{reason}，这条还留在回收站里。', {
+          reason: friendlyError(e, translator('彻底删除失败'), translator)
+        }))
+        return
+      }
+      if (!r.ok) {
+        setErr(translator('彻底删除失败：云端没有确认，这条还留在回收站里。'))
+        return
+      }
+      setView((v) =>
+        v.kind === 'trash' ? { ...v, docs: v.docs.filter((x) => x.id !== id) } : v
+      )
+      setPinned((p) => (p?.id === id ? null : p))
     })
-    if (!go) return
-    let r: { ok: boolean }
-    try {
-      r = await window.api.purgeDoc(id)
-    } catch (e) {
-      setErr(translator('{reason}，这条还留在回收站里。', {
-        reason: friendlyError(e, translator('彻底删除失败'), translator)
-      }))
-      return
-    }
-    if (!r.ok) {
-      setErr(translator('彻底删除失败：云端没有确认，这条还留在回收站里。'))
-      return
-    }
-    setView((v) =>
-      v.kind === 'trash' ? { ...v, docs: v.docs.filter((x) => x.id !== id) } : v
-    )
-    setPinned((p) => (p?.id === id ? null : p))
   }
   /** Empty the whole bin. A purge cannot be undone, so the count belongs in
    *  the question. The successful ids are collected as the calls happen, not
@@ -862,31 +868,37 @@ export default function App() {
    *  and a partial purge that looked complete would leave records the reader
    *  believes are gone. */
   const purgeAllTrashed = async () => {
-    const list = view.kind === 'trash' ? view.docs : []
-    if (!list.length) return
-    const go = await askConfirm({
-      title: '清空回收站里的 {n} 条文献？',
-      vars: { n: list.length },
-      body: '会逐条彻底删除，云端记录一并删掉，不能恢复；当前筛选不影响清空范围。',
-      ok: '清空回收站'
+    // The batch is one press with dozens of destructive calls. Without the
+    // same gate, emptying the bin during a restore could delete the paper
+    // the restore is putting back, and a rejected `runBatch` would leave an
+    // unhandled rejection with no named line anywhere.
+    await actionGuard.run('清空回收站', async () => {
+      const list = view.kind === 'trash' ? view.docs : []
+      if (!list.length) return
+      const go = await askConfirm({
+        title: '清空回收站里的 {n} 条文献？',
+        vars: { n: list.length },
+        body: '会逐条彻底删除，云端记录一并删掉，不能恢复；当前筛选不影响清空范围。',
+        ok: '清空回收站'
+      })
+      if (!go) return
+      const gone = new Set<string>()
+      const { ok: n, failed } = await runBatch(
+        list,
+        (d) => d.title || d.id,
+        async (d) => {
+          const r = await window.api.purgeDoc(d.id)
+          if (!r.ok) throw new Error('the cloud refused to purge this document')
+          gone.add(d.id)
+        },
+        (done, total) => batchProgress('正在清空回收站', done, total)
+      )
+      setView((v) =>
+        v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => !gone.has(d.id)) } : v
+      )
+      setPinned((p) => (p && gone.has(p.id) ? null : p))
+      reportBatch('已彻底删除', n, failed)
     })
-    if (!go) return
-    const gone = new Set<string>()
-    const { ok: n, failed } = await runBatch(
-      list,
-      (d) => d.title || d.id,
-      async (d) => {
-        const r = await window.api.purgeDoc(d.id)
-        if (!r.ok) throw new Error('the cloud refused to purge this document')
-        gone.add(d.id)
-      },
-      (done, total) => batchProgress('正在清空回收站', done, total)
-    )
-    setView((v) =>
-      v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => !gone.has(d.id)) } : v
-    )
-    setPinned((p) => (p && gone.has(p.id) ? null : p))
-    reportBatch('已彻底删除', n, failed)
   }
   const toggleTheme = () => {
     const next = theme === 'light' ? 'dark' : 'light'

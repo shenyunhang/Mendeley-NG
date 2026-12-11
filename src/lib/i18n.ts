@@ -656,6 +656,9 @@ const EN: Record<string, string> = {
   '检查 PDF 文件名': 'Check PDF file names',
   '重命名本地 PDF': 'Rename local PDFs',
   '全量同步': 'Full resync',
+  // The name the one action gate reports when a destructive call is refused
+  // or fails. Interface wording, not reader data.
+  '彻底删除文献': 'Purge paper',
   '下载更新': 'Download update',
   '安装更新': 'Install update',
   // ---- the details pane: labels, hints, outcomes ----

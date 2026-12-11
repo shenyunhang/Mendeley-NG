@@ -75,6 +75,36 @@ button.danger:hover:not(:disabled) {
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
+/* The open press is a native button, so the row itself is no longer an ARIA
+   button hiding its own 恢复 / 彻底删除 children. Strip the chrome button
+   look without touching the shared focus ring: `button:focus-visible` in
+   base.css has a higher specificity and still paints --focus-ring here. */
+.trash-row-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  text-align: left;
+}
+.trash-row-open:hover:not(:disabled),
+.trash-row-open:active:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+/* Keyboard focus now lands on one of the three real buttons. Keep the row
+   highlight that a focused role="button" row used to own. */
+.trash-list .trash-row:focus-within {
+  background: var(--hover);
+}
 /* The import preview names a duplicate with a 「重复」 badge. An inset
    left rule is the second, non-colour cue: whole-row opacity dimmed the
    title, author, checkbox and badge together to 1.89–3.73:1 in the two

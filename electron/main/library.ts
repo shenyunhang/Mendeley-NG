@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises'
 import { Mendeley, findToken, type Token } from './mendeley'
 import { attachPdfsAsync } from './pdfindex'
+import { pullPdfTail } from './pdfTail'
 import { loadConfig, readLibraryForUpdate, saveConfig, saveLibraryFromSync } from './store'
 import { status } from './window'
 import { protectLocalAdditions, reconcileSyncWrite } from '../../shared/libraryReconcile'
@@ -124,13 +125,16 @@ async function pull(full: boolean) {
   let pdf = { matched: 0, total: docs.length }
   if (!since || changed.length) {
     status({ phase: 'files', done: 0, total: 0, message: '核对 PDF 挂载' })
-    const withFile = await c.fileDocumentIds()
-    for (const d of docs) {
-      if (withFile.size) d.file_attached = withFile.has(d.id)
-    }
-
     status({ phase: 'pdf', done: 0, total: 0, message: '匹配本地 PDF' })
-    pdf = await attachPdfsAsync(docs, cfg.pdfDir)
+    pdf = await pullPdfTail(
+      docs,
+      () => c.fileDocumentIds(),
+      (rows) => attachPdfsAsync(rows, cfg.pdfDir),
+      (d) => d.id,
+      (d, attached) => {
+        d.file_attached = attached
+      }
+    )
   }
 
   // Even a full pull cannot tell us where a PDF was stored on this machine.

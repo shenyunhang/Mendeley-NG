@@ -432,8 +432,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `:focus-visible`，不要为了省几像素把热区缩回去。
 - 同步与回收站恢复的 PDF 匹配不再在主线程读盘：`pdfindex.ts` 的
   `readPdfNames()` 用 `fsp.readdir({ withFileTypes: true })` 排除同名目录，
-  `matchPdfFiles()` 是纯规则，队列头只做后者；`library.ts` / `trash:list` 用
-  `attachPdfsAsync()`。`keepLocalPdfPathsAsync()` 把「旧路径还在不在」的去重问题
+  `matchPdfFiles()` 是纯规则，队列头只做后者；`library.ts` 的拉库尾巴用
+  `attachPdfsAsync()`，`trash:list` 在云请求之前先起 `readPdfNames()`、拿到
+  云端答案后用 `matchPdfFiles()` 施加，两者共用 `pdfNameFlights` 的在途共享。
+  `keepLocalPdfPathsAsync()` 把「旧路径还在不在」的去重问题
   交给 8 条通道的异步 `fsp.access`，答案仍由原来的同步规则施加。同步的
   `attachPdfs()` 只留给自检与测试，不要在 handler 里再调用它。
 - `reading:set` 每次先 `loadReading()` 再合并再 `saveReading()`，不留进程内快照。
@@ -1254,6 +1256,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都要，子层也要排。
 
 ### 8.9 性能与测量
+
+- **互不依赖的两段 IO 一起起跑，答案仍分别校验**：`electron/main/pdfTail.ts` 的
+  `pullPdfTail()` 把 `/files` 云分页与本地 PDF 目录列举同时起跑，两者都 settle
+  后才施加 `file_attached`，空 `/files` 答案仍不改缓存标志；`trash:list` 在
+  `c.listTrash()` 之前起 `readPdfNames(cfg.pdfDir)`，云答案到了再 `matchPdfFiles`。
+  `pdf:download` 把本地行的解析挪到两次云调用之前（陈旧标签不再白下一整份 PDF），
+  并用 `shared/settledWork.ts` 的 `settledWork(fsp.mkdir(..))` 把目录创建与云请求
+  并行、把结果留成值，早退不会丢一个未处理的拒绝；提交前 `takeSettled()` 才把
+  失败抛回原分类文案。三者答案与原串行实现逐值一致
+  （`tests/parallel-tails-and-trash-actions.test.ts` 有手控 promise 的并发实测）。
+- **回收站的高危动作与恢复共用一个门**：`purgeTrashed` / `purgeAllTrashed` 都包进
+  `actionGuard.run()`，与 `restoreTrashed` 互斥；确认框开着时恢复不会把同一条删掉，
+  连按两次清空也不会发两批 `trash:purge`，`runBatch` 的拒绝现在有一句具名反馈
+  而不是落到全局 `unhandledrejection` 的通用横幅。动作名 `彻底删除文献` 走词典。
+- **带 onClick 的整行不再是 ARIA 按钮**：`TrashView` 的行改成普通容器，标题与作者
+  属于 `button.trash-row-open`（原生 Enter/Space、焦点环、`aria-label`、`aria-current`），
+  行内 `恢复` / `彻底删除` 保持真实按钮。旧 `role="button"` 让子元素全部
+  presentational，屏幕阅读器根本到不了这两个操作；`:focus-within` 接住原来的
+  行高亮，CSS 只剥掉 chrome 按钮外观、不覆盖 `button:focus-visible` 的焦点环。
 
 - **持有门控/busy 的等待一律有具名天花板**。`useConfig` 的 `getConfig()` 套
   `IPC_STATUS_TIMEOUT_MS`，失败只进 console，`finally` 仍把 `configHydrated`

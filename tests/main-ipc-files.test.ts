@@ -188,7 +188,14 @@ describe('the harness', () => {
   it('creating the PDF folder does not block the main process', () => {
     for (const file of ['electron/main/ipc/files.ts', 'electron/main/ipc/docs.ts']) {
       const src = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
-      expect(src, file).toContain('await fsp.mkdir(dir, { recursive: true })')
+      if (file === 'electron/main/ipc/files.ts') {
+        // The download starts the mkdir with the cloud calls and holds its
+        // answer as a value, so an early return cannot abandon a rejection.
+        expect(src).toContain('settledWork(fsp.mkdir(dir, { recursive: true }))')
+        expect(src).toContain('takeSettled(await dirReady)')
+      } else {
+        expect(src, file).toContain('await fsp.mkdir(dir, { recursive: true })')
+      }
       expect(src, file).not.toContain('fs.mkdirSync(dir')
     }
   })

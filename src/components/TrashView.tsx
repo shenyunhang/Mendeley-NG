@@ -125,69 +125,76 @@ export default function TrashView({
         )}
       </div>
       <div className="folders trash-list">
-        {rows.slice(0, limit).map((d) => (
-          <div
-            key={d.id}
-            // which paper a row is cannot be asked by position: the same
-            // class carries the duplicate group's rows too, and a check that
-            // names one has to be able to name it
-            data-id={d.id}
-            className={'trash-row' + (d.id === openId ? ' open' : '')}
-            title={t(
-              d.localPdf
-                ? '{title}　点一下打开 PDF'
-                : '{title}　没有本地文件，点一下看详情',
-              { title: d.title ?? '' }
-            )}
-            // A row that opens a paper on click is a button to the keyboard
-            // as well; the buttons inside it keep their own presses.
-            role="button"
-            tabIndex={0}
-            aria-pressed={d.id === openId}
-            onClick={() => onOpen(d)}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget) return
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                onOpen(d)
-              }
-            }}
-          >
-            <span className="t">{d.title || t('(无标题)')}</span>
-            <span className="n">
-              {d.authors?.[0]?.last_name ?? ''}
-              {d.year ? ` ${d.year}` : ''}
-              {t(d.localPdf ? ' · 有PDF' : ' · 无PDF')}
-            </span>
-            <button
-              className="pane-head-btn"
-              disabled={restoringId != null}
-              aria-busy={restoringId === d.id || undefined}
-              // the row opens the paper, so this one has to say it is not
-              // the row: pressing 恢复 and having the right pane jump to a
-              // different paper is the sort of surprise that makes people
-              // stop pressing buttons in a list they are using to decide
-              onClick={(e) => {
-                e.stopPropagation()
-                onRestore(d.id)
-              }}
+        {rows.slice(0, limit).map((d) => {
+          const openHint = t(
+            d.localPdf
+              ? '{title}　点一下打开 PDF'
+              : '{title}　没有本地文件，点一下看详情',
+            { title: d.title ?? '' }
+          )
+          return (
+            <div
+              key={d.id}
+              // which paper a row is cannot be asked by position: the same
+              // class carries the duplicate group's rows too, and a check that
+              // names one has to be able to name it
+              data-id={d.id}
+              className={'trash-row' + (d.id === openId ? ' open' : '')}
+              title={openHint}
+              // The row is a container, not a button. An ARIA button role makes
+              // its children presentational to a screen reader, so 恢复 and
+              // 彻底删除 inside it could not be reached at all. The open press
+              // is a real button now: it owns Enter/Space and the focus ring,
+              // while the whole row still answers a mouse click.
+              onClick={() => onOpen(d)}
             >
-              {restoringId === d.id ? t('恢复中…') : t('恢复')}
-            </button>
-            {onPurge && (
               <button
-                className="danger pane-head-btn"
-                title={t('不可恢复，云端记录也会一并删除')}
+                type="button"
+                className="trash-row-open"
+                aria-label={openHint}
+                aria-current={d.id === openId ? 'true' : undefined}
                 onClick={(e) => {
                   e.stopPropagation()
-                  onPurge(d.id)
+                  onOpen(d)
                 }}
               >
-                {t('彻底删除')}
+                <span className="t">{d.title || t('(无标题)')}</span>
+                <span className="n">
+                  {d.authors?.[0]?.last_name ?? ''}
+                  {d.year ? ` ${d.year}` : ''}
+                  {t(d.localPdf ? ' · 有PDF' : ' · 无PDF')}
+                </span>
               </button>
-            )}
-          </div>
-        ))}
+              <button
+                className="pane-head-btn"
+                disabled={restoringId != null}
+                aria-busy={restoringId === d.id || undefined}
+                // the row opens the paper, so this one has to say it is not
+                // the row: pressing 恢复 and having the right pane jump to a
+                // different paper is the sort of surprise that makes people
+                // stop pressing buttons in a list they are using to decide
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onRestore(d.id)
+                }}
+              >
+                {restoringId === d.id ? t('恢复中…') : t('恢复')}
+              </button>
+              {onPurge && (
+                <button
+                  className="danger pane-head-btn"
+                  title={t('不可恢复，云端记录也会一并删除')}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onPurge(d.id)
+                  }}
+                >
+                  {t('彻底删除')}
+                </button>
+              )}
+            </div>
+          )
+        })}
         {!rows.length && (
           <div className="empty">
             {deferredQuery ? t('没有匹配的文献') : t('回收站是空的')}

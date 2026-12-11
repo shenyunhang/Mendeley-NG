@@ -73,8 +73,15 @@ describe('reading the PDF folder is off the main thread', () => {
   })
 
   it('the async reader is the one the pull and the trash list use', () => {
-    expect(read('electron/main/library.ts')).toContain('pdf = await attachPdfsAsync(docs, cfg.pdfDir)')
-    expect(read('electron/main/ipc/docs.ts')).toContain('await attachPdfsAsync(docs, cfg.pdfDir)')
+    // The pull starts the cloud /files walk and the directory listing together
+    // through pullPdfTail; the bin starts the same shared readdir before its
+    // cloud answer arrives and matches against the held promise afterwards.
+    expect(read('electron/main/library.ts')).toContain('pdf = await pullPdfTail(')
+    expect(read('electron/main/library.ts')).toContain('(rows) => attachPdfsAsync(rows, cfg.pdfDir)')
+    expect(read('electron/main/ipc/docs.ts')).toContain(
+      'const names = cfg.pdfDir ? readPdfNames(cfg.pdfDir) : Promise.resolve([])'
+    )
+    expect(read('electron/main/ipc/docs.ts')).toContain('matchPdfFiles(docs, cfg.pdfDir, await names)')
     expect(read('electron/main/pdfindex.ts')).toContain(
       'await fsp.readdir(pdfDir, { withFileTypes: true })'
     )

@@ -5,7 +5,7 @@ const fsp = fs.promises
 
 import { ensureClient } from '../library'
 import { lookup, resolveIdentifier } from '../lookup'
-import { attachPdfsAsync, matchPdfFiles, parseName, readPdfNames } from '../pdfindex'
+import { matchPdfFiles, parseName, readPdfNames } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
@@ -47,14 +47,19 @@ export function registerDocsIpc() {
   })
 
   ipcMain.handle('trash:list', async () => {
-    const c = ensureClient()
-    const docs = await c.listTrash()
     // Trashing a document does not delete its local PDF.  The bin returns
     // bare cloud records with no localPdf, so the same title-based pass the
     // library uses runs here: without it "open this paper" in the bin would
     // always land on the details, even for a file sitting on this disk.
     const cfg = loadConfig()
-    if (cfg.pdfDir) await attachPdfsAsync(docs, cfg.pdfDir)
+    // The directory listing does not depend on the cloud answer. Start it
+    // before the network round trip so opening the bin on a weak connection
+    // pays the larger of the two waits rather than their sum; the shared
+    // in-flight readdir still means a concurrent pull does not scan twice.
+    const names = cfg.pdfDir ? readPdfNames(cfg.pdfDir) : Promise.resolve([])
+    const c = ensureClient()
+    const docs = await c.listTrash()
+    if (cfg.pdfDir) matchPdfFiles(docs, cfg.pdfDir, await names)
     return docs
   })
 
