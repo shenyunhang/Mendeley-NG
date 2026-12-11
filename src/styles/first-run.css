@@ -197,10 +197,14 @@
   font-size: var(--fs-sm);
   line-height: 1.5;
 }
-/* A paper already in the library is dimmed, but its 已在库中 badge still
-   says why in words, so the state does not rest on contrast alone. */
+/* A paper already in the library keeps a second, non-colour cue: its 已在库中
+   badge says why in words, and an inset left rule marks the row. Whole-row
+   opacity dimmed the title, the checkbox and the badge together to 1.81–2.81:1
+   in the light theme, although the row is still meant to be picked. Inset
+   rather than a border so the checkbox column stays on the same 8px grid as
+   every other row, matching .trash-row.dup-row. */
 .cand-dup {
-  opacity: 0.45;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .cand-row {
   display: flex;

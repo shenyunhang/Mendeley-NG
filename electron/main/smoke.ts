@@ -6184,8 +6184,10 @@ export async function runSmoke() {
       { floors, minPx, maxPx }
     )
 
+    // The table-navigation clamp moved into the pure selection rule; it is
+    // still the same `clampToRange` call, just no longer inside App.tsx.
     const clampFiles = [
-      'src/App.tsx',
+      'src/lib/selectedDoc.ts',
       'src/components/PdfViewer.tsx',
       'src/lib/columns.ts',
       'src/lib/hooks/useConfig.ts',

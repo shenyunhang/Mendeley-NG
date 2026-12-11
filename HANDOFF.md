@@ -1807,6 +1807,38 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `shouldTakePromptFocus` 只在焦点属于 body 或已卸载节点时把焦点交给更新卡片，
   `useUpdatePromptFocus` 在卸载时只把焦点还给仍连接的 anchor；卡片本身
   `tabIndex={-1}` 作为具名落点，不设 `aria-modal`，也不困住 Tab。
+- **一次性 gate 也要经得起 StrictMode 的第二次 setup**：`useLibrary` 的
+  `startupAlive` 只在 `[]` effect 的 cleanup 里落 false，而 React 18 会
+  mount → cleanup → mount 且复用 ref；第二次 setup 不抬回来，静默启动拉库
+  的 IPC 答案就会在 await 后的门上被丢掉，`startedSync` 又挡住重跑，标注
+  同步与启动 PDF 拉取都不发生。setup 首行抬 `true` 是唯一位置：带 deps 的
+  那个 effect 会在拉库在途时重跑，不是卸载。与 `useFullText` /
+  `useContinuousPages` 的 `alive` 约定同源。
+- **同一条本地通道的每个读门共用一个天花板**：`src/lib/annotationRead.ts`
+  的 `readAnnotationTable()` 把 `annotations:load` 套在
+  `IPC_STATUS_TIMEOUT_MS` + `unresponsiveIpcError` 上，App 的五处调用点
+  （打开全部标注、删除标注前的确认句、确认后的复读、挂载读、写后防抖读）
+  全部改走它。原来只有打开全部标注一处有钟：删除标注在通道不应答时
+  既不出现确认框也不出现错误行，导出菜单则长期停在旧快照。本地通道不带
+  ASCII `timeout` 标记，分类器给「稍后重试」而不是「检查连接」。
+- **每敲一个键不该扫两次全库**：`src/lib/selectedDoc.ts` 的
+  `resolveSelected()` 复用 App 已有的 `docsById`，`stepIndex()` 复用新
+  `filteredIndex`（`useMemo` 的 id → 行号 Map）。`filtered` 随
+  `deferredQuery` 每次换身份，旧的 `selected` 因而重跑
+  `filtered.find` + `docs.find`，按住方向键又是每次 `findIndex`；
+  `filterSortedLibrary` 只重排不复制行，所以 Map 的答案逐值相同。
+- **同目录的并发枚举只跑一趟，但绝不缓存答案**：`pdfindex.ts` 的
+  `createPdfNameFlights()` 按目录共享**在途** promise，`readPdfNames()`
+  走它；一次拉取、回收站列表、恢复、重新挂载与导入预览可能在同一秒内
+  各扫一遍几千个 Dirent。刻意不加 TTL / stamp：刚落盘的 PDF 必须对下一次
+  读取可见，所以只去重并发、不做失效。`fsp.readdir({ withFileTypes: true })`
+  的过滤与 `attachPdfsAsync` 的形状不变，四处调用点不用改。
+- **整行 opacity 不能再用来标状态**：`.cand-dup`（仍可勾选的重复候选行）
+  与 `.empty .sub`（空态里唯一可操作的句子）都把文字连同徽标一起压暗，
+  前者在两套主题只有 1.81–3.89:1，后者在浅色主题是 3.47–3.83:1。
+  前者改用 `box-shadow: inset 3px 0 0 var(--accent)` 加「已在库中」徽标
+  作第二线索，与 `.trash-row.dup-row` 同型；后者直接去掉 opacity，
+  `--fg-dim` 在两套主题、四种底色上都是 4.57–7.71:1。
 
 ### 8.10 通用
 

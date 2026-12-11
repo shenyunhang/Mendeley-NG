@@ -94,7 +94,7 @@ describe('a confirmation cannot erase what was drawn while it was open', () => {
   it('the delete path re-reads after the question and bails out if it is gone', () => {
     const app = read('src/App.tsx')
     const asked = app.indexOf('const go = await askConfirm({')
-    const fresh = app.indexOf('const fresh = await window.api.loadAnnotations()')
+    const fresh = app.indexOf('const fresh = await readAnnotationTable()')
     expect(asked).toBeGreaterThan(-1)
     expect(fresh).toBeGreaterThan(asked)
     expect(app).toContain('if (!fresh.some((a) => a.id === id)) {')

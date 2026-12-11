@@ -313,8 +313,13 @@ describe('waits that own a busy flag have a ceiling', () => {
   it('a late start-up pull does not publish into an unmounted hook', () => {
     const hook = read('src/lib/hooks/useLibrary.ts')
     expect(hook).toContain('const startupAlive = useRef(true)')
+    expect(hook).toContain('startupAlive.current = true')
     expect(hook).toContain('startupAlive.current = false')
     expect(hook).toContain('if (!startupAlive.current) return')
+    // StrictMode's second setup has to raise the gate again, before the
+    // cleanup that lowers it and before the pull reads it.
+    expect(hook.indexOf('startupAlive.current = true'))
+      .toBeLessThan(hook.indexOf('startupAlive.current = false'))
     const gate = hook.indexOf('if (!startupAlive.current) return')
     expect(gate)
       .toBeLessThan(hook.indexOf('applyPull(r, started, startedFolders)', gate))

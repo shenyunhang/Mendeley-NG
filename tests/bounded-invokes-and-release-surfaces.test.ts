@@ -82,7 +82,10 @@ describe('every press that owns a busy flag is bounded', () => {
     expect(library()).toContain('raceWithTimeout(window.api.sync(full), MANUAL_SYNC_TIMEOUT_MS)')
     const source = app()
     expect(source).toContain('raceWithTimeout(window.api.listTrash(), IPC_CLOUD_ACTION_TIMEOUT_MS)')
-    expect(source).toContain('window.api.loadAnnotations(),')
+    // All five annotation-table reads now go through one bounded door; the
+    // open-notes view used to be the only one with a ceiling of its own.
+    expect((source.match(/readAnnotationTable\(\)/g) ?? []).length).toBe(5)
+    expect(source).not.toContain('window.api.loadAnnotations(),')
     expect(source).toContain('window.api.cancelRefsIndex(),')
     expect(source).toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
   })

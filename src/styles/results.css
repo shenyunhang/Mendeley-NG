@@ -205,12 +205,17 @@
 .empty p {
   margin: 0 0 6px;
 }
+/* The sub-line is the actionable half of an empty state — which permission to
+   check, which button to press, where to import from. Compositing --fg-dim at
+   0.85 over --surface put it at 3.83:1 in the light theme and 3.47:1 on
+   --bg-3, under AA for normal text, so the one sentence that lets a reader
+   recover was the hardest to read. Both themes are above 4.5:1 at full
+   strength; no opacity here. */
 .empty .sub {
   max-width: 34em;
   margin: 0 auto;
   font-size: var(--fs-md);
   line-height: 1.7;
-  opacity: 0.85;
 }
 .err {
   display: flex;

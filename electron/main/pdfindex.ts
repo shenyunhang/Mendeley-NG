@@ -55,8 +55,7 @@ const NO_MATCH: MatchResult = { matched: 0, total: 0, unmatchedFiles: [] }
  * is an empty answer, not a thrown exception: a sync must still finish with
  * the metadata it pulled.
  */
-export async function readPdfNames(pdfDir: string): Promise<string[]> {
-  if (!pdfDir) return []
+async function listPdfNames(pdfDir: string): Promise<string[]> {
   try {
     // `withFileTypes` is what keeps a directory called "something.pdf" out:
     // a bare name filter would offer it as a PDF to open.
@@ -67,6 +66,50 @@ export async function readPdfNames(pdfDir: string): Promise<string[]> {
   } catch {
     return []
   }
+}
+
+/**
+ * One directory listing per concurrent burst, never a cached answer.
+ *
+ * A pull, the trash list, a restore, the PDF re-attach and the import preview
+ * can all ask for the same flat Mendeley folder in the same second. Each used
+ * to start its own `readdir` of thousands of Dirents, even though the four
+ * answers would be identical and would all be thrown away in the same tick.
+ * Sharing only the *in-flight* promise removes the duplicate scan without a
+ * time-based cache: a PDF written after one burst ended must be visible to
+ * the next one, so there is deliberately nothing to invalidate.
+ *
+ * The factory is pure so the sharing rule can be tested with a controlled
+ * reader; production wires it to `listPdfNames` below.
+ */
+export function createPdfNameFlights(read: (dir: string) => Promise<string[]>) {
+  const inFlight = new Map<string, Promise<string[]>>()
+  return {
+    read(dir: string): Promise<string[]> {
+      if (!dir) return Promise.resolve([])
+      const held = inFlight.get(dir)
+      if (held) return held
+      const answer = read(dir)
+      inFlight.set(dir, answer)
+      const release = () => {
+        if (inFlight.get(dir) === answer) inFlight.delete(dir)
+      }
+      // `then` with both branches, not `finally`: a rejected reader must not
+      // leave an unhandled rejection on a derived promise, and the entry has
+      // to be dropped on failure as well so the next caller can retry.
+      void answer.then(release, release)
+      return answer
+    },
+    pending(): number {
+      return inFlight.size
+    }
+  }
+}
+
+const pdfNameFlights = createPdfNameFlights(listPdfNames)
+
+export function readPdfNames(pdfDir: string): Promise<string[]> {
+  return pdfNameFlights.read(pdfDir)
 }
 
 /**

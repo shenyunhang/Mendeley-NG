@@ -148,6 +148,13 @@ export function useLibrary(
   }, [localReader, readLocal])
 
   useEffect(() => {
+    // StrictMode mounts, cleans up and mounts the same hook instance again,
+    // reusing its refs. The cleanup below lowers the one-shot start-up pull's
+    // gate, so the second setup has to raise it again: otherwise the pull
+    // that `startedSync` prevents from being restarted completes its IPC and
+    // has its answer dropped at the gate after the await, with no progress
+    // line, no annotation pass and no start-up PDF fetch.
+    startupAlive.current = true
     let dead = false
     window.api.appVersion()
       .then((v) => { if (!dead) setVersion(v) })

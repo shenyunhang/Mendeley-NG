@@ -1,0 +1,44 @@
+import type { Annotation } from '../../shared/types'
+import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
+import { IPC_STATUS_TIMEOUT_MS } from './timing'
+
+/** The smallest surface of `window.api` the annotation table needs. */
+export interface AnnotationReadApi {
+  loadAnnotations: () => Promise<Annotation[]>
+}
+
+/** Resolved at call time, not import time, and spelled without the DOM
+ *  `window` global so this pure module also compiles under the node config. */
+function rendererApi(): AnnotationReadApi {
+  return (globalThis as unknown as { api: AnnotationReadApi }).api
+}
+
+/**
+ * One bounded read for every door to `annotations:load`.
+ *
+ * The channel is a local file read, but a busy main process or a lost channel
+ * can still leave its promise pending forever. Five call sites awaited it
+ * directly: opening the cross-document notes view, deleting a highlight, the
+ * re-read after that confirmation, the mount read for the export menu and the
+ * debounced read after a write burst. Only the first one had a ceiling, so a
+ * stalled delete showed neither busy nor error, a reader could press it again
+ * with no effect, and the export menu kept answering from an old snapshot.
+ *
+ * The ceiling is deliberately the neutral local one: `unresponsiveIpcError`
+ * has no ASCII `timeout` marker, so the shared classifier says "稍后重试"
+ * rather than telling somebody to check a network that is not involved. The
+ * api and the clock are injectable so the stall and its advice can be tested
+ * without waiting eight seconds.
+ */
+export function readAnnotationTable(
+  api: AnnotationReadApi = rendererApi(),
+  ms: number = IPC_STATUS_TIMEOUT_MS,
+  clock?: TimeoutClock
+): Promise<Annotation[]> {
+  return raceWithTimeout(
+    api.loadAnnotations(),
+    ms,
+    () => unresponsiveIpcError(ms),
+    clock
+  )
+}

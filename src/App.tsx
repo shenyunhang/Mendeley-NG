@@ -1,4 +1,3 @@
-import { clampToRange } from '../shared/clamp'
 import {
   isPdfImportFileName,
   MAX_PICKED_FILES,
@@ -144,6 +143,8 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import { readAnnotationTable } from './lib/annotationRead'
+import { resolveSelected, stepIndex } from './lib/selectedDoc'
 import type { RowMenuAnchor } from './lib/contextMenuKey'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
 import { documentDoi } from './lib/documentSourceLinks'
@@ -687,7 +688,7 @@ export default function App() {
     annRefreshTimer.current = window.setTimeout(() => {
       annRefreshTimer.current = null
       const mine = annGeneration.current
-      void window.api.loadAnnotations()
+      void readAnnotationTable()
         .then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })
         .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     }, ANNOTATION_REFRESH_DEBOUNCE_MS)
@@ -716,7 +717,7 @@ export default function App() {
   useEffect(() => {
     loadNotes()
     const mine = ++annGeneration.current
-    window.api.loadAnnotations()
+    readAnnotationTable()
       .then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })
       .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     // Every preference write routes through writeConfig, which cannot reach
@@ -1225,6 +1226,14 @@ export default function App() {
     [sortedAll, search.matched]
   )
 
+  /** One id → row-number map for the arrow keys. The window listener is
+   *  installed once and reads this through `navRef`, so holding ArrowDown
+   *  used to run a fresh `findIndex` over the visible list on every repeat. */
+  const filteredIndex = useMemo(
+    () => new Map(filtered.map((d, i) => [d.id, i])),
+    [filtered]
+  )
+
   /** For a near match, the words that really occur in the paper. The card
    *  marks these instead of the query, which may differ by one character. */
   const nearTerms = search.nearTerms
@@ -1262,11 +1271,8 @@ export default function App() {
    * show it.
    */
   const selected = useMemo(
-    () =>
-      filtered.find((d) => d.id === selId) ??
-      docs.find((d) => d.id === selId) ??
-      (pinned?.id === selId ? pinned : null),
-    [filtered, docs, selId, pinned]
+    () => resolveSelected(selId, docsById, pinned),
+    [selId, docsById, pinned]
   )
 
   /**
@@ -1767,12 +1773,9 @@ export default function App() {
    *  when nothing is selected yet, so the first press lands on the first row
    *  rather than the second. */
   const stepSel = (delta: number) => {
-    if (!filtered.length) return
-    const cur = filtered.findIndex((d) => d.id === selId)
-    const from = cur < 0 ? (delta > 0 ? -1 : 0) : cur
-    const next = clampToRange(from + delta, 0, filtered.length - 1)
-    if (next === cur) return
-    selectOnly(next)
+    const cur = selId ? (filteredIndex.get(selId) ?? -1) : -1
+    const next = stepIndex(cur, delta, filtered.length)
+    if (next !== null) selectOnly(next)
   }
 
   /** Membership is asked about on every row and in every batch action. A
@@ -2625,11 +2628,7 @@ export default function App() {
   const openNotes = async () => {
     const from = viewRef.current.read()
     try {
-      const all = await raceWithTimeout(
-        window.api.loadAnnotations(),
-        IPC_STATUS_TIMEOUT_MS,
-        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
-      )
+      const all = await readAnnotationTable()
       if (!viewRef.current.still(from)) return
       setAnns(all)
       setView({ kind: 'annotations', anns: all })
@@ -2646,7 +2645,7 @@ export default function App() {
     if (deletingAnnRef.current) return
     let all: Annotation[]
     try {
-      all = await window.api.loadAnnotations()
+      all = await readAnnotationTable()
     } catch (e) {
       console.warn('[mendeley-ng] read annotations:', failureDetail(e))
       setErr(friendlyError(e, translator('读取标注失败'), translator))
@@ -2679,7 +2678,7 @@ export default function App() {
       // reader can keep marking pages while the question is open, and its own
       // write queue does not share this path, so writing `all.filter(...)`
       // here would overwrite every highlight made during the wait.
-      const fresh = await window.api.loadAnnotations()
+      const fresh = await readAnnotationTable()
       if (!fresh.some((a) => a.id === id)) {
         // It was removed by another path while the question was open. Show
         // the fresh answer instead of leaving a row that no longer exists.
