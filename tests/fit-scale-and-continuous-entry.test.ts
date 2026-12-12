@@ -3,8 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
+  columnFitCandidates,
   FIT_SCALE_COMMIT_RATIO,
   fitScaleFor,
+  fitScaleForColumn,
   shouldCommitFitScale,
   widestMeasuredSize
 } from '../src/lib/pdfFit'
@@ -95,6 +97,108 @@ describe('the fitted zoom rule', () => {
   })
 })
 
+/**
+ * A paper with mixed page boxes is the case the old `widest` rule got wrong.
+ * The reference below is the honest definition: the largest scale at which
+ * every measured page still fits both dimensions of the viewport.
+ */
+describe('fitting a column of mixed page sizes', () => {
+  const availW = 900 - FIT_PAD - SCROLLBAR
+  const availH = 700 - FIT_PAD
+  const sizes: Record<number, { w: number; h: number }> = {
+    1: { w: 612, h: 792 },   // letter portrait
+    2: { w: 792, h: 612 },   // letter landscape: the widest
+    3: { w: 500, h: 1200 },  // narrow and tall: the binding page
+    4: { w: 612, h: 792 },   // a repeat
+    5: { w: 400, h: 500 },   // dominated by every other page
+    6: undefined as never,
+    7: { w: 0, h: 900 },
+    8: { w: Number.NaN, h: 900 }
+  }
+  const reference = (mode: 'fit-width' | 'fit-page') => {
+    let scale = Number.POSITIVE_INFINITY
+    for (const key of Object.keys(sizes)) {
+      const s = sizes[Number(key)]
+      if (!s || !Number.isFinite(s.w) || !Number.isFinite(s.h)) continue
+      if (s.w <= 0 || s.h <= 0) continue
+      const fitted = fitScaleFor({ mode, availW, availH, size: s })
+      if (fitted !== null) scale = Math.min(scale, fitted)
+    }
+    return scale
+  }
+
+  it('keeps only the non-dominated pages, widest first', () => {
+    const candidates = columnFitCandidates(sizes)
+    expect(candidates).toEqual([
+      { w: 792, h: 612 },
+      { w: 612, h: 792 },
+      { w: 500, h: 1200 }
+    ])
+    expect(candidates[0]).toEqual(widestMeasuredSize(sizes))
+    expect(columnFitCandidates({})).toEqual([])
+  })
+
+  it('agrees with the brute-force frontier on many page boxes', () => {
+    for (const count of [1, 8, 64, 400]) {
+      const many: Record<number, { w: number; h: number }> = {}
+      for (let n = 1; n <= count; n++) {
+        // a deterministic mix of portrait, landscape and repeated boxes
+        const w = 400 + ((n * 37) % 420)
+        const h = 500 + ((n * 91) % 800)
+        many[n] = { w, h }
+      }
+      const values = Object.keys(many).map((k) => many[Number(k)]!)
+      const brute = values.filter(
+        (s) => !values.some(
+          (o) => o !== s && o.w >= s.w && o.h >= s.h && (o.w > s.w || o.h > s.h)
+        )
+      ).filter((s, i, all) => all.findIndex((o) => o.w === s.w && o.h === s.h) === i)
+        .sort((a, b) => b.w - a.w || b.h - a.h)
+      expect(columnFitCandidates(many)).toEqual(brute)
+    }
+    // a single-pass running maximum, not a quadratic "any bigger page" scan
+    expect(read('src/lib/pdfFit.ts').slice(
+      read('src/lib/pdfFit.ts').indexOf('export function columnFitCandidates('),
+      read('src/lib/pdfFit.ts').indexOf('export function fitScaleForColumn(')
+    )).not.toContain('.some(')
+  })
+
+  it('matches the full-scan reference in both modes', () => {
+    const candidates = columnFitCandidates(sizes)
+    expect(fitScaleForColumn({ mode: 'fit-width', availW, availH, candidates }))
+      .toBe(reference('fit-width'))
+    expect(fitScaleForColumn({ mode: 'fit-page', availW, availH, candidates }))
+      .toBe(reference('fit-page'))
+    // every measured page fits at the chosen scale; the tall one did not at
+    // the old answer, which is the whole visual bug
+    const chosen = fitScaleForColumn({ mode: 'fit-page', availW, availH, candidates })!
+    for (const s of candidates) {
+      expect(s.w * chosen).toBeLessThanOrEqual(availW + 1e-9)
+      expect(s.h * chosen).toBeLessThanOrEqual(availH + 1e-9)
+    }
+    const old = fitScaleFor({ mode: 'fit-page', availW, availH, size: widestMeasuredSize(sizes)! })!
+    expect(old).toBeGreaterThan(chosen)
+    expect(sizes[3]!.h * old).toBeGreaterThan(availH)
+  })
+
+  it('does not change fit-width on a one-size paper and refuses a bad box', () => {
+    const one = columnFitCandidates({ 1: { w: 612, h: 792 } })
+    expect(fitScaleForColumn({ mode: 'fit-width', availW, availH, candidates: one }))
+      .toBe(availW / 612)
+    expect(fitScaleForColumn({ mode: 'fit-page', availW, availH, candidates: one }))
+      .toBe(Math.min(availW / 612, availH / 792))
+    expect(fitScaleForColumn({ mode: 'fit-page', availW, availH, candidates: [] })).toBeNull()
+    expect(fitScaleForColumn({ mode: 'fit-page', availW: 0, availH, candidates: one })).toBeNull()
+    expect(fitScaleForColumn({ mode: 'fit-page', availW, availH: Number.NaN, candidates: one }))
+      .toBeNull()
+    // a malformed candidate cannot make the column unfit
+    expect(fitScaleForColumn({
+      mode: 'fit-page', availW, availH,
+      candidates: [{ w: 0, h: 0 }]
+    })).toBeNull()
+  })
+})
+
 describe('one frame of resize events is one tick', () => {
   it('coalesces a burst and drops a pending tick on teardown', () => {
     const queue = new Map<number, () => void>()
@@ -162,17 +266,30 @@ describe('the page box after a zoom', () => {
 describe('the reader wiring', () => {
   const viewer = () => read('src/components/PdfViewer.tsx')
 
-  it('derives the widest page once per measurement batch', () => {
-    expect(viewer()).toContain('const widest = useMemo(() => widestMeasuredSize(sizes), [sizes])')
-    expect(viewer()).toContain('const s = continuous ? widest : sizes[page]')
+  it('derives the candidate pages once per measurement batch', () => {
+    // The old memo answered only "which page is widest". A mixed-size paper
+    // in fit-page needs the tall pages too, so the memo now keeps the whole
+    // non-dominated frontier; it is still derived once per `sizes`.
+    expect(viewer()).toContain('const fitCandidates = useMemo(() => columnFitCandidates(sizes), [sizes])')
+    expect(viewer()).toContain('const s = continuous ? fitCandidates[0] : sizes[page]')
+    expect(viewer()).not.toContain('const widest = useMemo(() => widestMeasuredSize(sizes), [sizes])')
     expect(viewer()).not.toContain('for (const k of Object.keys(sizes))')
     // the fit effect's dependency list is pinned by pdf-zoom-mode.test.ts
     expect(viewer()).toContain('}, [zoomMode, page, sizes, tick, continuous])')
   })
 
+  it('fits a column by its binding page and a single page by itself', () => {
+    const src = viewer()
+    expect(src).toContain('fitScaleForColumn({ mode, availW, availH, candidates: fitCandidates })')
+    expect(src).toContain('fitScaleFor({ mode, availW, availH, size: s })')
+  })
+
   it('compares a fitted scale with the one on screen before writing it', () => {
     const src = viewer()
-    expect(src).toContain('const fitted = fitScaleFor({')
+    // Continuous mode now fits the column's binding page; the single-page
+    // path still calls fitScaleFor with the same inline arguments.
+    expect(src).toContain('const fitted = continuous')
+    expect(src).toContain('fitScaleFor({ mode, availW, availH, size: s })')
     expect(src).toContain('const next = clampScale(fitted)')
     expect(src).toContain('if (shouldCommitFitScale(scaleRef.current, next)) setScale(next)')
     expect(src).toContain('const scaleRef = useRef(scale)')

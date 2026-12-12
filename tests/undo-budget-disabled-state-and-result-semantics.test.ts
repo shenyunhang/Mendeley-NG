@@ -163,14 +163,18 @@ describe('one undo step gets the ceiling of the batch it has to invert', () => {
     expect((app.match(/pushUndo\(/g) ?? []).length).toBe(6)
     for (const shape of [
       '}, moved.length)',
+      // Batch edit used to register `list.length` even when only part of the
+      // selection was patched; its inverse batch is now `changed`, the rows
+      // the cloud accepted, so the budget describes the real work.
       '}, changed.length)',
-      '}, list.length)',
       '}, returning.length)',
       'trashed.length,\n                  patched ? Object.keys(prev).length : 0',
       'trashed.length,\n                patched ? Object.keys(prev).length : 0'
     ]) {
       expect(app, shape).toContain(shape)
     }
+    expect((app.match(/\}, changed\.length\)/g) ?? []).length).toBe(2)
+    expect(app).not.toContain('}, list.length)')
     expect(app).toContain('const returning = list.filter((x) => goneIds.has(x.id))')
     expect(app).toContain('await restoreDocs(returning)')
   })

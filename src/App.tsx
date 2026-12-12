@@ -56,6 +56,7 @@ import {
   type SearchScope
 } from './lib/searchScope'
 import { createHayCache } from './lib/haystacks'
+import { succeededIds, succeededRows } from './lib/batchOutcome'
 import { createViewGeneration } from './lib/viewGeneration'
 import FolderTree from './components/FolderTree'
 import TrashView from './components/TrashView'
@@ -2232,7 +2233,7 @@ export default function App() {
     })
   }
 
-  const { bodyRef, dragLeft, dragRight, setLeft, setRight } = usePaneWidths({
+  const { bodyRef, effective, dragLeft, dragRight, setLeft, setRight } = usePaneWidths({
     leftW,
     rightPct,
     setLeftW,
@@ -2387,7 +2388,7 @@ export default function App() {
       return
     }
     const verb = op === 'add' ? '加入' : '移出'
-    const { ok: n, failed } = await runBatch(
+    const { ok: n, failed, failedItems } = await runBatch(
       todo,
       (d) => d.title || d.id,
       async (d) => {
@@ -2396,10 +2397,10 @@ export default function App() {
       },
       (done, total) => batchProgress(verb === '加入' ? '正在加入文件夹' : '正在移出文件夹', done, total)
     )
-    // only what actually landed, so a paper that failed is not recorded as
-    // moved and then shown as undoable
-    const failedLabels = new Set(failed)
-    const moved = todo.filter((d) => !failedLabels.has(d.title || d.id)).map((d) => d.id)
+    // Only what actually landed, so a paper that failed is not recorded as
+    // moved and then shown as undoable. `failed` holds names for the message;
+    // two papers can share a title, so identity comes from `failedItems`.
+    const moved = succeededIds(todo, failedItems)
     // A whole-library folder batch can touch thousands of rows. Membership
     // tests against an array made both this map and its undo quadratic.
     const movedSet = new Set(moved)
@@ -2898,7 +2899,7 @@ export default function App() {
     }
     const field = op === 'tag-add' || op === 'tag-del' ? 'tags' : op
     const prev = list.map((d) => (d as unknown as Record<string, unknown>)[field])
-    const { ok: n, failed } = await runBatch(
+    const { ok: n, failed, failedItems } = await runBatch(
       list,
       (d) => d.title || d.id,
       async (d) => {
@@ -2910,6 +2911,11 @@ export default function App() {
     // A Map, not `list.indexOf(d)` inside the undo worker: titles repeat, ids
     // do not, and the forward batch's own answer already uses ids for this.
     const undoValues = new Map(list.map((d, i) => [d.id, prev[i] ?? null]))
+    // Only the rows the cloud accepted need putting back. Undoing the whole
+    // selection sent one PATCH per row that never changed, could report
+    // failures for them, and made the undo budget describe work that did not
+    // exist. `setFlagsFor` registers its `changedIds` the same way.
+    const changed = succeededRows(list, failedItems)
     if (n) {
       const undoLabel = translator('批量修改 {n} 条的{what}', {
         n,
@@ -2917,7 +2923,7 @@ export default function App() {
       })
       pushUndo(undoLabel, async () => {
         const back = await runBatch(
-          list,
+          changed,
           (d) => d.title || d.id,
           async (d) => {
             await window.api.patchDoc(d.id, { [field]: undoValues.get(d.id) ?? null })
@@ -2930,7 +2936,7 @@ export default function App() {
         reportBatch('已撤销', back.ok, back.failed)
         const r = await window.api.loadLibrary()
         if (r && !('error' in r) && r.docs) setLib(r)
-      }, list.length)
+      }, changed.length)
     }
   }
 
@@ -3916,7 +3922,7 @@ export default function App() {
       ) : (
       <div className="body" ref={bodyRef}>
         <div className="library-sky" aria-hidden="true" />
-        <div className="pane pane-left" style={{ flexBasis: leftW }}>
+        <div className="pane pane-left" style={{ flexBasis: effective.leftW }}>
           <div className="pane-head">
             <span>{translator('文件夹')}</span>
             <span className="grow" />
@@ -3970,10 +3976,10 @@ export default function App() {
         <Splitter
           onMove={dragLeft}
           onReset={() => setLeft(DEFAULT_LEFT_W)}
-          onNudge={(d) => setLeft(leftW + d)}
+          onNudge={(d) => setLeft(effective.leftW + d)}
           title={translator('拖动改变文件夹栏宽度，双击复位')}
           ariaLabel={translator('文件夹栏宽度')}
-          value={leftW} min={LEFT_MIN} max={LEFT_MAX}
+          value={effective.leftW} min={LEFT_MIN} max={LEFT_MAX}
         />
 
         <PaneBoundary scope={view.kind}>
@@ -4499,13 +4505,13 @@ export default function App() {
         <Splitter
           onMove={dragRight}
           onReset={() => setRight(DEFAULT_RIGHT_PCT)}
-          onNudge={(d) => setRight(rightPct - d / 10)}
+          onNudge={(d) => setRight(effective.rightPct - d / 10)}
           title={translator('拖动改变阅读栏宽度，双击复位')}
           ariaLabel={translator('阅读栏宽度')}
-          value={rightPct} min={RIGHT_MIN} max={RIGHT_MAX}
+          value={effective.rightPct} min={RIGHT_MIN} max={RIGHT_MAX}
         />
 
-        <div className="pane pane-right" style={{ flexBasis: `${rightPct}%` }}>
+        <div className="pane pane-right" style={{ flexBasis: `${effective.rightPct}%` }}>
           {openPapers.length ? (
             <div className="paper-tabs">
               {openPapers.map((p) => (

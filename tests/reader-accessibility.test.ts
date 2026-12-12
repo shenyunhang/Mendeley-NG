@@ -92,8 +92,11 @@ describe('controls that used to need a pointer', () => {
       expect(splitter).toContain(needle)
     }
     const app = read('src/App.tsx')
-    expect(app).toContain('value={leftW} min={LEFT_MIN} max={LEFT_MAX}')
-    expect(app).toContain('value={rightPct} min={RIGHT_MIN} max={RIGHT_MAX}')
+    // A narrow window clamps the visible widths; the slider has to announce
+    // the width that is actually on screen, not the remembered wide-window
+    // number, or arrow keys would change a value nobody can see.
+    expect(app).toContain('value={effective.leftW} min={LEFT_MIN} max={LEFT_MAX}')
+    expect(app).toContain('value={effective.rightPct} min={RIGHT_MIN} max={RIGHT_MAX}')
   })
 
   it('glyph buttons name themselves and the two pane tabs say which is on', () => {

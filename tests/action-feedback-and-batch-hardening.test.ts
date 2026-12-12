@@ -41,7 +41,11 @@ describe('update commands answer for resolved failures too', () => {
 describe('whole-library batches stay bounded and linear', () => {
   it('folder membership uses sets instead of includes over every row', () => {
     const src = app()
-    expect(src).toContain('const failedLabels = new Set(failed)')
+    // The old `failedLabels` set keyed on titles: a failed row dropped every
+    // successful namesake from `moved`. Identity now comes from `failedItems`,
+    // the objects runBatch returns for exactly this purpose.
+    expect(src).toContain('const moved = succeededIds(todo, failedItems)')
+    expect(src).not.toContain('const failedLabels = new Set(failed)')
     expect(src).toContain('const movedSet = new Set(moved)')
     expect(src).toContain('movedSet.has(d.id)')
     expect(src).not.toContain('moved.includes(d.id)')

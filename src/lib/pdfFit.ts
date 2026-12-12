@@ -66,9 +66,80 @@ export function fitScaleFor(o: {
 }
 
 /**
- * Whether a fitted scale differs enough from the one on screen to deserve a
- * new paint. Call with both values already clamped, so a fit that clamps to
- * the same end of the range is a no-op.
+ * The pages that can decide the scale of a whole column.
+ *
+ * One scale serves every page in continuous mode. `fit-width` is decided by
+ * the widest page, but `fit-page` also has to respect the height of the
+ * viewport, and the page that binds it is not necessarily that widest one: a
+ * portrait page can be narrow and tall, so fitting the widest landscape page
+ * cut the tall one off at the bottom. Picking `widest.h` as "the height of
+ * the document" was the bug; the honest answer is the smallest scale that
+ * still puts **every** measured page inside the box.
+ *
+ * A size that is no wider and no taller than another cannot set a smaller
+ * scale, so only the non-dominated sizes matter. Most papers have one or two
+ * distinct page boxes, which keeps the fit effect O(1) in the number of
+ * measured pages; the frontier is built once per measurement batch. It is
+ * ordered widest first, so index 0 is still the old `widest` answer and
+ * `fit-width` cannot change by even a rounding step.
+ */
+export function columnFitCandidates(
+  sizes: Record<number, Size | undefined>
+): Size[] {
+  // Sorted widest first, the running tallest height is the whole dominance
+  // test: anything seen later is no wider, so it can only matter if it is
+  // taller than every page before it. A quadratic "is any other page bigger"
+  // scan would walk the measured pages of a thousand-page paper once per
+  // sixteen-page measurement batch, which is exactly the stall this fit was
+  // already memoised to avoid.
+  const seen = new Set<string>()
+  const valid: Size[] = []
+  for (const key of Object.keys(sizes)) {
+    const s = sizes[Number(key)]
+    if (!s || !Number.isFinite(s.w) || !Number.isFinite(s.h)) continue
+    if (s.w <= 0 || s.h <= 0) continue
+    const id = `${s.w}:${s.h}`
+    if (seen.has(id)) continue
+    seen.add(id)
+    valid.push(s)
+  }
+  valid.sort((a, b) => b.w - a.w || b.h - a.h)
+  const frontier: Size[] = []
+  let tallest = 0
+  for (const s of valid) {
+    if (s.h <= tallest) continue
+    tallest = s.h
+    frontier.push(s)
+  }
+  return frontier
+}
+
+/** The unclamped fitted scale for a whole column, or null when the box or
+ *  every measured page is unusable. `fit-width` keeps its old answer exactly;
+ *  `fit-page` takes the binding page instead of the widest one. */
+export function fitScaleForColumn(o: {
+  mode: FitMode
+  availW: number
+  availH: number
+  candidates: readonly Size[]
+}): number | null {
+  const { availW, availH, candidates } = o
+  if (
+    !Number.isFinite(availW) || !Number.isFinite(availH) ||
+    availW <= 0 || availH <= 0 || !candidates.length
+  ) return null
+  let scale = Number.POSITIVE_INFINITY
+  for (const s of candidates) {
+    const fitted = fitScaleFor({ mode: o.mode, availW, availH, size: s })
+    if (fitted === null) continue
+    if (fitted < scale) scale = fitted
+  }
+  return Number.isFinite(scale) ? scale : null
+}
+
+/** Whether a fitted scale differs enough from the one on screen to deserve a
+ *  new paint. Call with both values already clamped, so a fit that clamps to
+ *  the same end of the range is a no-op.
  */
 export function shouldCommitFitScale(
   current: number,

@@ -791,6 +791,15 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   适宽该变几个百分点而 pane 尺寸没变，只盯 pane 的观察器不会触发。窗口 / 字号 /
   分隔条 / 滚动条变化都由 `tick` 触发重新适宽。点已激活的「适宽」/「整页」
   也会经 `applyZoomMode` 强制重算一次，因为同值 `setZoomMode` 不会触发渲染。
+- **连续列的「整页」按制约页算，不是按最宽页的高度算**：`src/lib/pdfFit.ts` 的
+  `columnFitCandidates(sizes)` 只留不被别的页同时「更宽且更高」压住的页，按宽度降序，
+  第一项仍是最宽页；`fitScaleForColumn` 对这些候选取 `min(availW/w, availH/h)` 的
+  最小值。混排横竖页的论文里，宽横页不高，窄竖页很高，用 `widest.h` 会把竖页底部
+  裁掉；候选集通常只有一到两项，且按 `sizes` 用 `useMemo` 缓存，所以适宽 effect
+  不因翻页或 resize tick 重扫所有已测页。建候选集本身用「按宽度降序 + 跑一个最高值」
+  的单趟扫描（先去重再排序，O(N log N)），不要写「每页再去问有没有更大的页」的
+  二次扫描：千页论文每来 16 个尺寸就要重算一次。`fit-width` 的答案逐值不变，
+  单页模式仍用 `sizes[page]` 自己那一页。
 - 适宽**不能**在页面尺寸未知时静默 `return`。`sizes[page]` 是由渲染逐页填的，
   快速滚轮缩放后立刻点「适宽」，该页尺寸可能还没落表；此时模式已是 `fit-width`
   且按钮高亮，比例却停在旧值，用户看到的就是「点了没反应」。现在缺尺寸时调
@@ -838,6 +847,15 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   测试做了逐值对照，并单独证明差异真实存在，`refactor-regression.test.ts` 锁住接线。
 - 工具条一行放不下靠 `.toolbar > .search` 的 `min-width` 让步（其余
   `flex: 0 0 auto`），别压扁按钮。
+- **记住的三栏宽度不等于窄窗口里看得见的宽度**：`clampLeft` / `clampRight` 只在
+  拖动与恢复配置时夹取，窗口变窄时 CSS 会按 `flex-shrink: 1` 缩两个侧栏来保住
+  `.pane-mid` 的 260px 下限，滑块、`aria-valuenow` 和内联 `flexBasis` 却还在报
+  宽窗口的数字。`src/lib/panes.ts` 的 `fitPaneWidths(boxWidth, leftW, rightPct)`
+  按同一套下限和「按 basis 比例分担收缩」算出**有效**宽度；`usePaneWidths`
+  用观察 `document.documentElement` 的 ResizeObserver 提供 `effective`（不能观察
+  `.body`，阅读视图会换掉那个元素），App 只把它用于内联样式与滑块 value / nudge，
+  `config.json` 里的偏好一个字都不改。有余量时逐值原样返回，所以正常窗口没有差别；
+  `PANE_SPLITTER_PX=7` 与 `RIGHT_PANE_MIN_PX=180` 与 `panes.css` 由测试对着读。
 - 中文控件被挤会站起来（min-content 是一个字宽），`.toolbar` / `.pdf-bar` 统一
   `flex-wrap: nowrap` + `overflow-x: auto` + `> * { flex: 0 0 auto }`，
   唯一让位的提示句同时给 `min-width: 0`。
@@ -1208,7 +1226,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   并发请求由 `src/lib/confirmQueue.ts` 排队：单个状态槽位直接覆盖会丢掉前一个
   `resolve`，让先发起的操作永久停在 `await`。
 - 批量反馈走 `runBatch` / `reportBatch` 报「没做成几条」并给失败名单，
-  undo 只登记真正成功的 id（按失败名单反推会误伤同名记录）。
+  undo 只登记真正成功的 id（按失败名单反推会误伤同名记录）。`runBatch` 同时回
+  `failed`（名字，只用于文案）与 `failedItems`（原始行，用于身份）；
+  `src/lib/batchOutcome.ts` 的 `succeededIds` / `succeededRows` 是唯一反推规则，
+  文件夹批量用它算 `moved`、批量改字段用它算 `changed` 与 `pushUndo` 的工作量。
+  别再写 `new Set(failed)` 去 filter 行：同名的一条失败会连带丢掉成功的那条，
+  而撤销整个 `list` 会给从未改过的行各发一次 PATCH 并把它们的失败算进摘要。
 - `batchMsg` / `importMsg` 2.5 秒自己消失、不加关闭按钮；只有 `err` 不自动消失、
   只给一个关闭。
 - 引导是渲染进程里的一张卡片，只在真的缺东西时出现（无 token / 未设 PDF 目录 /

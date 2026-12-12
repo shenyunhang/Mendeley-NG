@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { writeConfig } from '../configWrite'
 import { PANE_WIDTH_PERSIST_DEBOUNCE_MS } from '../timing'
 import { usePersistAfterMount } from './usePersistAfterMount'
@@ -10,7 +10,8 @@ import {
   RIGHT_MIN,
   clampLeft,
   clampNum,
-  clampRight
+  clampRight,
+  fitPaneWidths
 } from '../panes'
 
 /**
@@ -41,16 +42,45 @@ export function usePaneWidths({
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
 
+  /** The live width of the three-pane row. A remembered width is clamped at
+   *  drag time, but the window itself can shrink afterwards; CSS then gives
+   *  the list its floor by shrinking the two side panes, while config and the
+   *  sliders still name the wide-window numbers. `fitPaneWidths` answers what
+   *  is actually on screen without writing a new preference. */
+  const [boxWidth, setBoxWidth] = useState(0)
+  useEffect(() => {
+    // Observe the root, not `.body`: the reading view replaces that element,
+    // so an observer pinned to it would stop reporting after one switch away
+    // from the library and back. The root is the window's width (no margins,
+    // no padding) and outlives every view.
+    const root = document.documentElement
+    const measure = () => setBoxWidth((prev) => {
+      const w = Math.round(root.getBoundingClientRect().width)
+      return Math.abs(prev - w) < 0.5 ? prev : w
+    })
+    const ro = new ResizeObserver(measure)
+    ro.observe(root)
+    measure()
+    return () => ro.disconnect()
+  }, [])
+  const effective = useMemo(
+    () => boxWidth > 0
+      ? fitPaneWidths(boxWidth, leftW, rightPct)
+      : { leftW, rightPct },
+    [boxWidth, leftW, rightPct]
+  )
+
   /**
    * Dragging a pane edge.  Both are clamped against the same floor for the
    * middle pane, so neither drag can squeeze the document list out of
    * existence, and the clamp is recomputed from the live box because the
-   * window can be resized between two drags.
+   * window can be resized between two drags. The neighbouring pane's
+   * *visible* width is the one that limits a drag, not the remembered one.
    */
   const dragLeft = (x: number) => {
     const box = bodyRef.current?.getBoundingClientRect()
     if (!box || box.width <= 0) return
-    const rightPx = (box.width * rightPct) / 100
+    const rightPx = (box.width * effective.rightPct) / 100
     const hi = Math.max(LEFT_MIN, Math.min(LEFT_MAX, box.width - rightPx - MID_MIN))
     setLeftW(Math.round(clampNum(x - box.left, LEFT_MIN, hi)))
   }
@@ -60,7 +90,7 @@ export function usePaneWidths({
     if (!box || box.width <= 0) return
     // the right pane is a share of the window, so the drag is converted to a
     // percentage: the width the user chose then survives a resize
-    const hi = ((box.width - leftW - MID_MIN) / box.width) * 100
+    const hi = ((box.width - effective.leftW - MID_MIN) / box.width) * 100
     const pct = ((box.right - x) / box.width) * 100
     setRightPct(Math.round(clampNum(pct, RIGHT_MIN, Math.min(RIGHT_MAX, hi)) * 10) / 10)
   }
@@ -91,5 +121,5 @@ export function usePaneWidths({
   const setLeft = (w: number) => setLeftW(clampLeft(w))
   const setRight = (p: number) => setRightPct(clampRight(p))
 
-  return { bodyRef, dragLeft, dragRight, setLeft, setRight }
+  return { bodyRef, effective, dragLeft, dragRight, setLeft, setRight }
 }

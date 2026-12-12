@@ -30,6 +30,7 @@
     "src/lib/annotationSyncSkips.ts",
     "src/lib/batch.ts",
     "src/lib/batchGate.ts",
+    "src/lib/batchOutcome.ts",
     "src/lib/bitmapPixelSize.ts",
     "src/lib/candidateDuplicates.ts",
     "src/lib/candidateLabels.ts",

@@ -45,7 +45,12 @@ import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
 import { pageInWindow } from '../lib/pageWindow'
-import { fitScaleFor, shouldCommitFitScale, widestMeasuredSize } from '../lib/pdfFit'
+import {
+  columnFitCandidates,
+  fitScaleFor,
+  fitScaleForColumn,
+  shouldCommitFitScale
+} from '../lib/pdfFit'
 import { usePdfFind } from '../lib/hooks/usePdfFind'
 import { usePdfLinks } from '../lib/hooks/usePdfLinks'
 import { usePdfRefs } from '../lib/hooks/usePdfRefs'
@@ -716,8 +721,12 @@ export default memo(function PdfViewer({
     }
   }, [doc.localPdf, continuous])
 
-  /** One answer per measurement batch, not one per render of the reader. */
-  const widest = useMemo(() => widestMeasuredSize(sizes), [sizes])
+  /** One answer per measurement batch, not one per render of the reader.
+   *  In continuous mode every page shares one scale, so the candidates are
+   *  the pages that could bind it — the widest and any page taller than it.
+   *  `fit-page` on a paper with mixed portrait and landscape pages used to
+   *  fit the widest page's height and cut the tall ones off. */
+  const fitCandidates = useMemo(() => columnFitCandidates(sizes), [sizes])
 
   useEffect(() => {
     if (zoomMode === 'manual') return
@@ -727,11 +736,11 @@ export default memo(function PdfViewer({
     // In continuous mode the scale must not depend on which page happens to be
     // at the top: it would change as the user scrolls, which relaid out the
     // column and moved the scroll position, which changed the page again.
-    // Fitting the widest page keeps one stable scale for the whole column.
-    // `widest` is memoised on `sizes`, which is already a dependency of this
-    // effect, so a page turn or a resize tick no longer walks every measured
-    // page just to answer the same question.
-    const s = continuous ? widest : sizes[page]
+    // The candidate pages keep one stable scale for the whole column.
+    // `fitCandidates` is memoised on `sizes`, which is already a dependency
+    // of this effect, so a page turn or a resize tick no longer walks every
+    // measured page just to answer the same question.
+    const s = continuous ? fitCandidates[0] : sizes[page]
     // A page whose size has not been measured yet used to abort the fit
     // silently: the mode was already `fit-width`, so the button showed as
     // active while the zoom stayed at whatever the reader had scrolled to.
@@ -750,12 +759,13 @@ export default memo(function PdfViewer({
     const availW = box.width - FIT_PAD - SCROLLBAR
     const availH = box.height - FIT_PAD
     if (availW <= 0 || availH <= 0) return
-    const fitted = fitScaleFor({
-      mode: zoomMode === 'fit-width' ? 'fit-width' : 'fit-page',
-      availW,
-      availH,
-      size: s
-    })
+    const mode = zoomMode === 'fit-width' ? 'fit-width' : 'fit-page'
+    // A single page fits itself; a column fits the page that binds every
+    // other measured page. Frontier first is still the widest page, so
+    // `fit-width` answers exactly what the old code answered.
+    const fitted = continuous
+      ? fitScaleForColumn({ mode, availW, availH, candidates: fitCandidates })
+      : fitScaleFor({ mode, availW, availH, size: s })
     if (fitted === null) return
     const next = clampScale(fitted)
     // Sixteen more page sizes, or one more resize event, often change the
