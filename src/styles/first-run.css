@@ -260,11 +260,18 @@
 .pdf-msg[tabindex] {
   cursor: pointer;
 }
-.pdf-msg[tabindex]:hover,
+.pdf-msg[tabindex]:hover {
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--accent-ring);
+}
+/* Hover and focus used to share one 1px translucent inset, so tabbing to the
+   dismissible line looked exactly like pointing at it and was only 1.44:1 on
+   the message well. Focus gets the same solid indicator as the rest of the
+   chrome, plus its own inset so the two states stay distinguishable. */
 .pdf-msg[tabindex]:focus-visible {
   color: var(--fg);
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--accent-ring);
+  box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 2px var(--focus-ring);
 }
 /* One page can fail to draw while the rest of the paper is fine. This banner
    carries real commands, so it is not given the dismissible line's pointer

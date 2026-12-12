@@ -444,8 +444,16 @@ export interface FtStatus {
   voidedPages?: number
 }
 
+/** Where the word that found a snippet sits inside it, after whitespace
+ *  folding. Optional because cached indexes written before the field existed
+ *  still load: the viewer falls back to locating the term in the string. */
+export interface HitMark {
+  matchOffset?: number
+  matchLength?: number
+}
+
 /** One place where the query appears in one document. */
-export interface FtHit {
+export interface FtHit extends HitMark {
   docId: string
   page: number
   snippet: string
@@ -456,7 +464,7 @@ export interface FtHit {
 }
 
 /** One hit inside a document's cached References section. */
-export interface RefHit {
+export interface RefHit extends HitMark {
   docId: string
   page: number
   snippet: string

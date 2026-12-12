@@ -239,7 +239,8 @@ describe('a long action has a way out and a short action says it worked', () => 
 
   it('the setup guide can be reopened and the update card says what changed', () => {
     expect(read('src/components/Toolbar.tsx')).toContain("label: t('接入 Mendeley 账号…')")
-    expect(read('src/App.tsx')).toContain('onSetup={() => setShowSetup(true)}')
+    expect(read('src/App.tsx')).toContain('onSetup={chrome.onSetup}')
+    expect(read('src/App.tsx')).toContain('onSetup: () => chromeLive.current.setShowSetup(true)')
     expect(read('src/components/UpdatePrompt.tsx')).toContain("t('更新日志 ↗')")
     expect(read('src/App.tsx')).toContain("PROJECT_URL + '/releases'")
   })

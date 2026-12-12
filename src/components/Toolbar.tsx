@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react'
+import { memo, useRef, useState, type RefObject } from 'react'
 import type { PickedImportPdf } from '../../shared/importFileRules'
 import {
   PROJECT_URL,
@@ -155,7 +155,7 @@ interface Props {
  * and it is long because a toolbar is nothing but ways to start something —
  * it is not passing state down only to have it passed back up.
  */
-export default function Toolbar(p: Props) {
+export default memo(function Toolbar(p: Props) {
   const t = useI18n()
   const filterBtn = useRef<HTMLButtonElement>(null)
   const sortBtn = useRef<HTMLButtonElement>(null)
@@ -643,4 +643,4 @@ export default function Toolbar(p: Props) {
       <TitleBarControls />
     </div>
   )
-}
+})

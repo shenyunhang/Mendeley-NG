@@ -3344,6 +3344,69 @@ export default function App() {
       : (docsById.get(menu.docId)?.title ?? '').slice(0, 40)
   })()
 
+  /** The toolbar and status row are always on screen, so their callbacks are
+   *  made once. An inline arrow here rebuilt both of them on every keystroke
+   *  and on every index-progress message, including the toolbar's menu arrays
+   *  and the status row's live region. The state setters they close over are
+   *  stable, so only the values they read are dependencies. */
+  const toggleSettings = useCallback(() => {
+    setSettings((v) => !v)
+    setSetSec(null)
+  }, [setSettings, setSetSec])
+  const selectCiteStyle = useCallback((s: CiteStyle) => {
+    setCiteStyle(s)
+    void writeConfig({ citeStyle: s })
+  }, [setCiteStyle])
+  const selectView = useCallback((v: View) => {
+    // The 全文 button is another way into the body scope; keep the selector
+    // in step with it rather than showing two answers at once.
+    if (v.kind === 'fulltext') setScope('body')
+    else if (view.kind === 'fulltext') setScope('all')
+    setView(v)
+  }, [view.kind])
+  const restartUpdate = useCallback(() => void runAcknowledgedAction(
+    () => window.api.installUpdate(),
+    '安装更新', translator, setErr
+  ), [translator])
+
+  /** Ten more toolbar callbacks close over state that changes while typing —
+   *  the export target, the view, the citation style — and are plain async
+   *  functions rebuilt by their hooks on every render. Handing those straight
+   *  to a memoised chrome row would defeat `memo` on every keystroke.
+   *  Same pattern as `translatorRef` and `scopeRef`: one live object refreshed
+   *  during render, and a fixed set of delegates that only ever read it. A
+   *  press happens after commit, so it always sees the current closures. */
+  const chromeLive = useRef({
+    setShowSetup, setView, openImportFiles, exportNotes, exportAnnotations,
+    leaveLibrary, copyCitation, target, openNotes
+  })
+  chromeLive.current = {
+    setShowSetup, setView, openImportFiles, exportNotes, exportAnnotations,
+    leaveLibrary, copyCitation, target, openNotes
+  }
+  const chromeDelegates = useRef<{
+    onSetup: () => void
+    onRead: () => void
+    onImportRefs: (entries: Entry[]) => void
+    onImportFiles: () => void
+    onExportNotes: () => void
+    onExportAnnotations: () => void
+    onLeave: () => void
+    onCopyCitation: () => void
+    onNotes: () => void
+  } | null>(null)
+  const chrome = chromeDelegates.current ??= {
+    onSetup: () => chromeLive.current.setShowSetup(true),
+    onRead: () => chromeLive.current.setView(viewAfterReadingToggle),
+    onImportRefs: (entries: Entry[]) => chromeLive.current.setView({ kind: 'import', entries }),
+    onImportFiles: () => void chromeLive.current.openImportFiles(),
+    onExportNotes: () => void chromeLive.current.exportNotes(),
+    onExportAnnotations: () => void chromeLive.current.exportAnnotations(),
+    onLeave: () => void chromeLive.current.leaveLibrary(),
+    onCopyCitation: () => void chromeLive.current.copyCitation(chromeLive.current.target),
+    onNotes: () => void chromeLive.current.openNotes()
+  }
+
   return (
     <I18nProvider translator={translator}>
     <div
@@ -3376,42 +3439,30 @@ export default function App() {
         // close answer the same state. Opening from the toolbar also drops a
         // leftover "go to settings" focus, or the sheet would scroll to a
         // section from a previous visit instead of opening at the top.
-        onSettings={() => {
-          setSettings((v) => !v)
-          setSetSec(null)
-        }}
-        onSetup={() => setShowSetup(true)}
+        onSettings={toggleSettings}
+        onSetup={chrome.onSetup}
         canRead={!!selected?.localPdf}
-        onRead={() => setView((v) => viewAfterReadingToggle(v))}
-        onImportRefs={(entries) => setView({ kind: 'import', entries })}
+        onRead={chrome.onRead}
+        onImportRefs={chrome.onImportRefs}
         onImportPdfs={importPickedPdfs}
-        onImportFiles={() => void openImportFiles()}
+        onImportFiles={chrome.onImportFiles}
         onExportBib={exportBib}
         onExportRis={exportRis}
         onExportEndnote={exportEndnote}
-        onExportNotes={() => void exportNotes()}
+        onExportNotes={chrome.onExportNotes}
         canExportNotes={canExportNotes}
-        onExportAnnotations={() => void exportAnnotations()}
+        onExportAnnotations={chrome.onExportAnnotations}
         canExportAnnotations={canExportAnnotations}
-        onLeave={() => void leaveLibrary()}
+        onLeave={chrome.onLeave}
         leaveBusy={leaveBusy}
         docs={docs}
         filtered={filtered}
         target={target}
-        onCopyCitation={() => void copyCitation(target)}
+        onCopyCitation={chrome.onCopyCitation}
         citeStyle={citeStyle}
-        onCiteStyle={(s) => {
-          setCiteStyle(s)
-          void writeConfig({ citeStyle: s })
-        }}
+        onCiteStyle={selectCiteStyle}
         view={view}
-        onView={(v) => {
-          // The 全文 button is another way into the body scope; keep the
-          // selector in step with it rather than showing two answers at once.
-          if (v.kind === 'fulltext') setScope('body')
-          else if (view.kind === 'fulltext') setScope('all')
-          setView(v)
-        }}
+        onView={selectView}
         scope={scope}
         onScope={onScope}
         query={query}
@@ -3444,7 +3495,7 @@ export default function App() {
         onUndo={doUndo}
         undoLabel={undo.length ? undo[undo.length - 1].label : null}
         undoing={undoing}
-        onNotes={() => void openNotes()}
+        onNotes={chrome.onNotes}
         onTrash={openTrash}
         canSaveSearch={!!(query.trim() || folderId || filters.length)}
         onSaveSearch={saveSearch}
@@ -3459,12 +3510,7 @@ export default function App() {
         upd={upd}
         status={status}
         onRestartUpdate={
-          !showUpdatePrompt && upd?.phase === 'downloaded'
-            ? () => void runAcknowledgedAction(
-              () => window.api.installUpdate(),
-              '安装更新', translator, setErr
-            )
-            : undefined
+          !showUpdatePrompt && upd?.phase === 'downloaded' ? restartUpdate : undefined
         }
       />
       {showUpdatePrompt && (

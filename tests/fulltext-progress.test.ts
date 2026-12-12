@@ -58,7 +58,9 @@ it('构建进度使用本次队列的 PDF 总数，不重复遍历无附件文�
     building: false, total: 8, done: 8, indexed: 1, bytes: Buffer.byteLength('合成 corpus '), current: '',
     skipped: local.slice(1).map((d) => ({ name: path.basename(d.localPdf), why: '文件不在原处' }))
   })
-  expect(await ft.ftSearchAsync('corpus')).toEqual([{ docId: 'd0', page: 1, snippet: '合成 corpus' }])
+  expect(await ft.ftSearchAsync('corpus')).toEqual([{
+    docId: 'd0', page: 1, snippet: '合成 corpus', matchOffset: 3, matchLength: 6
+  }])
   expect(duringBuild).toEqual(Array(8).fill(remote.length))
 })
 

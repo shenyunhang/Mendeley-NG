@@ -3,7 +3,7 @@ import { FULL_TEXT_ALL_PAGES, type Doc, type FtHit, type FtStatus } from '../../
 import { isFullTextAllPages } from '../../shared/fullTextPages'
 import { shownSkipCount } from '../../shared/skipSample'
 import { compareDocs, type SortKey } from '../lib/columns'
-import { markAllTerms } from '../lib/match'
+import HitSnippet from './HitSnippet'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { useI18n } from '../lib/i18nContext'
@@ -14,17 +14,6 @@ import {
   shownLimit,
   type ResultPage
 } from '../lib/resultPaging'
-
-/** A near hit marks the words that really occur, not the mistyped query. */
-function Marked({ text, terms }: { text: string; terms: string[] }) {
-  return (
-    <>
-      {markAllTerms(text, terms).map((p, i) =>
-        p.hit ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>
-      )}
-    </>
-  )
-}
 
 /** How far the index read, as a phrase that follows 每篇: the all-pages
  *  default has to read as an answer, not as a zero. Translated like any other
@@ -484,11 +473,14 @@ export default function FullTextView({
                       >
                         <span className="pg">p{h.page}</span>
                         <span className="ft-snip" title={h.snippet}>
-                          {h.near && h.terms?.length ? (
-                            <Marked text={h.snippet} terms={h.terms} />
-                          ) : (
-                            h.snippet
-                          )}
+                          <HitSnippet
+                            text={h.snippet}
+                            query={query}
+                            near={h.near}
+                            terms={h.terms}
+                            matchOffset={h.matchOffset}
+                            matchLength={h.matchLength}
+                          />
                         </span>
                       </div>
                     ))}

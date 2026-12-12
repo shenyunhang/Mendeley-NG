@@ -68,7 +68,10 @@
 }
 .status-line:focus-visible {
   outline: none;
-  box-shadow: inset 2px 0 0 var(--accent), 0 0 0 2px var(--accent-ring);
+  /* The translucent ring was 2.19:1 on these wells, below the 3:1 an
+     indicator needs. The accent edge stays decoration; the solid ring is
+     the focus. */
+  box-shadow: inset 2px 0 0 var(--accent), 0 0 0 2px var(--focus-ring);
 }
 /* a cool hairline closes the chrome block above the paper panes */
 .status-bar {

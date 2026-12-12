@@ -7,8 +7,7 @@ import {
   shownLimit,
   type ResultPage
 } from '../lib/resultPaging'
-import { normaliseQuery } from '../lib/searchScope'
-import { markAllTerms } from '../lib/match'
+import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
@@ -35,36 +34,6 @@ interface Props {
   onBuild: () => void
   onClose: () => void
   onOpen: (d: Doc, page: number) => void
-}
-
-/** A hit reads better with the word that found it marked, and the snippet is
- *  already centred on that word by the index. Lower-casing does not move the
- *  offset on ordinary text, so the cut can be made on the original string. */
-function Snippet({ text, query, terms }: { text: string; query: string; terms?: string[] }) {
-  // A near hit has no verbatim query inside its snippet, so the index sends
-  // the words that really occur and all of them get marked.
-  if (terms?.length) {
-    return (
-      <>
-        {markAllTerms(text, terms).map((p, i) =>
-          p.hit ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>
-        )}
-      </>
-    )
-  }
-  // The IPC and the index use the same normalisation; the snippet itself is
-  // already normalised. Using the raw query here would silently lose the mark
-  // on a term typed with two spaces.
-  const q = normaliseQuery(query)
-  const i = q.length ? text.toLowerCase().indexOf(q) : -1
-  if (i < 0) return <>{text}</>
-  return (
-    <>
-      {text.slice(0, i)}
-      <mark>{text.slice(i, i + q.length)}</mark>
-      {text.slice(i + q.length)}
-    </>
-  )
 }
 
 /**
@@ -326,10 +295,13 @@ export default function RefsView({
                       >
                         <span className="pg">p{h.page}</span>
                         <span className="ft-snip" title={h.snippet}>
-                          <Snippet
+                          <HitSnippet
                             text={h.snippet}
                             query={query}
-                            terms={h.near ? h.terms : undefined}
+                            near={h.near}
+                            terms={h.terms}
+                            matchOffset={h.matchOffset}
+                            matchLength={h.matchLength}
                           />
                         </span>
                       </div>

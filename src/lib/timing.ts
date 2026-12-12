@@ -176,6 +176,12 @@ export const BATCH_ITEM_TIMEOUT_MS = IPC_CLOUD_ACTION_TIMEOUT_MS
  *  merge cannot keep their busy flags forever. */
 export const IPC_LOCAL_WRITE_TIMEOUT_MS = 30000
 
+/** A command that starts, stops or clears the full-text index answers with a
+ *  status, but first warms a cold meta table off disk. Give it the same room
+ *  as a queued local write: a busy disk is not a lost channel, while a channel
+ *  that never answers still has to release the button and show a retry. */
+export const IPC_INDEX_COMMAND_TIMEOUT_MS = IPC_LOCAL_WRITE_TIMEOUT_MS
+
 /** One ceiling for a whole manual annotation sync. The run holds the paper's
  *  write queue while it pulls the cloud copy, asks for a file hash and pushes
  *  every local-only highlight on three lanes. Each request has its own

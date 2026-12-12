@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FULL_TEXT_QUERY_DEBOUNCE_MS } from '../timing'
+import { boundedIndexCommand } from '../indexCommand'
 import type { FtHit, FtStatus } from '../../../shared/types'
 import {
   answerFor,
@@ -77,7 +78,9 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   }
   /** The three index commands are fire-and-forget from the view's point of
    *  view. Their invokes cannot be cancelled, so a late answer from a pane
-   *  that has since gone must not set status or blank a working search.
+   *  that has since gone must not set status or blank a working search;
+   *  `boundedIndexCommand` turns a channel that never answers into the same
+   *  failure line a rejection would have produced.
    *  The writes themselves belong to the main process and keep running. */
   const alive = useRef(true)
   useEffect(() => {
@@ -113,7 +116,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    * since been read in full.
    */
   const build = useCallback((rebuild: boolean) => {
-    window.api.ftBuild(rebuild).then((s) => {
+    boundedIndexCommand(window.api.ftBuild(rebuild)).then((s) => {
       if (!alive.current) return
       setFtStat(s)
       wasBuilding.current = !!s.building
@@ -132,7 +135,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   }, [onError])
 
   const cancel = useCallback(() => {
-    window.api.ftCancel().then((s) => {
+    boundedIndexCommand(window.api.ftCancel()).then((s) => {
       if (!alive.current) return
       setFtStat(s)
       wasBuilding.current = false
@@ -148,7 +151,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   /** The index goes, and the hits go with it: they are hits into text that is
    *  no longer there, and leaving them up reads as a search that worked. */
   const clear = useCallback(() => {
-    window.api.ftClear().then((s) => {
+    boundedIndexCommand(window.api.ftClear()).then((s) => {
       if (!alive.current) return
       setFtStat(s)
       search.current?.cancel()

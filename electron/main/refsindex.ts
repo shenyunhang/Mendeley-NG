@@ -6,7 +6,7 @@ import { app } from 'electron'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
 import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
-import { progressAllowed, sameIndexedFile, snippetAround } from '../../shared/indexedFileRules'
+import { progressAllowed, sameIndexedFile, snippetAroundWithOffset } from '../../shared/indexedFileRules'
 import { isRefHead } from '../../src/lib/refly'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { normaliseQuery } from '../../src/lib/searchScope'
@@ -625,6 +625,25 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
   yield
   const c = loadCache()
   const hits: RefHit[] = []
+  /** Both the match and the slice happen on `hay`, so the offset of the word
+   *  that found this snippet is meaningful all the way to the renderer. */
+  const makeHit = (
+    docId: string,
+    page: number,
+    hay: string,
+    at: number,
+    len: number,
+    extra?: Pick<RefHit, 'near' | 'terms'>
+  ): RefHit => {
+    const cut = snippetAroundWithOffset(hay, at, len, SNIPPET_HALF, SNIPPET_HALF)
+    return {
+      docId,
+      page,
+      snippet: cut.text,
+      ...(cut.offset >= 0 ? { matchOffset: cut.offset, matchLength: cut.length } : {}),
+      ...extra
+    }
+  }
   let scanned = 0
   for (const docId of sortedDocIds(c)) {
     if (++scanned % CHUNK_DOCS === 0) yield
@@ -641,7 +660,7 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
     while (hits.length < MAX_HITS && perDoc < MAX_HITS_PER_DOC) {
       const at = hay.indexOf(needle, from)
       if (at < 0) break
-      hits.push({ docId, page: e.page, snippet: snippetAround(hay, at, needle.length, SNIPPET_HALF, SNIPPET_HALF) })
+      hits.push(makeHit(docId, e.page, hay, at, needle.length))
       // Never advance by zero, or a one-character term would loop forever.
       from = at + Math.max(1, needle.length)
       perDoc++
@@ -652,7 +671,7 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
 
   // No exact hit anywhere. Try the same near rule the catalogue uses, but on
   // the stored `hay` itself: `nearSpans` returns offsets of words that really
-  // occur in that string, so snippetAt still cuts the same text it matched.
+  // occur in that string, so makeHit still cuts the same text it matched.
   // Nothing is rewritten and the cache version stays 1, so old caches keep
   // loading without a rebuild.
   const wanted = fullTextQueryWords(needle).nearWords
@@ -708,16 +727,13 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
     const near = nearIn(hay)
     if (!near || !near.length) continue
     // Both the match and the slice happen on `hay`, so its offsets are still
-    // the ones snippetAt was written for. Cover every hit word, not just the
+    // the ones makeHit was written for. Cover every hit word, not just the
     // first one in query order.
     const bounds = spanBounds(near)
-    hits.push({
-      docId,
-      page: e.page,
-      snippet: snippetAround(hay, bounds.at, bounds.len, SNIPPET_HALF, SNIPPET_HALF),
+    hits.push(makeHit(docId, e.page, hay, bounds.at, bounds.len, {
       near: true,
       terms: [...new Set(near.map((s) => s.word))]
-    })
+    }))
     if (hits.length >= MAX_HITS) break
   }
   return hits

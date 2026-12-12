@@ -2390,6 +2390,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   「撤销『不是重复』」按钮表达状态。`.row-menu-item` 补 26px 下限与
   `.danger` 语义色，`.notes-row` / `.cand-row` 补与 `.row:active` 一致的按下回执；
   `DupesView` / `TrashView` 最长的几条截断句带同源 `title`。
+- **命中片段带着自己被找到的位置过 IPC**：`shared/indexedFileRules.ts` 的
+  `snippetAroundWithOffset()` 仍是原来那次「先切片、再折空白」，但逐字记下折叠后
+  每个字符在原串里的位置，额外回 `offset` / `length`；`snippetAround()` 委托它，
+  字符串答案逐值不变。`FtHit` / `RefHit` 继承可选的 `HitMark`，老缓存不必重建。
+  `fulltext.ts` 的 `makeHit()` 与 `refsindex.ts` 的 `makeHit()` 是唯一构造入口；
+  `src/lib/snippetMarks.ts` 的 `hitSnippetParts()` 与
+  `src/components/HitSnippet.tsx` 让「正文」「参考文献」两块共用同一条标记规则——
+  以前一块用 `indexOf` 猜第一个同形词、另一块精确命中干脆不标，同一篇的四条
+  重复片段也分不出来。测试与两套索引的逐值差分都在 `tests/` 里。
+- **三条索引命令也有钟，常驻 chrome 不再跟着无关状态重画**：
+  `src/lib/indexCommand.ts` 的 `boundedIndexCommand()` 用
+  `IPC_INDEX_COMMAND_TIMEOUT_MS`（与本地写同长，因为 handler 先要暖一份冷 meta
+  表）把 `ftBuild` / `ftCancel` / `ftClear` 的 invoke 套住，超时走中性
+  `unresponsiveIpcError`，失败行与 epoch 语义不变。`usePdfFind` 的 capture 监听
+  改从 `findAtRef` 读当前命中，依赖收成 `[findOpen, closeFind]`，发布逐页结果不再
+  反复解绑重绑抢 Ctrl+F 的监听器。`Toolbar` / `StatusBar` 加 `memo`；App 用
+  `chromeLive` ref + `chromeDelegates` 的九个固定委托替掉内联箭头，另四个读状态的
+  回调用 `useCallback`，于是打字与逐篇索引进度不再重建工具栏菜单数组和
+  `aria-live` 状态行。`tests/chrome-memo-surfaces.test.ts` 盯着这条接线。
+- **剩下两处焦点提示改用实色环**：`statusbar.css` 的 `.status-line:focus-visible`
+  与 `first-run.css` 的可关闭 `.pdf-msg[tabindex]:focus-visible` 原来把唯一指示器
+  交给半透明 `--accent-ring`（两套主题都不足 3:1）；现在用 `--focus-ring`，
+  hover 仍保留软 inset，两种状态可区分。对比度由
+  `tests/index-command-bounds-and-focus-surfaces.test.ts` 从真实 token 实算。
 
 ---
 

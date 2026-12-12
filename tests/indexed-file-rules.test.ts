@@ -205,7 +205,7 @@ describe('the two indexes no longer keep a private copy', () => {
       expect(src).not.toContain(oldFullText)
       expect(src).not.toContain(oldRefs)
       expect(src).not.toContain(oldStamp)
-      expect(src).toContain('snippetAround(')
+      expect(src).toContain('snippetAroundWithOffset(')
       expect(src).toContain('sameIndexedFile(')
       expect(src).toContain('progressAllowed(')
     }

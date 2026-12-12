@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { memo, useEffect } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
 import { updateLine } from '../lib/updateText'
 import { syncDetailLine, syncLine } from '../lib/syncLine'
@@ -13,7 +13,7 @@ import { useI18n } from '../lib/i18nContext'
  * ellipsis.  Here the whole width belongs to the text and it wraps, so the
  * reader never has to hover a tooltip to learn what a sync did.
  */
-export default function StatusBar({
+export default memo(function StatusBar({
   upd,
   status,
   onRestartUpdate
@@ -99,4 +99,4 @@ export default function StatusBar({
       )}
     </div>
   )
-}
+})

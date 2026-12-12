@@ -240,10 +240,15 @@ export function usePdfFind(o: {
     // which arrive through `findQ` and `runFind`.
   }, [findQ, runFind])
 
-  // the keyboard listener is installed once per state change, so it reaches
-  // the jump through a ref rather than closing over a stale one
+  // The keyboard listener reaches the jump and the current hit through refs,
+  // so publishing a page of results does not detach and reattach a capturing
+  // window listener mid-keystroke. Capture is what lets this pane claim Ctrl+F
+  // before the library's own window listener; a gap during that rebinding is
+  // a gap in key ownership.
   const gotoRef = useRef(gotoHit)
   gotoRef.current = gotoHit
+  const findAtRef = useRef(findAt)
+  findAtRef.current = findAt
 
   /** Focusing the box is deferred one frame, so it can outlive the keydown
    *  effect that scheduled it.  Keep the id and cancel it on unmount rather
@@ -300,14 +305,14 @@ export function usePdfFind(o: {
       // it, and swallowing that would silently stop notes from saving
       if (e.key === 'F3' || (e.key === 'Enter' && t === findInput.current)) {
         e.preventDefault()
-        gotoRef.current(findAt + (e.shiftKey ? -1 : 1))
+        gotoRef.current(findAtRef.current + (e.shiftKey ? -1 : 1))
       }
     }
     // Capture, because App installs the library-wide Ctrl+F on window first and
     // a bubble listener would always run after it.
     window.addEventListener('keydown', h, true)
     return () => window.removeEventListener('keydown', h, true)
-  }, [findOpen, findAt, findHits, closeFind])
+  }, [findOpen, closeFind])
 
   // exposed so the smoke run can assert on a hit count without screenshotting.
   // The page count is the one that says the whole file was walked: a mark on

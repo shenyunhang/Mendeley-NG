@@ -41,14 +41,85 @@ export function sameIndexedFile(
   return file === undefined || prev.file === file
 }
 
+/** A readable slice around a hit, with ellipses only where text was cut,
+ *  plus the position of the match inside it. */
+export interface SnippetCut {
+  /** The readable slice; identical to `snippetAround`. */
+  text: string
+  /** Where the matched words begin in `text`, or -1 if folding removed them. */
+  offset: number
+  /** How many characters of `text` the match covers after folding. */
+  length: number
+}
+
 /**
- * A readable slice around a hit, with ellipses only where text was cut.
+ * The snippet and the position of the word that found it.
+ *
+ * The result used to carry only the string, so the renderer had to locate the
+ * match again with `indexOf`. That finds the *first* occurrence, not the one
+ * the index matched: context before a hit often repeats the same term, a
+ * bibliography can hold four identical-looking windows for one paper, and the
+ * two search panels disagreed about whether an exact hit is marked at all.
+ * Folding happens after slicing, so the offset is translated through the same
+ * fold by keeping the source position of every surviving character.
+ *
+ * Optional in the IPC shape: caches written before this existed still load,
+ * and a consumer without an offset falls back to the old guess.
  *
  * Whitespace is folded after slicing, never before: offsets from the corpus
  * are UTF-16 positions into the original text, and a folded copy has
  * different ones. `before` and `after` stay parameters because the two
  * indexes chose different amounts of context on purpose.
  */
+export function snippetAroundWithOffset(
+  text: string,
+  at: number,
+  len: number,
+  before: number,
+  after: number
+): SnippetCut {
+  const from = Math.max(0, at - before)
+  const to = Math.min(text.length, at + len + after)
+  const raw = text.slice(from, to)
+  let folded = ''
+  const origins: number[] = []
+  let spaceAt = -1
+  for (let i = 0; i < raw.length; i++) {
+    if (/\s/.test(raw[i])) {
+      if (folded.length && spaceAt < 0) spaceAt = i
+      continue
+    }
+    if (spaceAt >= 0) {
+      folded += ' '
+      origins.push(spaceAt)
+      spaceAt = -1
+    }
+    folded += raw[i]
+    origins.push(i)
+  }
+  let start = 0
+  let end = folded.length
+  while (start < end && folded[start] === ' ') start++
+  while (end > start && folded[end - 1] === ' ') end--
+  let first = -1
+  let last = -1
+  for (let i = start; i < end; i++) {
+    const origin = origins[i] + from
+    if (origin >= at && origin < at + len) {
+      if (first < 0) first = i
+      last = i
+    }
+  }
+  const prefix = from > 0 ? '…' : ''
+  const suffix = to < text.length ? '…' : ''
+  return {
+    text: prefix + folded.slice(start, end) + suffix,
+    offset: first < 0 ? -1 : prefix.length + first - start,
+    length: first < 0 ? 0 : last - first + 1
+  }
+}
+
+/** The readable slice alone, for callers that do not mark a match. */
 export function snippetAround(
   text: string,
   at: number,
@@ -56,10 +127,7 @@ export function snippetAround(
   before: number,
   after: number
 ): string {
-  const from = Math.max(0, at - before)
-  const to = Math.min(text.length, at + len + after)
-  const body = text.slice(from, to).replace(/\s+/g, ' ').trim()
-  return (from > 0 ? '…' : '') + body + (to < text.length ? '…' : '')
+  return snippetAroundWithOffset(text, at, len, before, after).text
 }
 
 /**

@@ -31,7 +31,7 @@ import { pageTextFromRuns } from '../../src/lib/pdfTextRuns'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
-import { progressAllowed, sameIndexedFile, snippetAround } from '../../shared/indexedFileRules'
+import { progressAllowed, sameIndexedFile, snippetAroundWithOffset } from '../../shared/indexedFileRules'
 import {
   docAt,
   endOf,
@@ -1179,16 +1179,32 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
   const already = new Set<string>()
 
   /** Offsets only mean anything on the original corpus; the shared rule
-   *  slices there and folds whitespace afterwards. */
-  const snippetAt = (off: number, len: number) =>
-    snippetAround(body, off, len, SNIPPET_BEFORE, SNIPPET_AFTER)
+   *  slices there and folds whitespace afterwards. Keeping the offset of the
+   *  match through that fold lets both result panels mark the word the index
+   *  actually found, instead of guessing the first occurrence in the string. */
+  const makeHit = (
+    docId: string,
+    page: number,
+    off: number,
+    len: number,
+    extra?: Pick<FtHit, 'near' | 'terms'>
+  ): FtHit => {
+    const cut = snippetAroundWithOffset(body, off, len, SNIPPET_BEFORE, SNIPPET_AFTER)
+    return {
+      docId,
+      page,
+      snippet: cut.text,
+      ...(cut.offset >= 0 ? { matchOffset: cut.offset, matchLength: cut.length } : {}),
+      ...extra
+    }
+  }
 
 
   /**
    * Words that are adjacent in the corpus but differ from the query by a
    * separator or one edit. Their offsets come from the words that really
    * occur, so nothing in `body`, `m.entries` or the byte/code-unit anchors
-   * is rewritten: docAt, pageOf and snippetAt still describe the same text.
+   * is rewritten: docAt, pageOf and makeHit still describe the same text.
    * A folded copy would break that -- offset 100 in a copy is not offset 100
    * in fulltext.dat.
    *
@@ -1254,17 +1270,14 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
       const near = nearIn(piece)
       if (!near) continue
       // Spans are relative to this document's slice. Add its start so pageOf
-      // and snippetAt still read the original corpus, and use the whole
+      // and makeHit still read the original corpus, and use the whole
       // matching range so no hit word falls outside the snippet.
       const bounds = spanBounds(near)
       const at = e.start + bounds.at
-      out.push({
-        docId: id,
-        page: pageOf(e, at),
-        snippet: snippetAt(at, bounds.len),
+      out.push(makeHit(id, pageOf(e, at), at, bounds.len, {
         near: true,
         terms: [...new Set(near.map((s) => s.word))]
-      })
+      }))
       if (out.length >= limit) break
     }
     return out
@@ -1279,11 +1292,7 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
       if (++probes % CHUNK_OFFSETS === 0) yield
       const found = docAt(sorted, at)
       if (!found) continue
-      hits.push({
-        docId: found[0],
-        page: pageOf(found[1], at),
-        snippet: snippetAt(at, needle.length)
-      })
+      hits.push(makeHit(found[0], pageOf(found[1], at), at, needle.length))
       if (hits.length >= MAX_HITS) break
       // skip the rest of this document's text
       at = found[1].start + found[1].len
@@ -1309,11 +1318,7 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
     if (++phraseProbes % CHUNK_OFFSETS === 0) yield
     const found = docAt(sorted, at)
     if (!found) continue
-    hits.push({
-      docId: found[0],
-      page: pageOf(found[1], at),
-      snippet: snippetAt(at, needle.length)
-    })
+    hits.push(makeHit(found[0], pageOf(found[1], at), at, needle.length))
     already.add(found[0])
     if (hits.length >= MAX_HITS) return hits
     // the rest of this document cannot hold another hit worth listing
@@ -1377,11 +1382,7 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
   for (const [id, at] of docsWithAllWords(occurrences, coverageWords.length)) {
     if (already.has(id)) continue
     const e = m.entries[id]!
-    hits.push({
-      docId: id,
-      page: pageOf(e, at),
-      snippet: snippetAt(at, coverageWords[0]!.length)
-    })
+    hits.push(makeHit(id, pageOf(e, at), at, coverageWords[0]!.length))
     already.add(id)
     if (hits.length >= MAX_HITS) break
   }
