@@ -57,7 +57,9 @@ describe('a broken pane stays local', () => {
 
   it('wraps the independent panes and cleans up the rejection listener', () => {
     const app = read('src/App.tsx')
-    expect((app.match(/<PaneBoundary /g) ?? []).length).toBe(4)
+    // Four pane-sized boundaries plus the toolbar, status strip, dialog row
+    // and folder tree. A failed chrome strip must not unmount the library.
+    expect((app.match(/<PaneBoundary\b/g) ?? []).length).toBe(8)
     expect(app).toContain('scope={view.kind}')
     expect(app).toContain("scope={rightTab + ':' + (selected?.id ?? '')}")
     expect(app).toContain("window.addEventListener('unhandledrejection', onRejection)")

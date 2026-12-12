@@ -100,7 +100,8 @@ describe('the reference-index build is stoppable and resumable', () => {
     expect(app).toContain('raceWithTimeout(')
     expect(app).toContain('window.api.cancelRefsIndex(),')
     expect(app).toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
-    expect(app).toContain('onCancel={() => void cancelRefsBuild()}')
+    expect(app).toContain('onCancel={panes.onRefsCancel}')
+    expect(app).toContain('void paneLive.current.cancelRefsBuild()')
     expect(app).toContain('stopped={refsStopped}')
     expect(app).toContain('stopping={refsStopping}')
     // A stopped run must not be reported through the red failure banner.

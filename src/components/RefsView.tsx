@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import {
   firstPage,
@@ -42,7 +42,7 @@ interface Props {
  * catalogue. The two panels deliberately share their CSS so the reader does
  * not have to learn a second list.
  */
-export default function RefsView({
+export default memo(function RefsView({
   query,
   hits,
   docs,
@@ -341,4 +341,4 @@ export default function RefsView({
       )}
     </div>
   )
-}
+})

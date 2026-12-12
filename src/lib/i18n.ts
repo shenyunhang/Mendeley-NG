@@ -1002,6 +1002,11 @@ const EN: Record<string, string> = {
   '正在加入文件夹': 'Adding to folder',
   '正在移出文件夹': 'Removing from folder',
   '正在移入回收站': 'Moving to Trash',
+  '正在恢复文献': 'Restoring papers',
+  '已恢复 {n} 条': 'Restored {n} papers',
+  '已恢复 {n} 条，{m} 条没成功': 'Restored {n} papers, {m} failed',
+  '恢复时有 {m} 条没成功（其余 {n} 条已生效）：':
+    'Restoring did not work for {m} papers (the other {n} were restored):',
   '正在撤销': 'Undoing',
   '已撤销': 'Undone',
   '把每篇索引页数改成 {pages}？': 'Change the page budget to {pages}?',
@@ -1157,6 +1162,10 @@ const EN: Record<string, string> = {
     'Your library was not changed. Reopen this pane to try again; if it keeps happening, restart the window.',
   '重新打开这一栏': 'Reopen this pane',
   '重新载入窗口': 'Reload the window',
+  // Compact recovery card for the toolbar, status strip and dialog row
+  '这一行没能显示。': 'This strip could not be shown.',
+  '文献库本身没有改动。可以重试这一行；如果反复出现，重新载入窗口即可。':
+    'Your library was not changed. Retry this strip; if it keeps happening, reload the window.',
   '有个操作没能完成，文献库没有改动。可以再试一次；如果反复出现，重启窗口即可。':
     'An action could not finish and your library was not changed. Try again; if it keeps happening, restart the window.',
   // Candidate sources, types and scores are labels for a person, not enums.

@@ -181,7 +181,7 @@ describe('a failure names itself without showing the exception', () => {
     expect(refs).toContain('onClick={onRetry}')
     const app = read('src/App.tsx')
     expect(app).toContain('errorDetail={refsErrorDetail}')
-    expect(app).toContain('onRetry={retryRefs}')
+    expect(app).toContain('onRetry={panes.onRefsRetry}')
     expect(app).toContain('setRefsRetry((n) => n + 1)')
   })
 })

@@ -19,6 +19,13 @@ import { paneFailed, shouldRetryPane } from '../lib/paneRecovery'
 interface BoundaryProps {
   scope: string
   translator: Translator
+  /** A chrome strip or a dialog has no pane-sized box to fill. The same two
+   *  commands are offered in one row instead of a centred full-height card,
+   *  so a failed toolbar does not push the whole library down the window. */
+  compact?: boolean
+  /** A dialog that failed to render still owns a pending `await`. Clearing
+   *  that request is part of the retry, or the operation waits for ever. */
+  onRetry?: () => void
   children: ReactNode
 }
 
@@ -44,9 +51,28 @@ export class PaneErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     }
   }
 
+  private compactCard(t: Translator) {
+    return (
+      <div className="pane-error compact" role="alert">
+        <p className="pane-error-title">{t('这一行没能显示。')}</p>
+        <p className="sub">{t('文献库本身没有改动。可以重试这一行；如果反复出现，重新载入窗口即可。')}</p>
+        <div className="pane-error-actions">
+          <button className="primary" onClick={() => {
+            this.props.onRetry?.()
+            this.setState({ failed: false })
+          }}>
+            {t('重试')}
+          </button>
+          <button onClick={() => window.location.reload()}>{t('重新载入窗口')}</button>
+        </div>
+      </div>
+    )
+  }
+
   render() {
     if (!this.state.failed) return this.props.children
     const t = this.props.translator
+    if (this.props.compact) return this.compactCard(t)
     return (
       <div className="pane-error" role="alert">
         <p className="pane-error-title">{t('这一栏没能显示。')}</p>
@@ -64,10 +90,20 @@ export class PaneErrorBoundary extends Component<BoundaryProps, BoundaryState> {
 
 /** The context version, so the recovery card follows the interface language
  *  without threading a translator through every component above it. */
-export function PaneBoundary({ scope, children }: { scope: string; children: ReactNode }) {
+export function PaneBoundary({
+  scope,
+  compact,
+  onRetry,
+  children
+}: {
+  scope: string
+  compact?: boolean
+  onRetry?: () => void
+  children: ReactNode
+}) {
   const t = useI18n()
   return (
-    <PaneErrorBoundary scope={scope} translator={t}>
+    <PaneErrorBoundary scope={scope} compact={compact} onRetry={onRetry} translator={t}>
       {children}
     </PaneErrorBoundary>
   )

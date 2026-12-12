@@ -116,7 +116,10 @@ describe('every full-text status entry shares one bounded reader', () => {
     const source = app()
     expect(source).toContain('const readFtStatus = useCallback(')
     expect(source).toContain('raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)')
-    expect(source.match(/await readFtStatus\(\)|void readFtStatus\(\)/g) ?? []).toHaveLength(4)
+    expect(source.match(/await readFtStatus\(\)|void readFtStatus\(\)/g) ?? []).toHaveLength(3)
+    // The panel's status retry now goes through the fixed delegate set, so
+    // its read is still bounded without a new closure on every keystroke.
+    expect(source).toContain('void paneLive.current.readFtStatus().then(')
     expect(source).toContain("setErr(friendlyError(e, tr('索引状态读取失败'), tr))")
   })
 

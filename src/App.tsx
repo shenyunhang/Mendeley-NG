@@ -34,6 +34,13 @@ import {
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
 import { runBatch } from './lib/batch'
+import {
+  RESTORE_PROGRESS,
+  ROLLBACK_FAILED_LINE,
+  ROLLBACK_REASON_LINE,
+  rollbackFailedVars,
+  rollbackSummary
+} from './lib/rollbackBatch'
 import { BATCH_PROGRESS_STEPS, DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOWNLOAD_LANES } from './lib/budgets'
 import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
@@ -121,6 +128,7 @@ import StatusBar from './components/StatusBar'
 import Toolbar from './components/Toolbar'
 import UpdatePrompt from './components/UpdatePrompt'
 import { PaneBoundary } from './components/PaneBoundary'
+import { CHROME_BOUNDARY_SCOPES, paneScope } from './lib/paneRecovery'
 import { updateIdleDelayMs } from './lib/updateText'
 import { extractIds } from './lib/pdfmeta'
 import { buildTree, byName } from './lib/tree'
@@ -177,6 +185,11 @@ const EMPTY_LIBRARY_DOCS: Doc[] = []
 /** Whole sentence for the unsaved-notes banner, so both languages can name
  *  the same failure and the callback can clear either wording. */
 const NOTES_UNSAVED = '文献 {id} 的笔记未保存。草稿仍在本窗口，可在该文献的详情中重试。'
+
+/** The three chrome-level boundaries. A bad updater object, an odd folder
+ *  name or a malformed question used to unmount the entire React tree; these
+ *  keep the failure inside the strip that owns it. */
+const [TOOLBAR_SCOPE, STATUS_SCOPE, DIALOG_SCOPE] = CHROME_BOUNDARY_SCOPES
 
 export default function App() {
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -2063,21 +2076,15 @@ export default function App() {
     }
   }
 
-  /** Bring a trashed document back, locally as well as in the cloud. */
-  const readmit = async (d: Doc) => {
+  /** Bring a trashed document back, locally as well as in the cloud. The
+   *  throwing half is what the batch pool needs to count a failure; the
+   *  single-paper path below turns the same error into one readable line. */
+  const readmitDoc = async (d: Doc): Promise<void> => {
     // `trash:restore` only writes library.json after the cloud confirms.
     // Inserting the cached copy into React state on failure would put a row
     // on screen that the next pull either deletes as a stale addition or
     // keeps forever, disagreeing with the disk until a restart.
-    let back: Doc
-    try {
-      back = await window.api.restoreDoc(d.id)
-    } catch (e) {
-      setErr(translator('{reason}，可到回收站里手动恢复。', {
-        reason: friendlyError(e, translator('撤销删除失败'), translator)
-      }))
-      return
-    }
+    const back = await window.api.restoreDoc(d.id)
     setLib((l) =>
       l
         ? {
@@ -2088,6 +2095,52 @@ export default function App() {
           }
         : l
     )
+  }
+
+  const readmit = async (d: Doc) => {
+    try {
+      await readmitDoc(d)
+    } catch (e) {
+      setErr(translator(ROLLBACK_REASON_LINE, {
+        reason: friendlyError(e, translator('撤销删除失败'), translator)
+      }))
+    }
+  }
+
+  /** Undo of a batch delete, or rollback of a half-done merge. Both used to
+   *  await one cloud restore at a time with no progress and only the last
+   *  failure visible, so a hundred papers took a hundred round trips end to
+   *  end and a partial answer looked like a clean one. The same bounded pool
+   *  as every other batch gives it lanes, a ceiling and an honest summary. */
+  const restoreDocs = async (list: Doc[]) => {
+    if (!list.length) return
+    let reason: unknown = null
+    const { ok, failed } = await runBatch(
+      list,
+      (d) => d.title || d.id,
+      async (d) => {
+        try {
+          await readmitDoc(d)
+        } catch (e) {
+          reason ??= e
+          throw e
+        }
+      },
+      (done, total) => batchProgress(RESTORE_PROGRESS, done, total)
+    )
+    const summary = rollbackSummary(ok, failed.length)
+    flashBatch(
+      translator(summary.key, summary.vars),
+      summary.clean ? BATCH_CLEAN_MESSAGE_VISIBLE_MS : BATCH_FAILED_MESSAGE_VISIBLE_MS
+    )
+    if (summary.clean) return
+    const lines = [translator(ROLLBACK_FAILED_LINE, rollbackFailedVars(ok, failed.length))]
+    if (reason !== null) {
+      lines.push(translator(ROLLBACK_REASON_LINE, {
+        reason: friendlyError(reason, translator('撤销删除失败'), translator)
+      }))
+    }
+    setErr(lines.concat(failed).join('\n'))
   }
 
   /** Put a record's fields back, one call each: a field the API refuses to
@@ -2827,7 +2880,7 @@ export default function App() {
     reportBatch('已移入回收站', n, failed)
     if (n) {
       pushUndo(translator('删除 {n} 条', { n }), async () => {
-        for (const d of list.filter((x) => goneIds.has(x.id))) await readmit(d)
+        await restoreDocs(list.filter((x) => goneIds.has(x.id)))
       })
     }
   }
@@ -3407,6 +3460,88 @@ export default function App() {
     onNotes: () => void chromeLive.current.openNotes()
   }
 
+  /**
+   * The same answer for the two hit panes. Roughly forty snippets are on
+   * screen in each, and every one of them used to be rebuilt by every star,
+   * selection, sync tick and keystroke in the other search box: both panes
+   * took inline arrow callbacks, so `memo` could never hold. Their answers
+   * have nothing to do with those states — a hit belongs to a word and an
+   * index — so a fixed set of delegates reading one live object gives them
+   * a real bail-out without changing what a press does.
+   */
+  const paneLive = useRef({
+    retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
+    cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
+    retryRefs, cancelRefsBuild, buildRefs
+  })
+  paneLive.current = {
+    retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
+    cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
+    retryRefs, cancelRefsBuild, buildRefs
+  }
+  const paneDelegates = useRef<{
+    onFtRetry: () => void
+    onFtRetryStatus: () => void
+    onFtClose: () => void
+    onFtBuild: (rebuild: boolean) => void
+    onFtClear: () => void
+    onFtCancel: () => void
+    onFtOpenSettings: () => void
+    onRefsRetry: () => void
+    onRefsCancel: () => void
+    onRefsBuild: () => void
+    onRefsClose: () => void
+    onOpen: (d: Doc, page: number) => void
+  } | null>(null)
+  const panes = paneDelegates.current ??= {
+    onFtRetry: () => paneLive.current.retrySearch(),
+    onFtRetryStatus: () => {
+      void paneLive.current.readFtStatus().then((s) => {
+        if (s) paneLive.current.setFtStat(s)
+      })
+    },
+    onFtClose: () => paneLive.current.leaveView(),
+    onFtBuild: (rebuild: boolean) => {
+      void (async () => {
+        const live = paneLive.current
+        if (rebuild) {
+          const go = await live.askConfirm({
+            title: '清空全文索引并从头重建？',
+            body: '会重新读取全部本地 PDF，几千篇要几分钟。中途可以停，已经读进去的会留着。',
+            ok: '重建'
+          })
+          if (!go) return
+        }
+        live.buildIndex(rebuild)
+      })()
+    },
+    onFtClear: () => {
+      void (async () => {
+        const live = paneLive.current
+        const go = await live.askConfirm({
+          title: '删除全文索引？',
+          body: '搜索正文前需要重建一次。文献本身不受影响。',
+          ok: '删除索引'
+        })
+        if (!go) return
+        live.clearIndex()
+      })()
+    },
+    onFtCancel: () => paneLive.current.cancelIndex(),
+    onFtOpenSettings: () => {
+      paneLive.current.setSetSec('全文检索')
+      paneLive.current.setSettings(true)
+    },
+    onRefsRetry: () => paneLive.current.retryRefs(),
+    onRefsCancel: () => void paneLive.current.cancelRefsBuild(),
+    onRefsBuild: () => void paneLive.current.buildRefs(),
+    onRefsClose: () => {
+      paneLive.current.setView(LIBRARY)
+      paneLive.current.onScope('all')
+    },
+    onOpen: (d: Doc, page: number) => paneLive.current.openPaper(d, page)
+  }
+
   return (
     <I18nProvider translator={translator}>
     <div
@@ -3430,6 +3565,7 @@ export default function App() {
     >
       {/* One chrome row: the toolbar carries the window identity at its left
           and reserves room for the OS controls at its right. */}
+      <PaneBoundary scope={TOOLBAR_SCOPE} compact>
       <Toolbar
         searchRef={searchRef}
         busy={busy}
@@ -3506,6 +3642,8 @@ export default function App() {
         onTheme={toggleTheme}
         onThemeSystem={followSystemTheme}
       />
+      </PaneBoundary>
+      <PaneBoundary scope={STATUS_SCOPE} compact>
       <StatusBar
         upd={upd}
         status={status}
@@ -3527,6 +3665,7 @@ export default function App() {
           )}
         />
       )}
+      </PaneBoundary>
 
       {err && (
         <div className="err">
@@ -3576,6 +3715,14 @@ export default function App() {
         </div>
       )}
       {dropping && <div className="drop-veil">{translator('松手即导入 PDF')}</div>}
+      <PaneBoundary
+        scope={paneScope(DIALOG_SCOPE, ask?.title ?? confirm?.req.title ?? null)}
+        compact
+        onRetry={() => {
+          setAsk(null)
+          if (confirm) confirmQueue.current.settle(false)
+        }}
+      >
       {ask && (
         <AskDialog
           title={ask.title}
@@ -3595,6 +3742,7 @@ export default function App() {
           onCancel={() => confirmQueue.current.settle(false)}
         />
       )}
+      </PaneBoundary>
 
       {view.kind === 'reader' && selected ? (
         <div className="body reading">
@@ -3638,6 +3786,7 @@ export default function App() {
               +
             </button>
           </div>
+          <PaneBoundary scope={paneScope('folders', folders.length)}>
           <FolderTree
             folders={folders}
             counts={folderCount}
@@ -3659,6 +3808,7 @@ export default function App() {
             onDelete={deleteFolder}
             onMove={moveFolder}
           />
+          </PaneBoundary>
         </div>
 
         <Splitter
@@ -3701,35 +3851,14 @@ export default function App() {
             sort={sort}
             status={ftStat}
             error={ftError}
-            onRetry={retrySearch}
-            onRetryStatus={() => { void readFtStatus().then((s) => { if (s) setFtStat(s) }) }}
-            onClose={leaveView}
-            onBuild={async (rebuild) => {
-              if (rebuild) {
-                const go = await askConfirm({
-                  title: '清空全文索引并从头重建？',
-                  body: '会重新读取全部本地 PDF，几千篇要几分钟。中途可以停，已经读进去的会留着。',
-                  ok: '重建'
-                })
-                if (!go) return
-              }
-              buildIndex(rebuild)
-            }}
-            onClear={async () => {
-              const go = await askConfirm({
-                title: '删除全文索引？',
-                body: '搜索正文前需要重建一次。文献本身不受影响。',
-                ok: '删除索引'
-              })
-              if (!go) return
-              clearIndex()
-            }}
-            onCancel={cancelIndex}
-            onOpenSettings={() => {
-              setSetSec('全文检索')
-              setSettings(true)
-            }}
-            onOpen={(d, p) => openPaper(d, p)}
+            onRetry={panes.onFtRetry}
+            onRetryStatus={panes.onFtRetryStatus}
+            onClose={panes.onFtClose}
+            onBuild={panes.onFtBuild}
+            onClear={panes.onFtClear}
+            onCancel={panes.onFtCancel}
+            onOpenSettings={panes.onFtOpenSettings}
+            onOpen={panes.onOpen}
           />
         ) : view.kind === 'annotations' ? (
           <NotesView
@@ -3808,7 +3937,7 @@ export default function App() {
               let patched = false
               const rollback = () => async () => {
                 if (patched) await revertFields(keeper.id, prev)
-                for (const o of trashed) await readmit(o)
+                await restoreDocs(trashed)
                 setView((v) => (v.kind === 'dupes' ? { ...v, groups: [...v.groups, g] } : v))
               }
               const failWithUndo = (line: string, reason?: unknown) => {
@@ -4127,14 +4256,11 @@ export default function App() {
               status={refsStatus}
               error={refsError}
               errorDetail={refsErrorDetail}
-              onRetry={retryRefs}
-              onCancel={() => void cancelRefsBuild()}
-              onBuild={() => void buildRefs()}
-              onClose={() => {
-                setView(LIBRARY)
-                onScope('all')
-              }}
-              onOpen={(d, p) => openPaper(d, p)}
+              onRetry={panes.onRefsRetry}
+              onCancel={panes.onRefsCancel}
+              onBuild={panes.onRefsBuild}
+              onClose={panes.onRefsClose}
+              onOpen={panes.onOpen}
             />
           ) : query.trim() ? (
             <SearchResults

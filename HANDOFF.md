@@ -1945,6 +1945,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `finally`；否则 300 秒超时后仍活着的传输会与重试、静默周期检查或第二次
   `update-available` 叠出第二份写同一安装包的传输。
 
+- **两张命中面板现在真的能跳过无关渲染**：`FullTextView` / `RefsView` /
+  `HitSnippet` 包了 `memo`，但两者原先从 `App` 拿的全是内联箭头，`memo` 一次也
+  命中不了。`paneLive`（每个 render 刷新的活对象）加 `paneDelegates`（只建一次的
+  十二个固定委托）沿用 `chromeLive` / `chromeDelegates` 的写法：打星、选中、同步
+  进度、另一个搜索框的按键不再重建最多 40 张命中卡；重建索引的两段确认文案与
+  `readFtStatus` 的有界读逐字留在委托里。
+- **chrome 行与对话框也不再能把整棵树带下水**：`PaneBoundary` 增 `compact` 与
+  `onRetry`，`paneRecovery.ts` 增 `paneScope()` 与 `CHROME_BOUNDARY_SCOPES`；
+  工具栏、状态行 + 更新提示、询问/确认对话框、文件夹树各有一道边界，作用域分别
+  是 `toolbar` / `status` / `dialogs:<标题>` / `folders:<数量>`。紧凑恢复卡是一行
+  8px 节奏的 `role="alert"` 加「重试」「重新载入窗口」，不是会把文献库挤下去的
+  整屏卡片；对话框重试还要 `settle(false)` 并清掉 `ask`，否则挂着的
+  `await askConfirm` 永不返回。未失败的边界仍直接返回 children，不添 DOM。
+- **多篇撤销是一条有界批次，不是静默的串行链**：`src/lib/rollbackBatch.ts` 收
+  `rollbackSummary()` / `rollbackFailedVars()` 与五个整句词典键；批量删除的撤销与
+  合并失败的回滚都改走 `restoreDocs()` → `runBatch()`（`BATCH_LANES` 并发、每篇
+  有钟、`正在恢复文献 x/y…` 进度）。`readmitDoc()` 抛错交给池计数，单篇的
+  `readmit()` 仍给「可到回收站里手动恢复」整句；部分成功用
+  `已恢复 {n} 条，{m} 条没成功` 的短提示加留在横幅里的失败名单与首个原因，
+  不再让最后一次失败冒充全部结果。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

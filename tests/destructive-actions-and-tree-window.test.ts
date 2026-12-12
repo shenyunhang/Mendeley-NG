@@ -30,7 +30,7 @@ describe('an unfinished merge has a way back', () => {
     expect(block).toContain('const trashed: Doc[] = []')
     expect(block).toContain('let patched = false')
     expect(block).toContain('if (patched) await revertFields(keeper.id, prev)')
-    expect(block).toContain('for (const o of trashed) await readmit(o)')
+    expect(block).toContain('await restoreDocs(trashed)')
     expect(block).toContain("pushUndo(translator('撤销未完成的合并'), rollback())")
     expect(block).toContain("pushUndo(translator('合并 {n} 条', { n: others.length }), rollback())")
     expect(block).not.toContain('for (const o of others) await readmit(o)')

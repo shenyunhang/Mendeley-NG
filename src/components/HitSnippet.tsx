@@ -1,10 +1,11 @@
+import { memo } from 'react'
 import { hitSnippetParts } from '../lib/snippetMarks'
 
 /** One marked snippet, rendered the same way in the body and references
  *  panes. Plain text stays plain text; only the matched run gets a <mark>,
  *  so the DOM and the text content stay as they were before the two panes
  *  started sharing this rule. */
-export default function HitSnippet({
+export default memo(function HitSnippet({
   text,
   query,
   near,
@@ -26,4 +27,4 @@ export default function HitSnippet({
       )}
     </>
   )
-}
+})

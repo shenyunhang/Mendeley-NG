@@ -5600,13 +5600,16 @@ export async function runSmoke() {
       { missing: reads.filter((r) => r.text === null).map((r) => r.file) }
     )
 
-    // A failed batch and a refused "cannot save another" press share the
-    // same rejection-note duration, and the import gate and the finished
-    // flash share the import one. Both names therefore have two call sites;
-    // every other name has exactly one.
+    // Names with several call sites are listed here: the import gate and the
+    // finished flash share the import duration, and the undo batch adds one
+    // clean and one partial answer to the two batch durations. Every other
+    // name is imported once and used once.
     const REPEATS: Record<string, number> = {
       IMPORT_FINISHED_MESSAGE_VISIBLE_MS: 3,
-      BATCH_FAILED_MESSAGE_VISIBLE_MS: 3
+      // The undo batch reports its clean and partial answers through the
+      // same two durations as every other batch, adding one call site each.
+      BATCH_CLEAN_MESSAGE_VISIBLE_MS: 3,
+      BATCH_FAILED_MESSAGE_VISIBLE_MS: 4
     }
     const notWired = reads.flatMap((r, i) => {
       const t = r.text ?? ''

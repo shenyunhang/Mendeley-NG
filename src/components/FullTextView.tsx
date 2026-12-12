@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtHit, type FtStatus } from '../../shared/types'
 import { isFullTextAllPages } from '../../shared/fullTextPages'
 import { shownSkipCount } from '../../shared/skipSample'
@@ -60,7 +60,7 @@ interface Props {
  * because a hit is a place inside a paper, not a paper: the row that matters
  * is the snippet, and the list would only get in the way of it.
  */
-export default function FullTextView({
+export default memo(function FullTextView({
   query,
   hits,
   searching,
@@ -515,4 +515,4 @@ export default function FullTextView({
       ) : null}
     </div>
   )
-}
+})

@@ -382,3 +382,27 @@ body.resizing {
 .pane-error-actions button {
   min-height: 26px;
 }
+/* The toolbar, the status strip and the dialog row are horizontal and only
+   as tall as their content. The full-height centred card would push the
+   library down the window, so the same two commands sit in one 8px row. */
+.pane-error.compact {
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 4px 8px;
+  padding: 8px 12px;
+  text-align: left;
+}
+.pane-error.compact p {
+  max-width: none;
+}
+.pane-error.compact .pane-error-title {
+  font-size: var(--fs-md);
+}
+.pane-error.compact .pane-error-actions {
+  margin-top: 0;
+  justify-content: flex-start;
+}
