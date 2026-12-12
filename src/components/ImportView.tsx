@@ -166,6 +166,7 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
         <button
           className="primary pane-head-btn"
           disabled={busy || !picked.length}
+          aria-busy={busy || undefined}
           onClick={run}
         >
           {busy ? t('导入中 {done}/{total}…', { done: progress, total: picked.length }) : t('导入选中项')}

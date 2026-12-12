@@ -203,3 +203,14 @@ export const BATCH_APPLY_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
  *  whole inverse batch gets the same clock as a full manual pull; its own
  *  `runBatch` items have the shorter per-item ceiling above. */
 export const UNDO_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
+
+/** "Take the whole library" copies PDFs in waves of four. Each wave gets one
+ *  status-read's worth of room; a full manual sync is the floor and half an
+ *  hour is the cap, so a lost channel cannot hold `leaveBusy` forever while a
+ *  real export of thousands of files still has room to finish. The renderer's
+ *  budget and the main process's batch size share one rule in
+ *  `src/lib/exportBudget.ts`. Declared last because it derives from two
+ *  constants above. */
+export const EXPORT_LEAVE_WAVE_TIMEOUT_MS = IPC_STATUS_TIMEOUT_MS
+export const EXPORT_LEAVE_MIN_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
+export const EXPORT_LEAVE_MAX_TIMEOUT_MS = 1800000

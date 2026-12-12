@@ -20,7 +20,9 @@ import { useFlashMessage } from '../lib/hooks/useFlashMessage'
 interface Props {
   /** Every annotation in the store, not just the open document's. */
   anns: Annotation[]
-  docs: Doc[]
+  /** The library's one id index, built in App and shared with the other
+   *  result panes; grouping notes only needs one O(1) answer per mark. */
+  docById: Map<string, Doc>
   onClose: () => void
   /** Select the document and open its reader at the page. */
   onOpen: (d: Doc, page: number) => void
@@ -77,7 +79,7 @@ export function shownAnnotationLabel(a: Annotation, tr: (s: string) => string): 
  */
 export default function NotesView({
   anns,
-  docs,
+  docById,
   onClose,
   onOpen,
   onDelete,
@@ -103,17 +105,11 @@ export default function NotesView({
     return () => { aliveRef.current = false }
   }, [])
 
-  const byId = useMemo(() => {
-    const m = new Map<string, Doc>()
-    for (const d of docs) m.set(d.id, d)
-    return m
-  }, [docs])
-
   const rows = useMemo<Row[]>(() => {
     const s = normaliseQuery(deferredQuery)
     const out: Row[] = []
     for (const a of anns) {
-      const doc = byId.get(a.docId)
+      const doc = docById.get(a.docId)
       const page = a.pos?.[0]?.page ?? a.page ?? 1
       if (onlyNotes && !(a.note || a.text)) continue
       if (s) {
@@ -133,7 +129,7 @@ export default function NotesView({
       const b = String(x.a.created ?? '')
       return a < b ? -1 : a > b ? 1 : 0
     })
-  }, [anns, byId, deferredQuery, onlyNotes, tr])
+  }, [anns, docById, deferredQuery, onlyNotes, tr])
 
   /** Grouped by document, so a paper with six highlights reads as one block
    *  instead of six unrelated lines. */

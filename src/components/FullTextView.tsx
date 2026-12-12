@@ -29,7 +29,10 @@ interface Props {
    *  they belong to a word the reader has already replaced, and an empty
    *  list must not be read as "not found" before anybody has looked. */
   searching: boolean
-  docs: Doc[]
+  /** The library's one id index, built in App. A result panel only ever asks
+   *  "which paper is this hit about?"; rebuilding that index here on every
+   *  library write made three copies of a several-thousand-row Map. */
+  docById: Map<string, Doc>
   /** How the reader has asked for papers to be ordered.  The same answer
    *  governs this list as the catalogue's: a hit is a place inside a paper,
    *  but what is being listed is still papers, and a control that says 排序
@@ -64,7 +67,7 @@ export default memo(function FullTextView({
   query,
   hits,
   searching,
-  docs,
+  docById,
   sort,
   status,
   error,
@@ -84,12 +87,6 @@ export default memo(function FullTextView({
   // A status that has not arrived yet is not a limited index: until it does,
   // the panel must not claim a three-page budget it has no evidence for.
   const everyPage = isFullTextAllPages(status?.pages ?? FULL_TEXT_ALL_PAGES)
-  const byId = useMemo(() => {
-    const m = new Map<string, Doc>()
-    for (const d of docs) m.set(d.id, d)
-    return m
-  }, [docs])
-
   // One row per document, with every page it matched on, in the order the
   // reader asked for.  Without this a hit comes out in the order it happens
   // to sit in the index file, which is the order the papers were read in and
@@ -101,13 +98,13 @@ export default memo(function FullTextView({
       if (list) list.push(h)
       else m.set(h.docId, [h])
     }
-    const withDoc = [...m.entries()].map(([id, hs]) => ({ id, hs, d: byId.get(id) }))
+    const withDoc = [...m.entries()].map(([id, hs]) => ({ id, hs, d: docById.get(id) }))
     withDoc.sort((a, b) => {
       if (!a.d || !b.d) return a.d ? -1 : b.d ? 1 : 0
       return compareDocs(a.d, b.d, sort.key, sort.dir)
     })
     return withDoc
-  }, [hits, byId, sort])
+  }, [hits, docById, sort])
 
   // A broad word can match thousands of papers, each with four snippet rows.
   // Drawing all of them in one commit stalled the main thread; the catalogue

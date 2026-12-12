@@ -23,6 +23,7 @@ import {
 } from '../../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
+import { LEAVE_COPY_LANES as EXPORT_LEAVE_COPY_LANES } from '../../../src/lib/exportBudget'
 import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
 
 const fsp = fs.promises
@@ -46,7 +47,7 @@ const LEAVE_WRITE_LANES = 4
  *  for the sum of every disk latency; four hides most of it without flooding
  *  the thread pool or filling the destination folder faster than the bar can
  *  describe. The answers are still folded in input order. */
-const LEAVE_COPY_LANES = 4
+const LEAVE_COPY_LANES = EXPORT_LEAVE_COPY_LANES
 /** Yield every this many copies, so a stop press reaches the handler. */
 const LEAVE_YIELD_EVERY = 16
 /** A destination that keeps colliding must not spin the copy loop forever. */

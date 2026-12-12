@@ -270,7 +270,7 @@ describe('the interface word is shown, copied and filtered in one language', () 
     expect(notes).toContain('title={shownAnnotationLabel(a, tr)}')
     expect(notes).toContain('`${shownAnnotationLabel(r.a, tr)}\\t${r.doc?.title ?? \'\'}\\tp${r.page}`')
     expect(notes).toContain('[shownAnnotationLabel(a, tr), a.note ?? \'\'')
-    expect(notes).toContain('}, [anns, byId, deferredQuery, onlyNotes, tr])')
+    expect(notes).toContain('}, [anns, docById, deferredQuery, onlyNotes, tr])')
     expect(notes).toContain('if (aliveRef.current && ok) flashCopied')
   })
 

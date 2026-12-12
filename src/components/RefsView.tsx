@@ -16,7 +16,9 @@ import { useI18n } from '../lib/i18nContext'
 interface Props {
   query: string
   hits: RefHit[]
-  docs: Doc[]
+  /** The library's one id index, built in App and shared with the other
+   *  result panes; a hit only needs one O(1) answer about its paper. */
+  docById: Map<string, Doc>
   /** A build can read thousands of PDFs; it is started by entering this pane,
    *  so it has to be stoppable and resumable from the same bar. */
   building: boolean
@@ -45,7 +47,7 @@ interface Props {
 export default memo(function RefsView({
   query,
   hits,
-  docs,
+  docById,
   building,
   stopped,
   stopping,
@@ -61,12 +63,6 @@ export default memo(function RefsView({
   onOpen
 }: Props) {
   const t = useI18n()
-  const byId = useMemo(() => {
-    const m = new Map<string, Doc>()
-    for (const d of docs) m.set(d.id, d)
-    return m
-  }, [docs])
-
   const groups = useMemo(() => {
     const m = new Map<string, RefHit[]>()
     for (const h of hits) {
@@ -75,12 +71,12 @@ export default memo(function RefsView({
       else m.set(h.docId, [h])
     }
     return [...m.entries()]
-      .map(([id, hs]) => ({ id, hs, d: byId.get(id) }))
+      .map(([id, hs]) => ({ id, hs, d: docById.get(id) }))
       // The library's one shared collator: `localeCompare` constructs a new
       // Intl.Collator on every comparison, which is the cost already removed
       // from the main table's title column.
       .sort((a, b) => TITLE_ORDER.compare(a.d?.title ?? a.id, b.d?.title ?? b.id))
-  }, [hits, byId])
+  }, [hits, docById])
 
   // A surname shared by hundreds of papers puts hundreds of groups here, each
   // with four snippet rows. Drawing all of them in one commit is the stall the

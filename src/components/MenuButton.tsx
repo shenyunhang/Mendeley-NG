@@ -25,6 +25,9 @@ interface Props {
   /** Highlighted on the bar itself, for the one case where the menu has
    *  something waiting inside it — an update, say. */
   primary?: boolean
+  /** The menu owns a long action outside it; the opener carries its busy
+   *  state into the accessibility tree instead of only changing its label. */
+  busy?: boolean
   items: MenuItem[]
 }
 
@@ -55,7 +58,7 @@ interface Props {
  * than dropping it on the body — a keyboard reader should end up where
  * they started.
  */
-export default function MenuButton({ label, title, disabled, primary, items }: Props) {
+export default function MenuButton({ label, title, disabled, primary, busy, items }: Props) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const btn = useRef<HTMLButtonElement>(null)
@@ -139,6 +142,7 @@ export default function MenuButton({ label, title, disabled, primary, items }: P
         className={primary ? 'primary' : ''}
         disabled={disabled}
         title={title}
+        aria-busy={busy || undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}

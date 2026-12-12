@@ -130,9 +130,13 @@ body.resizing {
   background: var(--accent);
 }
 /* The header being dragged to a new position: kept readable rather than
-   hidden, so it is still obvious which column is in the reader's hand. */
+   hidden, so it is still obvious which column is in the reader's hand.
+   `opacity: 0.55` blended the label with whatever pane sat behind it and
+   measured 3.20:1 on the dark head / 2.18:1 on the light one. The wash and
+   inset edge say "in the hand" without touching the text's contrast. */
 .col-moving {
-  opacity: 0.55;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 /* Where it would land.  A line on the gap, not a box on the column: the
    question being answered is "between which two", and a highlighted column

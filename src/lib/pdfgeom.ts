@@ -51,6 +51,21 @@ export const PALETTE = ['#8ed6f5', '#5fd6c8', '#74c0fc', '#a99bf5', '#d0bfff']
  *  merge fallback from drifting apart. */
 export const DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]
 
+/** The wash of a highlight belongs in its background colour, not in the
+ *  element's `opacity`. An element-level opacity composites the focus
+ *  outline and the selected ring with the page underneath: at 0.32 the
+ *  focus indicator measured 1.80:1 on the dark head and 1.64:1 on the
+ *  light one, so a control that said `role="button"` had no visible focus.
+ *  Cloud annotations can carry any string in `color`; only a plain six-digit
+ *  hex is safe to put inside a CSS function, and anything else falls back to
+ *  the same default the drag box and the merge use. */
+export function highlightWash(color: string | undefined, alpha = 32): string {
+  const c = typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)
+    ? color
+    : DEFAULT_HIGHLIGHT_COLOR
+  return `color-mix(in srgb, ${c} ${alpha}%, transparent)`
+}
+
 /**
  * How the zoom is chosen.  `fit-width` and `fit-page` are recomputed from the
  * viewport, so they survive a window resize; any manual zoom step drops back

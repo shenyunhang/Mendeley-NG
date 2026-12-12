@@ -11716,7 +11716,7 @@ export async function runSmoke() {
       fs.rmSync(dirB, { recursive: true, force: true })
       expect(
         'the directory picker forces a re-match after its sync',
-        appSrc.includes('await window.api.reattachPdfs()') &&
+        appSrc.includes('window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS') &&
           filesSrc.includes("ipcMain.handle('pdf:reattach'") &&
           filesSrc.includes('const names = await readPdfNames(pdfDir)') &&
           filesSrc.includes('matchPdfFiles(rows, pdfDir, names)') &&

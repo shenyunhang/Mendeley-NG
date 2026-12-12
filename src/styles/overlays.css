@@ -105,6 +105,10 @@
   display: flex;
   gap: 8px;
   align-items: baseline;
+  /* a result row is a keyboard control; give it the same 26px press surface
+     as every other mini button and result row in the chrome */
+  min-height: 26px;
+  box-sizing: border-box;
   padding: 1px 0 1px 4px;
   font-size: var(--fs-md);
   color: var(--fg-dim);

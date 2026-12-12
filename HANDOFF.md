@@ -2048,6 +2048,39 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   同一份护栏还钉住 `NotesView` 的复制、筛选与行内显示共用
   `shownAnnotationLabel(a, tr)`，以及 `.menu-item` 在小字号下的 26px 命中区。
 
+- **带走整个库的主 invoke 有与工作量相称的钟**：`src/lib/exportBudget.ts` 的
+  `exportLeaveBudgetMs(copies)` 按 `LEAVE_COPY_LANES=4` 一波一份
+  `EXPORT_LEAVE_WAVE_TIMEOUT_MS`（= 状态读的 8s），下限是 `MANUAL_SYNC_TIMEOUT_MS`、
+  上限半小时；主进程 `system.ts` 的 `LEAVE_COPY_LANES` 从这个规则取值，渲染层与
+  工作批次不会各自漂移。超时用 `unresponsiveIpcError()`：这是本地通道，不带 ASCII
+  `timeout`，分类器给「稍后重试」而不是「检查网络」。`useExport` 另外把三个
+  `dialog:saveText` 出口收进 `askSaveText()` 的 `savingRef` / `saving` 单槽，
+  原生保存对话框由用户决定时长、不套钟，但连按两次不再开出第二个对话框；
+  `MenuButton` 新增 `busy` 把状态送进无障碍树，工具条的五项导出在忙时禁用并
+  给出整句原因。选择 PDF 目录的第三步 `pdf:reattach` 补
+  `IPC_LOCAL_WRITE_TIMEOUT_MS`。纯规则、假时钟超时分类、词典与接线护栏在
+  `tests/export-gates-and-final-visual-surfaces.test.ts`。
+- **最后几处随每次 render 重建的大结构**：`rowMenuItems` 从普通函数改
+  `useMemo<RowMenuItem[]>`，捕获的动作经 `rowMenuLive` ref 读取（沿用
+  `chromeLive` / `paneLive` 形状），依赖只有菜单行、事实、文件夹与语言；
+  `activatePaper` 的 `docs.some` 换 `docsByIdRef.current.has`，回调依赖收到 `[]`，
+  `openPaper` 及引用它的 pane 委托随之恒稳；`currentFolder` 收进 `useMemo`。
+  `FullTextView` / `RefsView` / `NotesView` 不再各建一份 5700 项 `byId` Map，
+  改收 `docById={docsById}`；三个面板只问「这条命中属于哪篇」，App 已有一份，
+  库一写不必重建四份索引。`tests/list-windowing.test.ts` 与
+  `render-generation-card-spots-and-selection-surfaces.test.ts` 的依赖串、
+  `row-menu-facts-and-lifecycle.test.ts` 的菜单串同步改写。
+- **元素级 opacity 不再压暗交互文本和焦点环**：`panes.css` 的 `.col-moving`
+  从 `opacity: 0.55`（深色 3.20:1 / 浅色 2.18:1）改 `--accent-soft` 底色 +
+  inset 边；`pdf.css` 的 `.find-hit` / `.find-hit.cur` 把透明度挪进
+  `color-mix(... transparent)` 背景，当前命中的 `--accent` 环不再被合成到
+  浅色 2.41:1；`.ann-hit:focus-visible` 删 `opacity: 0.5` 并改用实色
+  `--focus-ring`，`pdfgeom.ts` 的 `highlightWash()` 把云端色值收进同一条
+  纯规则（只认六位 hex，其余回落 `DEFAULT_HIGHLIGHT_COLOR`），消除了行内
+  `opacity: 0.32` 把 outline 一起压到 1.8/1.64:1 的问题。
+  `.ft-hit` 补 26px 热区与 `box-sizing`，`ImportView` 主按钮补 `aria-busy`。
+  两套主题 × 两种底色的旧值复现与实算 AA 都在同一份新测试里。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

@@ -49,6 +49,7 @@
     "src/lib/dupes.ts",
     "src/lib/duplicateScan.ts",
     "src/lib/export.ts",
+    "src/lib/exportBudget.ts",
     "src/lib/exportTypes.ts",
     "src/lib/filters.ts",
     "src/lib/findScan.ts",

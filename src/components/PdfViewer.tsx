@@ -23,6 +23,7 @@ import {
   bitmapKey,
   clampScale,
   flattenOutline,
+  highlightWash,
   type FindHit,
   type OutlineNode,
   type OutlineRow,
@@ -1163,8 +1164,7 @@ export default memo(function PdfViewer({
         top: `${r.y * 100}%`,
         width: `${r.w * 100}%`,
         height: `${r.h * 100}%`,
-        background: a.color,
-        opacity: 0.32,
+        background: highlightWash(a.color),
         cursor: 'pointer',
         mixBlendMode: 'multiply',
         boxShadow: sel === a.id ? '0 0 0 1px var(--accent)' : undefined

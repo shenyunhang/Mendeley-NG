@@ -13,6 +13,7 @@ import { friendlyError } from '../actionFailure'
 import { isExportTextTooLargeError } from '../../../shared/ipcInputCaps'
 import { shownSkipCount } from '../../../shared/skipSample'
 import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
+import { exportLeaveBudgetMs } from '../exportBudget'
 import type { Translator } from '../i18n'
 import type { ConfirmRequest } from '../confirmQueue'
 import {
@@ -92,6 +93,29 @@ export function useExport({
    *  the door synchronously on the second click. */
   const leaveBusyRef = useRef(false)
   const [leaveBusy, setLeaveBusy] = useState(false)
+
+  /** The three plain file exports all open a native save dialog. There is no
+   *  clock on that dialog — the reader decides how long it stays open — but
+   *  there is a busy gate: a second press during the first dialog used to
+   *  open a second one, and whichever finished last overwrote the success
+   *  line. `saving` also lets the toolbar say why the export items are
+   *  unavailable instead of just greying them out. */
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const askSaveText = async (
+    name: string, text: string, kind: string, ext: string, title?: string
+  ): Promise<{ path?: string; canceled?: boolean; error?: string } | null> => {
+    if (savingRef.current) return null
+    savingRef.current = true
+    setSaving(true)
+    try {
+      return await window.api.saveText(name, text, kind, ext, title)
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
   const cancelLeave = async () => {
     if (leaveStopping) return
     setLeaveStopping(true)
@@ -120,9 +144,10 @@ export function useExport({
       const kind = fmt === 'bib' ? 'BibTeX' : fmt === 'ris' ? 'RIS' : 'EndNote XML'
       const text =
         fmt === 'bib' ? toBibtex(target) : fmt === 'ris' ? toRis(target) : toEndnoteXml(target)
-      const r = await window.api.saveText(
+      const r = await askSaveText(
         `library.${fmt}`, text, kind, fmt, t('导出为 {kind}', { kind })
       )
+      if (!r) return
       if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
@@ -151,13 +176,14 @@ export function useExport({
     try {
       const withNotes = target.filter((d) => (noteMap[d.id] ?? '').trim())
       if (!withNotes.length) return
-      const r = await window.api.saveText(
+      const r = await askSaveText(
         'notes.md',
         toNotesMarkdown(withNotes, noteMap, t),
         t('笔记（Markdown）'),
         'md',
         t('导出为 {kind}', { kind: t('笔记（Markdown）') })
       )
+      if (!r) return
       if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
@@ -206,13 +232,14 @@ export function useExport({
       const allIds = new Set(docs.map((d) => d.id))
       const picked = all.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
       if (!picked.length) return
-      const r = await window.api.saveText(
+      const r = await askSaveText(
         'annotations.md',
         toAnnotationsMarkdown(target, picked, docs, t),
         t('标注（Markdown）'),
         'md',
         t('导出为 {kind}', { kind: t('标注（Markdown）') })
       )
+      if (!r) return
       if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
@@ -313,7 +340,15 @@ export function useExport({
       else setLeaveRun(p.phase === 'pdf' ? { done: p.done, total: p.total } : null)
     })
     try {
-      const r = await window.api.leaveLibrary(dir, files, copies)
+      // The main invoke has to outlive a real export of thousands of PDFs
+      // and still end: a lost channel otherwise holds `leaveBusy` for the
+      // rest of the session with no progress and no way to stop or retry.
+      // Local channels get the neutral failure line, not "check the network".
+      const budgetMs = exportLeaveBudgetMs(copies.length)
+      const r = await raceWithTimeout(
+        window.api.leaveLibrary(dir, files, copies), budgetMs,
+        () => unresponsiveIpcError(budgetMs)
+      )
       if (r.error) {
         clearBatch()
         setErr(friendlyError(r.error, t('导出失败'), t))
@@ -378,6 +413,7 @@ export function useExport({
     leaveRun,
     leaveStopping,
     leaveBusy,
+    saving,
     cancelLeave,
     canExportNotes,
     canExportAnnotations

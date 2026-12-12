@@ -59,6 +59,9 @@ interface Props {
   /** A second export cannot be started while one is choosing a folder,
    *  planning or copying: the main process only tracks one run at a time. */
   leaveBusy: boolean
+  /** A native save dialog is open for one of the file exports. Its duration
+   *  is the reader's decision, so it gets a busy state rather than a clock. */
+  exportBusy: boolean
 
   /**
    * Reading is one of the two things the program is for, so it has a button
@@ -374,31 +377,38 @@ export default memo(function Toolbar(p: Props) {
         {p.busy ? <><span className="busy-dot" />{t('同步中…')}</> : t('同步云端')}
       </button>
       <MenuButton
-        label={t('导出')}
-        title={t('把当前列表写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown；列表为空时导出整库')}
+        label={p.exportBusy ? t('导出中…') : t('导出')}
+        title={p.exportBusy
+          ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
+          : t('把当前列表写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown；列表为空时导出整库')}
         disabled={!p.docs.length}
+        busy={p.exportBusy}
         items={[
-          { label: 'BibTeX', run: p.onExportBib },
-          { label: 'RIS', run: p.onExportRis },
-          { label: 'EndNote XML', run: p.onExportEndnote },
+          { label: 'BibTeX', disabled: p.exportBusy, run: p.onExportBib },
+          { label: 'RIS', disabled: p.exportBusy, run: p.onExportRis },
+          { label: 'EndNote XML', disabled: p.exportBusy, run: p.onExportEndnote },
           {
             label: t('笔记（Markdown）'),
-            disabled: !p.canExportNotes,
+            disabled: p.exportBusy || !p.canExportNotes,
             // said out loud because the disabled state alone does not say why:
             // a note is the one thing here with no other copy, so the way out
             // has to exist, and has to be visible even when there is nothing
             // to carry
-            title: p.canExportNotes
-              ? t('笔记只存在本机，Mendeley 云端不保存，这是把它们带走的方式')
-              : t('当前这些文献没有写笔记'),
+            title: p.exportBusy
+              ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
+              : p.canExportNotes
+                ? t('笔记只存在本机，Mendeley 云端不保存，这是把它们带走的方式')
+                : t('当前这些文献没有写笔记'),
             run: p.onExportNotes
           },
           {
             label: t('标注（Markdown）'),
-            disabled: !p.canExportAnnotations,
-            title: p.canExportAnnotations
-              ? t('高亮与批注按篇分组导出，带页码和被划的那句话')
-              : t('当前这些文献没有任何标注'),
+            disabled: p.exportBusy || !p.canExportAnnotations,
+            title: p.exportBusy
+              ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
+              : p.canExportAnnotations
+                ? t('高亮与批注按篇分组导出，带页码和被划的那句话')
+                : t('当前这些文献没有任何标注'),
             run: p.onExportAnnotations
           },
           { sep: true },

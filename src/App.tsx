@@ -103,6 +103,7 @@ import {
   FOLDER_NOOP_MESSAGE_VISIBLE_MS,
   IMPORT_FINISHED_MESSAGE_VISIBLE_MS,
   IPC_CLOUD_ACTION_TIMEOUT_MS,
+  IPC_LOCAL_WRITE_TIMEOUT_MS,
   IPC_PDF_DOWNLOAD_TIMEOUT_MS,
   IPC_STATUS_TIMEOUT_MS,
   OPEN_PAPERS_PERSIST_DEBOUNCE_MS,
@@ -1142,6 +1143,11 @@ export default function App() {
    *  and the reader's link handler asks it once per click. A linear `find`
    *  there is a full-library walk on every keystroke while a menu is open. */
   const docsById = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs])
+  /** A live handle on the same index. Callbacks that only need "is this id in
+   *  the library?" read it instead of depending on `docs`, which would
+   *  rebuild the whole callback chain on every library write. */
+  const docsByIdRef = useRef(docsById)
+  docsByIdRef.current = docsById
 
   /**
    * What the box says and what the library is filtered by are allowed to be
@@ -1401,12 +1407,12 @@ export default function App() {
     setSelId(p.id)
     // A trashed record is not in `docs`, and `selected` would otherwise
     // resolve to nothing the moment it left the current filter.
-    if (!docs.some((x) => x.id === p.id)) setPinned(p.doc)
+    if (!docsByIdRef.current.has(p.id)) setPinned(p.doc)
     setRightTab(p.tab)
     // A hit names a page; opening from a list or a link does not, and must
     // keep restoring the reading position instead of jumping to page one.
     setJump(p.page === null ? null : { page: p.page, nonce: ++jumpNonce.current })
-  }, [docs])
+  }, [])
 
   /** A single click opens a preview. The next single click replaces it, so
    *  walking through a result list never piles up tabs. */
@@ -2184,7 +2190,13 @@ export default function App() {
     await doSync()
     // A pull with no cloud changes skips attachPdfs; force the re-match
     // against the new directory instead of leaving stale paths on screen.
-    const reattached = await window.api.reattachPdfs()
+    // The last, heaviest step of choosing a new PDF folder enumerates the
+    // directory, re-matches every title and writes a full library snapshot.
+    // A lost channel here held the shared action gate with no failure line.
+    const reattached = await raceWithTimeout(
+      window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS,
+      () => unresponsiveIpcError(IPC_LOCAL_WRITE_TIMEOUT_MS)
+    )
     if (reattached.length) setLib((l) => (l ? { ...l, docs: reattached } : l))
   })
 
@@ -2491,7 +2503,10 @@ export default function App() {
    * meaningful request while there is a here, so every entry point that offers
    * it is keyed off this rather than off a folder chosen from a list.
    */
-  const currentFolder = folderId ? folders.find((f) => f.id === folderId) ?? null : null
+  const currentFolder = useMemo(
+    () => (folderId ? folders.find((f) => f.id === folderId) ?? null : null),
+    [folders, folderId]
+  )
 
   const batchUnfolder = () => {
     if (!currentFolder) return
@@ -2941,7 +2956,20 @@ export default function App() {
     [menuList, currentFolder?.id]
   )
 
-  const rowMenuItems = (): RowMenuItem[] => {
+  /** The menu's actions are plain functions rebuilt with each render, but the
+   *  menu itself only changes when its rows, facts, folder or language do.
+   *  A live handle keeps the twenty labels and closures out of every
+   *  keystroke, progress tick and status flash — the same shape as the
+   *  chrome and pane delegates. */
+  const rowMenuLive = useRef({
+    copyCitation: (_list: Doc[], _style?: CiteStyle) => Promise.resolve(),
+    setFlagsFor,
+    folderBatch,
+    trashDocs,
+    translator,
+    setErr
+  })
+  const rowMenuItems = useMemo<RowMenuItem[]>(() => {
     const list = menuList
     const { starred, unread, dois, inFolder, localPdf } = menuFacts
     const many = list.length > 1
@@ -2960,9 +2988,12 @@ export default function App() {
       {
         label: label('复制引文'),
         title: translator('按工具条上选的样式'),
-        run: () => void copyCitation(list)
+        run: () => void rowMenuLive.current.copyCitation(list)
       },
-      { label: translator('复制 BibTeX 条目'), run: () => void copyCitation(list, 'bibtex') },
+      {
+        label: translator('复制 BibTeX 条目'),
+        run: () => void rowMenuLive.current.copyCitation(list, 'bibtex')
+      },
       {
         label: translator('复制标题'),
         run: () => void runAcknowledgedAction(
@@ -2995,12 +3026,16 @@ export default function App() {
       { sep: true },
       {
         label: label(starred ? '取消星标' : '加星标'),
-        run: () => void setFlagsFor(list, { starred: !starred }, starred ? '取消星标' : '加星标')
+        run: () => void rowMenuLive.current.setFlagsFor(
+          list, { starred: !starred }, starred ? '取消星标' : '加星标'
+        )
       },
       {
         label: label(unread ? '标为已读' : '标为未读'),
         run: () =>
-          void setFlagsFor(list, { read: unread ? true : false }, unread ? '标为已读' : '标为未读')
+          void rowMenuLive.current.setFlagsFor(
+            list, { read: unread ? true : false }, unread ? '标为已读' : '标为未读'
+          )
       },
       { sep: true },
       // only offered for a single row, and only when the file is actually on
@@ -3039,7 +3074,7 @@ export default function App() {
                 : translator('移出「{name}」', { name: currentFolder.name }),
               disabled: !inFolder,
               title: translator('从这个文件夹里去掉，文献本身保留'),
-              run: () => void folderBatch(list, currentFolder.id, 'remove')
+              run: () => void rowMenuLive.current.folderBatch(list, currentFolder.id, 'remove')
             }
           ]
         : []),
@@ -3047,10 +3082,10 @@ export default function App() {
       {
         label: label('移入回收站'),
         danger: true,
-        run: () => void trashDocs(list)
+        run: () => void rowMenuLive.current.trashDocs(list)
       }
     ]
-  }
+  }, [menuList, menuFacts, currentFolder, translator])
 
   /**
    * A filter that matches nothing used to grey out the whole export menu,
@@ -3069,6 +3104,7 @@ export default function App() {
     leaveRun,
     leaveStopping,
     leaveBusy,
+    saving,
     cancelLeave,
     canExportNotes,
     canExportAnnotations
@@ -3109,6 +3145,11 @@ export default function App() {
         : translator('已复制引文：{text}', { text: text.split('\n')[0] }),
       CITATION_COPIED_MESSAGE_VISIBLE_MS
     )
+  }
+  // The menu's items are memoised above, so their actions read the newest
+  // functions through this handle rather than holding one render's copies.
+  rowMenuLive.current = {
+    copyCitation, setFlagsFor, folderBatch, trashDocs, translator, setErr
   }
   // the shortcut lives in a listener installed once, so it reads the current
   // selection through a ref instead of a stale closure
@@ -3657,6 +3698,7 @@ export default function App() {
         canExportAnnotations={canExportAnnotations}
         onLeave={chrome.onLeave}
         leaveBusy={leaveBusy}
+        exportBusy={saving}
         docs={docs}
         filtered={filtered}
         target={target}
@@ -3913,7 +3955,7 @@ export default function App() {
             query={ftQuery}
             hits={ftHits}
             searching={ftSearching}
-            docs={docs}
+            docById={docsById}
             sort={sort}
             status={ftStat}
             error={ftError}
@@ -3929,7 +3971,7 @@ export default function App() {
         ) : view.kind === 'annotations' ? (
           <NotesView
             anns={view.anns}
-            docs={docs}
+            docById={docsById}
             onClose={() => setView(LIBRARY)}
             onOpen={(d, p) => {
               setView(LIBRARY)
@@ -4337,7 +4379,7 @@ export default function App() {
             <RefsView
               query={query}
               hits={refsHits}
-              docs={docs}
+              docById={docsById}
               building={refsBuilding}
               stopped={refsStopped}
               stopping={refsStopping}
@@ -4588,7 +4630,7 @@ export default function App() {
           x={menu.x}
           y={menu.y}
           head={menuHead}
-          items={rowMenuItems()}
+          items={rowMenuItems}
           onClose={() => setMenu(null)}
         />
       )}

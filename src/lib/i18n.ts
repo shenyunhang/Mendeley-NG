@@ -380,6 +380,9 @@ const EN: Record<string, string> = {
     'Bibliography (BibTeX + RIS + EndNote XML), notes, annotations and PDFs written to one folder in one go, with a readme saying what each file is and which two cannot be imported elsewhere',
   '上一次导出还在进行，可以在进度条上停止它':
     'The previous export is still running; you can stop it from the progress bar',
+  '导出中…': 'Exporting…',
+  '上一次导出还在选择保存位置，选好或取消后可以再导出。':
+    'The previous export is still asking where to save; choose or cancel there before exporting again.',
   '把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)':
     'Copy the formatted citation of the selected papers to the clipboard  (Ctrl+Shift+C)',
   '把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）':

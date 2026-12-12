@@ -110,23 +110,26 @@
 }
 /* a hit is deliberately louder than a highlight: it is transient, and it has
    to be findable on a page that already carries several of them */
+/* The wash lives in the background colour, not on the element: an element
+   level `opacity` also composited the ring that says which hit is current,
+   which measured 2.41:1 against the light head. */
 .find-hit {
-  background: var(--find-hit);
-  opacity: 0.4;
+  background: color-mix(in srgb, var(--find-hit) 40%, transparent);
   mix-blend-mode: multiply;
   pointer-events: none;
 }
 .find-hit.cur {
-  background: var(--find-hit-cur);
-  opacity: 0.6;
+  background: color-mix(in srgb, var(--find-hit-cur) 60%, transparent);
   box-shadow: 0 0 0 1.5px var(--accent);
 }
 /* A highlight is a real control: the keyboard can pick the one whose colour
-   or note it wants to edit, instead of hunting for it in the side list. */
+   or note it wants to edit, instead of hunting for it in the side list.
+   Its translucent colour is now in the inline background too, so the solid
+   focus ring stays above 3:1 on the page instead of being faded with the
+   rectangle. */
 .ann-hit:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-  opacity: 0.5;
 }
 .pdf-body {
   display: flex;
