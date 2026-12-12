@@ -51,9 +51,15 @@ const el = (name: string, v?: string | number | null): string =>
  *  The stem is shared with the `\cite{...}` a reader copies; only the
  *  disambiguation letter belongs to a whole-file export. */
 function surnameKey(d: Doc, i: number): string {
+  // The letter is what keeps two papers with the same stem apart. Wrapping
+  // at 26 with `% 26` alone gave entry 27 the same key as entry 1, so a
+  // whole-library BibTeX export silently repeated `smith2023a`. The cycle
+  // index only appears after the first 26, leaving every existing key alone.
+  const cycle = Math.floor(i / 26)
   return (
     citationKeyStem(d.authors?.[0]?.last_name ?? '', d.year) +
-    String.fromCharCode(97 + (i % 26))
+    String.fromCharCode(97 + (i % 26)) +
+    (cycle > 0 ? String(cycle + 1) : '')
   )
 }
 

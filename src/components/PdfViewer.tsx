@@ -1209,7 +1209,12 @@ export default memo(function PdfViewer({
     }
   }
 
-  const selected = anns.find((a) => a.id === sel) || null
+  /** The note box follows the selected mark on every scroll, page turn and
+   *  keystroke of a draft. `annsByPageNumber` below already indexes the
+   *  column by page; the selection does not need to walk the whole table on
+   *  those renders for an id that changes far less often than the view. */
+  const annsById = useMemo(() => new Map(anns.map((a) => [a.id, a])), [anns])
+  const selected = sel === null ? null : annsById.get(sel) || null
   noteSelectionRef.current = selected
   const note = noteForSelection(selected, noteDraft)
   // One press or one click can unmount the box with a draft still in it.

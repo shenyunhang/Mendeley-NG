@@ -16,7 +16,7 @@ import { runAcknowledgedAction } from '../lib/openAction'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabels'
 import { documentSourceLinks, sourceLinkKind } from '../lib/documentSourceLinks'
-import { allDocumentFields, documentFieldsToPatch } from '../lib/allDocumentFields'
+import { allDocumentFields, documentFieldIndex, documentFieldsToPatch } from '../lib/allDocumentFields'
 
 interface Props {
   doc: Doc
@@ -203,12 +203,14 @@ export default memo(function DetailsPanel({
   // Expanding it walks every key of the saved document, so it belongs to the
   // document rather than to a render of this pane.
   const allFields = useMemo(() => allDocumentFields(doc), [doc])
+  // Built once per document: the dirty check below runs on every keystroke.
+  const fieldIndex = useMemo(() => documentFieldIndex(allFields), [allFields])
   // Only rows that really changed, and only rows this block owns. Typing a
   // value back to its original text must not light up the save button.
   const { dirtyFieldEdits, fieldDirty, editableCount } = useMemo(() => {
     const dirtyFieldEdits: Record<string, string> = {}
     for (const [name, next] of Object.entries(fieldEdits)) {
-      const f = allFields.find((x) => x.name === name)
+      const f = fieldIndex.byName.get(name)
       if (!f || !f.editable) continue
       const initial = f.raw == null || f.raw === '' ? '' : f.value
       if (next !== initial) dirtyFieldEdits[name] = next
@@ -216,9 +218,9 @@ export default memo(function DetailsPanel({
     return {
       dirtyFieldEdits,
       fieldDirty: Object.keys(dirtyFieldEdits).length > 0,
-      editableCount: allFields.filter((f) => f.editable).length
+      editableCount: fieldIndex.editableCount
     }
-  }, [allFields, fieldEdits])
+  }, [fieldIndex, fieldEdits])
 
   const dirty = useMemo(
     () =>

@@ -79,6 +79,7 @@
     "src/lib/match.ts",
     "src/lib/menuNav.ts",
     "src/lib/mergeFields.ts",
+    "src/lib/mergeTrash.ts",
     "src/lib/openAction.ts",
     "src/lib/openPapers.ts",
     "src/lib/offline.ts",

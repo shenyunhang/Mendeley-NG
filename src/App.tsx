@@ -154,6 +154,8 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import { parallelInOrder } from './lib/parallelInOrder'
+import { MERGE_TRASH_LANES, mergeTrashOutcome, type TrashVerdict } from './lib/mergeTrash'
 import { boundedCloudFollowUp } from './lib/cloudFollowUp'
 import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'
 import { readAnnotationTable } from './lib/annotationRead'
@@ -716,10 +718,10 @@ export default function App() {
    *  tooltip saying there were no marks at all. */
   const [anns, setAnns] = useState<Annotation[]>([])
   const annRefreshTimer = useRef<number | null>(null)
-  /** `annotations:load` has no cancellation and this effect reruns on a
-   *  language change. A slow answer from an older generation (or from a
-   *  debounced read whose timer was cleared) could otherwise land after a
-   *  fresh read and roll the export menu back to a stale snapshot. */
+  /** `annotations:load` has no cancellation. A slow answer from an older
+   *  generation (or from a debounced read whose timer was cleared) could
+   *  otherwise land after a fresh read and roll the export menu back to a
+   *  stale snapshot. The generation is bumped on unmount as well. */
   const annGeneration = useRef(0)
   const refreshAnns = useCallback(() => {
     // A burst of writes is one answer, not one read per mark. The signal
@@ -761,11 +763,14 @@ export default function App() {
       .then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })
       .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     // Every preference write routes through writeConfig, which cannot reach
-    // the error banner or the current language by itself. Hand it a reporter
-    // that names the failure in the language of this render.
-    setConfigWriteReporter((e) =>
-      setErr(friendlyError(e, translator('设置未能保存'), translator))
-    )
+    // the error banner or the current language by itself. The reporters are
+    // installed once and read the live translator through its ref, so
+    // switching language no longer re-reads the whole annotation table and
+    // re-registers three subscriptions just to change one sentence.
+    setConfigWriteReporter((e) => {
+      const tr = translatorRef.current
+      setErr(friendlyError(e, tr('设置未能保存'), tr))
+    })
     // `reportFailure` promises a visible line for a reader's side effect that
     // did not land.  Without a sink that promise went to the console only, so
     // a failed cloud write looked exactly like a successful one.  The
@@ -774,7 +779,7 @@ export default function App() {
     setFailureSink((reason, kind) => {
       if (kind !== 'reported' || reason === FAILURE.startupAnnotationSync) return
       console.warn('[mendeley-ng] reported failure:', reason)
-      setErr(makeTranslator(language)('云端操作没有生效，本地改动仍在。'))
+      setErr(translatorRef.current('云端操作没有生效，本地改动仍在。'))
     })
     const onFocus = () => reloadNotes()
     window.addEventListener('focus', onFocus)
@@ -810,7 +815,7 @@ export default function App() {
       offAnns()
       offUpd()
     }
-  }, [loadNotes, reloadNotes, language, refreshAnns])
+  }, [loadNotes, reloadNotes, refreshAnns])
 
   /** Opening the trash and switching the theme, named because the toolbar
    *  asks for them rather than doing them. */
@@ -4159,11 +4164,12 @@ export default function App() {
               }
               let updated: Doc
               try {
-                // The merge holds 「合并中…」 across one patch and a chain of
+                // The merge holds 「合并中…」 across one patch and a batch of
                 // trash calls. Each gets the same ceiling as the other
                 // one-press cloud actions, so a lost channel ends in the
                 // existing 「已改动的部分可以撤销」 line instead of a card
-                // that stays busy forever.
+                // that stays busy forever. A few lanes instead of a serial
+                // chain keep a group of k duplicates from waiting k ceilings.
                 updated = hadPatch
                   ? await raceWithTimeout(
                     window.api.patchDoc(keeper.id, patch),
@@ -4171,18 +4177,38 @@ export default function App() {
                   )
                   : keeper
                 patched = hadPatch
-                for (const o of others) {
-                  const r = await raceWithTimeout(
-                    window.api.trashDoc(o.id),
-                    IPC_CLOUD_ACTION_TIMEOUT_MS
-                  )
-                  if (!r.ok) {
-                    failWithUndo(translator('合并没能完成：「{title}」没有被移入回收站。已改动的部分可以撤销。', {
-                      title: o.title || translator('无标题')
-                    }))
-                    return
+                const verdicts = await parallelInOrder<Doc, TrashVerdict>(
+                  others,
+                  MERGE_TRASH_LANES,
+                  async (o) => {
+                    try {
+                      return await raceWithTimeout(
+                        window.api.trashDoc(o.id),
+                        IPC_CLOUD_ACTION_TIMEOUT_MS
+                      )
+                    } catch (e) {
+                      // One lane's timeout must not reject the pool: the
+                      // other lanes may already have moved their papers, and
+                      // the undo entry needs those rows to be known.
+                      return { ok: false, reason: e }
+                    }
                   }
-                  trashed.push(o)
+                )
+                const outcome = mergeTrashOutcome(others, verdicts)
+                // Every paper that actually landed, even after a failure.
+                trashed.push(...outcome.trashed)
+                if (outcome.failedVerdict) {
+                  const reason = outcome.failedVerdict.reason
+                  if (reason !== undefined) {
+                    failWithUndo(translator('合并没能完成：{reason}已改动的部分可以撤销。', {
+                      reason: friendlyError(reason, translator('合并'), translator)
+                    }), reason)
+                  } else {
+                    failWithUndo(translator('合并没能完成：「{title}」没有被移入回收站。已改动的部分可以撤销。', {
+                      title: outcome.failedDoc?.title || translator('无标题')
+                    }))
+                  }
+                  return
                 }
               } catch (e) {
                 failWithUndo(translator('合并没能完成：{reason}已改动的部分可以撤销。', {

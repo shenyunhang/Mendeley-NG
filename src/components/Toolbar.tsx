@@ -297,7 +297,7 @@ export default memo(function Toolbar(p: Props) {
     },
     {
       label: t('导入授权文件…'),
-      title: t('选择已有的授权文件（token.json）'),
+      title: t('选一份已有的授权文件，用来接入你的 Mendeley 账号'),
       run: () => {
         void window.api.importToken().then((r) => {
           if (r?.ok) return p.onSync(false)
@@ -462,7 +462,7 @@ export default memo(function Toolbar(p: Props) {
       />
       <MenuButton
         label={t('设置')}
-        title={t('主题、字号、PDF 目录、命名模板、全文索引；导入 token、检查更新与项目主页也在这里')}
+        title={t('主题、字号、PDF 目录、命名模板、全文索引；导入授权文件、检查更新与项目主页也在这里')}
         items={setup}
       />
       <MenuButton

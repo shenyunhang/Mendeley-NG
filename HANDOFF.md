@@ -2182,6 +2182,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   把本地表读失败收进 `budget.stop()` 而不是给剩余每篇各发一次云端请求，未启动篇数用
   `STARTUP_MARKS_TABLE_SUBJECT` 具名上报。真文件行为与值对照在
   `tests/annotation-noop-writes-and-startup-overlap.test.ts`、`tests/main-marks.test.ts`。
+- **复制引文与整库导出共用一次键分配**：`cite.ts` 的 `formatCitation(docs, 'bibtex')`
+  直接交给 `toBibtex(docs)`，不再逐篇调 `toBibtex([d])`——后者把每篇都算作位置 0，
+  同姓同年的两篇会拿到同一个 key，粘进书稿后 `\cite{}` 指向另一篇。
+  `export.ts` 的 `surnameKey` 在前 26 篇之后追加周期序号，整库导出第 27 篇不再与第 1 篇重键，
+  前 26 个 key 逐字不变，EndNote 的 `ref-id` 也走同一个函数。判据在
+  `tests/distinct-citation-keys-and-merge-lanes.test.ts`，`smoke.ts` 仍锁
+  `String.fromCharCode(97 + (i % 26))` 与两处 `|| surnameKey(` 调用点。
+- **合并重复条目的回收站调用有并发也有顺序**：`src/lib/mergeTrash.ts` 的
+  `MERGE_TRASH_LANES` 与 `mergeTrashOutcome()` 把 `parallelInOrder` 的答案按输入顺序还原，
+  失败不取消已在途的泳道，所以 `trashed` 收录**所有**真正落盘的篇目供撤销恢复，
+  失败句只按原顺序点第一篇；`reason` 区分「被拒答」与「超时/异常」两种整句。
+  单条泳道抛错要先收成 `{ ok: false, reason }`，不能让池子直接 reject。
+- **错误文本只在 `shared/errorDetail.ts` 剥壳**：`errorDetail()` 递归取最内层字符串、
+  带深度上限、无 message 时回退 `name`。`actionFailure.ts` 的 `failureDetail()` 与
+  `ipcInputCaps.ts` 的两个 ASCII 尺寸门都读它；只剥一层的旧规则遇到
+  `{ error: { error: new Error(verdict) } }` 会拿到对象从而漏分类，把原始串放上屏。
+  值对照与嵌套/循环引用在 `tests/error-detail-and-indexed-renders.test.ts`。
+- **语言切换不重挂订阅**：App 的挂载订阅 effect 依赖恒为
+  `[loadNotes, reloadNotes, refreshAnns]`，两个 reporter 通过 `translatorRef.current`
+  读当前语言；否则改一次语言就重读整张 `annotations.json`、重挂 focus /
+  `annotations:changed` / `update:state` 三个监听。`DetailsPanel` 的脏字段判定走
+  `documentFieldIndex(allFields)`，`PdfViewer` 的选中标注走 `annsById`，
+  都不在每次 render 上做线性 `find`。
 
 ### 8.10 通用
 

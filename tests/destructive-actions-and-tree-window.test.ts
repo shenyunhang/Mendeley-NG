@@ -17,16 +17,21 @@ const read = (p: string): string =>
   fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
 
 const app = () => read('src/App.tsx')
+/** The merge handler ends where the next branch of the view starts. A fixed
+ *  character budget went stale every time the trash batch grew a line. */
+const mergeBlock = (src: string): string => {
+  const start = src.indexOf('onMerge={async (g, keeper) => {')
+  const end = src.indexOf('        ) : setup ?', start)
+  return end > start ? src.slice(start, end) : src.slice(start, start + 7000)
+}
 const tree = () => read('src/components/FolderTree.tsx')
 const notes = () => read('src/components/NotesView.tsx')
 const details = () => read('src/components/DetailsPanel.tsx')
 
 describe('an unfinished merge has a way back', () => {
   it('only the steps that went through are undone', () => {
-    const src = app()
-    const start = src.indexOf('onMerge={async (g, keeper) => {')
-    const block = src.slice(start, start + 5200)
-    expect(start).toBeGreaterThan(0)
+    const block = mergeBlock(app())
+    expect(block.length).toBeGreaterThan(1000)
     expect(block).toContain('const trashed: Doc[] = []')
     expect(block).toContain('let patched = false')
     expect(block).toContain('if (patched) await revertFields(keeper.id, prev)')
@@ -39,12 +44,11 @@ describe('an unfinished merge has a way back', () => {
   })
 
   it('both a rejected call and a refused answer name the partial state', () => {
-    const src = app()
-    const start = src.indexOf('onMerge={async (g, keeper) => {')
-    const block = src.slice(start, start + 4200)
+    const block = mergeBlock(app())
     expect(block).toContain('} catch (e) {')
     expect(block).toContain('failWithUndo(translator(\'合并没能完成：{reason}已改动的部分可以撤销。\'')
-    expect(block).toContain("if (!r.ok) {")
+    expect(block).toContain('mergeTrashOutcome(others, verdicts)')
+    expect(block).toContain('MERGE_TRASH_LANES')
     expect(block).toContain('已改动的部分可以撤销。\'')
     expect(block).toContain('friendlyError(e, translator(\'合并\'), translator)')
     expect(block).not.toContain('setErr(translator(\'合并没能完成：「{title}」没有被移入回收站。\'')

@@ -1,3 +1,5 @@
+import { errorDetail } from './errorDetail'
+
 /**
  * Bounds on the payloads the renderer may hand the main process.
  *
@@ -93,14 +95,10 @@ export function isImportPdfSizeAllowed(
 /** The main-process guard's verdict, recognised at the import pool so the
  *  reader sees the same sentence as a file skipped before the read. */
 export function isImportPdfTooLargeError(error: unknown): boolean {
-  const detail = error instanceof Error ? error.message
-    : typeof error === 'string' ? error
-      : error && typeof error === 'object' && 'error' in error
-        ? (error as { error: unknown }).error
-        : null
   // ipcRenderer wraps a rejected handler's message in its own prefix, so
-  // the ASCII verdict has to be found, not compared byte-for-byte.
-  return typeof detail === 'string' && detail.includes(IMPORT_PDF_TOO_LARGE)
+  // the ASCII verdict has to be found, not compared byte-for-byte. A wrapped
+  // `{ error: { error: ... } }` reaches the same answer as the classifier.
+  return errorDetail(error).includes(IMPORT_PDF_TOO_LARGE)
 }
 
 /** Two whole-table write doors share these shape-and-size rules. Refuse
@@ -129,12 +127,7 @@ export function isNoteInputAllowed(
 /** The save-dialog guard's verdict, recognised at the export calls so the
  *  reader sees the same sentence whichever format exceeded the bound. */
 export function isExportTextTooLargeError(error: unknown): boolean {
-  const detail = error instanceof Error ? error.message
-    : typeof error === 'string' ? error
-      : error && typeof error === 'object' && 'error' in error
-        ? (error as { error: unknown }).error
-        : null
-  return typeof detail === 'string' && detail.includes(EXPORT_TEXT_TOO_LARGE)
+  return errorDetail(error).includes(EXPORT_TEXT_TOO_LARGE)
 }
 
 /** One bounded prefix in dialog order plus the honest count of the rest,

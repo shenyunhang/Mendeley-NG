@@ -99,6 +99,30 @@ export function allDocumentFields(doc: Doc): DocumentField[] {
   ]
 }
 
+export interface DocumentFieldIndex {
+  /** First row for a name, exactly what `fields.find(f => f.name === name)`
+   *  used to answer. Names are unique in an expanded document, but keeping
+   *  the first-wins rule makes the swap value-for-value safe. */
+  byName: Map<string, DocumentField>
+  editableCount: number
+}
+
+/** One pass over the expanded rows instead of one `find` per edited field
+ *  plus a separate `filter` for the count. A field-rich paper produces
+ *  dozens of rows, and this index is built once per document while the
+ *  dirty check runs on every keystroke of an edit. */
+export function documentFieldIndex(
+  fields: readonly DocumentField[]
+): DocumentFieldIndex {
+  const byName = new Map<string, DocumentField>()
+  let editableCount = 0
+  for (const field of fields) {
+    if (field.editable) editableCount++
+    if (!byName.has(field.name)) byName.set(field.name, field)
+  }
+  return { byName, editableCount }
+}
+
 /** Keep the type the cache had, so editing `month` does not send a string. */
 function coerce(next: string, raw: unknown): unknown {
   if (typeof raw === 'number') {

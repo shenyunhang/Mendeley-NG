@@ -18,6 +18,7 @@
  * local work stands.
  */
 
+import { errorDetail } from '../../shared/errorDetail'
 import { makeTranslator, type Translator } from './i18n'
 
 export type ActionFailureKind = 'auth' | 'network' | 'file' | 'other'
@@ -59,15 +60,11 @@ const FILE = [
 
 const zh = makeTranslator('zh')
 
-/** The technical text, for logs and tooltips only. Never the visible line. */
+/** The technical text, for logs and tooltips only. Never the visible line.
+ *  The shared rule is also what the two IPC size gates read, so a wrapped
+ *  verdict is classified the same way on both sides of the boundary. */
 export function failureDetail(error: unknown): string {
-  if (error === null || error === undefined) return ''
-  if (error instanceof Error) return error.message || error.name
-  if (typeof error === 'string') return error
-  if (typeof error === 'object' && 'error' in error) {
-    return failureDetail((error as { error: unknown }).error)
-  }
-  return String(error)
+  return errorDetail(error)
 }
 
 export function classifyActionFailure(error: unknown): ActionFailureKind {

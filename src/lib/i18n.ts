@@ -361,7 +361,8 @@ const EN: Record<string, string> = {
     'Add an entry by DOI / arXiv id / title, no PDF needed',
   '主题、字号、PDF 目录、命名模板、全文索引':
     'Theme, font size, PDF folder, name template, full-text index',
-  '选择已有的授权文件（token.json）': 'Choose an existing authorization file (token.json)',
+  '选一份已有的授权文件，用来接入你的 Mendeley 账号':
+    'Choose an existing authorization file to connect your Mendeley account',
   '导入 token 失败：': 'Failed to import token: ',
   '未选择文件': 'No file chosen',
   '在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志':
@@ -389,8 +390,8 @@ const EN: Record<string, string> = {
     'Copy the formatted citation of the selected papers to the clipboard  (Ctrl+Shift+C)',
   '把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）':
     'Bring entries into the library: read a bibliography file, or add by DOI / arXiv id / title (no PDF needed)',
-  '主题、字号、PDF 目录、命名模板、全文索引；导入 token、检查更新与项目主页也在这里':
-    'Theme, font size, PDF folder, name template and full-text index; importing a token, checking for updates and the project page live here too',
+  '主题、字号、PDF 目录、命名模板、全文索引；导入授权文件、检查更新与项目主页也在这里':
+    'Theme, font size, PDF folder, name template and full-text index; importing an authorization file, checking for updates and the project page live here too',
   '查重、全部标注、回收站、保存搜索、撤销与字号主题':
     'Find duplicates, all annotations, trash, save search, undo, font size and theme',
   '按星标 / 未读 / 有没有 PDF / 归没归文件夹来收窄列表':

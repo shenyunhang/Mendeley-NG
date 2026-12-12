@@ -146,8 +146,11 @@ describe('a failure names itself without showing the exception', () => {
     expect(read('src/lib/configWrite.ts')).toContain('reporter?.(e)')
     expect(read('src/lib/configWrite.ts')).toContain('failureDetail(e)')
     expect(read('src/lib/configWrite.ts')).not.toContain('String(e)')
-    // The wording lives in App, which owns the translator.
-    expect(read('src/App.tsx')).toContain("friendlyError(e, translator('设置未能保存'), translator)")
+    // The wording lives in App, which owns the translator. The reporter is
+    // installed once, so it reads the live translator through its ref
+    // instead of forcing the whole subscription effect to re-run.
+    expect(read('src/App.tsx')).toContain("friendlyError(e, tr('设置未能保存'), tr)")
+    expect(read('src/App.tsx')).toContain('const tr = translatorRef.current')
   })
 
   it('undo and annotation sync report a cause, not String(e)', () => {

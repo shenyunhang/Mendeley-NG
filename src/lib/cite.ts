@@ -107,8 +107,6 @@ const one = (d: Doc, style: CiteStyle): string => {
     }
     case 'key':
       return `\\cite{${trim(d.citation_key) || syntheticKey(d)}}`
-    case 'bibtex':
-      return toBibtex([d]).trim()
     default:
       return `${authorPhrase(d)} (${d.year ?? 'n.d.'})`
   }
@@ -121,7 +119,11 @@ const one = (d: Doc, style: CiteStyle): string => {
 export function formatCitation(docs: Doc[], style: CiteStyle = DEFAULT_CITE_STYLE): string {
   if (!docs.length) return ''
   if (style === 'numeric') return docs.map((_, i) => `[${i + 1}]`).join(', ')
-  // a BibTeX block is one paragraph per entry, not one line
-  if (style === 'bibtex') return docs.map((d) => one(d, style)).join('\n\n')
+  // One pass over the whole selection, not one `toBibtex([d])` per paper.
+  // Calling it once per row gave every entry the disambiguation letter of
+  // position 0, so two papers by the same author in the same year came out
+  // with the same key and a `\cite{}` in a manuscript pointed at the wrong
+  // one. The export's own pass already numbers them by position.
+  if (style === 'bibtex') return toBibtex(docs).trim()
   return docs.map((d) => one(d, style)).join('\n')
 }
