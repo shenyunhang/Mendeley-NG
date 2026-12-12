@@ -35,7 +35,7 @@ import { PrefetchCache } from '../lib/pdfcache'
 import { destroyLoadingTask } from '../lib/pdfTaskCleanup'
 import { noteForSelection, pendingNoteFlush, type NoteDraft } from '../lib/annotationNote'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../lib/bitmapPixelSize'
-import { IPC_PDF_DOWNLOAD_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
+import { COLUMN_FIT_GRACE_MS, IPC_PDF_DOWNLOAD_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
@@ -49,7 +49,7 @@ import {
   columnFitCandidates,
   fitScaleFor,
   fitScaleForColumn,
-  shouldCommitFitScale
+  shouldCommitColumnFit
 } from '../lib/pdfFit'
 import { usePdfFind } from '../lib/hooks/usePdfFind'
 import { usePdfLinks } from '../lib/hooks/usePdfLinks'
@@ -727,6 +727,10 @@ export default memo(function PdfViewer({
    *  `fit-page` on a paper with mixed portrait and landscape pages used to
    *  fit the widest page's height and cut the tall ones off. */
   const fitCandidates = useMemo(() => columnFitCandidates(sizes), [sizes])
+  /** A press of a fit button must commit its answer even while the column's
+   *  heights are still arriving; the batch rule only withholds intermediate
+   *  shrinking answers. Also set by the grace timer below. */
+  const forceFit = useRef(false)
 
   useEffect(() => {
     if (zoomMode === 'manual') return
@@ -772,14 +776,43 @@ export default memo(function PdfViewer({
     // fit by a few tenths of a percent. Committing that restarts every
     // visible pdf.js render in the continuous column for no visible gain;
     // the geometry already reserves more room than the difference costs.
-    if (shouldCommitFitScale(scaleRef.current, next)) setScale(next)
+    // A later batch can also reveal a taller page and shrink the whole
+    // column: wait for the final batch instead of repainting on the way.
+    // A press of a fit button is an explicit request and always commits.
+    const forced = forceFit.current
+    forceFit.current = false
+    if (shouldCommitColumnFit({
+      current: scaleRef.current,
+      next,
+      mode,
+      measured: Object.keys(sizes).length,
+      numPages,
+      forced
+    })) setScale(next)
   }, [zoomMode, page, sizes, tick, continuous])
+
+  // Withholding a shrink is only safe while batches keep arriving. If the
+  // last one never does, ask the fit effect once more with `forced`, so a
+  // damaged page cannot leave tall pages cropped indefinitely. Every new
+  // batch resets the clock; a fully measured column needs no timer at all.
+  useEffect(() => {
+    if (zoomMode === 'manual' || !continuous) return
+    if (Object.keys(sizes).length >= numPages) return
+    const timer = setTimeout(() => {
+      forceFit.current = true
+      setTick((t) => t + 1)
+    }, COLUMN_FIT_GRACE_MS)
+    return () => clearTimeout(timer)
+  }, [zoomMode, continuous, sizes, numPages])
 
   /** A press has to re-fit even when the mode did not change: setting the
    *  same state skips the render, so a pane whose ResizeObserver missed a
    *  resize would keep the old scale until something else moved.  The tick
    *  drives the one fit effect above. */
   const applyZoomMode = (mode: 'fit-width' | 'fit-page') => {
+    // A press must commit the answer even if the last measurement batch has
+    // not arrived yet; the batch rule only withholds intermediate shrinks.
+    forceFit.current = true
     setZoomMode(mode)
     setTick((t) => t + 1)
   }

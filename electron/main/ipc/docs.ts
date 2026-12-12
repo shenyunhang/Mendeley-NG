@@ -10,6 +10,7 @@ import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, queueLibraryWrite } from '../store'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
+import { patchedRow } from '../../../shared/patchedRow'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   IMPORT_PDF_TOO_LARGE,
@@ -26,10 +27,14 @@ export function registerDocsIpc() {
     // The queued write gives an empty base when library.json does not exist
     // yet: the cloud PATCH has already succeeded, so its result must be
     // persisted even on a machine that has never synced or whose cache was
-    // deleted. Rows are replaced, never edited in place (see store.ts).
+    // deleted. `replaceDoc` cannot add a missing row, so append the reply
+    // itself in that case. Rows are replaced, never edited in place.
     await queueLibraryWrite((_lib, draft) => {
       // One row by id, not a scan of the whole cached library per PATCH.
-      draft.replaceDoc(id, (d) => ({ ...d, ...updated }))
+      const found = draft.docById(id)
+      const row = patchedRow(found, updated)
+      if (found) draft.replaceDoc(id, () => row)
+      else draft.addDoc(row)
     })
     return updated
   })

@@ -44,6 +44,47 @@ afterEach(() => {
   fs.rmSync(m.dir, { recursive: true, force: true })
 })
 
+describe('a batch that changes nothing', () => {
+  it('does not stringify or rename the twelve-megabyte table', async () => {
+    const write = vi.spyOn(fsp, 'writeFile')
+    const rename = vi.spyOn(fsp, 'rename')
+    const before = fs.readFileSync(file, 'utf8')
+    await mod.queueLibraryWrite((_lib, draft) => {
+      // `folder:add` for a paper already in that folder returns the same row.
+      draft.replaceDoc('a', (d) => d)
+      // A PATCH for a row the local cache does not have cannot replace it.
+      draft.replaceDoc('missing', (d) => ({ ...d, title: 'No' }))
+    })
+    expect(write).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+    expect(fs.readFileSync(file, 'utf8')).toBe(before)
+  })
+
+  it('still writes once when the same batch has a real edit', async () => {
+    const write = vi.spyOn(fsp, 'writeFile')
+    await Promise.all([
+      mod.queueLibraryWrite((_lib, draft) => {
+        draft.replaceDoc('a', (d) => d)
+      }),
+      mod.queueLibraryWrite((_lib, draft) => {
+        draft.replaceDoc('a', (d) => ({ ...d, title: 'Changed' }))
+      })
+    ])
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(readFile().docs[0]?.title).toBe('Changed')
+  })
+
+  it('does not count a mutator that threw halfway through', async () => {
+    const write = vi.spyOn(fsp, 'writeFile')
+    await expect(mod.queueLibraryWrite((_lib, draft) => {
+      draft.replaceDoc('a', (d) => ({ ...d, title: 'Doomed' }))
+      throw new Error('bad edit')
+    })).rejects.toThrow('bad edit')
+    expect(write).not.toHaveBeenCalled()
+    expect(readFile().docs[0]?.title).toBe('a')
+  })
+})
+
 describe('queued library writes', () => {
   it('two edits queued at once both land, because each reads at the queue head', async () => {
     await Promise.all([

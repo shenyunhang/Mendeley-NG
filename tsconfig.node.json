@@ -44,6 +44,7 @@
     "src/lib/contextMenuKey.ts",
     "src/lib/continuousGeometry.ts",
     "src/lib/continuousScroll.ts",
+    "src/lib/continuousVisibility.ts",
     "src/lib/documentNotes.ts",
     "src/lib/documentScope.ts",
     "src/lib/documentSourceLinks.ts",

@@ -151,3 +151,38 @@ export function shouldCommitFitScale(
   const span = Math.max(Math.abs(current), Math.abs(next), REFERENCE)
   return Math.abs(next - current) / span >= Math.max(0, ratio)
 }
+
+/**
+ * Whether a column fit deserves a repaint while heights are still arriving.
+ *
+ * `fitScaleForColumn` answers from the pages measured so far. A later batch
+ * can reveal a wider or taller page and make the whole column smaller, and
+ * that shrink cancels every in-flight pdf.js render and repaints the
+ * viewport. On a paper with a landscape insert this happened once per
+ * sixteen-page batch during the first seconds of reading.
+ *
+ * Only the shrinking intermediate answers are withheld: a growing answer
+ * is a real layout change (a wider window, a different document), a press
+ * of a fit button is an explicit request, and the last measurement batch
+ * commits the final answer. So the settled scale is unchanged; only the
+ * number of repaints on the way there is smaller.
+ */
+export function shouldCommitColumnFit(o: {
+  current: number
+  next: number
+  mode: FitMode
+  measured: number
+  numPages: number
+  forced?: boolean
+  ratio?: number
+}): boolean {
+  if (!shouldCommitFitScale(o.current, o.next, o.ratio)) return false
+  if (o.forced) return true
+  const complete =
+    Number.isFinite(o.numPages) &&
+    o.numPages > 0 &&
+    Number.isFinite(o.measured) &&
+    o.measured >= o.numPages
+  if (complete) return true
+  return o.next >= o.current
+}

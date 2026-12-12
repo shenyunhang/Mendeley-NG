@@ -214,3 +214,10 @@ export const UNDO_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
 export const EXPORT_LEAVE_WAVE_TIMEOUT_MS = IPC_STATUS_TIMEOUT_MS
 export const EXPORT_LEAVE_MIN_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
 export const EXPORT_LEAVE_MAX_TIMEOUT_MS = 1800000
+
+/** A column fit withholds shrinking answers while page heights still arrive
+ *  sixteen at a time. If a batch never arrives, a damaged page or a reader
+ *  left open would keep tall pages cropped forever; one recompute after this
+ *  grace commits the last known answer. Declared last because it is a
+ *  reader-only duration, not a request ceiling. */
+export const COLUMN_FIT_GRACE_MS = 1500

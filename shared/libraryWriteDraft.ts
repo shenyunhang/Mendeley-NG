@@ -45,6 +45,10 @@ export interface LibraryWriteDraft<T extends IndexedRow> {
   rollback(): void
   /** Diagnostics and tests: how many O(rows) index builds the batch paid. */
   rebuilds(): number
+  /** How many rows this batch actually wrote. A `replaceDoc` that hands back
+   *  the same row is a no-op, and a whole batch of no-ops is not worth
+   *  stringifying twelve megabytes for. */
+  writes(): number
 }
 
 /** A batch lets queued IPC and progress events through every eight mutators. */
@@ -90,12 +94,36 @@ export function writeYieldPoints(
   return out
 }
 
+/**
+ * Whether one mutator really changed the library.
+ *
+ * Indexed edits write a single cell in place, so identity of the docs array
+ * says nothing about them; `writes()` counts those. Older `(lib)` mutators
+ * replace the array or the folders array, so references still have to be
+ * compared. Only a batch with at least one of these writes needs the atomic
+ * disk write at its tail.
+ */
+export function libraryWriteChanged<T extends IndexedRow>(
+  before: { docs: T[]; folders: unknown[] },
+  lib: { docs: T[]; folders: unknown[] },
+  beforeWrites: number,
+  afterWrites: number
+): boolean {
+  return (
+    before.docs !== lib.docs ||
+    before.folders !== lib.folders ||
+    afterWrites > beforeWrites
+  )
+}
+
 export function createLibraryWriteDraft<T extends IndexedRow>(
   lib: WriteLibraryLike<T>
 ): LibraryWriteDraft<T> {
   let indexed: T[] | null = null
   let byId: Map<string, number> | null = null
   let builds = 0
+  let writes = 0
+  let writesAtBegin = 0
   let undo: { array: T[]; at: number; row: T }[] = []
 
   /** First occurrence wins, exactly like `findIndex` on duplicate ids. */
@@ -133,6 +161,10 @@ export function createLibraryWriteDraft<T extends IndexedRow>(
       const before = lib.docs[at]!
       const after = change(before)
       undo.push({ array: lib.docs, at, row: before })
+      // The no-op answer is legitimate: `folder:add` returns the same row
+      // when the paper is already in that folder. Writing the cell again is
+      // harmless, but recording it as a change would rewrite the whole file.
+      if (after !== before) writes++
       lib.docs[at] = after
       if (after.id !== id) {
         map.delete(id)
@@ -146,6 +178,7 @@ export function createLibraryWriteDraft<T extends IndexedRow>(
       const next = lib.docs.slice()
       next.splice(at, 1)
       lib.docs = next
+      writes++
       invalidate()
       return true
     },
@@ -156,9 +189,11 @@ export function createLibraryWriteDraft<T extends IndexedRow>(
       lib.docs = next
       if (!map.has(row.id)) map.set(row.id, next.length - 1)
       indexed = next
+      writes++
     },
     begin: () => {
       undo = []
+      writesAtBegin = writes
     },
     commit: () => {
       undo = []
@@ -168,9 +203,13 @@ export function createLibraryWriteDraft<T extends IndexedRow>(
         const step = undo[i]!
         step.array[step.at] = step.row
       }
+      // A mutator that threw must not count as a write, including the cell
+      // writes it made before throwing.
+      writes = writesAtBegin
       undo = []
       invalidate()
     },
-    rebuilds: () => builds
+    rebuilds: () => builds,
+    writes: () => writes
   }
 }

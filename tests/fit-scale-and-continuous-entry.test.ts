@@ -7,6 +7,7 @@ import {
   FIT_SCALE_COMMIT_RATIO,
   fitScaleFor,
   fitScaleForColumn,
+  shouldCommitColumnFit,
   shouldCommitFitScale,
   widestMeasuredSize
 } from '../src/lib/pdfFit'
@@ -94,6 +95,61 @@ describe('the fitted zoom rule', () => {
     expect(guarded).toBeLessThanOrEqual(2)
     expect(Math.abs(current - ideal) / Math.max(current, ideal))
       .toBeLessThan(FIT_SCALE_COMMIT_RATIO)
+  })
+})
+
+describe('a shrinking column fit waits for the last measurement batch', () => {
+  const base = { mode: 'fit-page' as const, measured: 16, numPages: 400 }
+
+  it('holds an intermediate shrink but commits a growth, a press and the end', () => {
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.1 })).toBe(false)
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.5 })).toBe(true)
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.1, forced: true })).toBe(true)
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.1, measured: 400 })).toBe(true)
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.1, mode: 'fit-width' })).toBe(false)
+    // the small-difference gate still wins over every other answer
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.3001 })).toBe(false)
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.3001, forced: true })).toBe(false)
+    expect(shouldCommitColumnFit({ ...base, current: Number.NaN, next: 1.1, forced: true })).toBe(false)
+    // a malformed page count is never "complete", but a custom ratio is honored
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.1, numPages: Number.NaN })).toBe(false)
+    expect(shouldCommitColumnFit({ ...base, current: 1.3, next: 1.2, ratio: 0.1, measured: 400 })).toBe(false)
+  })
+
+  it('settles on the same scale with far fewer repaints', () => {
+    const availW = 900 - FIT_PAD - SCROLLBAR
+    const availH = 700 - FIT_PAD
+    const sizes: Record<number, { w: number; h: number }> = {}
+    let naive = 0
+    let guarded = 0
+    let current = 1.3
+    for (let batch = 0; batch < 8; batch++) {
+      for (let n = batch * 16 + 1; n <= (batch + 1) * 16; n++) {
+        // a landscape insert in the fifth batch makes the whole column fit
+        // smaller; a naive fit repaints on that answer and every one after it
+        sizes[n] = batch === 4 && n % 3 === 0
+          ? { w: 900, h: 1200 }
+          : { w: 600, h: 800 }
+      }
+      const fitted = fitScaleForColumn({
+        mode: 'fit-page', availW, availH, candidates: columnFitCandidates(sizes)
+      })!
+      const next = clampScale(fitted)
+      naive += 1
+      if (shouldCommitColumnFit({
+        current, next, mode: 'fit-page',
+        measured: Object.keys(sizes).length, numPages: 128
+      })) {
+        current = next
+        guarded += 1
+      }
+    }
+    const ideal = clampScale(fitScaleForColumn({
+      mode: 'fit-page', availW, availH, candidates: columnFitCandidates(sizes)
+    })!)
+    expect(naive).toBe(8)
+    expect(guarded).toBeLessThan(naive)
+    expect(current).toBeCloseTo(ideal, 6)
   })
 })
 
@@ -257,7 +313,7 @@ describe('the page box after a zoom', () => {
       hook.indexOf('}, [scale, continuous])') - 2200,
       hook.indexOf('}, [scale, continuous])')
     )
-    expect(zoomEffect).toContain('repaintVisible(scale)')
+    expect(zoomEffect).toContain('syncVisibilityRef.current(scale, true)')
     expect(zoomEffect).toContain('readScrollPageRef.current()')
     expect(hook).toContain('readScrollPageRef.current = readScrollPage')
   })
@@ -291,7 +347,13 @@ describe('the reader wiring', () => {
     expect(src).toContain('const fitted = continuous')
     expect(src).toContain('fitScaleFor({ mode, availW, availH, size: s })')
     expect(src).toContain('const next = clampScale(fitted)')
-    expect(src).toContain('if (shouldCommitFitScale(scaleRef.current, next)) setScale(next)')
+    expect(src).toContain('if (shouldCommitColumnFit({')
+    expect(src).toContain('measured: Object.keys(sizes).length,')
+    expect(src).toContain('const forced = forceFit.current')
+    expect(src).toContain('forceFit.current = true')
+    expect(src).toContain('COLUMN_FIT_GRACE_MS')
+    expect(src).toContain('return () => clearTimeout(timer)')
+    expect(src).not.toContain('if (shouldCommitFitScale(scaleRef.current, next)) setScale(next)')
     expect(src).toContain('const scaleRef = useRef(scale)')
   })
 

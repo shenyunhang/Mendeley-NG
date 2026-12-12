@@ -2612,6 +2612,34 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   交给半透明 `--accent-ring`（两套主题都不足 3:1）；现在用 `--focus-ring`，
   hover 仍保留软 inset，两种状态可区分。对比度由
   `tests/index-command-bounds-and-focus-surfaces.test.ts` 从真实 token 实算。
+- **连续列的可见页不再靠逐页 IntersectionObserver**：`src/lib/continuousVisibility.ts`
+  的 `viewportOf()` / `visiblePagesFromScroll()` / `applyVisiblePages()` /
+  `unmeasuredPagesFor()` 把「一帧一次布局读 + 前缀和给出的十几个页框」变成唯一答案；
+  `useContinuousPages` 在已 rAF 合并的滚动帧、尺寸批与开档提交上各问一次，缩放帧
+  用 `force` 重画（`forgetPaints()` 清过记录）。长论文不再注册 N 个观察目标、换 pdf
+  也不再全量 disconnect/re-observe。高度未到时由 `unmeasuredPagesFor()` 给出列首几页，
+  布局提交用 `force` 重问，保住「换论文立刻有墨」与「换 pdf 后同一可见集合也要重画」；
+  逐值与全表 IntersectionObserver 参照对照见
+  `tests/continuous-visibility-surfaces.test.ts`。`.pg-wrap` 每页一个仍是滚动几何，
+  冒烟页数判据没变。
+- **适宽在列高没测齐时不再逐批整列重画**：`src/lib/pdfFit.ts` 的
+  `shouldCommitColumnFit()` 只压住「测量未收齐时的缩小提交」，增长、按钮按下
+  （`forceFit`）、最后一批与 `COLUMN_FIT_GRACE_MS` 宽限期到点都照常提交，最终缩放
+  逐值不变；宽限期由 `PdfViewer` 的定时器在每个尺寸批后重置，卸载清 timer，避免
+  掉批后高页一直被裁。批次流模拟在 `tests/fit-scale-and-continuous-entry.test.ts`。
+- **成功的云端 PATCH 不再被空本地库吞掉**：`shared/patchedRow.ts` 的 `patchedRow()`
+  有行则合并、无行则把云端回执本身当行；`docs.ts` 的 `doc:patch` 按
+  `draft.docById(id)` 决定 `replaceDoc` 还是 `addDoc`。`replaceDoc` 对缺失行只答
+  `undefined`，先行注释承诺的「已落地」实际是假的。行为用例在
+  `tests/main-ipc-files.test.ts`。
+- **一批没改任何格子的编辑不再整写十二兆字节**：`shared/libraryWriteDraft.ts` 的
+  `writes()` 只数 `after !== before` 的单格写、成功 append 与 remove，`begin` /
+  `rollback` 记并还原计数；`libraryWriteChanged()` 把这两类写与 `(lib)` mutator 的
+  数组引用变化合起来判。`store.ts` 只在真有改动时 `atomicWriteLibraryAsync()`。
+  `folder:add` 的幂等返回、缺失行的 PATCH、抛错回滚都不再触发 stringify + rename，
+  实测在 `tests/library-write-queue.test.ts` 与
+  `tests/patched-row-and-change-detection-surfaces.test.ts`。整表重写的存储形状
+  仍是 §9 记着的边界，本轮只削掉了完全无意义的那一次。
 
 ---
 

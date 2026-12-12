@@ -228,6 +228,29 @@ describe('the harness', () => {
   })
 })
 
+describe('doc:patch before the first sync', () => {
+  it('persists the cloud reply even when the local library has no row', async () => {
+    stub.state.docs = []
+    stub.state.patch = async (id) => ({ id, title: 'Patched Paper' } as Doc)
+    const answer = await invoke('doc:patch', 'new-1', { title: 'Patched Paper' })
+    expect(answer).toMatchObject({ id: 'new-1', title: 'Patched Paper' })
+    // `replaceDoc` cannot add: only the append path can put this on disk.
+    expect(stub.state.docs.map((d) => d.id)).toEqual(['new-1'])
+    expect(stub.state.docs[0]?.title).toBe('Patched Paper')
+    expect(stub.state.saved).toHaveLength(1)
+  })
+
+  it('merges the reply into an existing row without losing local fields', async () => {
+    stub.state.docs = [{ id: 'd1', title: 'Old', localPdf: 'paper.pdf' }]
+    stub.state.patch = async (id) => ({ id, title: 'New' } as Doc)
+    await invoke('doc:patch', 'd1', { title: 'New' })
+    expect(stub.state.docs).toEqual([
+      { id: 'd1', title: 'New', localPdf: 'paper.pdf' }
+    ])
+    expect(stub.state.saved).toHaveLength(1)
+  })
+})
+
 describe('pdf:download', () => {
   it('refuses an empty body before writing anything', async () => {
     await withTmpDir(async (dir) => {

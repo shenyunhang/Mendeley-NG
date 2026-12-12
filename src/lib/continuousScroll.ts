@@ -35,8 +35,8 @@ export function continuousPageTop(
 }
 
 /** How far outside the viewport a page is still painted ahead of the reader.
- *  Shared by the IntersectionObserver and the repaint after a zoom, so the two
- *  cannot disagree about what "nearby" means. */
+ *  Shared by the scroll frame's visibility answer and the repaint after a
+ *  zoom, so the two cannot disagree about what "nearby" means. */
 export const REPAINT_MARGIN_PX = 700
 
 export interface PageBox {
@@ -59,7 +59,7 @@ export interface PageBox {
  */
 export function pagesNearViewport(
   viewport: { top: number; bottom: number },
-  boxes: PageBox[],
+  boxes: readonly PageBox[],
   margin: number
 ): number[] {
   const out: number[] = []

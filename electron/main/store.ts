@@ -8,6 +8,7 @@ import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonTransform } from '../../shared/jsonWriteQueue'
 import {
   createLibraryWriteDraft,
+  libraryWriteChanged,
   writeYieldPoints,
   type LibraryWriteDraft
 } from '../../shared/libraryWriteDraft'
@@ -548,11 +549,16 @@ export function queueLibraryWrite(
             await new Promise<void>((r) => setImmediate(r))
           }
           const before = { docs: lib.docs, folders: lib.folders }
+          const writesBefore = draft.writes()
           draft.begin()
           try {
             batch[i]!.mutate(lib, draft)
             draft.commit()
-            changed = true
+            // A `folder:add` for a paper already in that folder, or a PATCH
+            // for a missing local row, used to set `changed` just for running
+            // the mutator. That one flag stringified and renamed the entire
+            // twelve-megabyte file for an edit that touched nothing.
+            if (libraryWriteChanged(before, lib, writesBefore, draft.writes())) changed = true
           } catch (error) {
             // Only this caller's edit is undone. Cell writes are restored in
             // reverse, array replacements by their saved references, and the

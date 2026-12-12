@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
 import { PGAP, bitmapKey, type Size } from '../pdfgeom'
+import { REPAINT_MARGIN_PX } from '../continuousScroll'
 import {
-  REPAINT_MARGIN_PX,
-  pagesNearViewport
-} from '../continuousScroll'
+  applyVisiblePages,
+  unmeasuredPagesFor,
+  viewportOf,
+  visiblePagesFromScroll
+} from '../continuousVisibility'
 import {
   emptyPageTops,
   extendPageTops,
@@ -62,7 +65,7 @@ export function useContinuousPages(o: {
   const contPending = useRef(
     new Map<number, ReturnType<pdfjs.PDFPageProxy['render']>>()
   )
-  /** Pages currently inside the observer's margin. */
+  /** Pages currently near the viewport, by the shared repaint margin. */
   const visible = useRef(new Set<number>())
   /** The only pages whose canvas, text layer and overlays are mounted. The
    *  wrappers still exist for all of them: they are the scroll geometry. */
@@ -100,6 +103,9 @@ export function useContinuousPages(o: {
   /** The page-box read is declared below with `useCallback`; zoom's frame
    *  needs it without joining the scale effect's dependency list. */
   const readScrollPageRef = useRef<() => void>(() => {})
+  /** Zoom's frame needs the visibility answer without joining the zoom
+   *  effect's dependency list, for the same reason as the page-box read. */
+  const syncVisibilityRef = useRef<(s: number, force?: boolean) => void>(() => {})
   /** A jump that could not be made yet because page heights were still
    *  arriving.  `gen` invalidates it when another document is opened, so a
    *  late height from the old paper cannot move the new one. */
@@ -225,6 +231,36 @@ export function useContinuousPages(o: {
 
   /** The banner's two commands. Retrying at the current scale also gives a
    *  one-off pdf.js failure a second chance without a zoom or a scroll. */
+  /**
+   * The one answer the column needs on every scroll frame: which pages are
+   * near the viewport, and whether that answer is news.
+   *
+   * The prefix sum already knows every page offset in PDF points, so this
+   * is one layout read and a dozen boxes. An IntersectionObserver on every
+   * `[data-page]` wrapper used to register one target per page in the paper
+   * and disconnect/re-observe all of them whenever the pdf changed; on a
+   * thousand-page document that is a thousand targets doing work the scroll
+   * handler already had the geometry to do. `force` is for a zoom, which
+   * cleared the paint records even when the visible set did not move.
+   */
+  const syncVisibility = useCallback(
+    (s: number, force = false) => {
+      const root = contRef.current
+      if (!continuous || !root) return
+      const view = viewportOf(root.scrollTop, root.getBoundingClientRect().height)
+      const boxes = pageBoxesNear(tops.current, s, PGAP, view, REPAINT_MARGIN_PX)
+      const pages = tops.current.measured < 1
+        ? unmeasuredPagesFor(numPagesRef.current)
+        : visiblePagesFromScroll(view, boxes, REPAINT_MARGIN_PX)
+      const moved = applyVisiblePages(visible.current, pages)
+      if (!moved && !force) return
+      advanceWindow(visible.current)
+      repaintVisible(s)
+    },
+    [continuous, advanceWindow, repaintVisible]
+  )
+  syncVisibilityRef.current = syncVisibility
+
   const retryPaint = useCallback(() => {
     setPaintFailure(null)
     repaintVisible(scaleRef.current)
@@ -258,31 +294,21 @@ export function useContinuousPages(o: {
     }
   }, [pdf, continuous, numPages, o.sizeOfBatch])
 
-  // paint pages as they come into view, with a margin so a flick of the wheel
-  // lands on something already drawn
+  // Heights, page count and scale all change what is on screen without
+  // necessarily firing a scroll event: opening the column, a measurement
+  // batch, a resize, or a jump to a remembered page. One geometry answer
+  // per such commit, plus one per scroll frame below, replaces the observer
+  // on every wrapper. There is no subscription to tear down and nothing to
+  // re-register when the pdf changes.
   useEffect(() => {
-    const root = contRef.current
-    if (!continuous || !root || typeof IntersectionObserver === 'undefined') return
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const n = Number((e.target as HTMLElement).dataset.page)
-          if (!Number.isFinite(n)) continue
-          if (e.isIntersecting) visible.current.add(n)
-          else visible.current.delete(n)
-        }
-        advanceWindow(visible.current)
-        repaintVisible(scaleRef.current)
-      },
-      { root, rootMargin: `${REPAINT_MARGIN_PX}px 0px` }
-    )
-    for (const el of root.querySelectorAll('[data-page]')) io.observe(el)
-    return () => io.disconnect()
-    // The column renders every [data-page] element up front from numPages;
-    // `sizes` only changes their heights. Depending on it used to disconnect
-    // and re-observe the whole column once per measured page. `scale` is read
-    // from a ref because the repaint effect below already owns zoom changes.
-  }, [continuous, numPages, repaintVisible, advanceWindow])
+    // Forced because the pdf itself may have just changed: the visible set
+    // can be the same while `paintPage` now has a different document to
+    // draw, and an observer would have fired for exactly that reason.
+    syncVisibility(scaleRef.current, true)
+    // `scale` is deliberately absent: the zoom effect below owns zoom
+    // changes, and an answer taken before its `forgetPaints()` would only
+    // start renders that the same commit cancels on the next frame.
+  }, [continuous, numPages, sizes, syncVisibility])
 
   // A canvas that left the DOM cannot be painted into, and a paint record
   // for it would make the next visit return before touching the new canvas.
@@ -306,33 +332,13 @@ export function useContinuousPages(o: {
     // the column is about to be relaid out at the new size, so ask again on
     // the next frame rather than measuring heights that are still old
     const frame = requestAnimationFrame(() => {
-      // One layout read for the visible height. Page offsets come from the
-      // prefix sum of measured heights, so a zoom gesture no longer forces
-      // a `getBoundingClientRect` on every [data-page] wrapper and builds
-      // one box object per page in the paper on each frame.
-      const view = {
-        top: root.scrollTop,
-        bottom: root.scrollTop + root.getBoundingClientRect().height
-      }
-      const boxes = pageBoxesNear(
-        tops.current,
-        scale,
-        PGAP,
-        view,
-        REPAINT_MARGIN_PX
-      )
-      // Only pages near the viewport need a fresh bitmap. Adding every
-      // [data-page] element here repainted the whole paper on every step of a
-      // zoom gesture, which is what made the full-window reader stutter: it
-      // has more room, more pages in view and larger bitmaps than the pane.
-      // The same margin as the observer keeps the two in agreement.
-      for (const n of pagesNearViewport(view, boxes, REPAINT_MARGIN_PX)) {
-        visible.current.add(n)
-      }
-      // A zoom changes every page height, so the observer's old set says
-      // nothing about which canvases belong on screen now.
-      advanceWindow(visible.current)
-      repaintVisible(scale)
+      // One layout read for the visible height and one prefix-sum answer for
+      // the pages near it. Only those pages get a fresh bitmap: repainting
+      // the whole paper on every step of a zoom gesture is what made the
+      // full-window reader stutter, since it has more room and larger
+      // bitmaps than the pane. `force` repaints even when the set did not
+      // move, because `forgetPaints()` above just cleared every record.
+      syncVisibilityRef.current(scale, true)
       // A zoom changes every page height, so the same scrollTop now lands on
       // a different page. Changing content height fires no scroll event, so
       // the page box would otherwise keep naming the page left behind.
@@ -398,8 +404,9 @@ export function useContinuousPages(o: {
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = 0
       readScrollPage()
+      syncVisibility(scaleRef.current)
     })
-  }, [readScrollPage])
+  }, [readScrollPage, syncVisibility])
   useEffect(() => () => {
     if (scrollFrame.current) cancelAnimationFrame(scrollFrame.current)
     scrollFrame.current = 0
