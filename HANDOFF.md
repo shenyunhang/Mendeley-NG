@@ -2103,6 +2103,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `opacity: 0.32` 把 outline 一起压到 1.8/1.64:1 的问题。
   `.ft-hit` 补 26px 热区与 `box-sizing`，`ImportView` 主按钮补 `aria-busy`。
   两套主题 × 两种底色的旧值复现与实算 AA 都在同一份新测试里。
+- **一次适宽重算不再等于一次整列重绘**：`src/lib/pdfFit.ts` 把适宽缩放收成三条纯规则——
+  `widestMeasuredSize()`（连续列只按最宽的已测页拟合，跳过畸形尺寸）、`fitScaleFor()`（与旧的
+  内联公式逐值相同）与 `shouldCommitFitScale()`（`FIT_SCALE_COMMIT_RATIO=0.004`，小于此的
+  相对变化不提交）。`PdfViewer` 用 `useMemo([sizes])` 记住最宽页，翻页与 resize tick 不再
+  全表扫一次；`scaleRef` 让 fit effect 能比对手上的缩放而不必依赖自己写的值；
+  `ResizeObserver` 的回调改走 `createFrameSchedule()`，一次窗口拖拽只出一帧一个 tick，
+  卸载还能撤掉在途 tick。因为每次 `setScale` 都会让 `useContinuousPages` 取消在途渲染、
+  清绘制记录、下一帧重画可见页，八个尺寸批次里的 0.1% 级变化从八次重绘降到两次以内，
+  且最终缩放与理想值相差不到阈值。纯规则、批次流模拟、假帧队列与接线护栏在
+  `tests/fit-scale-and-continuous-entry.test.ts`。
+- **连续列开关与缩放都跟着页码框走**：`PdfViewer` 用 `wasContinuous` + `scrollToPageRef`
+  只在「连续模式从关变开」时把当前页交给 `scrollToPage`（跳转本就会随页高到达重试），
+  修掉开着连续偏好或中途按下「连续」时新列停在顶部、第一次滚轮把页码框悄悄改回第 1 页；
+  `useContinuousPages` 的缩放 rAF 补一次 `readScrollPageRef.current()`，因为改内容高度
+  不触发 scroll 事件，同一个 `scrollTop` 在新缩放下已经是另一页。缩放百分比另进
+  `role="status"` 的 `aria-live`，按缩放键时不再只有视觉变化。
 
 ### 8.10 通用
 

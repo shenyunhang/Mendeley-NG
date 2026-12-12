@@ -91,6 +91,7 @@
     "src/lib/pdfTextRuns.ts",
     "src/lib/panes.ts",
     "src/lib/pdfcache.ts",
+    "src/lib/pdfFit.ts",
     "src/lib/pdfgeom.ts",
     "src/lib/rectLines.ts",
     "src/lib/queryBatches.ts",

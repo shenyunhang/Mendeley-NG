@@ -40,10 +40,12 @@ import { raceWithTimeout } from '../lib/ipcTimeout'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
+import { createFrameSchedule } from '../lib/frameSchedule'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
 import { pageInWindow } from '../lib/pageWindow'
+import { fitScaleFor, shouldCommitFitScale, widestMeasuredSize } from '../lib/pdfFit'
 import { usePdfFind } from '../lib/hooks/usePdfFind'
 import { usePdfLinks } from '../lib/hooks/usePdfLinks'
 import { usePdfRefs } from '../lib/hooks/usePdfRefs'
@@ -221,6 +223,11 @@ export default memo(function PdfViewer({
   const dragPage = useRef<number | null>(null)
   const sizesRef = useRef(sizes)
   sizesRef.current = sizes
+  /** The fit effect cannot depend on `scale`: it is the effect that writes it.
+   *  A ref lets it compare the newly fitted value with the one on screen
+   *  without re-running itself on every commit. */
+  const scaleRef = useRef(scale)
+  scaleRef.current = scale
   const pageRef = useRef(page)
   pageRef.current = page
   const idRef = useRef(doc.id)
@@ -337,6 +344,24 @@ export default memo(function PdfViewer({
     onPage: setPage,
     sizeOfBatch
   })
+
+  /** `scrollToPage` is a plain function the hook rebuilds on every render.
+   *  A ref keeps the entry effect below from re-jumping on every keystroke. */
+  const scrollToPageRef = useRef(scrollToPage)
+  scrollToPageRef.current = scrollToPage
+  const wasContinuous = useRef(continuous)
+  useEffect(() => {
+    const turnedOn = continuous && !wasContinuous.current
+    wasContinuous.current = continuous
+    if (!turnedOn) return
+    // Turning the column on mounts a fresh scroller at the top while the page
+    // box still says where the reader was. Without this the first wheel event
+    // quietly moves the box back to page one and the reading position is lost.
+    // The hook keeps the jump and retries it as the page heights arrive.
+    const at = pageRef.current
+    if (at <= 1) return
+    scheduleFrame(() => scrollToPageRef.current(at))
+  }, [continuous, scheduleFrame])
 
   const {
     anns,
@@ -672,11 +697,27 @@ export default memo(function PdfViewer({
   useEffect(() => {
     const pane = paneRef.current
     if (!pane || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => setTick((t) => t + 1))
+    // A window drag emits a burst of resize callbacks, and each tick used to
+    // re-fit the paper: one new scale, one `forgetPaints()` and one full
+    // repaint of the visible column per event. The shared frame schedule
+    // coalesces them to one tick per frame and cancels a pending tick when
+    // the scroller is replaced.
+    const frames = createFrameSchedule(
+      requestAnimationFrame,
+      cancelAnimationFrame,
+      () => setTick((t) => t + 1)
+    )
+    const ro = new ResizeObserver(() => frames.schedule())
     ro.observe(pane)
     for (const box of [scrollRef.current, contRef.current]) if (box) ro.observe(box)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      frames.dispose()
+    }
   }, [doc.localPdf, continuous])
+
+  /** One answer per measurement batch, not one per render of the reader. */
+  const widest = useMemo(() => widestMeasuredSize(sizes), [sizes])
 
   useEffect(() => {
     if (zoomMode === 'manual') return
@@ -687,13 +728,10 @@ export default memo(function PdfViewer({
     // at the top: it would change as the user scrolls, which relaid out the
     // column and moved the scroll position, which changed the page again.
     // Fitting the widest page keeps one stable scale for the whole column.
-    let s = sizes[page]
-    if (continuous) {
-      for (const k of Object.keys(sizes)) {
-        const c = sizes[Number(k)]
-        if (c && (!s || c.w > s.w)) s = c
-      }
-    }
+    // `widest` is memoised on `sizes`, which is already a dependency of this
+    // effect, so a page turn or a resize tick no longer walks every measured
+    // page just to answer the same question.
+    const s = continuous ? widest : sizes[page]
     // A page whose size has not been measured yet used to abort the fit
     // silently: the mode was already `fit-width`, so the button showed as
     // active while the zoom stayed at whatever the reader had scrolled to.
@@ -712,10 +750,19 @@ export default memo(function PdfViewer({
     const availW = box.width - FIT_PAD - SCROLLBAR
     const availH = box.height - FIT_PAD
     if (availW <= 0 || availH <= 0) return
-    const byWidth = availW / s.w
-    const next =
-      zoomMode === 'fit-width' ? byWidth : Math.min(byWidth, availH / s.h)
-    setScale(clampScale(next))
+    const fitted = fitScaleFor({
+      mode: zoomMode === 'fit-width' ? 'fit-width' : 'fit-page',
+      availW,
+      availH,
+      size: s
+    })
+    if (fitted === null) return
+    const next = clampScale(fitted)
+    // Sixteen more page sizes, or one more resize event, often change the
+    // fit by a few tenths of a percent. Committing that restarts every
+    // visible pdf.js render in the continuous column for no visible gain;
+    // the geometry already reserves more room than the difference costs.
+    if (shouldCommitFitScale(scaleRef.current, next)) setScale(next)
   }, [zoomMode, page, sizes, tick, continuous])
 
   /** A press has to re-fit even when the mode did not change: setting the
@@ -1623,6 +1670,8 @@ export default memo(function PdfViewer({
         </button>
         <span
           className="pdf-zoom-val"
+          role="status"
+          aria-live="polite"
           title={t('按住 Ctrl 滚动滚轮即可缩放')}
         >
           {Math.round(scale * 100)}%

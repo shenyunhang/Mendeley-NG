@@ -97,6 +97,9 @@ export function useContinuousPages(o: {
    *  Scale changes are already handled by the repaint effect below. */
   const scaleRef = useRef(scale)
   scaleRef.current = scale
+  /** The page-box read is declared below with `useCallback`; zoom's frame
+   *  needs it without joining the scale effect's dependency list. */
+  const readScrollPageRef = useRef<() => void>(() => {})
   /** A jump that could not be made yet because page heights were still
    *  arriving.  `gen` invalidates it when another document is opened, so a
    *  late height from the old paper cannot move the new one. */
@@ -330,6 +333,10 @@ export function useContinuousPages(o: {
       // nothing about which canvases belong on screen now.
       advanceWindow(visible.current)
       repaintVisible(scale)
+      // A zoom changes every page height, so the same scrollTop now lands on
+      // a different page. Changing content height fires no scroll event, so
+      // the page box would otherwise keep naming the page left behind.
+      readScrollPageRef.current()
     })
     // A second scale change, or an unmount, must not let a frame from the
     // previous layout repaint pages at the old size.
@@ -385,6 +392,7 @@ export function useContinuousPages(o: {
     const n = pageAtOffset(tops.current, el.scrollTop + 24, scaleRef.current, PGAP)
     if (n !== null && n !== pageRef.current) onPageRef.current(n)
   }, [pageRef])
+  readScrollPageRef.current = readScrollPage
   const onScroll = useCallback(() => {
     if (scrollFrame.current) return
     scrollFrame.current = requestAnimationFrame(() => {
