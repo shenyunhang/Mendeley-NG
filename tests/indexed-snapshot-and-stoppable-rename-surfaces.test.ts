@@ -103,25 +103,38 @@ describe('a warm cache cannot starve the event loop', () => {
 describe('the template rename has a stop that keeps the library honest', () => {
   const files = read('electron/main/ipc/files.ts')
 
-  it('only an apply run owns the stop target and it is released even on a throw', () => {
-    expect(files).toContain('let activeRenameRun: { stopped: boolean } | null = null')
-    expect(files).toContain('const run: { stopped: boolean } | null = apply ? { stopped: false } : null')
-    expect(files).toContain('if (run && activeRenameRun === run) activeRenameRun = null')
+  it('one run owns the stop target, named by phase and released only by itself', () => {
+    expect(files).toContain("let activeRenameRun: { stopped: boolean; phase: RenameProgress['phase'] } | null = null")
+    expect(files).toContain("phase: apply ? 'rename' : 'check'")
+    expect(files).toContain('activeRenameRun = run')
+    expect(files).toContain('if (activeRenameRun === run) activeRenameRun = null')
     expect(files).toContain("ipcMain.handle('pdf:renameCancel'")
     expect(files).toContain('if (!activeRenameRun) return { ok: false }')
     expect(files).toContain('activeRenameRun.stopped = true')
+    expect(files).toContain('return { ok: true, phase: activeRenameRun.phase }')
   })
 
   it('both pools ask about the stop and a stopped stat pass moves nothing', () => {
-    expect(files.match(/if \(run\?\.stopped\) return null/g)).toHaveLength(2)
-    expect(files).toContain('if (run?.stopped) return { total: 0, renamed: 0, skipped: 0, sample: [], stopped: true }')
+    expect(files.match(/if \(run\.stopped\) return null/g)).toHaveLength(2)
+    expect(files).toContain('if (run.stopped) return { total: 0, renamed: 0, skipped: 0, sample: [], stopped: true }')
     // Every result is still written back: the in-flight workers really moved
     // those files, so breaking out of the result loop would lie to the cache.
     expect(files).toContain('for (let i = 0; i < results.length; i++)')
     expect(files.indexOf('Every result is applied even after a stop'))
       .toBeLessThan(files.indexOf('if (renamed) {'))
-    expect(files).toContain('const wasStopped = !!run?.stopped')
+    expect(files).toContain('const wasStopped = run.stopped')
     expect(files).toContain('stopped: wasStopped')
+  })
+
+  it('both passes publish bounded progress over their own channel', () => {
+    expect(files).toContain("getWin()?.webContents.send('rename:progress', p)")
+    expect(files).toContain('renameProgressEvery(checkTotal)')
+    expect(files).toContain('shouldReportRenameProgress(at, checkTotal, checkEvery)')
+    expect(files).toContain('renameProgressEvery(applyTotal)')
+    expect(files).toContain('shouldReportRenameProgress(at, applyTotal, applyEvery)')
+    expect(files).toContain('if (checkDone % RENAME_YIELD_EVERY === 0) await new Promise((r) => setImmediate(r))')
+    expect(files).toContain('reportCheck(checkTotal)')
+    expect(files).toContain('reportApply(applyTotal)')
   })
 
   it('the channel crosses the preload and the renderer type', () => {
@@ -130,25 +143,36 @@ describe('the template rename has a stop that keeps the library honest', () => {
     expect(preload).toContain("ipcRenderer.invoke('pdf:renameCancel')")
     expect(preload).toContain('cancelRenamePdfs: () =>')
     expect(preload).toContain('stopped?: boolean')
-    expect(types).toContain('cancelRenamePdfs: () => Promise<{ ok: boolean }>')
+    expect(preload).toContain("ipcRenderer.on('rename:progress', h)")
+    expect(preload).toContain("removeListener('rename:progress', h)")
+    expect(types).toContain("cancelRenamePdfs: () => Promise<{ ok: boolean; phase?: RenameProgress['phase'] }>")
+    expect(types).toContain('onRenameProgress: (cb: (s: RenameProgress) => void) => () => void')
     expect(types).toContain('stopped?: boolean')
   })
 
   it('the bar is outside the action gate, bounded and translated as whole sentences', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain('const [renameRunning, setRenameRunning] = useState(false)')
+    expect(app).toContain('const [renameRun, setRenameRun] = useState<RenameProgress | null>(null)')
     expect(app).toContain('await raceWithTimeout(window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS)')
-    expect(app).toContain('setRenameRunning(true)')
-    expect(app).toContain('setRenameRunning(false)')
-    expect(app).toContain('{renameRunning && (')
+    expect(app).toContain('{renameRun && (')
     expect(app).toContain('onClick={() => void cancelRename()}')
     expect(app).toContain('r.stopped')
     expect(app).toContain("translator('已停止，重命名了 {n} 个文件', { n: r.renamed })")
+    expect(app).toContain('const budgetMs = renameBudgetMs(lib?.docs?.length ?? 0, apply ? 2 : 1)')
+    expect(app).toContain('const off = window.api.onRenameProgress((p) => setRenameRun(p))')
+    expect(app).toContain('() => unresponsiveIpcError(budgetMs)')
+    expect(app).toContain('ignoreFailure(FAILURE.renameStopAfterTimeout, e)')
+    expect(app).toContain('preview.stopped')
     // One call site keeps the smoke run's named-duration census unchanged.
     expect(app.match(/RENAME_RESULT_MESSAGE_VISIBLE_MS/g)).toHaveLength(2)
     for (const key of [
       '已停止，重命名了 {n} 个文件',
       '正在按新模板改名本地 PDF…',
+      '正在按新模板改名本地 PDF {done} / {total}…',
+      '正在检查本地 PDF 文件名…',
+      '正在检查本地 PDF 文件名 {done} / {total}…',
+      '停下。这次只是检查，不会改动文件',
+      '已停止检查文件名',
       '停下。已经改名的文件会留着',
       '停止改名失败'
     ]) {

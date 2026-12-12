@@ -26,6 +26,7 @@ const stub = vi.hoisted(() => {
     docs: Doc[]
     saved: { docs: Doc[]; folders: unknown[] }[]
     indexed: Doc[]
+    renameProgress: { phase: string; done: number; total: number }[]
     fileMeta: { id: string; file_name: string } | null
     download: Buffer
     created: Doc & { identifiers?: Record<string, string> }
@@ -36,6 +37,7 @@ const stub = vi.hoisted(() => {
     docs: [],
     saved: [],
     indexed: [],
+    renameProgress: [],
     fileMeta: null,
     download: Buffer.from(''),
     created: { id: 'new-1', title: 'Paper' },
@@ -74,6 +76,17 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../electron/main/library', () => ({ ensureClient: () => stub.client }))
+
+vi.mock('../electron/main/window', () => ({
+  getWin: () => ({
+    webContents: {
+      send: (channel: string, p: { phase: string; done: number; total: number }) => {
+        if (channel === 'rename:progress') stub.state.renameProgress.push(p)
+      }
+    }
+  }),
+  status: () => {}
+}))
 
 vi.mock('../electron/main/store', async () => {
   const { createLibraryWriteDraft } = await import('../shared/libraryWriteDraft')
@@ -182,6 +195,7 @@ beforeEach(() => {
   stub.state.docs = [{ id: 'd1', title: 'Paper' }]
   stub.state.saved = []
   stub.state.indexed = []
+  stub.state.renameProgress = []
   stub.state.fileMeta = { id: 'f1', file_name: 'paper.pdf' }
   stub.state.download = Buffer.from('pdf bytes')
   stub.state.fail = null
@@ -289,7 +303,7 @@ describe('pdf:download', () => {
 })
 
 describe('pdf:renameCancel', () => {
-  it('says there is nothing to stop when no apply run owns the target', async () => {
+  it('says there is nothing to stop when no run owns the target', async () => {
     expect(await invoke('pdf:renameCancel')).toEqual({ ok: false })
   })
 
@@ -301,12 +315,66 @@ describe('pdf:renameCancel', () => {
       // The handler starts its stat pool synchronously; the next invoke is a
       // microtask, so the stop lands before any disk answer comes back.
       const run = invoke('pdf:rename', '{title}', true)
-      expect(await invoke('pdf:renameCancel')).toEqual({ ok: true })
+      expect(await invoke('pdf:renameCancel')).toEqual({ ok: true, phase: 'rename' })
       const r = (await run) as { stopped?: boolean; renamed: number }
       expect(r.stopped).toBe(true)
       expect(r.renamed).toBe(0)
       expect(fs.readdirSync(dir)).toEqual(['a.pdf'])
       expect(await invoke('pdf:renameCancel')).toEqual({ ok: false })
+    })
+  })
+
+  it('a preview owns its own stop target, reports progress and moves nothing', async () => {
+    await withTmpDir(async (dir) => {
+      const from = path.join(dir, 'a.pdf')
+      fs.writeFileSync(from, 'pdf bytes')
+      stub.state.docs = [{ id: 'd1', title: 'Paper', localPdf: from }]
+      const plan = invoke('pdf:rename', '{title}', false)
+      // The preview is the step the reader used to have no way out of.
+      expect(await invoke('pdf:renameCancel')).toEqual({ ok: true, phase: 'check' })
+      const r = (await plan) as { total: number; stopped?: boolean; renamed: number }
+      expect(r.stopped).toBe(true)
+      expect(r.total).toBe(0)
+      expect(r.renamed).toBe(0)
+      expect(fs.readdirSync(dir)).toEqual(['a.pdf'])
+      expect(await invoke('pdf:renameCancel')).toEqual({ ok: false })
+    })
+  })
+
+  it('a completed preview pushes bounded progress and retires the run', async () => {
+    await withTmpDir(async (dir) => {
+      const docs = Array.from({ length: 20 }, (_, i) => {
+        const from = path.join(dir, `p${i}.pdf`)
+        fs.writeFileSync(from, 'pdf bytes')
+        return { id: `d${i}`, title: `Paper ${i}`, localPdf: from }
+      })
+      stub.state.docs = docs
+      const r = (await invoke('pdf:rename', '{title}', false)) as {
+        total: number
+        stopped?: boolean
+      }
+      // The stubbed name rule returns one basename for every row, so each
+      // one has a target different from its current name.
+      expect(r.total).toBe(20)
+      expect(r.stopped).toBeUndefined()
+      const pushes = stub.state.renameProgress
+      expect(pushes.length).toBeGreaterThan(0)
+      expect(pushes.length).toBeLessThanOrEqual(20)
+      expect(pushes.every((p) => p.phase === 'check' && p.total === 20)).toBe(true)
+      expect(pushes.at(-1)).toEqual({ phase: 'check', done: 20, total: 20 })
+      expect(await invoke('pdf:renameCancel')).toEqual({ ok: false })
+    })
+  })
+
+  it('an apply run pushes rename-phase progress after the check phase', async () => {
+    await withTmpDir(async (dir) => {
+      const from = path.join(dir, 'a.pdf')
+      fs.writeFileSync(from, 'pdf bytes')
+      stub.state.docs = [{ id: 'd1', title: 'Paper', localPdf: from }]
+      const r = (await invoke('pdf:rename', '{title}', true)) as { renamed: number }
+      expect(r.renamed).toBe(1)
+      const phases = [...new Set(stub.state.renameProgress.map((p) => p.phase))]
+      expect(phases).toEqual(['check', 'rename'])
     })
   })
 })

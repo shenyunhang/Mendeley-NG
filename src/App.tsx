@@ -153,6 +153,7 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'
 import { readAnnotationTable } from './lib/annotationRead'
 import { writeAnnotationTable } from './lib/annotationWrite'
 import { resolveSelected, stepIndex } from './lib/selectedDoc'
@@ -2235,11 +2236,12 @@ export default function App() {
     configHydrated
   })
 
-  /** The template rename is the one long disk action that had no way out:
-   *  after confirming the preview the reader could only wait for hundreds of
-   *  `stat`/`rename` pairs. The bar gives it a stop that is independent of
-   *  the action gate, like the export and download bars. */
-  const [renameRunning, setRenameRunning] = useState(false)
+  /** Both steps of a template rename own one bar. The `check` pass was the
+   *  last long disk action in this window with neither progress nor a stop:
+   *  the reader pressed "改名" and saw nothing until the confirmation box
+   *  appeared. The bar is independent of the action gate, like the export and
+   *  download bars, and retires with the invoke that owns it. */
+  const [renameRun, setRenameRun] = useState<RenameProgress | null>(null)
   const [renameStopping, setRenameStopping] = useState(false)
   const cancelRename = async () => {
     if (renameStopping) return
@@ -2249,6 +2251,42 @@ export default function App() {
     } catch (e) {
       setErr(friendlyError(e, translator('停止改名失败'), translator))
     } finally {
+      setRenameStopping(false)
+    }
+  }
+
+  /** One bounded invoke for either step. A local channel that never answers
+   *  gets the neutral failure line, not "check the connection"; the ceiling
+   *  follows the number of papers so a slow disk is not called a lost channel.
+   *  Progress comes on its own channel, and the listener is removed in the
+   *  same `finally` that retires the bar, so no late push leaves a stale
+   *  "正在检查…" on the window. */
+  const renameStep = async (
+    template: string,
+    apply: boolean
+  ): Promise<Awaited<ReturnType<typeof window.api.renamePdfs>> | null> => {
+    const phase: RenameProgress['phase'] = apply ? 'rename' : 'check'
+    const budgetMs = renameBudgetMs(lib?.docs?.length ?? 0, apply ? 2 : 1)
+    setRenameStopping(false)
+    setRenameRun({ phase, done: 0, total: 0 })
+    const off = window.api.onRenameProgress((p) => setRenameRun(p))
+    try {
+      return await raceWithTimeout(
+        window.api.renamePdfs(template, apply), budgetMs,
+        () => unresponsiveIpcError(budgetMs)
+      )
+    } catch (e) {
+      setErr(friendlyError(e, translator(apply ? '重命名本地 PDF' : '检查 PDF 文件名'), translator))
+      // The invoke cannot be cancelled from here, but the main process can
+      // still raise its stop flag; otherwise a hung stat pass keeps owning the
+      // one stop target and the next press has nothing to stop.
+      void window.api.cancelRenamePdfs().catch((e) =>
+        ignoreFailure(FAILURE.renameStopAfterTimeout, e)
+      )
+      return null
+    } finally {
+      off()
+      setRenameRun(null)
       setRenameStopping(false)
     }
   }
@@ -2269,7 +2307,7 @@ export default function App() {
         // never run twice.
         const outcome: { plan: Awaited<ReturnType<typeof window.api.renamePdfs>> | null } = { plan: null }
         const planned = await actionGuard.run('检查 PDF 文件名', async () => {
-          outcome.plan = await window.api.renamePdfs(next, false)
+          outcome.plan = await renameStep(next, false)
         })
         const preview = outcome.plan
         // An oversized template is refused before a single file is read. Say
@@ -2278,7 +2316,12 @@ export default function App() {
           setErr(translator('PDF 文件名模板太长，请缩短后重试'))
           return
         }
-        if (!planned || !preview || !preview.total) return
+        // A stopped or failed check has no plan to confirm. The bar already
+        // said the check was stopped, so a short line closes that story.
+        if (planned && preview?.stopped) {
+          flashBatch(translator('已停止检查文件名'), BATCH_CLEAN_MESSAGE_VISIBLE_MS)
+        }
+        if (!planned || !preview || preview.stopped || !preview.total) return
         const go = await askConfirm({
           title: '按新模板要改名 {n} 个本地 PDF',
           vars: {
@@ -2296,31 +2339,25 @@ export default function App() {
         })
         if (!go) return
         void actionGuard.run('重命名本地 PDF', async () => {
-          setRenameRunning(true)
-          setRenameStopping(false)
-          try {
-            const r = await window.api.renamePdfs(next, true)
-            await window.api.loadLibrary().then((res) => {
-              if (res && !('error' in res) && res.docs) setLib(res)
-            })
-            // a count of renamed files is not an error, and the red banner was
-            // the only place it had to go, so it landed there reading as one.
-            // A stopped batch says what is left behind instead of pretending
-            // the plan finished; both answers share the one message duration.
-            if (r.renamed || r.stopped) {
-              flashBatch(
-                r.stopped
-                  ? translator('已停止，重命名了 {n} 个文件', { n: r.renamed })
-                  : translator('已重命名 {n} 个文件{extra}', {
-                    n: r.renamed,
-                    extra: r.skipped ? translator('，跳过 {m} 个', { m: r.skipped }) : ''
-                  }),
-                RENAME_RESULT_MESSAGE_VISIBLE_MS
-              )
-            }
-          } finally {
-            setRenameRunning(false)
-            setRenameStopping(false)
+          const r = await renameStep(next, true)
+          if (!r) return
+          await window.api.loadLibrary().then((res) => {
+            if (res && !('error' in res) && res.docs) setLib(res)
+          })
+          // a count of renamed files is not an error, and the red banner was
+          // the only place it had to go, so it landed there reading as one.
+          // A stopped batch says what is left behind instead of pretending
+          // the plan finished; both answers share the one message duration.
+          if (r.renamed || r.stopped) {
+            flashBatch(
+              r.stopped
+                ? translator('已停止，重命名了 {n} 个文件', { n: r.renamed })
+                : translator('已重命名 {n} 个文件{extra}', {
+                  n: r.renamed,
+                  extra: r.skipped ? translator('，跳过 {m} 个', { m: r.skipped }) : ''
+                }),
+              RENAME_RESULT_MESSAGE_VISIBLE_MS
+            )
           }
         })
       }
@@ -4327,14 +4364,31 @@ export default function App() {
               </button>
             </div>
           )}
-          {renameRunning && (
+          {renameRun && (
             <div className="batch-bar">
-              <span role="status">{translator('正在按新模板改名本地 PDF…')}</span>
+              <span role="status">
+                {renameRun.total > 0
+                  ? translator(
+                    renameRun.phase === 'check'
+                      ? '正在检查本地 PDF 文件名 {done} / {total}…'
+                      : '正在按新模板改名本地 PDF {done} / {total}…',
+                    { done: renameRun.done, total: renameRun.total }
+                  )
+                  : translator(
+                    renameRun.phase === 'check'
+                      ? '正在检查本地 PDF 文件名…'
+                      : '正在按新模板改名本地 PDF…'
+                  )}
+              </span>
               <span className="grow" />
               <button
                 className="danger mini-btn"
                 disabled={renameStopping}
-                title={translator('停下。已经改名的文件会留着')}
+                title={translator(
+                  renameRun.phase === 'check'
+                    ? '停下。这次只是检查，不会改动文件'
+                    : '停下。已经改名的文件会留着'
+                )}
                 onClick={() => void cancelRename()}
               >
                 {renameStopping ? translator('正在停止…') : translator('停止')}

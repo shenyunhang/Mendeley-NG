@@ -525,7 +525,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （不复制凭据），最后 `SMOKE_ALLOW_OTHER_INSTANCE=1 npm run smoke -- --no-sync
   --user-data-dir=<临时目录>`。这样守卫仍会提示「另一份在跑」，但两边写的不是同一个
   config，降级是安全的；`findToken()` 也会返回 true，启动同步那两条断言不会误红。
-  跑完删临时目录。
+  跑完删临时目录。`--smoke` 带 `--user-data-dir` 时启动脚本会按平台默认的
+  `<appData>/<name>` 自动补上 `MENDELEY_TOKEN_PATH`（仅当真实 token 存在且调用方没设），
+  显式设置的值优先；上面那行环境变量因此是可选的双保险，不再是漏设就崩的开关。
 - **源码串护栏不能假设 LF**。三平台 CI 里 `windows-latest` 的 checkout 是 CRLF，
   `toContain('.title-bar {\n  display: none;')` 本地通过、CI 从 `997c514`
   起连红五个提交，release 也跟着卡在单测；读文件先把 `\r\n` 归一成 `\n`，

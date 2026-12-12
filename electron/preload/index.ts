@@ -118,9 +118,18 @@ const api: Api = {
       /** True when the reader stopped the batch; files already moved stay. */
       stopped?: boolean
     }>,
-  /** Stop the template rename that is currently moving files. */
+  /** Stop the rename step that is running now, preview or apply. */
   cancelRenamePdfs: () =>
-    ipcRenderer.invoke('pdf:renameCancel') as Promise<{ ok: boolean }>,
+    ipcRenderer.invoke('pdf:renameCancel') as Promise<{
+      ok: boolean
+      phase?: 'check' | 'rename'
+    }>,
+  /** Check and rename passes report their own counts as they go. */
+  onRenameProgress: (cb: (s: { phase: 'check' | 'rename'; done: number; total: number }) => void) => {
+    const h = (_e: unknown, s: { phase: 'check' | 'rename'; done: number; total: number }) => cb(s)
+    ipcRenderer.on('rename:progress', h)
+    return () => ipcRenderer.removeListener('rename:progress', h)
+  },
 
   ftStatus: () => ipcRenderer.invoke('ft:status') as Promise<FtStatus>,
   ftBuild: (rebuild?: boolean) => ipcRenderer.invoke('ft:build', rebuild) as Promise<FtStatus>,

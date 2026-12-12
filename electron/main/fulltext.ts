@@ -514,8 +514,27 @@ async function textAsync(): Promise<string> {
 }
 
 
+/**
+ * The renderer polls status while an index build runs, and a build pushes it
+ * too. Each answer used to walk the whole library again just to count rows
+ * with a local PDF, even though the read-only snapshot behind `ftDocs()` is
+ * the same array until a write replaces it. Array identity is the cache key:
+ * a queued edit, a hand edit or another window's write produces a new array,
+ * so a stale total cannot survive one. A caller that hands in a fresh list
+ * pays the reduce once and is then cached for the life of that list.
+ */
+const localPdfTotals = new WeakMap<Doc[], number>()
+
+export function localPdfTotal(docs: Doc[]): number {
+  const cached = localPdfTotals.get(docs)
+  if (cached !== undefined) return cached
+  const total = docs.reduce((n, d) => d.localPdf ? n + 1 : n, 0)
+  localPdfTotals.set(docs, total)
+  return total
+}
+
 export function ftStatus(docs: Doc[]): FtStatus {
-  return statusWithTotal(docs.reduce((n, d) => d.localPdf ? n + 1 : n, 0))
+  return statusWithTotal(localPdfTotal(docs))
 }
 
 /** The status door for the renderer. Warming the table through the async

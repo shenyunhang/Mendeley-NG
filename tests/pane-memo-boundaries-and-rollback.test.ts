@@ -219,9 +219,9 @@ describe('an undo of many papers is a bounded batch with an answer', () => {
 
   it('the smoke duration census knows about the new call sites', () => {
     const smoke = read('electron/main/smoke.ts')
-    expect(smoke).toContain('BATCH_CLEAN_MESSAGE_VISIBLE_MS: 3')
+    expect(smoke).toContain('BATCH_CLEAN_MESSAGE_VISIBLE_MS: 4')
     expect(smoke).toContain('BATCH_FAILED_MESSAGE_VISIBLE_MS: 4')
-    expect(read('src/App.tsx').match(/BATCH_CLEAN_MESSAGE_VISIBLE_MS/g)).toHaveLength(3)
+    expect(read('src/App.tsx').match(/BATCH_CLEAN_MESSAGE_VISIBLE_MS/g)).toHaveLength(4)
     expect(read('src/App.tsx').match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g)).toHaveLength(4)
   })
 })

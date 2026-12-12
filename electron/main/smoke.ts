@@ -5611,7 +5611,8 @@ export async function runSmoke() {
       IMPORT_FINISHED_MESSAGE_VISIBLE_MS: 3,
       // The undo batch reports its clean and partial answers through the
       // same two durations as every other batch, adding one call site each.
-      BATCH_CLEAN_MESSAGE_VISIBLE_MS: 3,
+      // The rename preview's stopped answer is the fourth clean flash.
+      BATCH_CLEAN_MESSAGE_VISIBLE_MS: 4,
       BATCH_FAILED_MESSAGE_VISIBLE_MS: 4
     }
     const notWired = reads.flatMap((r, i) => {
@@ -5890,7 +5891,8 @@ export async function runSmoke() {
     const reasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      reasons.length === 14 &&
+      // The rename preview's stop-after-timeout ask is the fifteenth door.
+      reasons.length === 15 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -5993,7 +5995,7 @@ export async function runSmoke() {
     const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     expect(
       'all product catches go through a named door',
-      swallowed.length === 0 && ignores.length === 10 && reports.length === 7,
+      swallowed.length === 0 && ignores.length === 11 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -6006,7 +6008,8 @@ export async function runSmoke() {
       'startupAnnotationSync',
       'startupPdfSync',
       'testPdfCleanup',
-      'pageMeasurementOptional'
+      'pageMeasurementOptional',
+      'renameStopAfterTimeout'
     ]
     const REPORT_KEYS = [
       'undoFolderRemove',

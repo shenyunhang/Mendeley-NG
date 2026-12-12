@@ -35,7 +35,8 @@ export const FAILURE = {
   readingPosition: 'reading position was not saved',
   pageMeasurementOptional: 'one page measurement is optional',
   startupAnnotationSync: 'start-up annotation sync is best effort',
-  startupPdfSync: 'start-up PDF download is best effort'
+  startupPdfSync: 'start-up PDF download is best effort',
+  renameStopAfterTimeout: 'rename stop after a lost channel was not delivered'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

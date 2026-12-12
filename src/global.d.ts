@@ -25,6 +25,7 @@ import type {
   UpdateState
 } from '../shared/types'
 import type { PickedImportFiles } from '../shared/importFileRules'
+import type { RenameProgress } from '../shared/renamePlan'
 
 export interface Api {
   loadLibrary: () => Promise<Library | { error: string } | null>
@@ -98,7 +99,8 @@ export interface Api {
     /** True when the batch was stopped; files already moved stay. */
     stopped?: boolean
   }>
-  cancelRenamePdfs: () => Promise<{ ok: boolean }>
+  cancelRenamePdfs: () => Promise<{ ok: boolean; phase?: RenameProgress['phase'] }>
+  onRenameProgress: (cb: (s: RenameProgress) => void) => () => void
   ftStatus: () => Promise<FtStatus>
   ftBuild: (rebuild?: boolean) => Promise<FtStatus>
   ftCancel: () => Promise<FtStatus>

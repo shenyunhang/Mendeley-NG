@@ -13,22 +13,39 @@ import { claimRenameTargets } from '../../../shared/renameClaims'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { isWithinLength, MAX_PDF_NAME_TEMPLATE, MAX_SEARCH_QUERY } from '../../../shared/ipcInputCaps'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
+import {
+  RENAME_CHECK_LANES,
+  RENAME_YIELD_EVERY,
+  renameProgressEvery,
+  shouldReportRenameProgress,
+  type RenameProgress
+} from '../../../shared/renamePlan'
+import { getWin } from '../window'
 
 type PdfDownloadResult =
   | { ok: false; error: string }
   | { ok: true; path: string; size: number }
 
 const fsp = fs.promises
-const RENAME_CHECK_LANES = 4
 const RENAME_APPLY_LANES = 4
-/** Let queued IPC and progress events through during a library-sized rename. */
-const RENAME_YIELD_EVERY = 16
 
-/** The one template rename that can be stopped. A preview never owns it:
- *  asking for a plan and moving real files must not share a stop target.
- *  The run is cleared by the apply handler itself, so a late cancel cannot
- *  stop the next batch the reader starts. */
-let activeRenameRun: { stopped: boolean } | null = null
+/** The one rename step that can be stopped, preview or apply. The two never
+ *  overlap: the confirmation box sits between them, and each handler clears
+ *  only its own run, so a late cancel cannot stop the next batch the reader
+ *  starts. The preview used to own no stop target at all, which made its
+ *  library-sized stat pass the one long action in this window with no way out. */
+let activeRenameRun: { stopped: boolean; phase: RenameProgress['phase'] } | null = null
+
+/** Progress is pushed only on the step boundary the shared rule names, and
+ *  the optional chain is the whole contract: a run that outlives the window
+ *  has nobody to tell, which is not a failure of the run. */
+function sendRenameProgress(p: RenameProgress) {
+  try {
+    getWin()?.webContents.send('rename:progress', p)
+  } catch {
+    // The window closed while files were being checked.
+  }
+}
 
 export function registerFilesIpc() {
   registerFullTextIpc()
@@ -48,35 +65,56 @@ export function registerFilesIpc() {
       if (!isWithinLength(template, MAX_PDF_NAME_TEMPLATE)) {
         return { total: 0, renamed: 0, skipped: 0, sample: [], error: 'template too long' }
       }
-      const run: { stopped: boolean } | null = apply ? { stopped: false } : null
-      if (run) activeRenameRun = run
+      const run: { stopped: boolean; phase: RenameProgress['phase'] } = {
+        stopped: false,
+        phase: apply ? 'rename' : 'check'
+      }
+      activeRenameRun = run
       try {
         // A template rename touches every PDF in the library. Stat and rename
         // used to be synchronous in one loop, so the main process could not
         // answer anything else for the length of the whole batch. The rows are
         // read-only here: never mutate what the snapshot returns.
         const rows = loadLibrarySnapshot()?.docs ?? []
-        const checked = await parallelInOrder(
-          rows.filter((d) => d.localPdf),
-          RENAME_CHECK_LANES,
-          async (d) => {
-            if (run?.stopped) return null
-            const from = d.localPdf as string
-            try {
-              await fsp.stat(from)
-            } catch {
-              return null
-            }
+        const candidates = rows.filter((d) => d.localPdf)
+        const checkTotal = candidates.length
+        const checkEvery = renameProgressEvery(checkTotal)
+        let checkDone = 0
+        let checkReported = -1
+        /** At most 64 pushes for the whole stat pass, plus a final one with
+         *  the real total: one event per file would make the renderer spend
+         *  its time on React renders instead of on the answer it is waiting
+         *  for. */
+        const reportCheck = (at: number) => {
+          if (at <= checkReported || !shouldReportRenameProgress(at, checkTotal, checkEvery)) return
+          checkReported = at
+          sendRenameProgress({ phase: 'check', done: Math.min(at, checkTotal), total: checkTotal })
+        }
+        const checked = await parallelInOrder(candidates, RENAME_CHECK_LANES, async (d) => {
+          if (run.stopped) return null
+          let answer: { doc: Doc; from: string; to: string } | null = null
+          const from = d.localPdf as string
+          try {
+            await fsp.stat(from)
             const to = path.join(path.dirname(from), pdfNameFor(d, undefined, template))
-            if (path.normalize(to) === path.normalize(from)) return null
-            return { doc: d, from, to }
+            if (path.normalize(to) !== path.normalize(from)) answer = { doc: d, from, to }
+          } catch {
+            /* the file is gone; a plan must not promise to move it */
           }
-        )
+          checkDone++
+          reportCheck(checkDone)
+          // Yield on attempts, not on successes: a directory full of stale
+          // paths otherwise lets no queued IPC or progress through.
+          if (checkDone % RENAME_YIELD_EVERY === 0) await new Promise((r) => setImmediate(r))
+          return answer
+        })
+        reportCheck(checkTotal)
         const plan = checked.filter((p): p is { doc: Doc; from: string; to: string } => !!p)
         const sample = plan.slice(0, 5).map((p) => `${path.basename(p.from)}  ->  ${path.basename(p.to)}`)
+        // A stop during the stat pass leaves no plan, so no confirmation is
+        // shown and no file is moved. Both phases answer the same way.
+        if (run.stopped) return { total: 0, renamed: 0, skipped: 0, sample: [], stopped: true }
         if (!apply) return { total: plan.length, renamed: 0, skipped: 0, sample }
-        // A stop during the stat pass must not move a single file.
-        if (run?.stopped) return { total: 0, renamed: 0, skipped: 0, sample: [], stopped: true }
 
         // Decide the name claims before any IO. The targets left here are
         // pairwise distinct and are not another paper's current name, so a
@@ -89,23 +127,36 @@ export function registerFilesIpc() {
         /** id -> new path. Rows are replaced inside the queued write, never
          *  edited in place, so the read cache cannot be reached from here. */
         const touched = new Map<string, string>()
+        const applyTotal = claims.length
+        const applyEvery = renameProgressEvery(applyTotal)
+        let applyDone = 0
+        let applyReported = -1
+        const reportApply = (at: number) => {
+          if (at <= applyReported || !shouldReportRenameProgress(at, applyTotal, applyEvery)) return
+          applyReported = at
+          sendRenameProgress({ phase: 'rename', done: Math.min(at, applyTotal), total: applyTotal })
+        }
         const results = await parallelInOrder(claims, RENAME_APPLY_LANES, async (p) => {
           // a name that appeared since the preview is left alone rather than
           // overwritten: two papers can legitimately want the same file name
-          if (run?.stopped) return null
+          if (run.stopped) return null
+          let moved: typeof p | null = null
           try {
             await fsp.stat(p.to)
-            return null
           } catch {
             /* the name is free */
+            try {
+              await fsp.rename(p.from, p.to)
+              moved = p
+            } catch {
+              /* the file could not be moved; the plan says so below */
+            }
           }
-          try {
-            await fsp.rename(p.from, p.to)
-            return p
-          } catch {
-            return null
-          }
+          applyDone++
+          reportApply(applyDone)
+          return moved
         })
+        reportApply(applyTotal)
         for (let i = 0; i < results.length; i++) {
           const p = results[i]
           if (p) {
@@ -123,7 +174,7 @@ export function registerFilesIpc() {
         // Decide the answer here, not after the final write: a stop that
         // lands while the rows are being committed stopped nothing that the
         // reader could still see.
-        const wasStopped = !!run?.stopped
+        const wasStopped = run.stopped
         // Every result is applied even after a stop: the four workers already
         // in flight really did move those files on disk, and leaving their
         // rows at the old path would make the library disagree with the disk.
@@ -149,20 +200,20 @@ export function registerFilesIpc() {
         }
         return { total: plan.length, renamed, skipped, sample, stopped: wasStopped }
       } finally {
-        if (run && activeRenameRun === run) activeRenameRun = null
+        if (activeRenameRun === run) activeRenameRun = null
       }
     }
   )
 
-  /** Stop the template rename that is moving files right now. The stat and
-   *  rename pools ask `run.stopped` before each item; the few files already
-   *  in flight finish and are written back, so the library stays true to the
-   *  disk. A preview owns no run, so `ok: false` means there was nothing to
-   *  stop rather than a failure. */
+  /** Stop the rename step that is running right now, preview or apply. The
+   *  stat and rename pools ask `run.stopped` before each item; the few files
+   *  already in flight finish and are written back, so the library stays true
+   *  to the disk. `ok: false` means there was nothing to stop rather than a
+   *  failure; `phase` lets the caller name the step it actually stopped. */
   ipcMain.handle('pdf:renameCancel', () => {
     if (!activeRenameRun) return { ok: false }
     activeRenameRun.stopped = true
-    return { ok: true }
+    return { ok: true, phase: activeRenameRun.phase }
   })
 
   /** Re-match every local PDF against the current directory. Changing the

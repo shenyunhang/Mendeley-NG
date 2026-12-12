@@ -33,6 +33,25 @@ if (process.argv.includes('--smoke')) {
   env.MENDELEY_FT_DIR = scratch
   env.MENDELEY_FT_LIMIT ??= '80'
   process.once('exit', () => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }))
+
+  // An isolated `--user-data-dir` has no token.json of its own. Forgetting
+  // MENDELEY_TOKEN_PATH used to crash the run at whatever point the first
+  // cloud-backed assertion asked for credentials, hundreds of checks in.
+  // Derive the real profile's token from the platform's appData directory,
+  // read it in place, and let an explicit environment value win. A path that
+  // does not exist is left unset: the app's own first-run behaviour is more
+  // honest than a made-up credential location.
+  const isolated = process.argv.some((arg) => arg.startsWith('--user-data-dir'))
+  if (isolated && !env.MENDELEY_TOKEN_PATH) {
+    const appData =
+      process.platform === 'win32'
+        ? (process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'))
+        : process.platform === 'darwin'
+          ? path.join(os.homedir(), 'Library', 'Application Support')
+          : (process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'))
+    const token = path.join(appData, pkg.name, 'token.json')
+    if (fs.existsSync(token)) env.MENDELEY_TOKEN_PATH = token
+  }
 }
 
 const args = [root, ...process.argv.slice(2)]
