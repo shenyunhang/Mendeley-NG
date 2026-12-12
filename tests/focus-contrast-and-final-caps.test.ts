@@ -280,7 +280,7 @@ describe('focus goes back where the shortcut list promises', () => {
 
   it('selection is a nameable state and a stood-down layer stops claiming a role', () => {
     expect(read('src/components/SearchResults.tsx'))
-      .toContain('aria-pressed={selectedId === d.id || picked}')
+      .toContain('aria-selected={selectedId === d.id || picked}')
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('role={marking ? undefined : \'button\'}')
     expect(viewer).toContain('aria-hidden={marking || undefined}')

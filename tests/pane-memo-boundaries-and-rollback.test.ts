@@ -191,7 +191,9 @@ describe('an undo of many papers is a bounded batch with an answer', () => {
   it('both undo paths use the pool and its progress line', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('const restoreDocs = async (list: Doc[]) =>')
-    expect(app).toContain('await restoreDocs(list.filter((x) => goneIds.has(x.id)))')
+    expect(app).toContain('const returning = list.filter((x) => goneIds.has(x.id))')
+    expect(app).toContain('await restoreDocs(returning)')
+    expect(app).toContain('}, returning.length)')
     expect(app).toContain('await restoreDocs(trashed)')
     expect(app).toContain('batchProgress(RESTORE_PROGRESS, done, total)')
     expect(app).toContain('reason ??= e')

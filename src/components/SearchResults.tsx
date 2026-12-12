@@ -129,6 +129,13 @@ export default memo(function SearchResults({
     <div
       className="res-wrap"
       ref={parentRef}
+      // The cards are a selection list, not a column of toggle buttons. A
+      // listbox also says how many papers the virtualised window stands for,
+      // while `aria-pressed` on each card used to claim a pressed/unpressed
+      // toggle that never toggled anything.
+      role="listbox"
+      aria-label={t('文献列表')}
+      aria-multiselectable="true"
       onClick={(e) => {
         if (isListBlank(e.target, 'res-row')) onClearSelection()
       }}
@@ -136,7 +143,10 @@ export default memo(function SearchResults({
       {!docs.length ? (
         (empty ?? <div className="empty">{t('没有匹配的文献')}</div>)
       ) : (
-        <div style={{ height: v.getTotalSize(), position: 'relative' }}>
+        // The virtualiser needs one positioned spacer. Presentation takes it
+        // out of the accessibility tree so the options stay children of the
+        // listbox instead of children of an unnamed container.
+        <div role="presentation" style={{ height: v.getTotalSize(), position: 'relative' }}>
           {v.getVirtualItems().map((vi) => {
             const d = docs[vi.index]
             const m = matchAt(vi.index)
@@ -157,12 +167,20 @@ export default memo(function SearchResults({
                 className={
                   'res-row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
                 }
-                role="button"
+                role="option"
                 // The selected / multi-selected answer is otherwise only a
                 // background colour and an inset rule, neither of which is
                 // in the accessibility tree. It also decides which ids a
-                // drag carries, so the state has to be nameable.
-                aria-pressed={selectedId === d.id || picked}
+                // drag carries, so the state has to be nameable. `aria-selected`
+                // is the option's own state; `aria-pressed` described a toggle
+                // that did not exist.
+                aria-selected={selectedId === d.id || picked}
+                // Only the visible window is in the DOM, so the option has
+                // to say its own place and the size of the whole list;
+                // otherwise a screen reader announces twenty papers as the
+                // entire answer to the search.
+                aria-posinset={vi.index + 1}
+                aria-setsize={docs.length}
                 aria-haspopup="menu"
                 aria-keyshortcuts="Shift+F10 ContextMenu"
                 tabIndex={0}

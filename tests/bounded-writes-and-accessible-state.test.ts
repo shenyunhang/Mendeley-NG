@@ -217,7 +217,7 @@ describe('a popped undo step cannot disappear silently', () => {
 
   it('the hook uses the bounded wait and keeps its one error line', () => {
     const hook = read('src/lib/hooks/useUndo.ts')
-    expect(hook).toContain('raceUndoStep(top.run)')
+    expect(hook).toContain('raceUndoStep(top.run, top.budgetMs)')
     expect(hook).toContain('onError(e)')
     expect(read('tsconfig.node.json')).toContain('"src/lib/undoStep.ts"')
   })

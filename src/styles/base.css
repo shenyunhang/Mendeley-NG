@@ -80,6 +80,15 @@
   --veil-soft: rgba(4, 10, 20, 0.38);
   --btn-active: #324a60;
   --border-active: color-mix(in srgb, var(--accent) 45%, var(--border));
+  /* An unavailable command is a state, not a faded copy of the button.
+     `opacity: 0.45` blended the label, border and fill with whatever panel
+     sat behind it, so the same disabled word measured 3.74:1 on the dark
+     chrome and 2.62:1 on the light one. Three explicit tokens keep the
+     label readable in both palettes while the flat fill, quiet edge and
+     missing bevel still say "not now" without colour being the only cue. */
+  --btn-disabled: #1b2a38;
+  --fg-disabled: #9fb0c2;
+  --border-disabled: #3d4f63;
   --mark-bg: #86c9ef;
   --mark-fg: #0b2233;
   --find-hit: #63b3e8;
@@ -147,6 +156,9 @@
   --veil-soft: rgba(16, 36, 64, 0.14);
   --btn-active: #c5dcf2;
   --border-active: color-mix(in srgb, var(--accent) 45%, var(--border));
+  --btn-disabled: #e7eff8;
+  --fg-disabled: #53657a;
+  --border-disabled: #9fb2c9;
   --mark-bg: #b6dcf7;
   --mark-fg: #0d2a40;
   --find-hit: #a6d2f2;
@@ -214,7 +226,9 @@ button:active:not(:disabled) {
   border-color: var(--border-active);
 }
 button:disabled {
-  opacity: 0.45;
+  color: var(--fg-disabled);
+  background: var(--btn-disabled);
+  border-color: var(--border-disabled);
   cursor: default;
   box-shadow: none;
 }
@@ -222,6 +236,13 @@ button.primary {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
+}
+/* Declared after .primary so a disabled primary command cannot keep the
+   accent wash and look like the most important press on the screen. */
+button.primary:disabled {
+  background: var(--btn-disabled);
+  border-color: var(--border-disabled);
+  color: var(--fg-disabled);
 }
 /* Secondary presses inside a dense panel used to carry their own 1px
    padding and 11px font, which put their hit area near 18px — half the size

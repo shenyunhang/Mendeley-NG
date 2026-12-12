@@ -50,8 +50,9 @@ describe('whole-library batches stay bounded and linear', () => {
 
   it('both undo paths go through the same bounded pool as the forward batch', () => {
     const src = app()
-    const undos = [...src.matchAll(/pushUndo\([\s\S]*?\n      \}\)/g)]
-    expect(undos.length).toBeGreaterThan(3)
+    // A registration now ends with the two workload counts its inverse batch
+    // will need, so the opening line is the stable thing to count.
+    expect((src.match(/pushUndo\(/g) ?? []).length).toBe(6)
     expect(src).toMatch(/await runBatch\(\s*moved,/)
     expect(src).toMatch(/await runBatch\(\s*changed,/)
     expect(src).not.toContain('changed.map((d) => window.api.patchDoc')

@@ -204,6 +204,7 @@ describe('a fault no longer reads as a loading state, and the dismiss mark stays
       }
     }
     expect(css).toMatch(/\.err-close:focus-visible \{\s+opacity: 1;\s+\}/)
-    expect(css).toMatch(/\.err-close:disabled \{\s+opacity: 0\.3;/)
+    expect(css).toMatch(/\.err-close:disabled \{\s+color: var\(--fg-disabled\);/)
+    expect(css).not.toMatch(/\.err-close:disabled \{[^}]*opacity/)
   })
 })

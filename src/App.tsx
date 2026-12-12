@@ -2382,7 +2382,7 @@ export default function App() {
               }
             : l
         )
-      })
+      }, moved.length)
     }
   }
 
@@ -2689,7 +2689,7 @@ export default function App() {
         // undo failed when it did not
         const r = await window.api.loadLibrary()
         if (r && !('error' in r) && r.docs) setLib(r)
-      })
+      }, changed.length)
     }
   }
 
@@ -2838,7 +2838,7 @@ export default function App() {
         reportBatch('已撤销', back.ok, back.failed)
         const r = await window.api.loadLibrary()
         if (r && !('error' in r) && r.docs) setLib(r)
-      })
+      }, list.length)
     }
   }
 
@@ -2879,9 +2879,10 @@ export default function App() {
     setSelId(null)
     reportBatch('已移入回收站', n, failed)
     if (n) {
+      const returning = list.filter((x) => goneIds.has(x.id))
       pushUndo(translator('删除 {n} 条', { n }), async () => {
-        await restoreDocs(list.filter((x) => goneIds.has(x.id)))
-      })
+        await restoreDocs(returning)
+      }, returning.length)
     }
   }
 
@@ -3943,7 +3944,12 @@ export default function App() {
               const failWithUndo = (line: string, reason?: unknown) => {
                 if (reason !== undefined) console.warn('[mendeley-ng] merge:', failureDetail(reason))
                 setErr(line)
-                if (patched || trashed.length) pushUndo(translator('撤销未完成的合并'), rollback())
+                if (patched || trashed.length) pushUndo(
+                  translator('撤销未完成的合并'),
+                  rollback(),
+                  trashed.length,
+                  patched ? Object.keys(prev).length : 0
+                )
               }
               let updated: Doc
               try {
@@ -3992,7 +3998,12 @@ export default function App() {
               setView((v) =>
                 v.kind === 'dupes' ? { ...v, groups: v.groups.filter((x) => x.key !== g.key) } : v
               )
-              pushUndo(translator('合并 {n} 条', { n: others.length }), rollback())
+              pushUndo(
+                translator('合并 {n} 条', { n: others.length }),
+                rollback(),
+                trashed.length,
+                patched ? Object.keys(prev).length : 0
+              )
             }}
           />
         ) : setup ? (

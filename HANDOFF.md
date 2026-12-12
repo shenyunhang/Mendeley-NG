@@ -881,6 +881,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   改用全名显示；Unicode 折叠后的下标要映射回原串再切片。
 - 批量下载并发 2–3、失败跳过、路径攒 10 条 flush 一次再末尾 flush；
   按钮写篇数，为 0 时禁用并写明原因。
+- **搜索结果是 listbox，不是一列 toggle 按钮**：`SearchResults` 的 `.res-wrap` 带
+  `role="listbox"` / `aria-label={t('文献列表')}` / `aria-multiselectable`，虚拟器
+  的定位 spacer 用 `role="presentation"` 让 option 仍算 listbox 的子项；每张卡
+  `role="option"` + `aria-selected`，不再用 `aria-pressed` 宣称一个不存在的
+  开/关语义。`tabIndex`、右键菜单快捷键、双击阅读与冒烟的 `div.res-row` 判据
+  全部不动；与 `DocTable` 的 `role="grid"` 共用「文献列表」这个字典键。
 
 ### 8.4 交互状态、键盘、焦点与浮层
 
@@ -1147,6 +1153,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `--accent-ring` 继续只做嵌边等装饰。另有 `@media (forced-colors: active)`
   给所有 `:focus` / `:focus-visible` 一条 `Highlight` 的 2px 实线：高对比模式
   会丢掉 `box-shadow` 与半透明色，而上面的规则都写了 `outline: none`。
+- **不可用是具名状态，不是整键压暗**：`button:disabled` 原先的 `opacity: 0.45`
+  （`button.mini` 0.35、`.err-close` 0.3）把标签、边框和底色一起与所在面板混合，
+  浅色工具条只有 2.62:1、浅色小按钮 2.10:1，深色约 3.66–3.74:1。`base.css`
+  两套配色各带 `--btn-disabled` / `--fg-disabled` / `--border-disabled`，禁用态
+  用平底、静边、无 bevel 与可读的淡字表达，`button.primary:disabled` 单独盖掉
+  accent wash，`.err-close:disabled` 与 `button.mini:disabled` 各自保留无边框 /
+  透明底形状但颜色回到同一 token。两套主题在 `btn-disabled` / `panel` /
+  `surface` / `bg-2` 四种底色上都算到 ≥4.5:1，见
+  `tests/undo-budget-disabled-state-and-result-semantics.test.ts`；改这三个 token
+  要重算，不要恢复 opacity。
 
 ### 8.6 窗口、更新、打包与分发
 
@@ -1965,6 +1981,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `readmit()` 仍给「可到回收站里手动恢复」整句；部分成功用
   `已恢复 {n} 条，{m} 条没成功` 的短提示加留在横幅里的失败名单与首个原因，
   不再让最后一次失败冒充全部结果。
+- **整步撤销的钟要覆盖它自己的并发批次**：`UNDO_TIMEOUT_MS`（180 s）包住的是
+  弹出后的整个 `run()`，而批量删除的逆操作是 `runBatch` 的 `BATCH_LANES=3`
+  条泳道、每篇各有 `BATCH_ITEM_TIMEOUT_MS`；十篇就是四波共 240 s，外层钟先赢
+  会提前释放 `createUndoGate` 并报「撤销失败」，随后仍在跑的 `restoreDocs`
+  又用成功汇总盖掉那行，读者还能再按一次 Ctrl+Z 叠出第二个回滚。
+  `src/lib/undoStep.ts` 的 `undoStepBudget(poolItems, serialItems)` 按波数 +
+  一波余量 + 单链路字段恢复算出整步预算，`useUndo.pushUndo()` 在登记时收两个
+  **工作量**而不是时长，`App.tsx` 六处登记各自传入逆批次的篇数与合并回滚的
+  字段数。`raceUndoStep()` 第二参兼容原来的注入时钟，第三参才是预算时钟；
+  单步撤销仍落在 `UNDO_TIMEOUT_MS` 这个下限上，永远有界。
 
 ### 8.10 通用
 

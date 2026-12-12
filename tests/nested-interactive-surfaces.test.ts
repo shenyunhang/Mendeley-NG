@@ -68,8 +68,8 @@ describe('the three rows that still hid their own buttons', () => {
 
   it('no row container is still an ARIA button host with nested buttons', () => {
     // DetailsPanel's candidate row and the reader's highlight rectangles are
-    // genuine single-action role="button" surfaces with no nested controls,
-    // and SearchResults' virtual card has none either; those stay as they are.
+    // genuine single-action role="button" surfaces with no nested controls.
+    // SearchResults' virtual card is an option in a listbox instead.
     for (const file of [
       'src/components/ColumnPicker.tsx',
       'src/components/DupesView.tsx',

@@ -321,8 +321,13 @@
 .err-close:focus-visible {
   opacity: 1;
 }
+/* A disabled × keeps the borderless shape of the error banner. It inherits
+   the same readable-disabled label as the rest of the chrome instead of
+   fading the whole control to 0.3 against the error wash. */
 .err-close:disabled {
-  opacity: 0.3;
+  color: var(--fg-disabled);
+  background: none;
+  border: none;
   cursor: default;
 }
 .empty:not([style]) {

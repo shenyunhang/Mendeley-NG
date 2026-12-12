@@ -315,8 +315,14 @@ button.mini:active:not(:disabled) {
   background: var(--btn-active);
   color: var(--fg);
 }
+/* The quiet row action keeps its transparent fill, but its label must not
+   inherit the 0.35 whole-button fade: on the light tree that put the pencil
+   and the × at 2.10:1, far below the readable-disabled label everywhere
+   else. Same token as every other unavailable command. */
 button.mini:disabled {
-  opacity: 0.35;
+  color: var(--fg-disabled);
+  background: transparent;
+  border-color: transparent;
 }
 /* Both lists moved their open press into a real button, so focus lands on
    that button rather than on the row. :focus-within keeps the row highlight

@@ -1,15 +1,18 @@
 import { useCallback, useRef, useState } from 'react'
-import { createUndoGate, raceUndoStep } from '../undoStep'
+import { createUndoGate, raceUndoStep, undoStepBudget } from '../undoStep'
 
 /**
  * One step of undo.  `run` is a closure rather than a description of the
  * change, because the operations being undone are all cloud calls whose
  * inverse is another cloud call; there is no shared state to diff against.
+ * `budgetMs` says how long that inverse batch is allowed to take; see
+ * `undoStepBudget` for why a whole batch cannot share one step's clock.
  */
 interface UndoEntry {
   id: string
   label: string
   run: () => Promise<void>
+  budgetMs: number
 }
 
 /**
@@ -34,11 +37,24 @@ export function useUndo(onError: (error: unknown) => void) {
   const gate = useRef(createUndoGate())
 
   /** Most recent last, capped: an undo stack that grows without bound is a
-   *  memory leak dressed up as a feature. */
-  const pushUndo = useCallback((label: string, run: () => Promise<void>) => {
+   *  memory leak dressed up as a feature. `poolItems` is the size of the
+   *  inverse `runBatch`, `serialItems` the count of one-at-a-time cloud calls
+   *  around it: both are workloads, not timings, so a caller cannot invent
+   *  its own ceiling. */
+  const pushUndo = useCallback((
+    label: string,
+    run: () => Promise<void>,
+    poolItems = 0,
+    serialItems = 0
+  ) => {
     stackRef.current = [
       ...stackRef.current,
-      { id: 'u' + Date.now().toString(36), label, run }
+      {
+        id: 'u' + Date.now().toString(36),
+        label,
+        run,
+        budgetMs: undoStepBudget(poolItems, serialItems)
+      }
     ].slice(-20)
     setUndo(stackRef.current)
   }, [])
@@ -56,8 +72,10 @@ export function useUndo(onError: (error: unknown) => void) {
     try {
       // The step is already off the stack. A bounded wait turns a lost
       // channel into the same named 「撤销失败」 line that a rejection gets,
-      // instead of losing the action without saying anything.
-      await raceUndoStep(top.run)
+      // instead of losing the action without saying anything. The ceiling
+      // covers the whole inverse batch, so the gate cannot be released while
+      // its cloud pool is still working.
+      await raceUndoStep(top.run, top.budgetMs)
     } catch (e) {
       // The app names this action in the reader's language. A Node error code
       // is neither a sentence nor something to do next.
