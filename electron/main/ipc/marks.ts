@@ -1,8 +1,8 @@
 import { ipcMain } from 'electron'
 import { ensureClient } from '../library'
 import {
-  annotationDocIds,
   annotationRowsByDoc,
+  annotationStartSnapshot,
   findAnnotation,
   readAnnotationRowsAsync,
   loadNotesAsync,
@@ -26,7 +26,8 @@ import {
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import {
   createStartupMarksBudget,
-  STARTUP_MARKS_DEADLINE_SUBJECT
+  STARTUP_MARKS_DEADLINE_SUBJECT,
+  STARTUP_MARKS_TABLE_SUBJECT
 } from '../../../shared/startupMarksBudget'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 
@@ -129,8 +130,14 @@ export function registerMarksIpc() {
       return out
     }
     let docIds: string[]
+    let pushCandidates: Set<string>
     try {
-      docIds = annotationDocIds()
+      // One read answers both "which papers have marks" and "which of
+      // them may need a filehash", so the two independent cloud GETs can
+      // start together instead of one after the other.
+      const start = annotationStartSnapshot()
+      docIds = start.docIds
+      pushCandidates = new Set(start.pushCandidateIds)
     } catch (e) {
       // 标注表读不动时连有哪些文献都无法确定：安静跳过，绝不写回。
       recordSkip('annotations: ' + String(e))
@@ -143,20 +150,47 @@ export function registerMarksIpc() {
      *  shared chain and re-read the table at its head, so two papers, or a
      *  paper and the reader, can never clobber each other's file. */
     const STARTUP_MARKS_CONCURRENCY = 3
-    const syncDoc = async (docId: string) => {
+    // The pool bounds concurrency, not the length of the chain. Every paper
+    // has its own request timeouts, but on a slow link each one can succeed
+    // just inside them: a library with thousands of annotated papers then
+    // keeps a background cascade of requests and whole-table writes alive
+    // for hours after launch, with no switch anywhere to stop it. One clock
+    // for the whole pass ends the claiming at the same ceiling a manual pull
+    // gets. Papers already in flight still finish their own request; the
+    // ones never claimed are counted in the honest diagnostic total, with a
+    // single named line in the bounded sample instead of one per paper.
+    const budget = createStartupMarksBudget(docIds.length)
+
+    /** An unreadable local table is not one paper's cloud error. With no
+     *  rows to merge or upload, the remaining papers would each pay a GET
+     *  just to be told the same thing; stop claiming them. Papers already in
+     *  flight finish their own request, and `unclaimed` counts the rest. */
+    const localRows = (docId: string): Annotation[] | null => {
       try {
+        return annotationRowsByDoc(docId)
+      } catch (e) {
+        budget.stop()
+        recordSkip('annotations: ' + String(e))
+        return null
+      }
+    }
+
+    const syncDoc = async (docId: string) => {
+      // The filehash and the annotation list are two independent GETs for
+      // the same document id; neither answer depends on the other. Starting
+      // them together takes one round trip off every paper instead of two
+      // end to end. `settledWork` holds the hash answer as a value so an
+      // early return below never abandons a rejection nobody awaits.
+      try {
+        const hashReady = pushCandidates.has(docId) ? settledWork(c.fileHash(docId)) : null
         const cloud = await c.listAnnotations(docId)
-        // One fresh read after the await serves the merge, the write and the
-        // upload list. It used to read the whole JSON table three times per
-        // paper and once per mark, which is the costliest local work in a
-        // start-up pass over a library with many highlights. `loadAnnotations`
-        // cloned every row on top of that; the merge and the upload list
-        // only read them, and the write chain re-reads its own fresh copy.
-        // One fresh, stamp-checked read after the await serves the merge,
-        // the write and the upload list. The by-document index is built when
-        // that cache is filled, so each paper in the start-up pool no longer
-        // filters the whole table to find its own handful of marks.
-        const current = annotationRowsByDoc(docId)
+        // One fresh, stamp-checked read after the await serves the merge.
+        // It used to read the whole JSON table three times per paper and
+        // once per mark; `loadAnnotations` cloned every row on top of that.
+        // The by-document index is built when the cache is filled, so each
+        // paper no longer filters the whole table for its own few marks.
+        const current = localRows(docId)
+        if (!current) return
         const mine: Annotation[] = current
         const candidates: { id: string; pos: PdfPos[] }[] = []
         for (const a of current) {
@@ -174,18 +208,11 @@ export function registerMarksIpc() {
         // Everything local-only already lives in the file, so keeping it out
         // of the merge leaves the current file authoritative for those rows.
         const cloudOwned = merged.filter((m) => !!m.remoteId)
-        // `candidates` came from the fresh read above, before any await, so
-        // the filehash request has no data dependency on the merge write.
-        // Start it here and hold the answer as a value: the start-up pass is
-        // three papers wide and each paper used to pay one GET plus one
-        // queued write end to end. `settledWork` keeps every early return
-        // (no candidates, no cloud rows, a failed write) from abandoning a
-        // rejection that nobody is waiting for.
-        const hashReady = candidates.length
-          ? settledWork(c.fileHash(docId))
-          : null
         // With no remote rows the merge changes nothing; skip the write and
         // its read guard instead of rewriting the whole file per paper.
+        // With rows that are already in step, the queued transform now
+        // answers "no change" at the chain head and the disk and the
+        // renderer stay quiet.
         if (cloudOwned.length) {
           // The merge applies cloud-owned rows to the table as it is when
           // this write reaches the head of the shared chain, not to the
@@ -199,7 +226,12 @@ export function registerMarksIpc() {
         // snapshot: local-only rows in `merged` are a copy of that read, so
         // deriving the list there would add no freshness. `findAnnotation`
         // below is the guard that keeps a mark deleted mid-await unuploaded.
-        if (!hashReady) return
+        // A mark deleted while the cloud was answering can leave an empty
+        // upload list even though the start-of-pass snapshot asked for a
+        // filehash. `settledWork` already attached handlers to that answer,
+        // so returning here leaves no unhandled rejection behind; there is
+        // simply nothing left to upload.
+        if (!hashReady || !candidates.length) return
         const hash = takeSettled(await hashReady)
         if (!hash) return
         /** One full-table write per paper, not one per highlight. The fresh
@@ -246,16 +278,6 @@ export function registerMarksIpc() {
         recordSkip(docId + ': ' + String(e))
       }
     }
-    // The pool bounds concurrency, not the length of the chain. Every paper
-    // has its own request timeouts, but on a slow link each one can succeed
-    // just inside them: a library with thousands of annotated papers then
-    // keeps a background cascade of requests and whole-table writes alive
-    // for hours after launch, with no switch anywhere to stop it. One clock
-    // for the whole pass ends the claiming at the same ceiling a manual pull
-    // gets. Papers already in flight still finish their own request; the
-    // ones never claimed are counted in the honest diagnostic total, with a
-    // single named line in the bounded sample instead of one per paper.
-    const budget = createStartupMarksBudget(docIds.length)
     const worker = async () => {
       for (;;) {
         const i = budget.claim()
@@ -274,7 +296,10 @@ export function registerMarksIpc() {
     if (unclaimed > 0) {
       out.skippedTotal += unclaimed
       if (out.skipped.length < MAX_MARKS_SKIPPED) {
-        out.skipped.push(`${STARTUP_MARKS_DEADLINE_SUBJECT}: ${unclaimed} papers not started`)
+        const subject = budget.stopped()
+          ? STARTUP_MARKS_TABLE_SUBJECT
+          : STARTUP_MARKS_DEADLINE_SUBJECT
+        out.skipped.push(`${subject}: ${unclaimed} papers not started`)
       }
     }
     return out

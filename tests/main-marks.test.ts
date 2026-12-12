@@ -101,10 +101,14 @@ vi.mock('../electron/main/store', () => ({
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     return stub.state.annotations.map((a) => ({ ...a }))
   },
-  annotationDocIds: () => {
+  annotationStartSnapshot: () => {
     stub.state.annotationReads++
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
-    return [...new Set(stub.state.annotations.map((a) => a.docId))]
+    const docIds = [...new Set(stub.state.annotations.map((a) => a.docId))]
+    const pushCandidateIds = docIds.filter((id) =>
+      stub.state.annotations.some((a) => a.docId === id && !a.remoteId && !!a.pos?.length)
+    )
+    return { docIds, pushCandidateIds }
   },
   // The real door is a stamp-checked by-document index built with the same
   // cache; the stub keeps one read per paper so the behavioural counts stay
@@ -311,6 +315,63 @@ describe('annotations:syncAtStart', () => {
       expect(stub.state.savedAnnotations).toEqual([])
     } finally {
       stub.client.listAnnotations = original
+    }
+  })
+
+  it('an unreadable local table stops claiming instead of asking every paper', async () => {
+    stub.state.annotations = Array.from({ length: 12 }, (_, i) =>
+      ann({ id: 'L' + i, docId: 'd' + i })
+    )
+    const asked: string[] = []
+    const original = stub.client.listAnnotations
+    stub.client.listAnnotations = async (docId: string) => {
+      asked.push(docId)
+      // The table goes bad while the first papers are in flight. Without a
+      // stop all twelve ids would be asked about and each would add one
+      // raw exception string to the diagnostic answer.
+      if (asked.length === 1) stub.state.annotationsReadError = 'annotations.json 格式不正确'
+      return original(docId)
+    }
+    try {
+      const r = (await invoke('annotations:syncAtStart')) as {
+        docs: number
+        skipped: string[]
+        skippedTotal: number
+      }
+      expect(r.docs).toBe(12)
+      expect(asked.length).toBeLessThanOrEqual(3)
+      expect(r.skippedTotal).toBeGreaterThanOrEqual(9)
+      expect(r.skipped.join(' ')).toContain('annotations table unreadable')
+      expect(stub.state.savedAnnotations).toEqual([])
+    } finally {
+      stub.client.listAnnotations = original
+      stub.state.annotationsReadError = null
+    }
+  })
+
+  it('the filehash GET starts before the annotation list GET', async () => {
+    stub.state.annotations = [
+      ann({ id: 'L1', pos: [{ page: 3, x: 1, y: 2, w: 3, h: 4 }] })
+    ]
+    stub.state.hashByDoc.set('d1', 'sha1-hash')
+    const order: string[] = []
+    const originalHash = stub.client.fileHash
+    const originalList = stub.client.listAnnotations
+    stub.client.fileHash = async (docId: string) => {
+      order.push('hash')
+      return originalHash(docId)
+    }
+    stub.client.listAnnotations = async (docId: string) => {
+      order.push('list')
+      return originalList(docId)
+    }
+    try {
+      const r = (await invoke('annotations:syncAtStart')) as { pushed: number }
+      expect(r.pushed).toBe(1)
+      expect(order).toEqual(['hash', 'list'])
+    } finally {
+      stub.client.fileHash = originalHash
+      stub.client.listAnnotations = originalList
     }
   })
 

@@ -5,7 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/types'
 import { atomicWriteJson } from '../../shared/atomicJson'
-import { queueJsonTransform } from '../../shared/jsonWriteQueue'
+import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'
+import { annotationTableChanged } from '../../shared/annotationWriteDraft'
 import {
   createLibraryWriteDraft,
   libraryWriteChanged,
@@ -732,11 +733,45 @@ export async function readAnnotationRowsAsync(): Promise<Annotation[]> {
  *  `loadAnnotations().map(a => a.docId)` cloned the whole table on the main
  *  process and then cloned it again across the IPC wall for the same answer. */
 export function annotationDocIds(): string[] {
-  const ids = new Set<string>()
-  for (const a of annotationRows()) {
-    if (typeof a.docId === 'string' && a.docId) ids.add(a.docId)
+  annotationRows()
+  // `byDocId` was built by the same pass that built `byId`, with the same
+  // "non-empty string docId" rule and the same file order of first
+  // appearance. Walking every highlight again to collect distinct ids was
+  // one full-table pass plus a Set of as many strings as there are papers.
+  return [...(annCache?.byDocId.keys() ?? [])]
+}
+
+export interface AnnotationStartSnapshot {
+  /** Distinct papers with local marks, in file order. */
+  docIds: string[]
+  /** Papers with at least one local-only mark that carries PDF positions:
+   *  the only papers that need a filehash before they can upload. */
+  pushCandidateIds: string[]
+}
+
+/**
+ * Both questions the start-up pass asks before it fans out, off one read.
+ *
+ * Deciding which papers need a filehash used to happen inside each paper's
+ * own fresh read, after its annotation list came back. That made the two
+ * independent cloud GETs serial. A second read before the network would
+ * have doubled the per-paper freshness checks; the same stamp-checked
+ * by-document index answers both for the whole pass in one walk.
+ */
+export function annotationStartSnapshot(): AnnotationStartSnapshot {
+  annotationRows()
+  const index = annCache?.byDocId
+  if (!index) return { docIds: [], pushCandidateIds: [] }
+  const pushCandidateIds: string[] = []
+  for (const [docId, rows] of index) {
+    for (const a of rows) {
+      if (!a.remoteId && !!a.pos?.length) {
+        pushCandidateIds.push(docId)
+        break
+      }
+    }
   }
-  return [...ids]
+  return { docIds: [...index.keys()], pushCandidateIds }
 }
 
 /**
@@ -959,6 +994,14 @@ function notifyAnnotationsChanged() {
 export async function queueAnnotationsTransform(
   mutator: (current: Annotation[]) => Annotation[] | Promise<Annotation[]>
 ): Promise<void> {
+  // The start-up pass calls this once per annotated paper with a merge that
+  // usually has nothing to add. Answering the chain with SKIP_JSON_WRITE at
+  // its head keeps the fresh-read guard and the ordering, but avoids the
+  // stringify, the atomic rename, the cache drop and the renderer refresh
+  // broadcast for an answer that is already on disk. `changed` is written at
+  // the chain head, so the caller cannot mistake an earlier job's write for
+  // its own; a failed write still rejects before either side effect.
+  let changed = false
   await queueJsonTransform(annFile(), async () => {
     const raw = await readTableJsonAsync(annFile())
     assertAnnotationRaw(raw)
@@ -967,8 +1010,10 @@ export async function queueAnnotationsTransform(
       : (raw as unknown[]).filter((a) => !!a && typeof a === 'object') as Annotation[]
     const next = await mutator(current.map(cloneAnnotation))
     if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
-    return next
+    changed = annotationTableChanged(current, next)
+    return changed ? next : SKIP_JSON_WRITE
   }, 1, '.queue.tmp')
+  if (!changed) return
   annCache = null
   notifyAnnotationsChanged()
 }
@@ -1001,10 +1046,18 @@ export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
   // too: doing it before the await was a multi-megabyte synchronous read on
   // the main process for every new highlight, and it checked a file that a
   // queued write could still replace before this one landed.
+  // The renderer sends a whole-table snapshot after each highlight edit.
+  // A refocus or a replay of an unchanged snapshot is not a new answer, so
+  // it must not rewrite the file and wake every reader. A missing file is
+  // still created: that is how `annotations.json` first comes to exist.
+  let changed = true
   await queueJsonTransform(annFile(), async () => {
-    assertAnnotationRaw(await readTableJsonAsync(annFile()))
-    return list
+    const raw = await readTableJsonAsync(annFile())
+    assertAnnotationRaw(raw)
+    changed = raw === undefined || annotationTableChanged(raw as unknown[], list)
+    return changed ? list : SKIP_JSON_WRITE
   }, 1, '.queue.tmp')
+  if (!changed) return
   annCache = null
   notifyAnnotationsChanged()
 }

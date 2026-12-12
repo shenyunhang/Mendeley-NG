@@ -22,7 +22,15 @@ import fsp from 'node:fs/promises'
  * `queueJsonTransform` is the read-modify-write door: it calls the transform
  * at the chain head so its async read of the destination sees every write
  * that landed earlier, rather than a snapshot captured when it queued up.
+ *
+ * A transform may answer `SKIP_JSON_WRITE` after that fresh read: no
+ * stringify, no temp file, no rename. A no-op read-modify-write used to
+ * rewrite a multi-megabyte table and wake every reader for an answer that
+ * was already on disk. The decision still belongs at the chain head, where
+ * no later write can slip between the comparison and the skip.
  */
+export const SKIP_JSON_WRITE = Symbol('skip-json-write')
+
 const tails = new Map<string, Promise<void>>()
 
 /** The single door for a queued write. `makeValue` runs at the chain head,
@@ -38,6 +46,7 @@ function enqueue(
   const previous = tails.get(file) ?? Promise.resolve()
   const run = previous.then(async () => {
     const value = await makeValue()
+    if (value === SKIP_JSON_WRITE) return
     const tmp = file + tmpSuffix
     await fsp.writeFile(tmp, JSON.stringify(value, null, space), 'utf-8')
     await fsp.rename(tmp, file)
@@ -72,7 +81,8 @@ export function queueJsonWrite(
  * it afterwards lets the last rename erase every note saved in between; the
  * synchronous version avoided that only by blocking the main process for the
  * whole stringify-and-flush. `transform` is called once the destination is
- * ours, so it can read the fresh file on libuv and return the next table.
+ * ours, so it can read the fresh file on libuv and return the next table,
+ * or `SKIP_JSON_WRITE` when that table is already the answer.
  */
 export function queueJsonTransform(
   file: string,

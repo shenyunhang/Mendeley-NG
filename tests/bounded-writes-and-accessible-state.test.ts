@@ -326,11 +326,16 @@ describe('the start-up marks pass starts the independent hash before the write',
     const src = read('electron/main/ipc/marks.ts')
     const sync = src.indexOf('const syncDoc = async')
     const hashStart = src.indexOf('settledWork(c.fileHash(docId))', sync)
+    const listStart = src.indexOf('await c.listAnnotations(docId)', sync)
     const write = src.indexOf('await queueAnnotationsTransform(', sync)
     const take = src.indexOf('takeSettled(await hashReady)', sync)
     expect(sync).toBeGreaterThan(-1)
     expect(hashStart).toBeGreaterThan(-1)
-    expect(hashStart).toBeLessThan(write)
+    // The two GETs are independent; the overlap was widened from "before
+    // the queued write" to "before the annotation list" so each paper pays
+    // one round trip instead of two end to end.
+    expect(hashStart).toBeLessThan(listStart)
+    expect(listStart).toBeLessThan(write)
     expect(take).toBeGreaterThan(write)
     expect(src).not.toContain('const hash = await c.fileHash(docId)')
   })

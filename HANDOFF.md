@@ -2169,6 +2169,19 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   迟到失败不会把全局错误条弹到新屏幕，也不会用旧状态覆盖新状态；
   `buildRefs` / `retryRefs` 用 `scopeRef` 挡住离开 references 后的迟到答案。
   接线与纯规则护栏在 `tests/destructive-listing-budget-and-build-caches.test.ts`。
+- **安静的启动批注同步不再重写整张表**：`shared/jsonWriteQueue.ts` 的
+  `SKIP_JSON_WRITE` 让链头变换可以在读完成新文件之后答「没有改动」，跳过 stringify、
+  临时文件、rename、缓存失效与 `annotations:changed` 广播；`shared/annotationWriteDraft.ts`
+  的 `annotationTableChanged()` 按值比较行（undefined 键与 JSON 一样视为不存在，未知形状
+  保守判为改动）。`store.ts` 的 `queueAnnotationsTransform` 与 `saveAnnotationsAsync` 共用它，
+  只在真改动时丢 `annCache` 并通知渲染层。`src/lib/annotationMerge.ts` 的
+  `applyMergedAnnotations` 用一次 Map 索引替掉逐行 `find`，未变的行保留原对象，并改为
+  沿 `current` 的文件顺序输出——旧实现的「其他文献在前、本篇在后」会把每篇的标注挪到
+  表尾，安静启动因此每篇都算一次真实改动。`annotationStartSnapshot()` 一次索引读同时回答
+  「哪些文献有标注」与「哪些需要 filehash」，`marks.ts` 据此把两个互不依赖的 GET 一起发、
+  把本地表读失败收进 `budget.stop()` 而不是给剩余每篇各发一次云端请求，未启动篇数用
+  `STARTUP_MARKS_TABLE_SUBJECT` 具名上报。真文件行为与值对照在
+  `tests/annotation-noop-writes-and-startup-overlap.test.ts`、`tests/main-marks.test.ts`。
 
 ### 8.10 通用
 

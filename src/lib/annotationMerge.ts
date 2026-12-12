@@ -90,12 +90,56 @@ export function applyMergedAnnotations(
 ): Annotation[] {
   const mine = current.filter((a) => a.docId === docId)
   const byId = new Map(mine.map((a) => [a.id, a] as const))
-  const out = mine.map((a) => {
-    const m = merged.find((x) => x.id === a.id)
-    return m ? { ...a, remoteId: m.remoteId, pos: m.pos ?? a.pos } : a
-  })
+  // `merged.find` inside the row map made one paper's merge quadratic in
+  // its own highlights, and a start-up pass repeats that for every paper.
+  // First occurrence wins, exactly like `find`, so repeated ids in an
+  // unusual answer keep the old winner.
+  const mergedById = new Map<string, Annotation>()
+  for (const m of merged) if (!mergedById.has(m.id)) mergedById.set(m.id, m)
+  const out: Annotation[] = []
+  for (const a of current) {
+    if (a.docId !== docId) {
+      out.push(a)
+      continue
+    }
+    const m = mergedById.get(a.id)
+    if (!m) {
+      out.push(a)
+      continue
+    }
+    const pos = m.pos ?? a.pos
+    // The cloud sends fresh position objects every time. Reusing the row
+    // when those values already agree keeps the untouched rows of a busy
+    // table as the very objects the read cache handed out, so a quiet
+    // merge allocates nothing that the whole-table write would have to
+    // stringify again.
+    if (a.remoteId === m.remoteId && samePos(a.pos, pos)) {
+      out.push(a)
+      continue
+    }
+    out.push({ ...a, remoteId: m.remoteId, pos })
+  }
+  // Walking `current` in file order instead of collecting the other papers
+  // first also stops a background merge from moving one paper's marks to
+  // the end of the table. That reordering was a real write on every paper
+  // of a quiet launch, and it changed the order the reader sees the marks.
   for (const m of merged) if (!byId.has(m.id)) out.push(m)
-  return [...current.filter((a) => a.docId !== docId), ...out]
+  return out
+}
+
+/** Only the fields the cloud owns are compared: the rest of the row is
+ *  local (colour, text, note, rectangles) and must never be touched here. */
+function samePos(a: PdfPos[] | undefined, b: PdfPos[] | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    const y = b[i]!
+    if (x.page !== y.page || x.x !== y.x || x.y !== y.y || x.w !== y.w || x.h !== y.h) {
+      return false
+    }
+  }
+  return true
 }
 
 /** A successful upload is recorded by id, again against a fresh read. */

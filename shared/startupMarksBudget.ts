@@ -24,6 +24,9 @@ export const STARTUP_MARKS_DEADLINE_MS = PAGED_COLLECT_TIMEOUT_MS
 /** A subject with no colon is its own subject in `summarizeAnnotationSkips`. */
 export const STARTUP_MARKS_DEADLINE_SUBJECT = 'startup marks deadline'
 
+/** The pass cannot do anything useful when its own table is unreadable. */
+export const STARTUP_MARKS_TABLE_SUBJECT = 'annotations table unreadable'
+
 export interface StartupMarksOptions {
   /** `Infinity` or `0` opts out; the default is STARTUP_MARKS_DEADLINE_MS. */
   timeoutMs?: number
@@ -36,6 +39,11 @@ export interface StartupMarksBudget {
   claimed: () => number
   expired: () => boolean
   remainingMs: () => number
+  /** Give up on the papers not started yet, for a reason other than the
+   *  clock. In-flight papers still finish their own request; the caller
+   *  counts the rest through `claimed()` as an honest skip. */
+  stop: () => void
+  stopped: () => boolean
 }
 
 export function createStartupMarksBudget(
@@ -46,14 +54,17 @@ export function createStartupMarksBudget(
   const budget = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : Infinity
   const deadline = budget === Infinity ? Infinity : now() + budget
   let next = 0
+  let halted = false
   const check = () => budget === Infinity ? false : now() >= deadline
   return {
     claim: () => {
-      if (next >= total || check()) return null
+      if (halted || next >= total || check()) return null
       return next++
     },
     claimed: () => next,
     expired: () => check(),
-    remainingMs: () => budget === Infinity ? Infinity : Math.max(0, deadline - now())
+    remainingMs: () => budget === Infinity ? Infinity : Math.max(0, deadline - now()),
+    stop: () => { halted = true },
+    stopped: () => halted
   }
 }

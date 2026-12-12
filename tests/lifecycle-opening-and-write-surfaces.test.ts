@@ -95,12 +95,18 @@ describe('the highlight table is written off the main thread', () => {
     expect(marks).not.toContain('saveAnnotations(')
     const store = read('electron/main/store.ts')
     expect(store).toContain('export async function saveAnnotationsAsync(list: Annotation[]): Promise<void>')
-    expect(store).toContain("assertAnnotationRaw(await readTableJsonAsync(annFile()))")
+    // The chain-head guard now keeps the raw answer so the whole-table
+    // overwrite can compare it with the renderer's snapshot and skip a
+    // write that would change nothing.
+    expect(store).toContain('const raw = await readTableJsonAsync(annFile())')
+    expect(store).toContain('assertAnnotationRaw(raw)')
+    expect(store).toContain('annotationTableChanged(raw as unknown[], list)')
     expect(store).toContain("}, 1, '.queue.tmp')")
     expect(store).toContain('export async function queueAnnotationsTransform(')
-    expect(store).toContain('assertAnnotationRaw(raw)')
+    expect(store).toContain('if (!changed) return')
     expect(store).toContain('annCache = null')
     expect(read('shared/jsonWriteQueue.ts')).toContain("tmpSuffix = '.tmp'")
+    expect(read('shared/jsonWriteQueue.ts')).toContain('if (value === SKIP_JSON_WRITE) return')
   })
 
   it('the reference scan caches its key order and invalidates it on every write', () => {

@@ -126,13 +126,15 @@ describe('a refused upload is part of the answer', () => {
 describe('the annotation table is not cloned twice at the IPC wall', () => {
   it('the store exposes a distinct-id read and cached rows', () => {
     const store = read('electron/main/store.ts')
+    expect(store).toContain('export function annotationStartSnapshot(): AnnotationStartSnapshot')
     expect(store).toContain('export function annotationDocIds(): string[]')
     expect(store).toContain('export function readAnnotationRows(): Annotation[]')
   })
 
   it('the start-up handler and the load channel take those doors', () => {
     const marks = read('electron/main/ipc/marks.ts')
-    expect(marks).toContain('docIds = annotationDocIds()')
+    expect(marks).toContain('const start = annotationStartSnapshot()')
+    expect(marks).toContain('docIds = start.docIds')
     expect(marks).toContain("ipcMain.handle('annotations:load', async () => await readAnnotationRowsAsync())")
     expect(marks).not.toContain("loadAnnotations().map((a) => a.docId)")
     // The start-up pass writes one fresh-read transform per paper.
