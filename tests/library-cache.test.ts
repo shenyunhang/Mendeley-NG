@@ -99,6 +99,50 @@ describe('stamp-checked library cache', () => {
     expect(b.syncedAt).toBe(a.syncedAt)
   })
 
+  it('a write does not make the next read parse the rows it just serialised', () => {
+    expect(mod.loadLibrary()?.docs).toHaveLength(40)
+    mod.saveLibrary(docs(9), [{ id: 'f1', name: 'Folder' }])
+    const spy = vi.spyOn(JSON, 'parse')
+    expect(mod.loadLibrary()?.docs).toHaveLength(9)
+    expect(mod.loadLibrarySnapshot()?.docs[3]?.title).toBe('Paper 3')
+    expect(mod.libraryDocById('id-7')?.title).toBe('Paper 7')
+    expect(spy.mock.calls.filter(
+      ([raw]) => typeof raw === 'string' && raw.length > 1000
+    )).toHaveLength(0)
+  })
+
+  it('an external writer still misses the refilled cache', () => {
+    mod.saveLibrary(docs(9), [])
+    expect(mod.loadLibrary()?.docs).toHaveLength(9)
+    writeLib(3)
+    expect(mod.loadLibrary()?.docs).toHaveLength(3)
+  })
+
+  it('a queued edit leaves a usable indexed cache behind', async () => {
+    expect(mod.loadLibrary()?.docs).toHaveLength(40)
+    await mod.queueLibraryWrite((_lib, draft) => {
+      draft.replaceDoc('id-5', (d) => ({ ...d, title: 'Changed' }))
+    })
+    const spy = vi.spyOn(JSON, 'parse')
+    expect(mod.libraryDocById('id-5')?.title).toBe('Changed')
+    expect(mod.loadLibrarySnapshot()?.docs).toHaveLength(40)
+    expect(spy.mock.calls.filter(
+      ([raw]) => typeof raw === 'string' && raw.length > 1000
+    )).toHaveLength(0)
+  })
+
+  it('a completed pull leaves its own answer cached', async () => {
+    await mod.saveLibraryFromSync(() => ({
+      docs: docs(2), folders: [], trashedIds: [], syncedAt: '2026-02-02T00:00:00.000Z'
+    }))
+    const spy = vi.spyOn(JSON, 'parse')
+    expect(mod.loadLibrarySnapshot()?.docs).toHaveLength(2)
+    expect(mod.libraryDocById('id-1')?.title).toBe('Paper 1')
+    expect(spy.mock.calls.filter(
+      ([raw]) => typeof raw === 'string' && raw.length > 1000
+    )).toHaveLength(0)
+  })
+
   it('answers null for a missing or malformed cache', () => {
     expect(mod.loadLibrary()?.docs).toHaveLength(40)
     fs.writeFileSync(file, '{"docs":null,"folders":null}', 'utf8')

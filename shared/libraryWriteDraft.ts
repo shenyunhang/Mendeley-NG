@@ -56,6 +56,40 @@ export function yieldsForBatch(length: number, every = WRITE_BATCH_YIELD_EVERY):
   return Math.floor((length - 1) / every)
 }
 
+/**
+ * Where a batch gives the event loop a turn.
+ *
+ * `yieldsForBatch` only counts the gaps between mutators. The batch's other
+ * synchronous block is the write itself — `libraryForWrite()` parses the
+ * table at the head of the queue and `atomicWriteLibraryAsync()` stringifies
+ * it at the tail — so a longer batch added turns in between while the two
+ * ends stayed exactly as long. A turn before the stringify lets the IPC and
+ * progress events that arrived during the mutators settle first, and a turn
+ * after the rename lets the next queued job start on a fresh event loop turn.
+ *
+ * Pure description, so the queue's shape can be checked without a filesystem.
+ */
+export type WriteYieldPoint =
+  | { at: 'mutator'; index: number }
+  | { at: 'before-write'; index: number }
+  | { at: 'after-write'; index: number }
+
+/** The two turns that bracket the write, on top of the mutator gaps. */
+export const WRITE_PHASE_YIELDS = 2
+
+export function writeYieldPoints(
+  length: number,
+  every = WRITE_BATCH_YIELD_EVERY
+): WriteYieldPoint[] {
+  const out: WriteYieldPoint[] = []
+  if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(every) || every <= 0) return out
+  const n = Math.floor(length)
+  const step = Math.max(1, Math.floor(every))
+  for (let i = step; i < n; i += step) out.push({ at: 'mutator', index: i })
+  out.push({ at: 'before-write', index: n }, { at: 'after-write', index: n })
+  return out
+}
+
 export function createLibraryWriteDraft<T extends IndexedRow>(
   lib: WriteLibraryLike<T>
 ): LibraryWriteDraft<T> {

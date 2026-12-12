@@ -333,7 +333,6 @@ export default memo(function PdfViewer({
     continuous,
     docKey: doc.localPdf,
     sizes,
-    sizesRef,
     pageRef,
     onPage: setPage,
     sizeOfBatch

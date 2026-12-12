@@ -386,7 +386,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - `library.json` 是写盘上的另一个例外：它走 `store.ts` 里唯一的写队列
   `queueLibraryWrite()`，磁盘两步用 `fs.promises`，固定 `<file>.tmp` 名靠队列串行
   才安全。队列头才读新鲜快照、跑 mutator、`JSON.stringify`，所以两次编辑不会互相
-  覆盖，失败的任务也不会毒化队列；`libraryCache` 在 rename 后显式作废。
+  覆盖，失败的任务也不会毒化队列；写成功后 `rememberLibraryWrite()` 用刚写入的
+  `lib` 与 rename 之后的纳秒 stamp 回填 `libCache`（含 `byId`），读口仍走同一套
+  stamp 检查，外部改写照样让它失效。`writeYieldPoints()` 描述整批让出点：每 8 个
+  mutator 一次，外加 stringify 前与 rename 后各一次，让写阶段两端也不独占事件循环。
   mutator 必须**替换**行而不是原地改行，因为数组里的行与只读缓存共享对象；
   现在 mutator 收到 `(lib, draft)`，`draft.replaceDoc(id, ...)` 换掉的是
   `libraryForWrite()` 那张新数组的一个槽位，行对象仍是新建的，不是改缓存行。
@@ -1298,8 +1301,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ### 8.9 性能与测量
 
+- **连续列的页偏移由前缀和回答，不再每帧走全表或量全 DOM**：
+  `src/lib/continuousGeometry.ts` 的 `PageTops` 存 PDF 点数单位的累积页高，
+  `extendPageTops()` 每批只追加 16 项且不随缩放失效；`pageTop()`、
+  `pageAtOffset()`、`pageBoxesNear()` 分别给跳转、滚动页码框和缩放重绘 O(1) /
+  O(log N) 答案。`useContinuousPages` 在渲染期按 `docKey` 复位并延长这张表，
+  缩放的 rAF 只读一次容器高度，不再对每个 `[data-page]` 调
+  `getBoundingClientRect()`；`continuousScroll.ts` 的 `continuousPageTop()` 保留为
+  线性参照，测试逐点对照（`tests/continuous-geometry-surfaces.test.ts`）。
+- **云端补刀不能挡住本地答案**：`src/lib/cloudFollowUp.ts` 的
+  `afterLocalWrite()` / `boundedCloudFollowUp()` 把云端删除放在本地写之后，并统一
+  用 `IPC_CLOUD_ACTION_TIMEOUT_MS` 兜底、把失败交给 `reportFailure`。
+  阅读器与 App 的删除标注、撤销高亮都走它，合并撤销的逐字段 `patchDoc` 也各有钟
+  （`tests/local-first-cloud-follow-up.test.ts`）。别退回「先 await 云端、再写本地」
+  或空 catch：前者会让丢失的 invoke 永久占住写队列，后者把超时与「云端记录已不存在」
+  混为一谈。
 - **一次 await 之后找一行，走的是索引而不是全表**：`electron/main/store.ts` 的
-  `libCache` 现在带 `byId`，与 `lib` 在同一次解析里建成、由同样四处失效点一起丢掉；
+  `libCache` 现在带 `byId`，与 `lib` 在同一次解析里建成、由同样三处失效点一起丢掉，
+  写成功后则与 `byId` 一起从刚写入的对象回填（`tests/library-cache.test.ts` 用
+  `JSON.parse` 大字符串次数证明写后第一次读不再重新解析）；
   `libraryDocById()` 先走 `loadLibrarySnapshot()` 的纳秒 stamp 检查，再 O(1) 取行，
   返回只读行。`files.ts` 的 `pdf:download`、`docs.ts` 的 `trash:restore` 与
   `meta:lookup` 原本各用 `loadLibrarySnapshot()?.docs.find(...)`，三条下载泳道就是
@@ -1324,9 +1344,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   的 `createLibraryWriteDraft()` 一次建 `id -> 行号` Map，只有数组身份变了才重建；
   `replaceDoc()` 写单格并记一条 O(1) 撤销项，`begin`/`commit`/`rollback` 让抛错的
   mutator 仍只撤回自己那一步，`addDoc` 复用索引、`removeDoc` 主动失效。`store.ts` 的
-  `queueLibraryWrite()` 现在把 `(lib, draft)` 交给每个 mutator，每 8 个（
-  `WRITE_BATCH_YIELD_EVERY`）用一次 `setImmediate` 让进度事件、配置写入与阅读位置
-  通过，整批仍只做一次 12MB 原子写。`docs.ts` 的 patch / 恢复 / 加减文件夹 / 新建 /
+  `queueLibraryWrite()` 现在把 `(lib, draft)` 交给每个 mutator，按
+  `writeYieldPoints()` 每 8 个（`WRITE_BATCH_YIELD_EVERY`）用一次 `setImmediate`，
+  并在 `atomicWriteLibraryAsync()` 的 stringify 之前与 rename 之后各让出一次，
+  让进度事件、配置写入与阅读位置通过，整批仍只做一次 12MB 原子写。`docs.ts` 的 patch / 恢复 / 加减文件夹 / 新建 /
   导入与 `files.ts` 的模板改名 / 下载都改成按 id 写单格；`pdf:reattach` 这类真要遍历
   全表的保持原样。两个 `main-ipc-*.test.ts` 的写队列桩也走真实草稿
   （`tests/indexed-write-batch-and-undo-gate.test.ts` 有 5700 行 × 100 次只建一次索引、
@@ -2566,8 +2587,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   串行，且自检会拒绝第二份程序共写同一份 config；这不是并发安全的实现，不要把它
   拿去给多进程场景用。
 - 每次打星 / 标已读 / 改标签仍会经 `doc:patch` → `queueLibraryWrite` 原子重写整份
-  `library.json`。解析被缓存挡掉，深拷贝与同步写盘都已去掉，写队列让磁盘等待不再
-  占住主线程（见 §4）；但十二兆字节的 `JSON.stringify` 与整份替换仍在，
+  `library.json`。正常读与写后的第一次读都被缓存挡掉，深拷贝与同步写盘都已去掉，
+  写队列让磁盘等待不再占住主线程（见 §4）；但十二兆字节的 `JSON.stringify` 与整份
+  替换仍在，
   批处理里仍是一次一篇地写。要去掉它得换存储形状，不是改一次接线的事。
 - 启动时的静默补齐 PDF 不弹结果横幅，但进度条会写明「启动时按设置自动补齐」并给出
   「停止并去设置」，后者停下本次下载并打开「同步」分区，让读者能直接找到那个开关；

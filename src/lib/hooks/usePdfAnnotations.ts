@@ -1,6 +1,7 @@
 import { reportFailure, FAILURE } from '../../../shared/failures'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ANNOTATION_SYNC_TIMEOUT_MS, HIGHLIGHT_UNDO_WINDOW_MS } from '../timing'
+import { ANNOTATION_SYNC_TIMEOUT_MS, HIGHLIGHT_UNDO_WINDOW_MS, IPC_CLOUD_ACTION_TIMEOUT_MS } from '../timing'
+import { afterLocalWrite, boundedCloudFollowUp } from '../cloudFollowUp'
 import { createActionDeadline } from '../actionDeadline'
 import type { Annotation, PdfPos } from '../../../shared/types'
 import { DEFAULT_HIGHLIGHT_COLOR, fromCloudPositions, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
@@ -296,8 +297,15 @@ export function usePdfAnnotations(o: {
     }
     // after the local copy is safely written, so a failure here leaves a stray
     // cloud highlight rather than a lost local one
-    if (gone?.remoteId) {
-      await window.api.deleteRemoteAnnotation(gone.remoteId).catch((e) => reportFailure(FAILURE.cloudHighlightRemoval, e))
+    const remoteId = gone?.remoteId
+    if (remoteId) {
+      await boundedCloudFollowUp(
+        () => window.api.deleteRemoteAnnotation(remoteId),
+        {
+          timeoutMs: IPC_CLOUD_ACTION_TIMEOUT_MS,
+          onFailure: (e) => reportFailure(FAILURE.cloudHighlightRemoval, e)
+        }
+      )
     }
   }
 
@@ -497,15 +505,19 @@ export function usePdfAnnotations(o: {
       ok: '删除'
     })
     if (!go) return
-    if (target.remoteId) {
-      try {
-        await window.api.deleteRemoteAnnotation(target.remoteId)
-      } catch {
-        /* the cloud copy may already be gone; drop it locally regardless */
-      }
-    }
+    // The local table loses the mark first. Awaiting the cloud delete before
+    // the local write used to leave the row on screen forever when that
+    // invoke never answered, with no busy state and no line to retry from.
+    const remoteId = target.remoteId
     if (docIdRef.current === o.docId) setSel(null)
-    await enqueueWrite((all) => all.filter((a) => a.id !== id), o.docId)
+    await afterLocalWrite(
+      enqueueWrite((all) => all.filter((a) => a.id !== id), o.docId),
+      remoteId ? () => window.api.deleteRemoteAnnotation(remoteId) : null,
+      {
+        timeoutMs: IPC_CLOUD_ACTION_TIMEOUT_MS,
+        onFailure: (e) => reportFailure(FAILURE.cloudHighlightRemoval, e)
+      }
+    )
   }
 
   const recolor = async (id: string, color: string) => {

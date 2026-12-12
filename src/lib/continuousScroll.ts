@@ -13,6 +13,10 @@
  * size and never be called again, leaving the page box on 20 with the column
  * still at the top.  The hook keeps the target and retries when the next
  * height arrives.
+ *
+ * This is the linear reference: the reader answers offsets from the prefix
+ * sum in `continuousGeometry.ts` in O(1). Keeping both lets the tests check
+ * every new answer against the rule the column was originally built on.
  */
 export function continuousPageTop(
   n: number,
@@ -50,7 +54,8 @@ export interface PageBox {
  * full-window reader has more room and therefore more pages in view, which is
  * exactly why it felt so much worse than the side pane.
  *
- * Pure geometry: the caller measures the DOM, this only decides.
+ * Pure geometry: `pageBoxesNear` supplies only the boxes in the window, and
+ * this decides which of them a repaint may touch.
  */
 export function pagesNearViewport(
   viewport: { top: number; bottom: number },

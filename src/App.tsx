@@ -153,6 +153,7 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import { boundedCloudFollowUp } from './lib/cloudFollowUp'
 import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'
 import { readAnnotationTable } from './lib/annotationRead'
 import { writeAnnotationTable } from './lib/annotationWrite'
@@ -2161,7 +2162,10 @@ export default function App() {
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) continue
       try {
-        await window.api.patchDoc(id, { [k]: v })
+        // One field per call still matters, but an invoke with no ceiling
+        // could hang the whole undo of a merge: the next field, the undo
+        // registration and the failure line all waited behind it.
+        await raceWithTimeout(window.api.patchDoc(id, { [k]: v }), IPC_CLOUD_ACTION_TIMEOUT_MS)
         restored[k] = v
       } catch (e) {
         failure ??= e
@@ -2846,8 +2850,15 @@ export default function App() {
       setView((v) => (v.kind === 'annotations' ? { ...v, anns: next } : v))
       // the cloud copy is deleted after the local one is safely written, and a
       // failure there leaves a stray cloud highlight rather than a lost local one
-      if (gone?.remoteId) {
-        await window.api.deleteRemoteAnnotation(gone.remoteId).catch((e) => reportFailure(FAILURE.cloudHighlightRemoval, e))
+      const remoteId = gone?.remoteId
+      if (remoteId) {
+        await boundedCloudFollowUp(
+          () => window.api.deleteRemoteAnnotation(remoteId),
+          {
+            timeoutMs: IPC_CLOUD_ACTION_TIMEOUT_MS,
+            onFailure: (e) => reportFailure(FAILURE.cloudHighlightRemoval, e)
+          }
+        )
       }
     } catch (e) {
       console.warn('[mendeley-ng] delete annotation:', failureDetail(e))

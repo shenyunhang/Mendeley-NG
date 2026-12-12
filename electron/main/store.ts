@@ -8,7 +8,7 @@ import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonTransform } from '../../shared/jsonWriteQueue'
 import {
   createLibraryWriteDraft,
-  WRITE_BATCH_YIELD_EVERY,
+  writeYieldPoints,
   type LibraryWriteDraft
 } from '../../shared/libraryWriteDraft'
 import { ANNOTATION_REFRESH_DEBOUNCE_MS } from '../../src/lib/timing'
@@ -358,12 +358,32 @@ export function ensureLibrary(): Library {
   return snapshot ? libraryCopy(snapshot) : { docs: [], folders: [], syncedAt: new Date(0).toISOString() }
 }
 
+/**
+ * The rows just written are the rows on disk, so keep them instead of making
+ * the next read parse the same twelve megabytes back again.
+ *
+ * The stamp is read *after* the rename, from the file this process just
+ * named. Dropping the entry unconditionally used to be justified by coarse
+ * filesystem clocks, but with the nanosecond stamp a dropped cache is strictly
+ * worse: the next `library:load` or `libraryDocById()` synchronously read and
+ * parsed the file we had only just serialised, blocking the main process
+ * right after every star, flag or field edit. Refilling with the current
+ * stamp also makes our own write visible even when the clock is coarse; an
+ * external writer still changes the stamp and misses the cache as before.
+ */
+function rememberLibraryWrite(lib: Library): void {
+  const stamp = fileStamp(libFile())
+  if (stamp === null) {
+    libCache = null
+    return
+  }
+  libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }
+}
+
 function writeLibrary(docs: Doc[], folders: Folder[], syncedAt: string) {
   const lib: Library = { docs, folders, syncedAt }
   atomicWriteJson(libFile(), lib)
-  // The rename gives the file a new stamp, but drop the entry explicitly:
-  // a coarse filesystem clock must never be able to make a write invisible.
-  libCache = null
+  rememberLibraryWrite(lib)
 }
 
 /**
@@ -401,8 +421,9 @@ export function saveLibrary(docs: Doc[], folders: Folder[]) {
  * So there is exactly one chain. A job runs only after the previous one has
  * renamed its file in place, and a failed job never poisons the chain. The
  * `library:load` reply still goes through the stamp-checked cache, which is
- * dropped on every rename, so a read during a write sees the previous complete
- * file rather than a half-written one.
+ * refilled from the rows this process just renamed, so a read during a write
+ * sees one complete file rather than a half-written one and does not reparse
+ * the rows it has just serialised.
  */
 let libraryWrites: Promise<void> = Promise.resolve()
 
@@ -423,14 +444,18 @@ function enqueueLibraryWrite<T>(job: () => Promise<T>, openNewBatch = true): Pro
 async function atomicWriteLibraryAsync(lib: Library): Promise<void> {
   const file = libFile()
   const tmp = file + '.tmp'
+  // The write phase is the batch's other synchronous block. One turn before
+  // the stringify lets the IPC and progress events queued during the mutators
+  // settle, and one after the rename hands the next job a fresh turn. These
+  // are the two extra points in `writeYieldPoints`, not a gap between edits.
+  await new Promise<void>((r) => setImmediate(r))
   // Stringifying stays in this process — a worker thread would cost more than
   // the ten or so milliseconds it takes — but the two disk operations do not.
   const text = JSON.stringify(lib)
   await fsp.writeFile(tmp, text, 'utf-8')
   await fsp.rename(tmp, file)
-  // The rename gives the file a new stamp, but drop the entry explicitly:
-  // a coarse filesystem clock must never be able to make a write invisible.
-  libCache = null
+  rememberLibraryWrite(lib)
+  await new Promise<void>((r) => setImmediate(r))
 }
 
 /**
@@ -485,9 +510,10 @@ let pendingEdits: QueuedEdit[] | null = null
  * fresh copy of 5,700 rows to walk. A star, a PATCH or a download asks the
  * draft for its row by id in O(1); only an edit that reorders or reshapes the
  * array invalidates the index. `begin`/`rollback` keep the old failure
- * isolation with O(1) undo entries, and a `setImmediate` every eight
- * mutators lets progress events, config writes and reading positions through
- * instead of holding the main process event loop for the entire batch.
+ * isolation with O(1) undo entries. `writeYieldPoints` describes every
+ * `setImmediate` the batch takes: one every eight mutators, plus the two that
+ * bracket the stringify and the rename, so progress events, config writes and
+ * reading positions get through instead of waiting for the whole batch.
  */
 export function queueLibraryWrite(
   mutate: (lib: Library, draft: LibraryWriteDraft<Doc>) => void
@@ -505,12 +531,20 @@ export function queueLibraryWrite(
       try {
         const lib = libraryForWrite()
         const draft = createLibraryWriteDraft(lib)
+        // One pure description of every turn this batch will take: the gaps
+        // between mutators and the two that bracket the write in
+        // `atomicWriteLibraryAsync`. Read, edit and decide are still one
+        // atomic step at the head of the single write chain.
+        const mutatorYields = new Set(
+          writeYieldPoints(batch.length)
+            .filter((p) => p.at === 'mutator')
+            .map((p) => p.index)
+        )
         let changed = false
         for (let i = 0; i < batch.length; i++) {
           // A hundred stars used to be one synchronous block. Yield between
-          // groups, never inside a mutator: read, edit and decide are still
-          // one atomic step at the head of the single write chain.
-          if (i > 0 && i % WRITE_BATCH_YIELD_EVERY === 0) {
+          // groups, never inside a mutator.
+          if (mutatorYields.has(i)) {
             await new Promise<void>((r) => setImmediate(r))
           }
           const before = { docs: lib.docs, folders: lib.folders }

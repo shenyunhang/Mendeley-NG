@@ -36,9 +36,12 @@ describe('one row after an await is an indexed answer', () => {
   it('the snapshot cache builds the id index in the same pass as the parse', () => {
     expect(store).toContain('byId: Map<string, Doc>')
     expect(store).toContain('libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }')
-    // Every write and every failed read drops the whole entry, so a stale
-    // index can never outlive the rows it describes.
-    expect(store.match(/libCache = null/g)).toHaveLength(4)
+    // A failed read, a missing file and a stamp that vanished all drop the
+    // whole entry, so a stale index can never outlive the rows it describes.
+    // A successful write refills it from the rows it just serialised instead.
+    expect(store.match(/libCache = null/g)).toHaveLength(3)
+    expect(store).toContain('function rememberLibraryWrite(lib: Library): void')
+    expect(store).toContain('rememberLibraryWrite(lib)')
   })
 
   it('the single-row door keeps the stamp check and never clones the library', () => {

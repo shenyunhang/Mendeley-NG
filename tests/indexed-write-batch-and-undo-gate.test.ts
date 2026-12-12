@@ -15,6 +15,8 @@ import { describe, expect, it } from 'vitest'
 import {
   createLibraryWriteDraft,
   WRITE_BATCH_YIELD_EVERY,
+  WRITE_PHASE_YIELDS,
+  writeYieldPoints,
   yieldsForBatch
 } from '../shared/libraryWriteDraft'
 import { createUndoGate } from '../src/lib/undoStep'
@@ -115,6 +117,28 @@ describe('one indexed draft replaces a full-table scan per queued edit', () => {
     expect(yieldsForBatch(100, Infinity)).toBe(0)
     expect(yieldsForBatch(-1)).toBe(0)
   })
+
+  it('describes the two write-phase turns as well as the mutator gaps', () => {
+    expect(WRITE_PHASE_YIELDS).toBe(2)
+    expect(writeYieldPoints(1)).toEqual([
+      { at: 'before-write', index: 1 },
+      { at: 'after-write', index: 1 }
+    ])
+    expect(writeYieldPoints(17)).toEqual([
+      { at: 'mutator', index: 8 },
+      { at: 'mutator', index: 16 },
+      { at: 'before-write', index: 17 },
+      { at: 'after-write', index: 17 }
+    ])
+    expect(writeYieldPoints(0)).toEqual([])
+    for (const n of [1, 7, 8, 9, 16, 17, 100]) {
+      const points = writeYieldPoints(n)
+      expect(points.filter((p) => p.at === 'mutator')).toHaveLength(yieldsForBatch(n))
+      expect(points).toHaveLength(yieldsForBatch(n) + WRITE_PHASE_YIELDS)
+    }
+    expect(writeYieldPoints(-1)).toEqual([])
+    expect(writeYieldPoints(9, Infinity)).toEqual([])
+  })
 })
 
 describe('a queued batch shares the draft and yields between groups', () => {
@@ -122,7 +146,8 @@ describe('a queued batch shares the draft and yields between groups', () => {
     const src = read('electron/main/store.ts')
     expect(src).toContain('createLibraryWriteDraft(lib)')
     expect(src).toContain('batch[i]!.mutate(lib, draft)')
-    expect(src).toContain('i % WRITE_BATCH_YIELD_EVERY === 0')
+    expect(src).toContain('writeYieldPoints(batch.length)')
+    expect(src).toContain('mutatorYields.has(i)')
     expect(src).toContain('await new Promise<void>((r) => setImmediate(r))')
     expect(src).toContain('draft.rollback()')
     expect(src).toContain('if (changed) await atomicWriteLibraryAsync(lib)')
@@ -141,6 +166,17 @@ describe('a queued batch shares the draft and yields between groups', () => {
     expect(files).toContain('draft.replaceDoc(id, (d) => ({ ...d, localPdf: to }))')
     expect(read('tests/main-ipc-files.test.ts')).toContain('createLibraryWriteDraft(lib)')
     expect(read('tests/trash-restore.test.ts')).toContain('createLibraryWriteDraft(lib)')
+  })
+
+  it('the write phase is bracketed by turns and leaves a stamp-checked cache', () => {
+    const src = read('electron/main/store.ts')
+    expect(src).toContain('function rememberLibraryWrite(lib: Library): void')
+    expect(src).toContain('const stamp = fileStamp(libFile())')
+    expect(src).toContain('{ stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }')
+    expect(src).toContain('rememberLibraryWrite(lib)\n  await new Promise<void>((r) => setImmediate(r))')
+    // one before the stringify, one after the rename, plus the mutator gap
+    expect(src.match(/await new Promise<void>\(\(r\) => setImmediate\(r\)\)/g)).toHaveLength(3)
+    expect(src).not.toContain('a coarse filesystem clock must never be able to make a write invisible')
   })
 })
 

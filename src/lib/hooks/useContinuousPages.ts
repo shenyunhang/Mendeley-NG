@@ -4,9 +4,17 @@ import type { MutableRefObject } from 'react'
 import { PGAP, bitmapKey, type Size } from '../pdfgeom'
 import {
   REPAINT_MARGIN_PX,
-  continuousPageTop,
   pagesNearViewport
 } from '../continuousScroll'
+import {
+  emptyPageTops,
+  extendPageTops,
+  pageAtOffset,
+  pageBoxesNear,
+  pageTop,
+  shouldResetPageTops,
+  type PageTops
+} from '../continuousGeometry'
 import { pageWindowFor, type PageWindow } from '../pageWindow'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../bitmapPixelSize'
 import { drawTextLayer } from '../pdftext'
@@ -37,14 +45,13 @@ export function useContinuousPages(o: {
   /** Identifies the open document; a new one invalidates every record. */
   docKey: string | undefined | null
   sizes: Record<number, Size>
-  sizesRef: MutableRefObject<Record<number, Size>>
   pageRef: MutableRefObject<number>
   /** The page the scroll has arrived at, so the page box follows it. */
   onPage: (n: number) => void
   /** Page sizes in PDF points, fetched in one batch per React commit. */
   sizeOfBatch: (pages: number[]) => Promise<void>
 }) {
-  const { pdf, scale, numPages, continuous, sizes, sizesRef, pageRef } = o
+  const { pdf, scale, numPages, continuous, sizes, pageRef } = o
 
   /** Canvases and text layers of the continuous column, keyed by page. */
   const contCanvas = useRef(new Map<number, HTMLCanvasElement>())
@@ -70,6 +77,19 @@ export function useContinuousPages(o: {
   pageWindowRef.current = pageWindow
   const numPagesRef = useRef(numPages)
   numPagesRef.current = numPages
+  /** Cumulative page heights in PDF points. A measurement batch appends
+   *  sixteen entries; every offset, page lookup and viewport answer then
+   *  reads this table instead of walking from page one or measuring the DOM.
+   *  Stored in points so a zoom never invalidates it. */
+  const tops = useRef<PageTops>(emptyPageTops())
+  const topsDocKey = useRef(o.docKey)
+  const topsSizes = useRef(sizes)
+  if (shouldResetPageTops(topsSizes.current, sizes, topsDocKey.current, o.docKey)) {
+    tops.current = emptyPageTops()
+  }
+  topsDocKey.current = o.docKey
+  topsSizes.current = sizes
+  extendPageTops(tops.current, sizes, numPages)
   const onPageRef = useRef(o.onPage)
   onPageRef.current = o.onPage
   const contRef = useRef<HTMLDivElement>(null)
@@ -283,25 +303,27 @@ export function useContinuousPages(o: {
     // the column is about to be relaid out at the new size, so ask again on
     // the next frame rather than measuring heights that are still old
     const frame = requestAnimationFrame(() => {
-      const view = root.getBoundingClientRect()
-      const boxes = [...root.querySelectorAll('[data-page]')].map((el) => {
-        const r = (el as HTMLElement).getBoundingClientRect()
-        return {
-          page: Number((el as HTMLElement).dataset.page),
-          top: r.top,
-          bottom: r.bottom
-        }
-      })
+      // One layout read for the visible height. Page offsets come from the
+      // prefix sum of measured heights, so a zoom gesture no longer forces
+      // a `getBoundingClientRect` on every [data-page] wrapper and builds
+      // one box object per page in the paper on each frame.
+      const view = {
+        top: root.scrollTop,
+        bottom: root.scrollTop + root.getBoundingClientRect().height
+      }
+      const boxes = pageBoxesNear(
+        tops.current,
+        scale,
+        PGAP,
+        view,
+        REPAINT_MARGIN_PX
+      )
       // Only pages near the viewport need a fresh bitmap. Adding every
       // [data-page] element here repainted the whole paper on every step of a
       // zoom gesture, which is what made the full-window reader stutter: it
       // has more room, more pages in view and larger bitmaps than the pane.
       // The same margin as the observer keeps the two in agreement.
-      for (const n of pagesNearViewport(
-        { top: view.top, bottom: view.bottom },
-        boxes,
-        REPAINT_MARGIN_PX
-      )) {
+      for (const n of pagesNearViewport(view, boxes, REPAINT_MARGIN_PX)) {
         visible.current.add(n)
       }
       // A zoom changes every page height, so the observer's old set says
@@ -324,7 +346,7 @@ export function useContinuousPages(o: {
     }
     const el = contRef.current
     if (!el) return
-    const top = continuousPageTop(t.n, sizesRef.current, scale, PGAP)
+    const top = pageTop(tops.current, t.n, scale, PGAP)
     // null means "not all pages above n are measured yet", not "top of page
     // one": guessing here would land short and the next scroll event would
     // report the page actually shown, contradicting the page box.
@@ -360,19 +382,9 @@ export function useContinuousPages(o: {
     if (!el) return
     // a line below the very top edge, so a page is "current" once it occupies
     // most of the view rather than the instant it peeks in
-    const y = el.scrollTop + 24
-    let top = 0
-    for (let n = 1; n <= numPagesRef.current; n++) {
-      const s = sizesRef.current[n]
-      if (!s) return
-      const h = s.h * scaleRef.current + PGAP
-      if (y < top + h) {
-        if (n !== pageRef.current) onPageRef.current(n)
-        return
-      }
-      top += h
-    }
-  }, [pageRef, sizesRef])
+    const n = pageAtOffset(tops.current, el.scrollTop + 24, scaleRef.current, PGAP)
+    if (n !== null && n !== pageRef.current) onPageRef.current(n)
+  }, [pageRef])
   const onScroll = useCallback(() => {
     if (scrollFrame.current) return
     scrollFrame.current = requestAnimationFrame(() => {

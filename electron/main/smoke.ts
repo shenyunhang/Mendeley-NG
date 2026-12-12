@@ -5995,7 +5995,9 @@ export async function runSmoke() {
     const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     expect(
       'all product catches go through a named door',
-      swallowed.length === 0 && ignores.length === 11 && reports.length === 7,
+      // The reader's delete path now reports a lost cloud delete as well as
+      // the undo path's one, so the same named door is used eight times.
+      swallowed.length === 0 && ignores.length === 11 && reports.length === 8,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -11687,7 +11689,7 @@ export async function runSmoke() {
       )
       expect(
         'a pending jump is retried as sizes arrive and invalidated on a new paper',
-        continuousSrc.includes('continuousPageTop(t.n, sizesRef.current, scale, PGAP)') &&
+        continuousSrc.includes('pageTop(tops.current, t.n, scale, PGAP)') &&
           continuousSrc.includes('jump.current = null') &&
           continuousSrc.includes('gen.current += 1') &&
           (continuousSrc.match(/tryJump\(\)/g) ?? []).length >= 2,
