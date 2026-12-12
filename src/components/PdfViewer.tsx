@@ -38,6 +38,7 @@ import { IPC_PDF_DOWNLOAD_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } fro
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
+import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
@@ -212,7 +213,8 @@ export default memo(function PdfViewer({
    *  to, as opposed to the canvas inside it. */
   const paneRef = useRef<HTMLDivElement>(null)
   const pending = useRef<ReturnType<pdfjs.PDFPageProxy['render']> | null>(null)
-  const renderId = useRef(0)
+  /** Only the newest `render()` may touch the shared canvas and text layer. */
+  const generation = useRef(createRenderGeneration())
   const dragStart = useRef<{ x: number; y: number } | null>(null)
   const dragBox = useRef<DOMRect | null>(null)
   const dragPage = useRef<number | null>(null)
@@ -783,10 +785,22 @@ export default memo(function PdfViewer({
     const canvas = canvasRef.current
     // in continuous mode the single-page canvas is not what is on screen
     if (!pdf || !canvas || continuous) return
+    // A page turn, a zoom change or a resize starts a new draw while the
+    // previous one is still awaiting `getPage`, a prefetched bitmap or the
+    // text content. Claim the shared canvas and the shared text layer now,
+    // before the first await, so an earlier answer can never write the old
+    // page over the one the reader is looking at.
+    const gen = generation.current
+    const id = gen.begin()
+    const still = stillRender(gen, id)
+    // pdf.js refuses to touch the same canvas twice; the stale task has to be
+    // cancelled up front too, not only when we reach the uncached branch.
+    pending.current?.cancel()
     const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
     const key = bitmapKey(page, scale, dpr)
     let cached = prefetch.current.peek(key)
     const pg = await pdf.getPage(page)
+    if (!still()) return
     const viewport = pg.getViewport({ scale })
     // a bitmap only helps if it is already the right size; anything else
     // means the scale or the device pixel ratio moved on
@@ -805,13 +819,16 @@ export default memo(function PdfViewer({
         } catch {
           cached = undefined
         }
+        if (!still()) return
         document.documentElement.dataset.pfLast = 'joined-warm'
       } else {
+        if (!still()) return
         document.documentElement.dataset.pfLast = 'absent'
       }
     }
 
     if (fits(cached)) {
+      if (!still()) return
       const bmp = cached!
       canvas.width = bmp.width
       canvas.height = bmp.height
@@ -823,7 +840,8 @@ export default memo(function PdfViewer({
       ctx.drawImage(bmp, 0, 0)
       // re-insert so the LRU knows this one was just used
       prefetch.current.touch(key)
-      await drawTextLayer(pg, viewport, layerRef.current)
+      await drawTextLayer(pg, viewport, layerRef.current, still)
+      if (!still()) return
       document.documentElement.dataset.renderSrc = 'cache'
       prefetch.current.stamp()
       // the turn came from the cache, so the neighbours of the new page are
@@ -831,6 +849,7 @@ export default memo(function PdfViewer({
       warmAround(page, scale)
       return
     }
+    if (!still()) return
     if (cached) {
       prefetch.current.drop(key)
       document.documentElement.dataset.pfLast = 'size-mismatch'
@@ -846,13 +865,8 @@ export default memo(function PdfViewer({
     const ctx = canvas.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, viewport.width, viewport.height)
-    // A zoom change or a page turn can start a render while the previous one
-    // is still running, and pdf.js refuses to touch the same canvas twice:
-    // "Cannot use the same canvas during multiple render() operations".  The
-    // stale task has to be cancelled, and its rejection swallowed, or the
-    // pane would show that as a failure every time the window is resized.
-    pending.current?.cancel()
-    const id = ++renderId.current
+    // The stale task was cancelled at the top of this draw, and its rejection
+    // swallowed, or the pane would show a page turn as a failure every time.
     const task = pg.render({ canvasContext: ctx, viewport })
     pending.current = task
     try {
@@ -861,9 +875,10 @@ export default memo(function PdfViewer({
       if ((e as { name?: string })?.name === 'RenderingCancelledException') return
       throw e
     }
-    if (id !== renderId.current) return
+    if (!still()) return
     document.documentElement.dataset.renderSrc = 'pdf'
-    await drawTextLayer(pg, viewport, layerRef.current)
+    await drawTextLayer(pg, viewport, layerRef.current, still)
+    if (!still()) return
 
     // Warm the neighbours now that the page the user asked for is on screen.
     warmAround(page, scale)
@@ -991,6 +1006,9 @@ export default memo(function PdfViewer({
       console.warn('[mendeley-ng] render pdf:', failureDetail(e))
       setErr(describeActionFailure(e, t))
     })
+    // Leaving the effect retires any draw that is still awaiting a bitmap or
+    // text content; a new effect immediately claims the next generation.
+    return () => generation.current.invalidate()
   }, [render])
 
   /** Which page a mouse event landed on, and the box to measure it against.

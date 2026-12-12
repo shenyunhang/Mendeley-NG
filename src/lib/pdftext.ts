@@ -13,12 +13,16 @@ import type { TextRun } from './pdfgeom'
 export async function drawTextLayer(
   pg: pdfjs.PDFPageProxy,
   viewport: pdfjs.PageViewport,
-  into?: HTMLElement | null
+  into?: HTMLElement | null,
+  /** Called after every await: the shared layer may have moved on to a new
+   *  page while `getTextContent()` was reading the old one. */
+  still?: () => boolean
 ) {
   const layer = into ?? null
-  if (!layer) return
+  if (!layer || (still && !still())) return
   layer.innerHTML = ''
   const tc = await pg.getTextContent()
+  if (still && !still()) return
   const spans: HTMLElement[] = []
   const wanted: number[] = []
   for (const item of tc.items as unknown as TextRun[]) {

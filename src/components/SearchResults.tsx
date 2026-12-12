@@ -7,6 +7,7 @@ import { normaliseQuery } from '../lib/searchScope'
 import { useI18n } from '../lib/i18nContext'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
+import { buildSelectionIndex, createSelectionFollower } from '../lib/virtualSelection'
 
 interface Props {
   docs: Doc[]
@@ -97,6 +98,22 @@ export default memo(function SearchResults({
   useEffect(() => {
     v.measure()
   }, [cardH])
+
+  // The same arrow keys that step through the table step through these cards,
+  // and only the window plus twelve overscan cards are mounted. Without a
+  // scroll to the selected index, holding Down past the fold leaves the
+  // highlight, `aria-selected` and every visible card unchanged — the key
+  // looks broken even though the details pane is moving through papers.
+  const indexById = useMemo(() => buildSelectionIndex(docs), [docs])
+  // Seeded with the id present when the pane mounted; only the first value of
+  // a useRef is kept, so a later render does not move the baseline.
+  const follower = useRef(createSelectionFollower(selectedId))
+  useEffect(() => {
+    // Only a new selected paper scrolls. A new query rebuilds `indexById` but
+    // must leave the top of the answer where the reader is looking.
+    const i = follower.current(indexById, selectedId)
+    if (i !== null) v.scrollToIndex(i, { align: 'auto' })
+  }, [selectedId, indexById, v])
 
   /**
    * The match for one card, built the first time that card is asked for.

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createFlashMessage, type FlashMessage } from '../flash'
-import { createCardSpotter, type Spot } from '../cardSpot'
+import { createCardSpotter, spotState, type Spot } from '../cardSpot'
+import { createFrameSchedule } from '../frameSchedule'
 
 interface CiteItem {
   n: number
@@ -88,14 +89,25 @@ export function useCiteCard(scope: { page: number; docId: string }) {
         card: cardRef.current?.getBoundingClientRect() ?? null,
         view: { width: window.innerWidth, height: window.innerHeight }
       }),
-      setSpot,
+      // `spotFor` returns a fresh object on every reading. Handing it to the
+      // setter as-is re-rendered the whole reader on every resize event even
+      // when the window had not moved the card by a single pixel.
+      (next) => setSpot((prev) => spotState(prev, next)),
       () => timer.current?.clear()
     )
-    const onResize = () => spotter.resize()
+    // One reading per frame: a window drag fires many resize events, each
+    // forcing two layouts for the same answer.
+    const frames = createFrameSchedule(
+      (run) => requestAnimationFrame(run),
+      (id) => cancelAnimationFrame(id),
+      () => spotter.resize()
+    )
+    const onResize = () => frames.schedule()
     spotter.measure()
     window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('resize', onResize)
+      frames.dispose()
       spotter.dispose()
     }
   }, [cite])

@@ -54,6 +54,7 @@
     "src/lib/findScan.ts",
     "src/lib/flash.ts",
     "src/lib/focusTrap.ts",
+    "src/lib/frameSchedule.ts",
     "src/lib/haystacks.ts",
     "src/lib/folderForDoc.ts",
     "src/lib/importDuplicateIndex.ts",
@@ -91,6 +92,7 @@
     "src/lib/rectLines.ts",
     "src/lib/queryBatches.ts",
     "src/lib/recentSearches.ts",
+    "src/lib/renderGeneration.ts",
     "src/lib/resultPaging.ts",
     "src/lib/rollbackBatch.ts",
     "src/lib/retryPicks.ts",
@@ -112,6 +114,7 @@
     "src/lib/updateText.ts",
     "src/lib/undoStep.ts",
     "src/lib/view.ts",
+    "src/lib/virtualSelection.ts",
     "src/lib/viewGeneration.ts",
     "src/lib/viewKeys.ts"
   ]

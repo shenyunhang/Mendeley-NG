@@ -179,6 +179,11 @@ html.custom-title-bar .toolbar {
   color: var(--fg);
   font: inherit;
   cursor: pointer;
+  /* The font-size knob can take --fs-base down to about 9.5px. Without a
+     floor this menu falls to ~21px while the row menu, scope picker and
+     sort card all stay on the 26px pointer target used across the app. */
+  box-sizing: border-box;
+  min-height: 26px;
 }
 .menu-item:hover:not(:disabled) {
   background: var(--accent-soft);

@@ -1989,8 +1989,32 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `src/lib/undoStep.ts` 的 `undoStepBudget(poolItems, serialItems)` 按波数 +
   一波余量 + 单链路字段恢复算出整步预算，`useUndo.pushUndo()` 在登记时收两个
   **工作量**而不是时长，`App.tsx` 六处登记各自传入逆批次的篇数与合并回滚的
-  字段数。`raceUndoStep()` 第二参兼容原来的注入时钟，第三参才是预算时钟；
+  字段数。  `raceUndoStep()` 第二参兼容原来的注入时钟，第三参才是预算时钟；
   单步撤销仍落在 `UNDO_TIMEOUT_MS` 这个下限上，永远有界。
+- **单页阅读器的画布与文字层只能由最新一次绘制写入**：`src/lib/renderGeneration.ts`
+  的 `createRenderGeneration()` / `stillRender()` 在 `render()` 第一行就认领代次，
+  `getPage`、在途位图、缓存位图写入、`drawTextLayer` 前后与邻居预热各挡一道；
+  effect cleanup 再 `invalidate()` 让卸载后的迟到答案全部作废。旧实现只在
+  pdf.js 的非缓存分支有 `renderId`，一次快速翻页里旧的缓存分支会把上一页位图
+  和上一页可选文字层盖到新页上，取词高亮随之错位。`drawTextLayer` 的第四个
+  可选 `still` 参数在 `getTextContent()` 之后复查，连续列不传、仍用自己的代次。
+- **工具栏的 `memo` 要覆盖全部回调**：`chromeLive` / `chromeDelegates` 原先只收
+  十个委托，另有十五个普通函数（同步、导入 PDF、三种导出、范围、查询、筛选、
+  保存/应用/删除视图、回收站、保存搜索、主题两处）每次 render 新建，打字、
+  打星、选中与同步进度仍能击穿 `memo`。这十五个一律换成读 `chromeLive.current`
+  的固定委托；`<Toolbar>` 属性块内不出现内联箭头的判据不变。纯规则与源码护栏
+  在 `tests/render-generation-card-spots-and-selection-surfaces.test.ts`。
+- **卡片定位与虚拟列表选择跟随**：`cardSpot.ts` 的 `spotState()` 让引文卡片在
+  坐标未变时返回上一个对象，`frameSchedule.ts` 把一次窗口拖动的多次 `resize`
+  合成每帧一次读数（`dispose` 还给迟到帧加了 token 门）；`virtualSelection.ts`
+  的 `buildSelectionIndex()` / `selectionScrollTarget()` 由 `DocTable` 与
+  `SearchResults` 共用，方向键越过虚拟窗口时才会 `scrollToIndex(..., 'auto')`。
+  `createSelectionFollower(selectedId)` 另记上一次跟随的 id，且用挂载时的
+  选中态播种：结果卡每次打字都会重建 `indexById`，若跟着它滚、或刚挂载就滚到
+  旧选中态，新答案的顶部会被换成上一个词里选中的那篇（冒烟的「按年份翻方向」
+  读可见 `.res-year`，会连红三条）；只有挂载之后选中态真变了才滚。
+  同一份护栏还钉住 `NotesView` 的复制、筛选与行内显示共用
+  `shownAnnotationLabel(a, tr)`，以及 `.menu-item` 在小字号下的 26px 命中区。
 
 ### 8.10 通用
 

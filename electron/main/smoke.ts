@@ -4928,7 +4928,8 @@ export async function runSmoke() {
     expect(
       'a sync, manual or quiet, brings down the PDFs the disk is missing',
       /const syncAndFetchPdfs = async \(full = false\)/.test(appSrc) &&
-        appSrc.includes('onSync={syncAndFetchPdfs}') &&
+        appSrc.includes('onSync={chrome.onSync}') &&
+        appSrc.includes('onSync: (full: boolean) => void chromeLive.current.syncAndFetchPdfs(full)') &&
         appSrc.includes('await batchDownload(need, quiet)') &&
         appSrc.includes('needsPdf(docs)') &&
         appSrc.includes("'error' in r)") &&

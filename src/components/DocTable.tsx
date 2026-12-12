@@ -16,6 +16,7 @@ import { isListBlank } from '../lib/listBlank'
 import { useDragX } from '../lib/useDragX'
 import { useI18n } from '../lib/i18nContext'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
+import { buildSelectionIndex, selectionScrollTarget } from '../lib/virtualSelection'
 
 interface Props {
   docs: Doc[]
@@ -111,20 +112,15 @@ export default memo(function DocTable({
   // One id -> index pass per list change, not a linear findIndex on every
   // arrow key. The map also makes a re-sort or a sync answer the same
   // question: the selected paper has moved, so the viewport follows it.
-  const indexById = useMemo(() => {
-    const m = new Map<string, number>()
-    docs.forEach((d, i) => m.set(d.id, i))
-    return m
-  }, [docs])
+  const indexById = useMemo(() => buildSelectionIndex(docs), [docs])
 
   // Arrow keys move the selection through rows that are not on screen, so the
   // list has to follow it; without this, arrowing past the fold looks exactly
   // like nothing happened.  `align: 'auto'` leaves a row alone when it is
   // already visible, so a mouse click never causes a jump.
   useEffect(() => {
-    if (!selectedId) return
-    const i = indexById.get(selectedId)
-    if (i !== undefined) v.scrollToIndex(i, { align: 'auto' })
+    const i = selectionScrollTarget(indexById, selectedId)
+    if (i !== null) v.scrollToIndex(i, { align: 'auto' })
   }, [selectedId, indexById, v])
 
   const defs = useMemo(

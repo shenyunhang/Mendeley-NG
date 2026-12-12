@@ -112,7 +112,8 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
     expect(app).toContain('onImportFiles: () => void chromeLive.current.openImportFiles()')
     expect(app).toContain("translator('导入 PDF…')")
     expect(app).toContain('const importPdfFiles = async (')
-    expect(app).toContain('onImportPdfs={importPickedPdfs}')
+    expect(app).toContain('onImportPdfs={chrome.onImportPdfs}')
+    expect(app).toContain('onImportPdfs: (pdfs: PickedImportPdf[]) => chromeLive.current.importPickedPdfs(pdfs)')
     expect(app).toContain('isPdfImportFileName(f.name)')
   })
 

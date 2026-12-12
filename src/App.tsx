@@ -3432,11 +3432,17 @@ export default function App() {
    *  press happens after commit, so it always sees the current closures. */
   const chromeLive = useRef({
     setShowSetup, setView, openImportFiles, exportNotes, exportAnnotations,
-    leaveLibrary, copyCitation, target, openNotes
+    leaveLibrary, copyCitation, target, openNotes,
+    syncAndFetchPdfs, importPickedPdfs, exportBib, exportRis, exportEndnote,
+    onScope, onQuery, toggleFilter, saveView, applyView, deleteView,
+    openTrash, saveSearch, toggleTheme, followSystemTheme
   })
   chromeLive.current = {
     setShowSetup, setView, openImportFiles, exportNotes, exportAnnotations,
-    leaveLibrary, copyCitation, target, openNotes
+    leaveLibrary, copyCitation, target, openNotes,
+    syncAndFetchPdfs, importPickedPdfs, exportBib, exportRis, exportEndnote,
+    onScope, onQuery, toggleFilter, saveView, applyView, deleteView,
+    openTrash, saveSearch, toggleTheme, followSystemTheme
   }
   const chromeDelegates = useRef<{
     onSetup: () => void
@@ -3448,6 +3454,21 @@ export default function App() {
     onLeave: () => void
     onCopyCitation: () => void
     onNotes: () => void
+    onSync: (full: boolean) => void
+    onImportPdfs: (pdfs: PickedImportPdf[]) => Promise<void>
+    onExportBib: () => void
+    onExportRis: () => void
+    onExportEndnote: () => void
+    onScope: (s: SearchScope) => void
+    onQuery: (q: string) => void
+    onToggleFilter: (k: ListFilter) => void
+    onSaveView: () => void
+    onApplyView: (v: SavedView) => void
+    onDeleteView: (id: string) => void
+    onTrash: () => void
+    onSaveSearch: () => void
+    onTheme: () => void
+    onThemeSystem: () => void
   } | null>(null)
   const chrome = chromeDelegates.current ??= {
     onSetup: () => chromeLive.current.setShowSetup(true),
@@ -3458,7 +3479,22 @@ export default function App() {
     onExportAnnotations: () => void chromeLive.current.exportAnnotations(),
     onLeave: () => void chromeLive.current.leaveLibrary(),
     onCopyCitation: () => void chromeLive.current.copyCitation(chromeLive.current.target),
-    onNotes: () => void chromeLive.current.openNotes()
+    onNotes: () => void chromeLive.current.openNotes(),
+    onSync: (full: boolean) => void chromeLive.current.syncAndFetchPdfs(full),
+    onImportPdfs: (pdfs: PickedImportPdf[]) => chromeLive.current.importPickedPdfs(pdfs),
+    onExportBib: () => chromeLive.current.exportBib(),
+    onExportRis: () => chromeLive.current.exportRis(),
+    onExportEndnote: () => chromeLive.current.exportEndnote(),
+    onScope: (s: SearchScope) => chromeLive.current.onScope(s),
+    onQuery: (q: string) => chromeLive.current.onQuery(q),
+    onToggleFilter: (k: ListFilter) => chromeLive.current.toggleFilter(k),
+    onSaveView: () => chromeLive.current.saveView(),
+    onApplyView: (v: SavedView) => chromeLive.current.applyView(v),
+    onDeleteView: (id: string) => void chromeLive.current.deleteView(id),
+    onTrash: () => chromeLive.current.openTrash(),
+    onSaveSearch: () => chromeLive.current.saveSearch(),
+    onTheme: () => chromeLive.current.toggleTheme(),
+    onThemeSystem: () => chromeLive.current.followSystemTheme()
   }
 
   /**
@@ -3570,7 +3606,7 @@ export default function App() {
       <Toolbar
         searchRef={searchRef}
         busy={busy}
-        onSync={syncAndFetchPdfs}
+        onSync={chrome.onSync}
         upd={upd}
         // A toggle, not a one-way set: the toolbar press and the sheet's own
         // close answer the same state. Opening from the toolbar also drops a
@@ -3581,11 +3617,11 @@ export default function App() {
         canRead={!!selected?.localPdf}
         onRead={chrome.onRead}
         onImportRefs={chrome.onImportRefs}
-        onImportPdfs={importPickedPdfs}
+        onImportPdfs={chrome.onImportPdfs}
         onImportFiles={chrome.onImportFiles}
-        onExportBib={exportBib}
-        onExportRis={exportRis}
-        onExportEndnote={exportEndnote}
+        onExportBib={chrome.onExportBib}
+        onExportRis={chrome.onExportRis}
+        onExportEndnote={chrome.onExportEndnote}
         onExportNotes={chrome.onExportNotes}
         canExportNotes={canExportNotes}
         onExportAnnotations={chrome.onExportAnnotations}
@@ -3601,10 +3637,10 @@ export default function App() {
         view={view}
         onView={selectView}
         scope={scope}
-        onScope={onScope}
+        onScope={chrome.onScope}
         query={query}
         searching={deferredQuery !== query}
-        onQuery={onQuery}
+        onQuery={chrome.onQuery}
         ftQuery={ftQuery}
         onFtQuery={setFtQuery}
         recentSearches={recentSearches}
@@ -3613,7 +3649,7 @@ export default function App() {
         onFtStatus={setFtStat}
         filters={filters}
         filterCounts={filterCounts}
-        onToggleFilter={toggleFilter}
+        onToggleFilter={chrome.onToggleFilter}
         onClearFilters={clearFilters}
         showFilters={showFilters}
         onShowFilters={setShowFilters}
@@ -3626,22 +3662,22 @@ export default function App() {
         cols={cols}
         onCols={changeCols}
         views={views}
-        onSaveView={saveView}
-        onApplyView={applyView}
-        onDeleteView={deleteView}
+        onSaveView={chrome.onSaveView}
+        onApplyView={chrome.onApplyView}
+        onDeleteView={chrome.onDeleteView}
         onUndo={doUndo}
         undoLabel={undo.length ? undo[undo.length - 1].label : null}
         undoing={undoing}
         onNotes={chrome.onNotes}
-        onTrash={openTrash}
+        onTrash={chrome.onTrash}
         canSaveSearch={!!(query.trim() || folderId || filters.length)}
-        onSaveSearch={saveSearch}
+        onSaveSearch={chrome.onSaveSearch}
         onErr={setErr}
         fontSize={fontSize}
         onFont={bumpFont}
         theme={theme}
-        onTheme={toggleTheme}
-        onThemeSystem={followSystemTheme}
+        onTheme={chrome.onTheme}
+        onThemeSystem={chrome.onThemeSystem}
       />
       </PaneBoundary>
       <PaneBoundary scope={STATUS_SCOPE} compact>

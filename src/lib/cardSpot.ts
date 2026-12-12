@@ -66,6 +66,14 @@ export function sameSpot(a: Spot | null, b: Spot): boolean {
   return !!a && a.top === b.top && a.left === b.left
 }
 
+/** What a state setter should answer when a fresh reading arrives. `spotFor`
+ *  allocates a new object every time, so returning `next` as-is re-renders the
+ *  card on every resize even when the window did not move it by a pixel.
+ *  Returning `prev` lets React's Object.is check bail out of the whole render. */
+export function spotState(prev: Spot | null, next: Spot | null): Spot | null {
+  return next && sameSpot(prev, next) ? prev : next
+}
+
 interface SpotReading {
   /** Null when the marker has been torn down with the page it was on. */
   anchor: Box | null

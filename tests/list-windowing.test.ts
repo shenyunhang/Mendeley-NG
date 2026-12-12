@@ -71,7 +71,7 @@ describe('the annotation, trash, duplicate and import panes draw a window', () =
   it('the annotation window resets on the filter and the checkbox', () => {
     expect(notes()).toContain('pagingKey(deferredQuery, onlyNotes)')
     expect(notes()).toContain('const deferredQuery = useDeferredValue(q)')
-    expect(notes()).toContain('}, [anns, byId, deferredQuery, onlyNotes])')
+    expect(notes()).toContain('}, [anns, byId, deferredQuery, onlyNotes, tr])')
   })
 
   it('the trash window resets on the filter', () => {

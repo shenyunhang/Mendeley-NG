@@ -118,7 +118,7 @@ export default function NotesView({
       if (onlyNotes && !(a.note || a.text)) continue
       if (s) {
         const hay = normaliseQuery(
-          [annotationLabel(a).text, a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
+          [shownAnnotationLabel(a, tr), a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
         )
         if (!queryMatches(hay, s, true)) continue
       }
@@ -133,7 +133,7 @@ export default function NotesView({
       const b = String(x.a.created ?? '')
       return a < b ? -1 : a > b ? 1 : 0
     })
-  }, [anns, byId, deferredQuery, onlyNotes])
+  }, [anns, byId, deferredQuery, onlyNotes, tr])
 
   /** Grouped by document, so a paper with six highlights reads as one block
    *  instead of six unrelated lines. */
@@ -216,14 +216,14 @@ export default function NotesView({
               () =>
                 window.api.copyText(
                   rows
-                    .map((r) => `${annotationLabel(r.a).text}\t${r.doc?.title ?? ''}\tp${r.page}`)
+                    .map((r) => `${shownAnnotationLabel(r.a, tr)}\t${r.doc?.title ?? ''}\tp${r.page}`)
                     .join('\n')
                 ),
               '复制列表失败',
               tr,
               onErr
             ).then((ok) => {
-              if (ok) flashCopied(tr('已复制'), 1800)
+              if (aliveRef.current && ok) flashCopied(tr('已复制'), 1800)
             })
           }
         >
