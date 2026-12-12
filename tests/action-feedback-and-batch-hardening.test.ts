@@ -49,7 +49,10 @@ describe('whole-library batches stay bounded and linear', () => {
     expect(src).toContain('const movedSet = new Set(moved)')
     expect(src).toContain('movedSet.has(d.id)')
     expect(src).not.toContain('moved.includes(d.id)')
-    expect(src).toContain('docs.filter((d) => droppedIds.has(d.id))')
+    // The tree's drop delegate reads the current rows through a live ref, so
+    // its identity no longer changes with `docs` and memo(FolderTree) holds.
+    expect(src).toContain('docsLive.current.filter((d) => droppedIds.has(d.id))')
+    expect(src).toContain('const docsLive = useRef(docs)')
   })
 
   it('both undo paths go through the same bounded pool as the forward batch', () => {

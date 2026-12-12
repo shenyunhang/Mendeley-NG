@@ -2,6 +2,11 @@ import { clampToRange } from '../../shared/clamp'
 import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample, resetSkipSample } from '../../shared/skipSample'
 import {
+  extendSortedEntryCache,
+  makeSortedEntryCache,
+  type SortedEntryCache
+} from '../../shared/entryOrder'
+import {
   corpusReadIsCurrent,
   invalidateCorpusGeneration,
   makeCorpusGeneration
@@ -427,7 +432,7 @@ function saveMetaSync(owned: Meta | null = meta) {
  *  entries on every debounced keystroke was pure overhead. The owning meta
  *  object and the entry count are both part of the key, because a build can
  *  append to (or replace in) the table it owns while a query is running. */
-let sortedCache: { owner: Meta; count: number; list: [string, Meta['entries'][string]][] } | null = null
+let sortedCache: SortedEntryCache<Meta['entries'][string]> | null = null
 
 function sortedEntries(m: Meta): [string, Meta['entries'][string]][] {
   const count = Object.keys(m.entries).length
@@ -435,7 +440,7 @@ function sortedEntries(m: Meta): [string, Meta['entries'][string]][] {
     return sortedCache.list
   }
   const list = Object.entries(m.entries).sort((a, b) => a[1].start - b[1].start)
-  sortedCache = { owner: m, count, list }
+  sortedCache = makeSortedEntryCache(m, list)
   return list
 }
 
@@ -650,10 +655,7 @@ async function appendEntry(
   // write put that whole syscall on the main thread for every paper in the
   // queue, so the handle is opened once and each write goes through libuv.
   await out.write(buf, 0, buf.length, anchor.byteAt)
-  // A replaced entry keeps the count the same, so the sorted lookup has to
-  // be dropped here rather than relying on its key alone.
-  sortedCache = null
-  m.entries[d.id] = {
+  const entry = {
     start: anchor.at,
     len: g.text.length,
     bounds: g.bounds.map((b) => anchor.at + b),
@@ -661,6 +663,17 @@ async function appendEntry(
     size: st.size,
     file: d.localPdf
   }
+  // A replaced entry keeps the count the same, so relying on the cache key
+  // alone is not enough. Appends are the common case though: extending the
+  // cached array in place keeps every progress ping and keystroke during a
+  // build off the O(N log N) sort. Anything else drops the cache.
+  if (
+    !sortedCache ||
+    !extendSortedEntryCache(sortedCache, m, d.id, entry)
+  ) {
+    sortedCache = null
+  }
+  m.entries[d.id] = entry
   const next = {
     at: anchor.at + g.text.length,
     byteAt: anchor.byteAt + buf.length

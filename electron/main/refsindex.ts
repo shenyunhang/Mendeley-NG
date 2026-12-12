@@ -10,6 +10,7 @@ import { progressAllowed, sameIndexedFile, snippetAroundWithOffset } from '../..
 import { isRefHead } from '../../src/lib/refly'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { normaliseQuery } from '../../src/lib/searchScope'
+import { bumpForEntrySet, cachedCount, type VersionedCount } from '../../shared/refsIndexVersion'
 import {
   MAX_NEAR_WORDS,
   fullTextQueryWords,
@@ -103,12 +104,16 @@ const emptyCache = (): RefsCache => ({ version: 1, entries: {} })
  */
 let cache: RefsCache | null = null
 
-/** Every write to the entry set goes through one of these two doors, so a
- *  cached copy of the sorted keys can be trusted by identity. */
+/** Every write to the entry contents bumps `entriesVersion`. The cached key
+ *  order only changes when the *set* of ids changes, so it follows its own
+ *  clock: a build replacing thousands of values no longer re-sorts the keys
+ *  before every keystroke. See shared/refsIndexVersion.ts. */
 let entriesVersion = 0
+let entrySetVersion = 0
 function adoptCache(c: RefsCache): RefsCache {
   cache = c
   entriesVersion++
+  entrySetVersion++
   return c
 }
 
@@ -173,15 +178,15 @@ async function loadCacheAsync(): Promise<RefsCache> {
 /** Both scan phases walked `Object.keys(c.entries).sort()` on every keystroke:
  *  two O(N log N) sorts of the same several-thousand-key table, on the main
  *  process, for the exact miss that also pays for the near-match fallback.
- *  The order only changes when an entry is added, replaced or pruned, and all
- *  of those bump `entriesVersion`, so the array is built once per table.
- *  Entry *contents* may change without a version bump; the scan reads those
- *  from `c.entries` each time, so this caches only the key order. */
+ *  The order changes when an entry is added or pruned, and those bump
+ *  `entrySetVersion`; replacing a value does not, so a build can write
+ *  thousands of entries without invalidating the order. The scan reads entry
+ *  *contents* from `c.entries` each time, so this caches only the key order. */
 let sortedFor: { version: number; ids: string[] } | null = null
 function sortedDocIds(c: RefsCache): string[] {
-  if (sortedFor?.version === entriesVersion) return sortedFor.ids
+  if (sortedFor?.version === entrySetVersion) return sortedFor.ids
   const ids = Object.keys(c.entries).sort()
-  sortedFor = { version: entriesVersion, ids }
+  sortedFor = { version: entrySetVersion, ids }
   return ids
 }
 
@@ -437,8 +442,15 @@ async function candidatesAsync(): Promise<Doc[]> {
   return box.promise
 }
 
+let countFor: VersionedCount | null = null
 function countIndexed(c: RefsCache): number {
-  return Object.values(c.entries).filter((e) => e.text).length
+  // `refs:status` is polled while a build writes entries. The answer depends
+  // on the contents, so it follows the content clock and is computed once per
+  // version instead of filtering every row on each poll and each keystroke.
+  countFor = cachedCount(countFor, entriesVersion, () =>
+    Object.values(c.entries).filter((e) => e.text).length
+  )
+  return countFor.count
 }
 
 /** Stop the run in progress.  Whatever has been read stays indexed, and the
@@ -561,10 +573,12 @@ export async function buildRefsIndex(
         if (!got.found || !got.text) {
           // Cache the empty result too, so a paper with no list is not re-read
           // on every run; the reason travels back in `skipped`.
+          entrySetVersion = bumpForEntrySet(entrySetVersion, d.id in c.entries)
           c.entries[d.id] = { mtime, size: st.size, text: '', hay: '', page: got.page }
           entriesVersion++
           reason = `${d.id}: 未找到 References`
         } else {
+          entrySetVersion = bumpForEntrySet(entrySetVersion, d.id in c.entries)
           c.entries[d.id] = {
             mtime,
             size: st.size,
@@ -598,6 +612,7 @@ export async function buildRefsIndex(
       for (const id of Object.keys(c.entries)) {
         if (!live.has(id)) {
           delete c.entries[id]
+          entrySetVersion++
           entriesVersion++
         }
       }

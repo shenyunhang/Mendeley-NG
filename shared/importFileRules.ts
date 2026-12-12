@@ -62,6 +62,39 @@ export function isPdfImportFileName(name: string): boolean {
   return /\.pdf$/i.test(name)
 }
 
+/** The picker's count cap says nothing about the size of the payload. Three
+ *  read lanes bound concurrency, but every buffer crosses IPC and sits in the
+ *  renderer before the first upload starts: two hundred large PDFs would put
+ *  tens of gigabytes into the main process and then into the window. The
+ *  post-IPC import guard (`MAX_IMPORT_PDF_BYTES`) is too late for that, so the
+ *  picker stats each path before reading and keeps a budget shared by all
+ *  lanes. Files that do not fit are named in `skipped`, exactly like files
+ *  that disappeared while the dialog was open, so the reader can retry them
+ *  in a smaller selection. */
+export const MAX_PICKED_PDF_BYTES = 256 * 1024 * 1024
+export const MAX_PICKED_TEXT_BYTES = 16 * 1024 * 1024
+export const MAX_PICKED_TOTAL_BYTES = 512 * 1024 * 1024
+
+export function pickedFileByteCap(name: string): number {
+  return isPdfImportFileName(name) ? MAX_PICKED_PDF_BYTES : MAX_PICKED_TEXT_BYTES
+}
+
+export type PickedSizeVerdict = 'ok' | 'too-large' | 'over-budget' | 'unknown-size'
+
+/** Decide before the read. A missing or non-finite stat is not a refusal: the
+ *  existing read guard owns unreadable files and reports them in `skipped`. */
+export function pickedSizeVerdict(
+  size: unknown,
+  used: number,
+  cap: number = MAX_PICKED_PDF_BYTES,
+  total: number = MAX_PICKED_TOTAL_BYTES
+): PickedSizeVerdict {
+  if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return 'unknown-size'
+  if (size > cap) return 'too-large'
+  if (used + size > total) return 'over-budget'
+  return 'ok'
+}
+
 export function splitPickedImportFiles(files: PickedImportFile[]): {
   pdfs: PickedImportPdf[]
   bibliographies: PickedImportFile[]

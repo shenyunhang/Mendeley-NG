@@ -11723,7 +11723,9 @@ export async function runSmoke() {
         'the directory picker forces a re-match after its sync',
         appSrc.includes('window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS') &&
           filesSrc.includes("ipcMain.handle('pdf:reattach'") &&
-          filesSrc.includes('const names = await readPdfNames(pdfDir)') &&
+          filesSrc.includes('const names = listing.names') &&
+          filesSrc.includes('const listingError = reattachListingError(listing)') &&
+          filesSrc.includes('const listing = await readPdfNamesStrict(pdfDir)') &&
           filesSrc.includes('matchPdfFiles(rows, pdfDir, names)') &&
           filesSrc.includes('queueLibraryWrite(') &&
           preloadSrc.includes('reattachPdfs') &&

@@ -420,7 +420,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   三路读池只限制并发、不限制跨 IPC 的字节数，所以
   `limitPickedFilePaths()` 取对话框顺序的前缀，`overflow` 回剩下的条数，
   App 另给一句「分批再选一次」。两种「没能导入」可以同时发生，横幅把两句
-  接在一起，不互相覆盖。
+  接在一起，不互相覆盖。条数之外还有字节闸门：读之前先 `fsp.stat`，
+  `pickedFileByteCap()` 按扩展名给单文件上限（PDF 256MB、书目 16MB），
+  三条泳道共用 `pickedBudget.used` 与 512MB 总预算；超限的同样记进
+  `skipped`，不让 `MAX_IMPORT_PDF_BYTES` 这道跨 IPC 之后的检查独自承担
+  内存风险。规则在 `shared/importFileRules.ts`。
 - 面板里的批量动作统一以 `BATCH_PROGRESS_STEPS` 为进度上限：下载条每完成
   一项就 `setDlRun` 会重渲染整个窗口，现在按二十步推进并补末步；本地路径仍按
   `DOWNLOAD_FLUSH_EVERY` 攒批。文件夹批量的成功集与拖放 id 集一律用 `Set`，
@@ -1593,8 +1597,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `src/lib/pdfTextRuns.ts`（连字符断词规则逐字不变），页面结果仍按页码顺序拼回，
   否则 `bounds` 偏移表会描述一份并不存在的语料。
 - `fulltext.ts` 的按 `start` 排序结果只随 meta 变化、与查询无关，现在按
-  `{ owner, count }` 缓存在 `sortedEntries()`，`appendEntry` 里显式作废
-  （替换同 id 的条目时 count 不变）。`docAt` 的二分输入语义一点没改。
+  `{ owner, count }` 缓存在 `sortedEntries()`。`appendEntry` 写的是队列顺序的
+  连续偏移，所以新 id 且 `start` 不小于尾部时由 `shared/entryOrder.ts` 的
+  `extendSortedEntryCache()` 就地追加（另带 id 集合做 O(1) 判重）；替换同 id、
+  偏移回退、非有限值或换了 meta 才作废缓存。建索引六分钟里的每次进度推送与
+  按键不必再重排整张表，`docAt` 的二分输入语义一点没改。
 - `DocTable` 用一次 `useMemo` 建 `id → index` Map，切行不再对全库 `findIndex`，
   且 effect 依赖带上 `docs`，排序或同步把选中行挪位后视口会跟上。
 - `FolderTree` 的 `dragover` 只在目标行变化时更新，`dragleave` 用
@@ -1862,7 +1869,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **参考文献扫描的键序按代次缓存**：`sortedDocIds(c)` 缓存
   `Object.keys(c.entries).sort()`，两次扫描共用一份；`adoptCache()` 与 build 里
   三处条目增删都递增 `entriesVersion`，保证建索引期间新增/剪掉的条目立刻对
-  搜索可见。条目内容仍每次从 `c.entries` 读，缓存的只是键的顺序。
+  搜索可见。条目内容仍每次从 `c.entries` 读，缓存的只是键的顺序。键序另跟
+  `entrySetVersion`（`shared/refsIndexVersion.ts` 的 `bumpForEntrySet`，只在键
+  集合变化时自增），所以替换已有 id 的值不再让几千个 key 重排；`countIndexed()`
+  按 `entriesVersion` 用 `cachedCount()` 缓存计数，值变了才算一遍。
+  `refs:status` 轮询与建索引并发时不再各自过滤全表。
 - **保存搜索的近义词门控只走一趟语料**：`savedCounts.ts` 用一组 `pending`
   查询在 `haystack` 上走一次，得到和 `allowNearFor` 逐条调用完全相同的
   `allowNear` 布尔值；`corpusWords` / `compactFoldedHay` 由 `savedSearch.ts`
@@ -2012,7 +2023,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   走它；一次拉取、回收站列表、恢复、重新挂载与导入预览可能在同一秒内
   各扫一遍几千个 Dirent。刻意不加 TTL / stamp：刚落盘的 PDF 必须对下一次
   读取可见，所以只去重并发、不做失效。`fsp.readdir({ withFileTypes: true })`
-  的过滤与 `attachPdfsAsync` 的形状不变，四处调用点不用改。
+  的过滤与 `attachPdfsAsync` 的形状不变。`createPdfNameFlights` 现在是泛型的，
+  在途答案带 `shared/pdfNameListing.ts` 的判别联合：`readPdfNames()` 取 `names`
+  给容错调用方，`readPdfNamesStrict()` 把「目录没读成」和「目录是空的」分开，
+  两者共用同一次 readdir。`pdf:reattach` 只用 strict 版：读不出来就回稳定 ASCII
+  `{ error }`，绝不进 `queueLibraryWrite` 清空全库 `localPdf`，App 按当前语言
+  给整句说明并保留原有对应关系。选择目录的第三步因此不再是「一次权限抖动
+  等于整库失联」。
 - **整行 opacity 不能再用来标状态**：`.cand-dup`（仍可勾选的重复候选行）
   与 `.empty .sub`（空态里唯一可操作的句子）都把文字连同徽标一起压暗，
   前者在两套主题只有 1.81–3.89:1，后者在浅色主题是 3.47–3.83:1。
@@ -2142,6 +2159,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `useContinuousPages` 的缩放 rAF 补一次 `readScrollPageRef.current()`，因为改内容高度
   不触发 scroll 事件，同一个 `scrollTop` 在新缩放下已经是另一页。缩放百分比另进
   `role="status"` 的 `aria-live`，按缩放键时不再只有视觉变化。
+- **空态文案与列表同帧**：`emptyState` 原来依赖未 defer 的 `query` 与整个
+  `folders`，每次按键都造一段新 JSX，打穿 `memo(DocTable)` / `memo(SearchResults)`，
+  文案还比列表领先一个字符。现在用 `deferredQuery` 与 `emptyFolderName`
+  （只有当前文件夹名字的 memo），`searchInFullText` 也拿同一个词。
+  `dropOnFolder` 经 `docsLive` ref 读行，依赖收到 `[]`，一次星标不再重建整棵
+  文件夹树。`readFtStatus` 用 `viewRef.current.view()` 判断答案落地时是否还在
+  fulltext 视图（不能在按下的那一帧取 generation：切视图的 render 还没发生），
+  迟到失败不会把全局错误条弹到新屏幕，也不会用旧状态覆盖新状态；
+  `buildRefs` / `retryRefs` 用 `scopeRef` 挡住离开 references 后的迟到答案。
+  接线与纯规则护栏在 `tests/destructive-listing-budget-and-build-caches.test.ts`。
 
 ### 8.10 通用
 

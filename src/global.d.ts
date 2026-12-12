@@ -153,7 +153,7 @@ export interface Api {
     bytes: ArrayBuffer,
     ids: { doi?: string; arxiv?: string }
   ) => Promise<Doc>
-  reattachPdfs: () => Promise<Doc[]>
+  reattachPdfs: () => Promise<Doc[] | { error: string }>
   downloadPdf: (docId: string) => Promise<{
     ok: boolean
     path?: string

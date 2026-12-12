@@ -10,6 +10,8 @@ import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../..
 import {
   isPdfImportFileName,
   limitPickedFilePaths,
+  pickedFileByteCap,
+  pickedSizeVerdict,
   type PickedImportFile
 } from '../../../shared/importFileRules'
 import {
@@ -526,12 +528,30 @@ export function registerSystemIpc(demoMode = false) {
     // it before the first file even reached the renderer; a bare Promise.all
     // would instead hold every buffer in memory at once. Three lanes keep the
     // reads ordered for the import queue without either failure.
+    // The three lanes share one byte budget. The stat happens before the read
+    // and the reservation lands in the same microtask, so no two lanes can
+    // both pass on the last bytes of the budget. See shared/importFileRules.ts.
+    const pickedBudget = { used: 0 }
     const picked = await parallelInOrder(
       paths,
       PICKED_FILE_LANES,
       async (p): Promise<PickedImportFile | { skipped: string }> => {
         const name = path.basename(p)
         try {
+          let size: number
+          try {
+            size = (await fsp.stat(p)).size
+          } catch {
+            return { skipped: name }
+          }
+          const verdict = pickedSizeVerdict(size, pickedBudget.used, pickedFileByteCap(name))
+          if (verdict === 'too-large' || verdict === 'over-budget') {
+            console.warn('[import] picked file exceeds the byte budget:', name, verdict)
+            return { skipped: name }
+          }
+          // A size that could not be believed does not reserve anything; the
+          // post-IPC import guard still owns the real boundary.
+          if (verdict === 'ok') pickedBudget.used += size
           if (isPdfImportFileName(name)) {
             // A PDF's bytes are the upload. Reading it as UTF-8 would replace
             // every binary stream with replacement characters and the server

@@ -54,8 +54,11 @@ describe('the last interface words in the table are translated', () => {
 
   it('empty-state chips and saved-view tooltips are whole phrases or labels', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain("translator('文件夹「{name}」', { name: f.name })")
-    expect(app).toContain("translator('「{query}」', { query: query.trim() })")
+    // The chips describe the deferred list: the box may be one keystroke
+    // ahead, so the quoted word and the folder name come from the same render
+    // that produced the rows on screen.
+    expect(app).toContain("translator('文件夹「{name}」', { name: emptyFolderName })")
+    expect(app).toContain("translator('「{query}」', { query: deferredQuery.trim() })")
     expect(read('src/components/ColumnPicker.tsx'))
       .toContain("COL_BY_KEY.get(k as ColKey)?.label || 'PDF'")
   })

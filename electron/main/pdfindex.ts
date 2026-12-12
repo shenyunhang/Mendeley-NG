@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Doc } from '../../shared/types'
+import { pdfNameFailure, pdfNames, type PdfNameListing } from '../../shared/pdfNameListing'
 
 /** Mendeley Desktop keeps every PDF flat in one folder, named
  *  "<authors> - <year> - [<something> - ]<title>.pdf".  Nothing in the file
@@ -52,19 +53,23 @@ const NO_MATCH: MatchResult = { matched: 0, total: 0, unmatchedFiles: [] }
  * inside the library write queue's synchronous mutator) stalled the main
  * process on every pull and every re-match. Read it once, asynchronously,
  * and hand the names to the pure rule below. A missing or unreadable folder
- * is an empty answer, not a thrown exception: a sync must still finish with
- * the metadata it pulled.
+ * is still answered, but as a *verdict* rather than as a bare empty list: a
+ * sync can finish with the metadata it pulled, while a pass that clears
+ * `localPdf` on every row must know that the folder was not actually read.
+ * See shared/pdfNameListing.ts.
  */
-async function listPdfNames(pdfDir: string): Promise<string[]> {
+async function listPdfNames(pdfDir: string): Promise<PdfNameListing> {
   try {
     // `withFileTypes` is what keeps a directory called "something.pdf" out:
     // a bare name filter would offer it as a PDF to open.
     const entries = await fsp.readdir(pdfDir, { withFileTypes: true })
-    return entries
-      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
-      .map((e) => e.name)
-  } catch {
-    return []
+    return pdfNames(
+      entries
+        .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
+        .map((e) => e.name)
+    )
+  } catch (error) {
+    return pdfNameFailure(error)
   }
 }
 
@@ -82,11 +87,14 @@ async function listPdfNames(pdfDir: string): Promise<string[]> {
  * The factory is pure so the sharing rule can be tested with a controlled
  * reader; production wires it to `listPdfNames` below.
  */
-export function createPdfNameFlights(read: (dir: string) => Promise<string[]>) {
-  const inFlight = new Map<string, Promise<string[]>>()
+export function createPdfNameFlights<T>(
+  read: (dir: string) => Promise<T>,
+  empty?: T
+) {
+  const inFlight = new Map<string, Promise<T>>()
   return {
-    read(dir: string): Promise<string[]> {
-      if (!dir) return Promise.resolve([])
+    read(dir: string): Promise<T> {
+      if (!dir) return Promise.resolve(empty !== undefined ? empty : ([] as unknown as T))
       const held = inFlight.get(dir)
       if (held) return held
       const answer = read(dir)
@@ -108,7 +116,17 @@ export function createPdfNameFlights(read: (dir: string) => Promise<string[]>) {
 
 const pdfNameFlights = createPdfNameFlights(listPdfNames)
 
+/** Tolerant reader for pulls, trash lists and import previews: an unreadable
+ *  folder behaves like an empty one, so the rest of the answer still lands. */
 export function readPdfNames(pdfDir: string): Promise<string[]> {
+  if (!pdfDir) return Promise.resolve([])
+  return pdfNameFlights.read(pdfDir).then((listing) => listing.names)
+}
+
+/** Destructive passes ask for the verdict instead. It shares the very same
+ *  in-flight readdir, so checking it costs no second directory scan. */
+export function readPdfNamesStrict(pdfDir: string): Promise<PdfNameListing> {
+  if (!pdfDir) return Promise.resolve(pdfNames([]))
   return pdfNameFlights.read(pdfDir)
 }
 

@@ -3,13 +3,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
-import { matchPdfFiles, readPdfNames } from '../pdfindex'
+import { matchPdfFiles, readPdfNamesStrict } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync, warmFullTextMeta } from '../fulltext'
 import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { Doc } from '../../../shared/types'
 import { claimRenameTargets } from '../../../shared/renameClaims'
+import { reattachListingError } from '../../../shared/pdfNameListing'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { isWithinLength, MAX_PDF_NAME_TEMPLATE, MAX_SEARCH_QUERY } from '../../../shared/ipcInputCaps'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
@@ -226,7 +227,18 @@ export function registerFilesIpc() {
     // Read the folder before entering the queue: its mutator is one
     // synchronous block at the queue head, and a readdirSync of thousands of
     // files there would hold every other write and progress event hostage.
-    const names = await readPdfNames(pdfDir)
+    const listing = await readPdfNamesStrict(pdfDir)
+    // Clearing every localPdf and rewriting the whole library on an empty
+    // answer is only honest when the folder was really read. A permission
+    // error, a dropped network share or a transient EACCES used to look like
+    // "no PDFs here" and wiped thousands of good attachments on disk. Keep
+    // the library untouched and name the problem to the renderer instead.
+    const listingError = reattachListingError(listing)
+    if (listingError) {
+      console.warn('[pdf] reattach: cannot list', pdfDir, 'error' in listing ? listing.error : listingError)
+      return { error: listingError }
+    }
+    const names = listing.names
     let rows: Doc[] = []
     await queueLibraryWrite((lib) => {
       rows = lib.docs.map((d) => ({ ...d, localPdf: undefined }))

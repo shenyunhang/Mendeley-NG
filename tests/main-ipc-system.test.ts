@@ -2,7 +2,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { PickedImportFiles } from '../shared/importFileRules'
+import {
+  MAX_PICKED_PDF_BYTES,
+  MAX_PICKED_TEXT_BYTES,
+  type PickedImportFiles
+} from '../shared/importFileRules'
 
 /**
  * Behaviour cover for the main-process IPC boundary.
@@ -698,6 +702,34 @@ describe('dialog:openFiles', () => {
       const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
       expect(answer.skipped).toEqual([])
       expect(answer.files).toEqual([{ name: 'paper.pdf.txt', text: 'notes about a pdf' }])
+    })
+  })
+
+  it('skips an oversized PDF before reading its bytes', async () => {
+    await withTmpDir(async (dir) => {
+      const big = path.join(dir, 'huge.pdf')
+      // A sparse file: only its reported size matters, the bytes are never
+      // read because the stat decides before the read lane starts.
+      fs.writeFileSync(big, '')
+      fs.truncateSync(big, MAX_PICKED_PDF_BYTES + 1)
+      stub.openDialogResult.value = { canceled: false, filePaths: [big] }
+      const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
+      expect(answer.files).toEqual([])
+      expect(answer.skipped).toEqual(['huge.pdf'])
+    })
+  })
+
+  it('skips an oversized bibliography but still imports the small one', async () => {
+    await withTmpDir(async (dir) => {
+      const big = path.join(dir, 'huge.bib')
+      const small = path.join(dir, 'refs.bib')
+      fs.writeFileSync(big, '')
+      fs.truncateSync(big, MAX_PICKED_TEXT_BYTES + 1)
+      fs.writeFileSync(small, '@article{a}', 'utf-8')
+      stub.openDialogResult.value = { canceled: false, filePaths: [big, small] }
+      const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
+      expect(answer.skipped).toEqual(['huge.bib'])
+      expect(answer.files).toEqual([{ name: 'refs.bib', text: '@article{a}' }])
     })
   })
 

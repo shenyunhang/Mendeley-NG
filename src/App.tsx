@@ -490,10 +490,18 @@ export default function App() {
    *  offered to clear an index that was in fact perfectly good. One shared
    *  reader gives all of them a visible, dismissible line and a retry. */
   const readFtStatus = useCallback(async (): Promise<FtStatus | null> => {
+    // Three entries share this reader, and all of them start it in the same
+    // click that opens the full-text view. A generation taken here would be
+    // the *old* one, so the ownership question is "is the full-text view
+    // still on screen when the answer lands". Leaving for another view must
+    // not put a global error banner there, nor overwrite a freshly read
+    // status with an older one.
     try {
-      return await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
+      const answer = await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
+      return viewRef.current.view() === 'fulltext' ? answer : null
     } catch (e) {
       console.warn('[ft] status unavailable', failureDetail(e))
+      if (viewRef.current.view() !== 'fulltext') return null
       const tr = translatorRef.current
       setErr(friendlyError(e, tr('索引状态读取失败'), tr))
       return null
@@ -511,15 +519,21 @@ export default function App() {
     setRefsErrorDetail(null)
     try {
       const r = await window.api.buildRefsIndex()
+      // The build walks every local PDF and can take minutes. Leaving the
+      // references scope in that time must not leave an error line or a
+      // status belonging to the previous visit on the next screen.
+      if (scopeRef.current !== 'references') return
       if ('error' in r) {
         reportRefsFailure(r.error, '建索引失败')
       } else {
         if (r.cancelled) setRefsStopped(true)
         const s = await readRefsStatus()
+        if (scopeRef.current !== 'references') return
         if (!('error' in s)) setRefsStatus(s)
         else reportRefsFailure(s.error, '参考文献索引状态读取失败')
       }
     } catch (e) {
+      if (scopeRef.current !== 'references') return
       reportRefsFailure(e, '建索引失败')
     } finally {
       refsBuildRef.current = false
@@ -562,13 +576,20 @@ export default function App() {
     setRefsErrorDetail(null)
     setRefsRetry((n) => n + 1)
     void readRefsStatus().then((s) => {
+      // A retry started in the references pane must not start a whole index
+      // build after the reader already went somewhere else.
+      if (scopeRef.current !== 'references') return
       if ('error' in s) {
         reportRefsFailure(s.error, '参考文献索引状态读取失败')
         return
       }
       setRefsStatus(s)
       if (s.indexed === 0 && s.total > 0) void buildRefs()
-    }).catch((e: unknown) => reportRefsFailure(e, '参考文献索引状态读取失败'))
+    }).catch((e: unknown) => {
+      if (scopeRef.current === 'references') {
+        reportRefsFailure(e, '参考文献索引状态读取失败')
+      }
+    })
   }, [buildRefs, readRefsStatus, reportRefsFailure])
 
   useEffect(() => window.api.onRefsProgress((p) => setRefsProgress(p)), [])
@@ -1970,6 +1991,13 @@ export default function App() {
    * three different situations and — for the last two — have three different
    * ways out.
    */
+  /** The empty state only needs one folder's name, not the whole tree. Folder
+   *  renames used to rebuild the empty JSX and with it both memoised list
+   *  surfaces, even though no row of the list had changed. */
+  const emptyFolderName = useMemo(
+    () => (folderId ? folders.find((x) => x.id === folderId)?.name ?? null : null),
+    [folderId, folders]
+  )
   const emptyState = useMemo(() => {
     if (!docs.length) {
       if (startView === 'loading') {
@@ -2016,10 +2044,15 @@ export default function App() {
       )
     }
     const bits: string[] = []
-    if (query.trim()) bits.push(translator('「{query}」', { query: query.trim() }))
-    if (folderId) {
-      const f = folders.find((x) => x.id === folderId)
-      if (f) bits.push(translator('文件夹「{name}」', { name: f.name }))
+    // The wording has to describe the list that is actually on screen. The
+    // box can be one keystroke ahead of the deferred filter; using `query`
+    // here quoted a word the list had not been asked about yet, and each
+    // keystroke rebuilt this JSX, defeating memo on both list surfaces.
+    if (deferredQuery.trim()) {
+      bits.push(translator('「{query}」', { query: deferredQuery.trim() }))
+    }
+    if (emptyFolderName) {
+      bits.push(translator('文件夹「{name}」', { name: emptyFolderName }))
     }
     for (const k of filters) bits.push(translator(FILTER_LABEL[k]))
     return (
@@ -2032,14 +2065,14 @@ export default function App() {
           its title or abstract, and the answer is in the same toolbar.  Saying
           so is worth more than the count of what did not match.
         */}
-        {query.trim() && view.kind !== 'fulltext' && isMetadataScope(scope) ? (
+        {deferredQuery.trim() && view.kind !== 'fulltext' && isMetadataScope(scope) ? (
           <>
             <p className="sub">
               {translator('搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。PDF 正文里的内容要用「全文」搜索{hint}。', {
                 hint: ftStat && ftStat.indexed === 0 ? translator('（要先建一次索引）') : ''
               })}
             </p>
-            <button className="ft-empty-action" onClick={() => searchInFullText(query.trim())}>
+            <button className="ft-empty-action" onClick={() => searchInFullText(deferredQuery.trim())}>
               {translator('用这个词搜 PDF 正文')}
             </button>
           </>
@@ -2059,8 +2092,8 @@ export default function App() {
         ) : null}
       </div>
     )
-  }, [docs.length, startView, retryLocalRead, hasToken, translator, query, folderId, folders, filters,
-    view.kind, ftStat, clearFilters, scope])
+  }, [docs.length, startView, retryLocalRead, hasToken, translator, deferredQuery, folderId,
+    emptyFolderName, filters, view.kind, ftStat, clearFilters, scope])
 
   const {
     message: batchMsg,
@@ -2203,6 +2236,13 @@ export default function App() {
       window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS,
       () => unresponsiveIpcError(IPC_LOCAL_WRITE_TIMEOUT_MS)
     )
+    // The folder could not be listed: the answer says so instead of handing
+    // back a library whose localPdf paths were all cleared. Leave the rows
+    // alone and tell the reader exactly what to fix before trying again.
+    if ('error' in reattached) {
+      setErr(translator('PDF 目录读不出来，本地 PDF 的对应关系保持原样。请检查目录权限或网络盘连接，再到设置里重选一次目录。'))
+      return
+    }
     if (reattached.length) setLib((l) => (l ? { ...l, docs: reattached } : l))
   })
 
@@ -2500,10 +2540,15 @@ export default function App() {
     setActiveSearch(null)
   }, [])
 
+  /** The tree is memoised and never receives `docs`. Reading the rows through
+   *  a live ref keeps a star toggle or a one-row patch from rebuilding the
+   *  whole folder tree; the gesture itself still sees the current library. */
+  const docsLive = useRef(docs)
+  docsLive.current = docs
   const dropOnFolder = useCallback((fid: string, ids: string[]) => {
     const droppedIds = new Set(ids)
-    void folderBatchRef.current(docs.filter((d) => droppedIds.has(d.id)), fid, 'add')
-  }, [docs])
+    void folderBatchRef.current(docsLive.current.filter((d) => droppedIds.has(d.id)), fid, 'add')
+  }, [])
 
   const renameFolder = useCallback((fid: string, name: string) =>
     void actionGuard.run('重命名文件夹', async () => {

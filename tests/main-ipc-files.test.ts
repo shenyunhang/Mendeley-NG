@@ -31,6 +31,7 @@ const stub = vi.hoisted(() => {
     download: Buffer
     created: Doc & { identifiers?: Record<string, string> }
     patch: (id: string, body: unknown) => Promise<Doc>
+    pdfListing: { ok: boolean; names: string[]; error?: unknown }
     fail: string | null
   } = {
     pdfDir: '',
@@ -42,6 +43,7 @@ const stub = vi.hoisted(() => {
     download: Buffer.from(''),
     created: { id: 'new-1', title: 'Paper' },
     patch: async () => ({ id: 'new-1', title: 'Paper' }),
+    pdfListing: { ok: true, names: [] },
     fail: null
   }
   const client = {
@@ -142,7 +144,8 @@ vi.mock('../electron/main/fulltext', () => ({
 
 vi.mock('../electron/main/pdfindex', () => ({
   matchPdfFiles: (docs: Doc[]) => docs,
-  readPdfNames: async () => [],
+  readPdfNames: async () => stub.state.pdfListing.names,
+  readPdfNamesStrict: async () => stub.state.pdfListing,
   // The naming parser is its own pure rule with its own tests. Keep the
   // returned title empty so this handler has no patch to apply; what is under
   // test here is the local copy, not the metadata guess.
@@ -200,6 +203,7 @@ beforeEach(() => {
   stub.state.download = Buffer.from('pdf bytes')
   stub.state.fail = null
   stub.state.created = { id: 'new-1', title: 'Paper' }
+  stub.state.pdfListing = { ok: true, names: [] }
 })
 
 describe('the harness', () => {
@@ -435,5 +439,30 @@ describe('doc:importPdf', () => {
       expect(fs.readFileSync(a.localPdf!, 'utf8')).toBe('first')
       expect(fs.readFileSync(b.localPdf!, 'utf8')).toBe('second')
     })
+  })
+})
+
+describe('pdf:reattach needs a readable folder', () => {
+  it('leaves the library untouched when the listing failed', async () => {
+    stub.state.docs = [
+      { id: 'd1', title: 'Paper', localPdf: '/papers/paper.pdf' },
+      { id: 'd2', title: 'Other', localPdf: '/papers/other.pdf' }
+    ]
+    stub.state.pdfListing = { ok: false, names: [], error: new Error('EACCES') }
+    const answer = await invoke('pdf:reattach')
+    expect(answer).toEqual({ error: 'pdf folder could not be listed' })
+    expect(stub.state.saved).toHaveLength(0)
+    expect(stub.state.docs.map((d) => d.localPdf)).toEqual([
+      '/papers/paper.pdf',
+      '/papers/other.pdf'
+    ])
+  })
+
+  it('re-matches and writes when the folder was really read', async () => {
+    stub.state.docs = [{ id: 'd1', title: 'Paper', localPdf: '/papers/paper.pdf' }]
+    stub.state.pdfListing = { ok: true, names: ['Paper.pdf'] }
+    const answer = await invoke('pdf:reattach')
+    expect(Array.isArray(answer)).toBe(true)
+    expect(stub.state.saved).toHaveLength(1)
   })
 })
