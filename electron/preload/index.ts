@@ -115,7 +115,12 @@ const api: Api = {
       skipped: number
       sample: string[]
       error?: string
+      /** True when the reader stopped the batch; files already moved stay. */
+      stopped?: boolean
     }>,
+  /** Stop the template rename that is currently moving files. */
+  cancelRenamePdfs: () =>
+    ipcRenderer.invoke('pdf:renameCancel') as Promise<{ ok: boolean }>,
 
   ftStatus: () => ipcRenderer.invoke('ft:status') as Promise<FtStatus>,
   ftBuild: (rebuild?: boolean) => ipcRenderer.invoke('ft:build', rebuild) as Promise<FtStatus>,

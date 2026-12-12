@@ -10,6 +10,7 @@ import {
 } from '../electron/main/pdfindex'
 import {
   keepLocalPdfPathsAsync,
+  LOCAL_PDF_YIELD_EVERY,
   localPdfPathsToCheck
 } from '../shared/librarySync'
 import type { Doc } from '../shared/types'
@@ -152,6 +153,29 @@ describe('the cached PDF path check is bounded and asynchronous', () => {
       })
     ).resolves.toBeUndefined()
     expect(rows[0].localPdf).toBeUndefined()
+  })
+
+  it('lets a queued event through during a long run of cached answers', async () => {
+    const n = LOCAL_PDF_YIELD_EVERY * 4
+    const before = Array.from({ length: n }, (_, i) => ({
+      id: `p${i}`, localPdf: `/papers/${i}-old.pdf`
+    }))
+    const rows = Array.from({ length: n }, (_, i) => ({
+      id: `p${i}`, localPdf: undefined as string | undefined
+    }))
+    let eventRan = false
+    let seenAfterEvent = false
+    setImmediate(() => { eventRan = true })
+    await keepLocalPdfPathsAsync(before, rows, async () => {
+      if (eventRan) seenAfterEvent = true
+      return true
+    }, 4)
+    // Without a macrotask yield, every already-resolved stat would finish
+    // before the queued immediate, so the main process would answer nothing
+    // else for the whole batch.
+    expect(eventRan).toBe(true)
+    expect(seenAfterEvent).toBe(true)
+    expect(rows.every((d, i) => d.localPdf === `/papers/${i}-old.pdf`)).toBe(true)
   })
 
   it('the pull uses the async check and an async stat', () => {

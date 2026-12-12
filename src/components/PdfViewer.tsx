@@ -620,6 +620,18 @@ export default memo(function PdfViewer({
     sc.scrollTop += r.top + a.fy * r.height - a.y
   }, [scale, continuous])
 
+  /** Which pages carry a positioned mark, computed only when the marks
+   *  change. Continuous scrolling sets `page` on every frame it crosses a
+   *  page boundary; the batch effect below used to walk every annotation and
+   *  every one of its positions, sort the result and restart its async loop
+   *  on each of those renders. The current page is added by the effect, so
+   *  the answer it measures is unchanged. */
+  const annotationPageNumbers = useMemo(() => {
+    const need = new Set<number>()
+    for (const a of anns) for (const p of a.pos || []) need.add(p.page)
+    return [...need].sort((x, y) => x - y)
+  }, [anns])
+
   // Make sure every page that carries an annotation has its size known.
   // A heavily highlighted paper used to walk those pages one `getPage` and
   // one `setSizes` at a time: hundreds of worker round trips and hundreds of
@@ -632,7 +644,7 @@ export default memo(function PdfViewer({
     if (!pdf) return
     let dead = false
     const need = new Set<number>([page])
-    for (const a of anns) for (const p of a.pos || []) need.add(p.page)
+    for (const n of annotationPageNumbers) need.add(n)
     const pages = [...need].sort((x, y) => x - y)
     void (async () => {
       for (let first = 0; first < pages.length; first += SIZE_MEASURE_BATCH) {
@@ -644,7 +656,7 @@ export default memo(function PdfViewer({
     return () => {
       dead = true
     }
-  }, [pdf, anns, page, sizeOfBatch])
+  }, [pdf, annotationPageNumbers, page, sizeOfBatch])
 
   // the fitted scale depends on the viewport, which changes with the window,
   // the font size knob and the pane split; a ResizeObserver is what keeps it

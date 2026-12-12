@@ -88,6 +88,12 @@ export function localPdfPathsToCheck<
   return [...paths]
 }
 
+/** A run of already-resolved `exists` answers is still a run of microtasks:
+ *  without a macrotask they all finish before any queued IPC, progress event
+ *  or config write can get through. The rename and export pools use the same
+ *  rhythm, so one sync on a warm cache cannot stall the main process. */
+export const LOCAL_PDF_YIELD_EVERY = 16
+
 /**
  * The same rule with the disk question asked off the main thread.
  *
@@ -109,14 +115,33 @@ export async function keepLocalPdfPathsAsync<
   if (!paths.length) return
   const alive = new Set<string>()
   let cursor = 0
+  let checked = 0
+  /** One macrotask shared by every lane. If each lane yielded on its own,
+   *  the other lanes would keep claiming paths in the same microtask drain
+   *  and the whole batch would finish before the event loop got a turn. */
+  let gate: Promise<void> | null = null
   await Promise.all(
     Array.from({ length: Math.min(Math.max(1, lanes), paths.length) }, async () => {
       while (cursor < paths.length) {
+        if (gate) {
+          await gate
+          continue
+        }
         const p = paths[cursor++]
         try {
           if (await exists(p)) alive.add(p)
         } catch {
           /* a path the OS refuses to stat counts as a missing file */
+        }
+        // Yield on checks, not on hits: a folder where every path is gone
+        // must let the event loop through just as much as a healthy one.
+        if (++checked % LOCAL_PDF_YIELD_EVERY === 0) {
+          gate = new Promise<void>((resolve) =>
+            setImmediate(() => {
+              gate = null
+              resolve()
+            })
+          )
         }
       }
     })

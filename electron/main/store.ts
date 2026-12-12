@@ -202,7 +202,7 @@ export function saveConfig(c: Config) {
  * and be handed to the next channel. A second window or a hand edit changes
  * the stamp, so the next read reparses.
  */
-let libCache: { stamp: string; lib: Library } | null = null
+let libCache: { stamp: string; lib: Library; byId: Map<string, Doc> } | null = null
 
 function fileStamp(file: string): string | null {
   try {
@@ -287,12 +287,30 @@ export function loadLibrarySnapshot(): Library | null {
     // written straight back, so it kept itself alive.
     if (!Array.isArray(lib.docs) || !Array.isArray(lib.folders)) return null
     if (lib.syncedAt !== undefined && typeof lib.syncedAt !== 'string') return null
-    libCache = { stamp, lib }
+    // The id index is built in the same pass that parses the table and is
+    // dropped by exactly the same invalidation points as `lib` itself. A
+    // single-document question after a cloud await (download, restore,
+    // metadata lookup) used to walk all 5,700 rows on the main process each
+    // time; with three download lanes that was one linear scan per paper.
+    libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }
     return lib
   } catch {
     libCache = null
     return null
   }
+}
+
+/**
+ * One row after an await, without walking the library to find it.
+ *
+ * The stamp check stays in `loadLibrarySnapshot()`, so a hand edit, another
+ * window's write or a queued local write during the await is still seen
+ * before the answer is used. This is the read-only counterpart of
+ * `queueLibraryWrite`: never mutate the row it returns.
+ */
+export function libraryDocById(id: string): Doc | null {
+  loadLibrarySnapshot()
+  return libCache?.byId.get(id) ?? null
 }
 
 /** Missing is a valid first run. An existing but unreadable snapshot is not

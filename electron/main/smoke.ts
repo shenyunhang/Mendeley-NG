@@ -4224,7 +4224,9 @@ export async function runSmoke() {
     )
     expect(
       '异步元数据响应只更新当前文献',
-      guardCount(panelSrc) === 12 &&
+      // Twelve metadata/save guards plus the one that keeps an in-flight
+      // flags PATCH from releasing the next paper's busy gate.
+      guardCount(panelSrc) === 13 &&
         (panelSrc.match(/scope\.current\.switchTo\(/g) ?? []).length === 1 &&
         (panelSrc.match(/createDocumentScope\(/g) ?? []).length === 1,
       { guards: guardCount(panelSrc) }

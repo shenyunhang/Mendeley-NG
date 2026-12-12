@@ -316,7 +316,8 @@ describe('keyboard and pointer agree on what a control does', () => {
 describe('main-process reads do not pay for writes', () => {
   it('a metadata lookup reads the cached snapshot instead of cloning the library', () => {
     const src = read('electron/main/ipc/docs.ts')
-    expect(src).toContain('loadLibrarySnapshot()?.docs.find((d) => d.id === docId)')
+    expect(src).toContain('const doc = libraryDocById(docId)')
+    expect(src).not.toContain('docs.find((d) => d.id === docId)')
     expect(src.slice(src.indexOf("ipcMain.handle('meta:lookup'")).slice(0, 500))
       .not.toContain('const lib = ensureLibrary()')
   })

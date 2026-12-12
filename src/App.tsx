@@ -2223,6 +2223,24 @@ export default function App() {
     configHydrated
   })
 
+  /** The template rename is the one long disk action that had no way out:
+   *  after confirming the preview the reader could only wait for hundreds of
+   *  `stat`/`rename` pairs. The bar gives it a stop that is independent of
+   *  the action gate, like the export and download bars. */
+  const [renameRunning, setRenameRunning] = useState(false)
+  const [renameStopping, setRenameStopping] = useState(false)
+  const cancelRename = async () => {
+    if (renameStopping) return
+    setRenameStopping(true)
+    try {
+      await raceWithTimeout(window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS)
+    } catch (e) {
+      setErr(friendlyError(e, translator('停止改名失败'), translator))
+    } finally {
+      setRenameStopping(false)
+    }
+  }
+
   const askNameTemplate = () => {
     setAsk({
       title: 'PDF 文件名模板（可用 {title} {year} {authors} {journal} {key} {type} {doi}）',
@@ -2266,20 +2284,31 @@ export default function App() {
         })
         if (!go) return
         void actionGuard.run('重命名本地 PDF', async () => {
-          const r = await window.api.renamePdfs(next, true)
-          await window.api.loadLibrary().then((res) => {
-            if (res && !('error' in res) && res.docs) setLib(res)
-          })
-          // a count of renamed files is not an error, and the red banner was
-          // the only place it had to go, so it landed there reading as one
-          if (r.renamed) {
-            flashBatch(
-              translator('已重命名 {n} 个文件{extra}', {
-                n: r.renamed,
-                extra: r.skipped ? translator('，跳过 {m} 个', { m: r.skipped }) : ''
-              }),
-              RENAME_RESULT_MESSAGE_VISIBLE_MS
-            )
+          setRenameRunning(true)
+          setRenameStopping(false)
+          try {
+            const r = await window.api.renamePdfs(next, true)
+            await window.api.loadLibrary().then((res) => {
+              if (res && !('error' in res) && res.docs) setLib(res)
+            })
+            // a count of renamed files is not an error, and the red banner was
+            // the only place it had to go, so it landed there reading as one.
+            // A stopped batch says what is left behind instead of pretending
+            // the plan finished; both answers share the one message duration.
+            if (r.renamed || r.stopped) {
+              flashBatch(
+                r.stopped
+                  ? translator('已停止，重命名了 {n} 个文件', { n: r.renamed })
+                  : translator('已重命名 {n} 个文件{extra}', {
+                    n: r.renamed,
+                    extra: r.skipped ? translator('，跳过 {m} 个', { m: r.skipped }) : ''
+                  }),
+                RENAME_RESULT_MESSAGE_VISIBLE_MS
+              )
+            }
+          } finally {
+            setRenameRunning(false)
+            setRenameStopping(false)
           }
         })
       }
@@ -4253,6 +4282,20 @@ export default function App() {
                 }}
               >
                 {translator('停止')}
+              </button>
+            </div>
+          )}
+          {renameRunning && (
+            <div className="batch-bar">
+              <span role="status">{translator('正在按新模板改名本地 PDF…')}</span>
+              <span className="grow" />
+              <button
+                className="danger mini-btn"
+                disabled={renameStopping}
+                title={translator('停下。已经改名的文件会留着')}
+                onClick={() => void cancelRename()}
+              >
+                {renameStopping ? translator('正在停止…') : translator('停止')}
               </button>
             </div>
           )}

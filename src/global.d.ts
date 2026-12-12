@@ -95,7 +95,10 @@ export interface Api {
     sample: string[]
     /** A stable code when the template was refused before any file was read. */
     error?: string
+    /** True when the batch was stopped; files already moved stay. */
+    stopped?: boolean
   }>
+  cancelRenamePdfs: () => Promise<{ ok: boolean }>
   ftStatus: () => Promise<FtStatus>
   ftBuild: (rebuild?: boolean) => Promise<FtStatus>
   ftCancel: () => Promise<FtStatus>

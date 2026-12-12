@@ -1237,6 +1237,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   已落到云端的文献不会回滚。结果 flash 只调用一次
   `IMPORT_FINISHED_MESSAGE_VISIBLE_MS`，冒烟的 `REPEATS` 表按 3 次计数，
   多写一个分支会让「十三处具名时长」判据变红。
+- **按模板改名也有出口，且磁盘与库不能对不上**：`electron/main/ipc/files.ts`
+  的 `activeRenameRun` 只由 `apply: true` 的一次认领，预览不占停止目标；
+  `pdf:renameCancel` 把它置为 `stopped`，stat 与 rename 两个池在开工前各问一次，
+  `finally` 只清自己那次 run。停止发生在 stat 阶段就返回 `stopped: true` 且一个文件
+  都不动；发生在落盘阶段仍要**把 `results` 全数走完**再 `queueLibraryWrite`，因为
+  四条泳道里已经 `fsp.rename` 过的文件确实换了名字，中途 break 会让 library.json
+  指着旧路径。App 的 `renameRunning` 画独立 `.batch-bar`，停止走
+  `raceWithTimeout(cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS)` 而不是占用
+  `actionGuard` 的门；结果只有一次 `flashBatch`，停止与正常完成共用
+  `RENAME_RESULT_MESSAGE_VISIBLE_MS`，冒烟的具名时长普查才不会多一处调用点。
 - **一批 PDF 不是一条长队**：并行、进度与结果汇总的规则在
   `src/lib/importPdfBatch.ts`（`IMPORT_PDF_LANES` / `IMPORT_PDF_FLUSH_EVERY` /
   `progressEvery` / `summarizeImportAnswers` / `formatFileNames`）。答案是保序的
@@ -1285,6 +1295,28 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都要，子层也要排。
 
 ### 8.9 性能与测量
+
+- **一次 await 之后找一行，走的是索引而不是全表**：`electron/main/store.ts` 的
+  `libCache` 现在带 `byId`，与 `lib` 在同一次解析里建成、由同样四处失效点一起丢掉；
+  `libraryDocById()` 先走 `loadLibrarySnapshot()` 的纳秒 stamp 检查，再 O(1) 取行，
+  返回只读行。`files.ts` 的 `pdf:download`、`docs.ts` 的 `trash:restore` 与
+  `meta:lookup` 原本各用 `loadLibrarySnapshot()?.docs.find(...)`，三条下载泳道就是
+  每篇一次 5700 行线性扫描。索引化后答案逐值不变，`pdf:rename` 仍需整份快照做计划，
+  保持原样（`tests/indexed-snapshot-and-stoppable-rename-surfaces.test.ts`）。
+- **滚动时不再把整份标注表走一遍**：`PdfViewer` 的 `annotationPageNumbers` 用
+  `useMemo([anns])` 算有序页集合，尺寸批 effect 只把当前页并入，依赖由
+  `[pdf, anns, page, sizeOfBatch]` 收成 `[pdf, annotationPageNumbers, page, sizeOfBatch]`。
+  连续滚动每跨一页都会改 `page`，旧实现在这一帧重建 Set、遍历每个标注的每个位置、
+  排序并重起异步批循环；`sizeOfBatch` 本来就挡得住 worker 往返，挡不住主线程构造。
+- **带索引的写门之外还有代次门**：`DetailsPanel.setFlags` 的 `finally` 补
+  `scope.current.isCurrent(id, at)`，与同文件 save / findMeta / applyCandidate 一致。
+  否则 A 文档在途的 `patchDoc` 落地会清掉 B 文档的 `flagsBusy`，允许第二次星标竞态。
+- **本地路径检查池会真的让出事件循环**：`shared/librarySync.ts` 的
+  `keepLocalPdfPathsAsync` 每 `LOCAL_PDF_YIELD_EVERY=16` 次检查共享一个
+  `gate` 宏任务。只让单个 worker 各自 `setImmediate` 不够：其余泳道会在同一轮
+  微任务排空里继续领路径，整批仍在一个 check 阶段之前跑完。热缓存下
+  `fsp.access` 立刻 resolve 时，IPC、进度事件和配置写入现在能插进来
+  （`tests/async-pdf-matching.test.ts` 用排队 immediate 实测）。
 
 - **一批本地编辑共用一份带索引的草稿，不再每行扫全库**：`shared/libraryWriteDraft.ts`
   的 `createLibraryWriteDraft()` 一次建 `id -> 行号` Map，只有数组身份变了才重建；

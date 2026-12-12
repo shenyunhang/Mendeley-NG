@@ -8,7 +8,7 @@ import { lookup, resolveIdentifier } from '../lookup'
 import { matchPdfFiles, parseName, readPdfNames } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
-import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
+import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, queueLibraryWrite } from '../store'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
@@ -78,7 +78,7 @@ export function registerDocsIpc() {
     // snapshot; a race that changes the row can only leave `names` empty,
     // which the match treats as no answer, never as a wrong answer.
     const pdfDir = loadConfig().pdfDir
-    const existing = loadLibrarySnapshot()?.docs.find((d) => d.id === id)
+    const existing = libraryDocById(id)
     const namesReady = pdfDir && !existing?.localPdf
       ? settledWork(readPdfNames(pdfDir))
       : null
@@ -197,7 +197,7 @@ export function registerDocsIpc() {
     // before this find, so opening the details pane paid 13–24 ms cloning a
     // 12 MB cache to locate one document. Never mutate what the snapshot
     // returns.
-    const doc = loadLibrarySnapshot()?.docs.find((d) => d.id === docId)
+    const doc = libraryDocById(docId)
     if (!doc) return []
     return lookup(doc)
   })

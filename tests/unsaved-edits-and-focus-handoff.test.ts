@@ -182,7 +182,7 @@ describe('the close paths actually use those rules', () => {
 describe('a restore does not enumerate the PDF folder it cannot use', () => {
   it('the short circuit keeps the queued write as the only writer', () => {
     const docs = read('electron/main/ipc/docs.ts')
-    expect(docs).toContain('const existing = loadLibrarySnapshot()?.docs.find((d) => d.id === id)')
+    expect(docs).toContain('const existing = libraryDocById(id)')
     expect(docs).toContain('const needsMatch = !restored.localPdf && !existing?.localPdf')
     // The listing now starts before the cloud restore and is held as a
     // value, so the short circuit is a `null` held answer rather than a

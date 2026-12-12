@@ -207,7 +207,7 @@ describe('the wiring keeps the overlap and the honest trash semantics', () => {
     expect(files).toContain('takeSettled(await dirReady)')
     // The local row is resolved before the two cloud calls, so a stale tab
     // cannot cost a full PDF transfer before it says "请先同步".
-    expect(files.indexOf('loadLibrarySnapshot()?.docs.find((d) => d.id === docId)')).toBeLessThan(
+    expect(files.indexOf('const doc = libraryDocById(docId)')).toBeLessThan(
       files.indexOf('const meta = await c.fileMeta(docId)')
     )
   })

@@ -88,7 +88,7 @@ describe('the flag checkboxes answer one press with one request', () => {
     expect(src).toContain('const [flagsBusy, setFlagsBusy] = useState(false)')
     expect(src).toContain('if (flagsBusy) return')
     expect(src).toContain('setFlagsBusy(true)')
-    expect(src).toContain('setFlagsBusy(false)')
+    expect(src).toContain('if (scope.current.isCurrent(id, at)) setFlagsBusy(false)')
     expect(src).toContain('aria-busy={flagsBusy}')
     expect(src.match(/disabled=\{flagsBusy\}/g)).toHaveLength(2)
     expect(src).toContain("flagsBusy ? t('保存中…')")

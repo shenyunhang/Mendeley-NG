@@ -6,7 +6,7 @@ import { pdfNameFor } from '../pdfname'
 import { matchPdfFiles, readPdfNames } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync, warmFullTextMeta } from '../fulltext'
 import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
-import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
+import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import type { Doc } from '../../../shared/types'
 import { claimRenameTargets } from '../../../shared/renameClaims'
@@ -23,6 +23,12 @@ const RENAME_CHECK_LANES = 4
 const RENAME_APPLY_LANES = 4
 /** Let queued IPC and progress events through during a library-sized rename. */
 const RENAME_YIELD_EVERY = 16
+
+/** The one template rename that can be stopped. A preview never owns it:
+ *  asking for a plan and moving real files must not share a stop target.
+ *  The run is cleared by the apply handler itself, so a late cancel cannot
+ *  stop the next batch the reader starts. */
+let activeRenameRun: { stopped: boolean } | null = null
 
 export function registerFilesIpc() {
   registerFullTextIpc()
@@ -42,94 +48,122 @@ export function registerFilesIpc() {
       if (!isWithinLength(template, MAX_PDF_NAME_TEMPLATE)) {
         return { total: 0, renamed: 0, skipped: 0, sample: [], error: 'template too long' }
       }
-      // A template rename touches every PDF in the library. Stat and rename
-      // used to be synchronous in one loop, so the main process could not
-      // answer anything else for the length of the whole batch. The rows are
-      // read-only here: never mutate what the snapshot returns.
-      const rows = loadLibrarySnapshot()?.docs ?? []
-      const checked = await parallelInOrder(
-        rows.filter((d) => d.localPdf),
-        RENAME_CHECK_LANES,
-        async (d) => {
-          const from = d.localPdf as string
+      const run: { stopped: boolean } | null = apply ? { stopped: false } : null
+      if (run) activeRenameRun = run
+      try {
+        // A template rename touches every PDF in the library. Stat and rename
+        // used to be synchronous in one loop, so the main process could not
+        // answer anything else for the length of the whole batch. The rows are
+        // read-only here: never mutate what the snapshot returns.
+        const rows = loadLibrarySnapshot()?.docs ?? []
+        const checked = await parallelInOrder(
+          rows.filter((d) => d.localPdf),
+          RENAME_CHECK_LANES,
+          async (d) => {
+            if (run?.stopped) return null
+            const from = d.localPdf as string
+            try {
+              await fsp.stat(from)
+            } catch {
+              return null
+            }
+            const to = path.join(path.dirname(from), pdfNameFor(d, undefined, template))
+            if (path.normalize(to) === path.normalize(from)) return null
+            return { doc: d, from, to }
+          }
+        )
+        const plan = checked.filter((p): p is { doc: Doc; from: string; to: string } => !!p)
+        const sample = plan.slice(0, 5).map((p) => `${path.basename(p.from)}  ->  ${path.basename(p.to)}`)
+        if (!apply) return { total: plan.length, renamed: 0, skipped: 0, sample }
+        // A stop during the stat pass must not move a single file.
+        if (run?.stopped) return { total: 0, renamed: 0, skipped: 0, sample: [], stopped: true }
+
+        // Decide the name claims before any IO. The targets left here are
+        // pairwise distinct and are not another paper's current name, so a
+        // bounded pool cannot have two workers see the same name as free. The
+        // pool keeps the answers in the order they were asked, which makes the
+        // counts and the touched map independent of disk timing.
+        const { claims, skipped: claimedSkipped } = claimRenameTargets(plan, path.normalize)
+        let renamed = 0
+        let skipped = claimedSkipped
+        /** id -> new path. Rows are replaced inside the queued write, never
+         *  edited in place, so the read cache cannot be reached from here. */
+        const touched = new Map<string, string>()
+        const results = await parallelInOrder(claims, RENAME_APPLY_LANES, async (p) => {
+          // a name that appeared since the preview is left alone rather than
+          // overwritten: two papers can legitimately want the same file name
+          if (run?.stopped) return null
           try {
-            await fsp.stat(from)
+            await fsp.stat(p.to)
+            return null
+          } catch {
+            /* the name is free */
+          }
+          try {
+            await fsp.rename(p.from, p.to)
+            return p
           } catch {
             return null
           }
-          const to = path.join(path.dirname(from), pdfNameFor(d, undefined, template))
-          if (path.normalize(to) === path.normalize(from)) return null
-          return { doc: d, from, to }
-        }
-      )
-      const plan = checked.filter((p): p is { doc: Doc; from: string; to: string } => !!p)
-      const sample = plan.slice(0, 5).map((p) => `${path.basename(p.from)}  ->  ${path.basename(p.to)}`)
-      if (!apply) return { total: plan.length, renamed: 0, skipped: 0, sample }
-
-      // Decide the name claims before any IO. The targets left here are
-      // pairwise distinct and are not another paper's current name, so a
-      // bounded pool cannot have two workers see the same name as free. The
-      // pool keeps the answers in the order they were asked, which makes the
-      // counts and the touched map independent of disk timing.
-      const { claims, skipped: claimedSkipped } = claimRenameTargets(plan, path.normalize)
-      let renamed = 0
-      let skipped = claimedSkipped
-      /** id -> new path. Rows are replaced inside the queued write, never
-       *  edited in place, so the read cache cannot be reached from here. */
-      const touched = new Map<string, string>()
-      const results = await parallelInOrder(claims, RENAME_APPLY_LANES, async (p) => {
-        // a name that appeared since the preview is left alone rather than
-        // overwritten: two papers can legitimately want the same file name
-        try {
-          await fsp.stat(p.to)
-          return null
-        } catch {
-          /* the name is free */
-        }
-        try {
-          await fsp.rename(p.from, p.to)
-          return p
-        } catch {
-          return null
-        }
-      })
-      for (let i = 0; i < results.length; i++) {
-        const p = results[i]
-        if (p) {
-          touched.set(p.doc.id, p.to)
-          renamed++
-        } else {
-          skipped++
-        }
-        // Yield on attempts, not on successes: a batch where most names are
-        // already taken otherwise lets no queued IPC or progress through.
-        if ((i + 1) % RENAME_YIELD_EVERY === 0) {
-          await new Promise((r) => setImmediate(r))
-        }
-      }
-      if (renamed) {
-        let moved: Doc[] = []
-        await queueLibraryWrite((_lib, draft) => {
-          // Only the papers that actually moved are touched. The old map +
-          // filter walked the entire cached library twice per template rename,
-          // once to find the rows and once to collect them for the index.
-          moved = []
-          for (const [id, to] of touched) {
-            const row = draft.replaceDoc(id, (d) => ({ ...d, localPdf: to }))
-            if (row) moved.push(row)
-          }
-          // The papers have moved, so the paths the index recorded for them
-          // are now names that do not exist. The text is still the right text
-          // — it came from the same file — but the entry is made to say where
-          // it is now, or the next thing that compares the two decides a paper
-          // changed because it moved, and reads a library's worth of PDFs to
-          // find out that it did not.
         })
-        indexAddedMany(moved)
+        for (let i = 0; i < results.length; i++) {
+          const p = results[i]
+          if (p) {
+            touched.set(p.doc.id, p.to)
+            renamed++
+          } else {
+            skipped++
+          }
+          // Yield on attempts, not on successes: a batch where most names are
+          // already taken otherwise lets no queued IPC or progress through.
+          if ((i + 1) % RENAME_YIELD_EVERY === 0) {
+            await new Promise((r) => setImmediate(r))
+          }
+        }
+        // Decide the answer here, not after the final write: a stop that
+        // lands while the rows are being committed stopped nothing that the
+        // reader could still see.
+        const wasStopped = !!run?.stopped
+        // Every result is applied even after a stop: the four workers already
+        // in flight really did move those files on disk, and leaving their
+        // rows at the old path would make the library disagree with the disk.
+        if (renamed) {
+          let moved: Doc[] = []
+          await queueLibraryWrite((_lib, draft) => {
+            // Only the papers that actually moved are touched. The old map +
+            // filter walked the entire cached library twice per template rename,
+            // once to find the rows and once to collect them for the index.
+            moved = []
+            for (const [id, to] of touched) {
+              const row = draft.replaceDoc(id, (d) => ({ ...d, localPdf: to }))
+              if (row) moved.push(row)
+            }
+            // The papers have moved, so the paths the index recorded for them
+            // are now names that do not exist. The text is still the right text
+            // — it came from the same file — but the entry is made to say where
+            // it is now, or the next thing that compares the two decides a paper
+            // changed because it moved, and reads a library's worth of PDFs to
+            // find out that it did not.
+          })
+          indexAddedMany(moved)
+        }
+        return { total: plan.length, renamed, skipped, sample, stopped: wasStopped }
+      } finally {
+        if (run && activeRenameRun === run) activeRenameRun = null
       }
-      return { total: plan.length, renamed, skipped, sample }
     }
   )
+
+  /** Stop the template rename that is moving files right now. The stat and
+   *  rename pools ask `run.stopped` before each item; the few files already
+   *  in flight finish and are written back, so the library stays true to the
+   *  disk. A preview owns no run, so `ok: false` means there was nothing to
+   *  stop rather than a failure. */
+  ipcMain.handle('pdf:renameCancel', () => {
+    if (!activeRenameRun) return { ok: false }
+    activeRenameRun.stopped = true
+    return { ok: true }
+  })
 
   /** Re-match every local PDF against the current directory. Changing the
    *  directory used to trigger an incremental sync, which skips attachPdfs
@@ -163,7 +197,7 @@ export function registerFilesIpc() {
       // able to open them — an orphan PDF. Refusing used to happen only after
       // two cloud round trips and a download of the entire file, so a stale
       // tab cost a full PDF transfer before it said "请先同步".
-      const doc = loadLibrarySnapshot()?.docs.find((d) => d.id === docId)
+      const doc = libraryDocById(docId)
       if (!doc) return { ok: false, error: '本地库里没有这篇文献，请先同步' }
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR

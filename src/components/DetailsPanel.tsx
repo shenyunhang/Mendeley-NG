@@ -315,7 +315,10 @@ export default memo(function DetailsPanel({
         setMsg({ text: friendlyError(e, t('保存失败'), t), kind: 'err' })
       }
     } finally {
-      setFlagsBusy(false)
+      // The document scope can change while the cloud PATCH is out. Letting
+      // the old answer clear the gate of the document now on screen would
+      // allow two star/tag patches to race for the same row.
+      if (scope.current.isCurrent(id, at)) setFlagsBusy(false)
     }
   }
 

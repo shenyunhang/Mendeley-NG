@@ -82,6 +82,9 @@ vi.mock('../electron/main/store', async () => {
   loadConfig: () => ({ pdfDir: stub.state.pdfDir, pdfNameTemplate: '{title}' }),
   loadLibrary: () => ({ docs: stub.state.docs, folders: [] }),
   loadLibrarySnapshot: () => ({ docs: stub.state.docs, folders: [] }),
+  // The harness answers the indexed single-row question over its own rows,
+  // so the two doors cannot disagree about what the "file" holds.
+  libraryDocById: (id: string) => stub.state.docs.find((d) => d.id === id) ?? null,
   // The queued write hands the handler a fresh array of the current rows.
   // Mutators replace rows, so the harness commits the resulting array back as
   // its "file", which is what the assertions below read.
@@ -281,6 +284,29 @@ describe('pdf:download', () => {
       expect(fs.readdirSync(dir)).toEqual([])
       expect(stub.state.saved).toEqual([])
       expect(stub.state.indexed).toEqual([])
+    })
+  })
+})
+
+describe('pdf:renameCancel', () => {
+  it('says there is nothing to stop when no apply run owns the target', async () => {
+    expect(await invoke('pdf:renameCancel')).toEqual({ ok: false })
+  })
+
+  it('a stop during the stat pass moves no file and releases the target', async () => {
+    await withTmpDir(async (dir) => {
+      const from = path.join(dir, 'a.pdf')
+      fs.writeFileSync(from, 'pdf bytes')
+      stub.state.docs = [{ id: 'd1', title: 'Paper', localPdf: from }]
+      // The handler starts its stat pool synchronously; the next invoke is a
+      // microtask, so the stop lands before any disk answer comes back.
+      const run = invoke('pdf:rename', '{title}', true)
+      expect(await invoke('pdf:renameCancel')).toEqual({ ok: true })
+      const r = (await run) as { stopped?: boolean; renamed: number }
+      expect(r.stopped).toBe(true)
+      expect(r.renamed).toBe(0)
+      expect(fs.readdirSync(dir)).toEqual(['a.pdf'])
+      expect(await invoke('pdf:renameCancel')).toEqual({ ok: false })
     })
   })
 })

@@ -66,6 +66,7 @@ vi.mock('../electron/main/store', async () => {
   // The read-only snapshot: never edited in place by a handler.
   readLibraryForUpdate: () => stub.state.library,
   loadLibrarySnapshot: () => stub.state.library,
+  libraryDocById: (id: string) => stub.state.library.docs.find((d) => d.id === id) ?? null,
   ensureLibrary: () => ({
     docs: stub.state.library.docs.map((d) => ({ ...d })),
     folders: stub.state.library.folders.map((f) => ({ ...f })),
