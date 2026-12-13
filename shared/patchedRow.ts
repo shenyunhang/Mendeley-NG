@@ -1,4 +1,8 @@
+import { sameJsonValue } from './jsonValue'
 import type { Doc } from './types'
+
+/** Depth of a library row's known shape: row -> identifiers/authors -> box. */
+const DOC_COMPARE_DEPTH = 8
 
 /**
  * The row a successful cloud PATCH leaves in the local cache.
@@ -15,5 +19,15 @@ import type { Doc } from './types'
  * whether to replace or append.
  */
 export function patchedRow(existing: Doc | undefined, updated: Doc): Doc {
-  return existing ? { ...existing, ...updated } : { ...updated }
+  const next = existing ? { ...existing, ...updated } : { ...updated }
+  // The cloud echoes the whole document, and a field edit, a star or a tag
+  // change often lands on a row that already holds exactly those values.
+  // Spreading it produced a new row object, so `replaceDoc` counted a write,
+  // `libraryWriteChanged` saw it and the queue stringified and atomically
+  // renamed the entire twelve-megabyte library for an edit that changed
+  // nothing. Handing back the same row keeps the answer on disk and in the
+  // read cache identical, while the no-op case of the indexed draft stays
+  // the single place that decides whether the batch writes at all.
+  if (existing && sameJsonValue(existing, next, DOC_COMPARE_DEPTH)) return existing
+  return next
 }

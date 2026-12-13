@@ -136,6 +136,16 @@ export default memo(function RefsView({
             })}
           </span>
           <span className="ft-current">{t('只读取每篇 PDF 末尾的参考文献段')}</span>
+          {/* The sentence above is for a screen reader (`role="status"` on the
+              bar); this is the at-a-glance answer to "how far along is it".
+              A native determinate bar also gives assistive tech the numbers
+              without turning the whole bar into a progressbar. */}
+          <progress
+            className="refs-progress"
+            value={progress?.done ?? 0}
+            max={progress?.total || 1}
+            aria-label={t('建索引进度')}
+          />
           <span className="grow" />
           <button
             className="danger mini-btn"

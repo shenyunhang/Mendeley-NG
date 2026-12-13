@@ -42,6 +42,7 @@ import { drawTextLayer } from '../lib/pdftext'
 import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
 import { createFrameSchedule } from '../lib/frameSchedule'
 import { dragRectFor } from '../lib/dragRect'
+import { createRefRegistry } from '../lib/refRegistry'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
@@ -364,6 +365,17 @@ export default memo(function PdfViewer({
     onPage: setPage,
     sizeOfBatch
   })
+
+  /** One stable ref callback per mounted page. Both maps live in the hook and
+   *  are `useRef`s, so this registry is built once for the viewer's lifetime;
+   *  the DOM decides when a key enters or leaves it. */
+  const contRefs = useMemo(
+    () => ({
+      canvas: createRefRegistry<number, HTMLCanvasElement>(contCanvas.current),
+      layer: createRefRegistry<number, HTMLDivElement>(contLayer.current)
+    }),
+    [contCanvas, contLayer]
+  )
 
   /** `scrollToPage` is a plain function the hook rebuilds on every render.
    *  A ref keeps the entry effect below from re-jumping on every keystroke. */
@@ -1196,6 +1208,20 @@ export default memo(function PdfViewer({
     dragNext.current = null
     setDrag(null)
   }
+
+  /** The three gesture handlers above are declared per render because they
+   *  read the live state of the page -- marking, the drawn rectangle, the open
+   *  document. They are also attached to one element per page in continuous
+   *  mode, so handing React new functions on every render rewrote O(pages)
+   *  props for no change in behaviour. A live delegate keeps the props stable
+   *  while the closures still see the newest state. */
+  const gestureLive = useRef({ onDown, onMove, onUp })
+  gestureLive.current.onDown = onDown
+  gestureLive.current.onMove = onMove
+  gestureLive.current.onUp = onUp
+  const onPageDown = useCallback((e: React.MouseEvent) => gestureLive.current.onDown(e), [])
+  const onPageMove = useCallback((e: React.MouseEvent) => gestureLive.current.onMove(e), [])
+  const onPageUp = useCallback(() => gestureLive.current.onUp(), [])
 
   /** Jump to a section.  Destinations are resolved lazily: some papers have
    *  hundreds of them and resolving a broken one throws. */
@@ -2064,9 +2090,9 @@ export default memo(function PdfViewer({
               ref={wrapRef}
               className={marking ? 'marking' : undefined}
               style={{ position: 'relative', display: 'inline-block' }}
-              onMouseDown={onDown}
-              onMouseMove={onMove}
-              onMouseUp={onUp}
+              onMouseDown={onPageDown}
+              onMouseMove={onPageMove}
+              onMouseUp={onPageUp}
             >
               <canvas ref={canvasRef} style={{ display: 'block' }} />
               {pageAnns.map((a) =>
@@ -2104,9 +2130,9 @@ export default memo(function PdfViewer({
                   className={marking ? 'pg-wrap marking' : 'pg-wrap'}
                   data-page={n}
                   style={{ height: h ? h + PGAP : undefined, width: w || undefined }}
-                  onMouseDown={onDown}
-                  onMouseMove={onMove}
-                  onMouseUp={onUp}
+                  onMouseDown={onPageDown}
+                  onMouseMove={onPageMove}
+                  onMouseUp={onPageUp}
                 >
                   <div
                     className="pg-box"
@@ -2115,10 +2141,7 @@ export default memo(function PdfViewer({
                     {mounted && (
                       <>
                         <canvas
-                          ref={(el) => {
-                            if (el) contCanvas.current.set(n, el)
-                            else contCanvas.current.delete(n)
-                          }}
+                          ref={contRefs.canvas.callbackFor(n)}
                           style={{ display: 'block' }}
                         />
                         {(annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map((a) =>
@@ -2128,10 +2151,7 @@ export default memo(function PdfViewer({
                         {drag && dragPage.current === n && rubberBand(drag)}
                         <div
                           className="tx-layer"
-                          ref={(el) => {
-                            if (el) contLayer.current.set(n, el)
-                            else contLayer.current.delete(n)
-                          }}
+                          ref={contRefs.layer.callbackFor(n)}
                         />
                         {linkMarks(n)}
                         {citeMarks(n)}

@@ -204,11 +204,13 @@ describe('the last render-wide rebuilds give way to one index', () => {
       expect(src, p).toContain('docById: Map<string, Doc>')
       expect(src, p).not.toContain('const byId = useMemo(')
       expect(src, p).not.toContain('docs={docs}')
-      expect(src, p).toMatch(/docById\.get\(/)
+      // NotesView hands the shared index to the pure row rule instead of
+      // walking it in the component's own memo.
+      if (p.endsWith('NotesView.tsx')) expect(src, p).toContain('sortedNoteRows(anns, docById, onlyNotes)')
+      else expect(src, p).toMatch(/docById\.get\(/)
     }
     expect((app.match(/docById=\{docsById\}/g) ?? []).length).toBe(3)
-    expect(read('src/components/NotesView.tsx'))
-      .toContain('}, [anns, docById, deferredQuery, onlyNotes, tr])')
+    expect(read('src/components/NotesView.tsx')).toContain('[sorted, deferredQuery, tr]')
   })
 })
 

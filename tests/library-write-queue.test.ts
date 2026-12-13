@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { patchedRow } from '../shared/patchedRow'
 
 /**
  * The 12 MB library write is now a single queue of async atomic renames.
@@ -72,6 +73,33 @@ describe('a batch that changes nothing', () => {
     ])
     expect(write).toHaveBeenCalledTimes(1)
     expect(readFile().docs[0]?.title).toBe('Changed')
+  })
+
+  it('a cloud PATCH that echoes the row does not rewrite the file', async () => {
+    const write = vi.spyOn(fsp, 'writeFile')
+    const rename = vi.spyOn(fsp, 'rename')
+    const before = fs.readFileSync(file, 'utf8')
+    const found = mod.loadLibrarySnapshot()?.docs[0]
+    const echo = patchedRow(found, { ...doc('a'), title: 'a' })
+    expect(echo).toBe(found)
+    await mod.queueLibraryWrite((_lib, draft) => {
+      draft.replaceDoc('a', () => echo)
+    })
+    expect(write).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+    expect(fs.readFileSync(file, 'utf8')).toBe(before)
+  })
+
+  it('a cloud PATCH that really changes a field writes once', async () => {
+    const write = vi.spyOn(fsp, 'writeFile')
+    const found = mod.loadLibrarySnapshot()?.docs[0]
+    const changed = patchedRow(found, { ...doc('a'), title: 'New title' })
+    expect(changed).not.toBe(found)
+    await mod.queueLibraryWrite((_lib, draft) => {
+      draft.replaceDoc('a', () => changed)
+    })
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(readFile().docs[0]?.title).toBe('New title')
   })
 
   it('does not count a mutator that threw halfway through', async () => {

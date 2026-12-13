@@ -2276,6 +2276,34 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   冒烟的三次合成 `mousemove` 因此带 `buttons: 1`，模拟真实按住状态。
   `App.batchDownload` 的每个 `downloadPdf` 与导入池共用 `IPC_PDF_DOWNLOAD_TIMEOUT_MS`，
   一条失联泳道不再拖住 `Promise.all`、进度条和 `dlRunning` 门。
+- **三个写门共用一次有界的值比较**：`shared/jsonValue.ts` 的 `sameJsonValue()`
+  用限深的结构比较代替 `JSON.stringify`，`undefined` 键按 JSON 语义视为不存在，
+  形状超出深度一律答「改了」走安全的整写路径。`annotationWriteDraft` 与
+  `patchedRow` 都改走它：`doc:patch` 收到云端回显的同值整行时把原行还给
+  `replaceDoc`，写入计数不动，`libraryWriteChanged` 不再触发十二兆字节的
+  stringify 与原子改名；真改字段仍写一次。真文件用例在
+  `tests/library-write-queue.test.ts`，纯规则与旧展开规则的值对照在
+  `tests/identity-writes-stable-page-props-and-watched-runs.test.ts`。
+- **连续列每次 render 不再刷两个 Map 和 O(pages) 个事件 prop**：
+  `src/lib/refRegistry.ts` 的 `createRefRegistry()` 给每个页号缓存一条 ref 回调，
+  React 只在身份变化时调用它，因此 `contCanvas` / `contLayer` 只在实际挂载、
+  卸载元素时被写。`PdfViewer` 另用 `gestureLive` ref 把 `onDown` / `onMove` /
+  `onUp` 收成三条稳定的委托，页包裹的 DOM 结构、`Array.from({ length: numPages }`
+  与滚动几何都不变，冒烟的页数判据不动。模拟六轮整列 render 的用例实测
+  旧内联回调 55 次 store 操作、稳定回调只有首轮 5 次。
+- **在标注里打字不再重排整张标注表**：`src/lib/notesRows.ts` 的
+  `sortedNoteRows()` 只依赖 `anns` / `docById` / `onlyNotes`，
+  `filterNoteRows()` 只依赖排序结果、`deferredQuery` 与翻译后的标签；
+  空查询把原数组原样交回，让下游分组 memo 也留得住。`NotesView` 由
+  `[anns, docById, deferredQuery, onlyNotes, tr]` 的一个 memo 拆成两个，
+  与旧一趟规则在 14 组查询 × 只看笔记组合上逐值对照。
+- **长时间建索引有心跳而不是固定天花板**：`src/lib/progressWatch.ts` 的
+  `createProgressWatch()` 在每次 `refs:progress` 到达时重开
+  `REFS_BUILD_STALL_MS`（90 秒，数倍于主进程每篇 20 秒的读取上限与三泳道），
+  健康的长跑永不过期，静默的失联则把 `expired` 交给 `buildRefs` 已有的失败
+  路径与「重试」按钮；错误刻意不带 ASCII `timeout`，本地通道失联不该让人去查网络。
+  `RefsView` 的批量条另加原生 `<progress className="refs-progress">`，
+  给「读到哪了」一个不用读文字的确定性反馈。
 
 ### 8.10 通用
 

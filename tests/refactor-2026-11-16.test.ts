@@ -156,7 +156,9 @@ describe('source-string guards for the optimisation pass', () => {
     const files = [
       'src/components/SearchResults.tsx',
       'src/components/TrashView.tsx',
-      'src/components/NotesView.tsx',
+      // NotesView's haystack moved with its filter rule into the pure row
+      // module so sorting no longer runs on the typed word.
+      'src/lib/notesRows.ts',
       'src/components/FolderTree.tsx',
       'src/lib/hooks/usePdfFind.ts',
       // AddByIdView now asks a pre-built index, whose normalisation rule is

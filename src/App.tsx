@@ -155,6 +155,7 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { parallelInOrder } from './lib/parallelInOrder'
 import { MERGE_TRASH_LANES, mergeTrashOutcome, type TrashVerdict } from './lib/mergeTrash'
 import { boundedCloudFollowUp } from './lib/cloudFollowUp'
@@ -468,6 +469,10 @@ export default function App() {
   /** References are indexed on demand. The first pass reads the last pages of
    *  every local PDF, so it reports progress instead of blocking an invoke. */
   const refsBuildRef = useRef(false)
+  /** The progress subscription is installed once, so the build's heartbeat
+   *  reaches it through a ref. Only the run that is actually waiting on the
+   *  invoke owns the slot; `finally` gives it back. */
+  const refsBeatRef = useRef<(() => void) | null>(null)
   /** Every references fault is one actionable sentence in the current
    *  language. The raw Node/pdf.js text goes to the console and the tooltip;
    *  showing it as `String(e)` made a broken index read like a broken app. */
@@ -520,8 +525,15 @@ export default function App() {
     setRefsStopped(false)
     setRefsError(null)
     setRefsErrorDetail(null)
+    // A build is allowed to take minutes, but not to go quiet. A lost channel
+    // or a main process stuck behind a locked file used to leave 索引中 N%
+    // and a disabled 建索引 button on screen forever, with no error line and
+    // therefore no retry. The heartbeat turns "never" into the normal fault
+    // path without putting a fixed ceiling on a healthy long library.
+    const watch = createProgressWatch(REFS_BUILD_STALL_MS)
+    refsBeatRef.current = watch.beat
     try {
-      const r = await window.api.buildRefsIndex()
+      const r = await Promise.race([window.api.buildRefsIndex(), watch.expired])
       // The build walks every local PDF and can take minutes. Leaving the
       // references scope in that time must not leave an error line or a
       // status belonging to the previous visit on the next screen.
@@ -537,8 +549,12 @@ export default function App() {
       }
     } catch (e) {
       if (scopeRef.current !== 'references') return
-      reportRefsFailure(e, '建索引失败')
+      // A quiet run is not a network problem and not a broken PDF: say what
+      // stopped so the retry button reads as the obvious next step.
+      reportRefsFailure(e, watch.stalled() ? '建索引停住了' : '建索引失败')
     } finally {
+      watch.stop()
+      refsBeatRef.current = null
       refsBuildRef.current = false
       setRefsBuilding(false)
       setRefsStopping(false)
@@ -595,7 +611,10 @@ export default function App() {
     })
   }, [buildRefs, readRefsStatus, reportRefsFailure])
 
-  useEffect(() => window.api.onRefsProgress((p) => setRefsProgress(p)), [])
+  useEffect(() => window.api.onRefsProgress((p) => {
+    setRefsProgress(p)
+    refsBeatRef.current?.()
+  }), [])
 
   useEffect(() => {
     if (scope !== 'references') return

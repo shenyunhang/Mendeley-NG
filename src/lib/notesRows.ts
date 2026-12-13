@@ -1,0 +1,67 @@
+import type { Annotation, Doc } from '../../shared/types'
+import { normaliseQuery } from './searchScope'
+import { queryMatches } from './searchMatch'
+
+/**
+ * The cross-document annotation list, split into the two questions it answers.
+ *
+ * `NotesView` used to build and sort its rows inside one `useMemo` whose deps
+ * included `deferredQuery`. The query only decides which rows survive; it has
+ * no say in their order. Every character typed into the filter therefore
+ * walked the whole annotation table again, built a `Row` for each surviving
+ * mark and paid O(A log A) on a string comparator, even though the sort key
+ * (`created`) had not changed. The label and the haystack are the only parts
+ * that need the translator, and now only the filter needs the query.
+ *
+ * The order is newest first: "what did I just mark" is asked more often than
+ * "what did I mark two years ago". `created` is an ISO timestamp, so its
+ * codepoint order is its chronological order; `localeCompare` here built a
+ * fresh collator for every one of the O(A log A) comparisons.
+ *
+ * Pure: no React, no DOM, no clock. The translator-shaped label is passed in
+ * so the interface-language rule stays in the component that owns it.
+ */
+
+export interface NoteRow {
+  a: Annotation
+  doc: Doc | undefined
+  page: number
+}
+
+/** Independent of the query: one pass and one sort per library change. */
+export function sortedNoteRows(
+  anns: readonly Annotation[],
+  docById: Map<string, Doc>,
+  onlyNotes: boolean
+): NoteRow[] {
+  const out: NoteRow[] = []
+  for (const a of anns) {
+    const doc = docById.get(a.docId)
+    const page = a.pos?.[0]?.page ?? a.page ?? 1
+    if (onlyNotes && !(a.note || a.text)) continue
+    out.push({ a, doc, page })
+  }
+  return out.sort((x, y) => {
+    const a = String(y.a.created ?? '')
+    const b = String(x.a.created ?? '')
+    return a < b ? -1 : a > b ? 1 : 0
+  })
+}
+
+/** Independent of the order: one filter per deferred keystroke. An empty
+ *  query hands back the very same array, so the grouping memo below it can
+ *  keep its answer too. */
+export function filterNoteRows(
+  rows: readonly NoteRow[],
+  query: string,
+  label: (a: Annotation) => string
+): readonly NoteRow[] {
+  const s = normaliseQuery(query)
+  if (!s) return rows
+  return rows.filter(({ a, doc }) => {
+    const hay = normaliseQuery(
+      [label(a), a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
+    )
+    return queryMatches(hay, s, true)
+  })
+}

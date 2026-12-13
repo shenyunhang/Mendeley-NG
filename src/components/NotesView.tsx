@@ -1,7 +1,6 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
-import { normaliseQuery } from '../lib/searchScope'
-import { queryMatches } from '../lib/searchMatch'
+import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
@@ -36,12 +35,6 @@ interface Props {
   onCopy: (a: Annotation, d: Doc | undefined) => Promise<boolean>
   /** The window's one visible error line. */
   onErr?: (message: string) => void
-}
-
-interface Row {
-  a: Annotation
-  doc: Doc | undefined
-  page: number
 }
 
 /** Highlights whose text is known are quoted; the rest are described by what
@@ -106,36 +99,22 @@ function NotesView({
     return () => { aliveRef.current = false }
   }, [])
 
-  const rows = useMemo<Row[]>(() => {
-    const s = normaliseQuery(deferredQuery)
-    const out: Row[] = []
-    for (const a of anns) {
-      const doc = docById.get(a.docId)
-      const page = a.pos?.[0]?.page ?? a.page ?? 1
-      if (onlyNotes && !(a.note || a.text)) continue
-      if (s) {
-        const hay = normaliseQuery(
-          [shownAnnotationLabel(a, tr), a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
-        )
-        if (!queryMatches(hay, s, true)) continue
-      }
-      out.push({ a, doc, page })
-    }
-    // newest first: "what did I just mark" is asked more often than "what did
-    // I mark two years ago". `created` is an ISO timestamp, so its codepoint
-    // order is its chronological order; `localeCompare` here built a fresh
-    // collator for every one of the O(A log A) comparisons.
-    return out.sort((x, y) => {
-      const a = String(y.a.created ?? '')
-      const b = String(x.a.created ?? '')
-      return a < b ? -1 : a > b ? 1 : 0
-    })
-  }, [anns, docById, deferredQuery, onlyNotes, tr])
+  // Sorting is a property of the annotation table, not of the word being
+  // typed: split the one memo so a keystroke filters an already ordered list
+  // instead of walking, rebuilding and re-sorting the whole library again.
+  const sorted = useMemo(
+    () => sortedNoteRows(anns, docById, onlyNotes),
+    [anns, docById, onlyNotes]
+  )
+  const rows = useMemo(
+    () => filterNoteRows(sorted, deferredQuery, (a) => shownAnnotationLabel(a, tr)),
+    [sorted, deferredQuery, tr]
+  )
 
   /** Grouped by document, so a paper with six highlights reads as one block
    *  instead of six unrelated lines. */
   const groups = useMemo(() => {
-    const m = new Map<string, { doc: Doc | undefined; rows: Row[] }>()
+    const m = new Map<string, { doc: Doc | undefined; rows: NoteRow[] }>()
     for (const r of rows) {
       const key = r.doc?.id ?? r.a.docId ?? '?'
       const g = m.get(key)

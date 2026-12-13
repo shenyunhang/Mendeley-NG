@@ -307,6 +307,7 @@ describe('the wiring stays at the boundary and in the reader', () => {
     expect(read('src/lib/savedCounts.ts')).toContain('const q = normaliseQuery(s.query)')
     expect(read('src/lib/savedSearch.ts')).toContain('const q = options?.q ?? normaliseQuery(s.query)')
     expect(read('src/components/RefsView.tsx')).toContain('TITLE_ORDER.compare')
-    expect(read('src/components/NotesView.tsx')).toContain('return a < b ? -1 : a > b ? 1 : 0')
+    expect(read('src/components/NotesView.tsx')).toContain('sortedNoteRows(anns, docById, onlyNotes)')
+    expect(read('src/lib/notesRows.ts')).toContain('return a < b ? -1 : a > b ? 1 : 0')
   })
 })

@@ -269,8 +269,9 @@ describe('the interface word is shown, copied and filtered in one language', () 
     const notes = read('src/components/NotesView.tsx')
     expect(notes).toContain('title={shownAnnotationLabel(a, tr)}')
     expect(notes).toContain('`${shownAnnotationLabel(r.a, tr)}\\t${r.doc?.title ?? \'\'}\\tp${r.page}`')
-    expect(notes).toContain('[shownAnnotationLabel(a, tr), a.note ?? \'\'')
-    expect(notes).toContain('}, [anns, docById, deferredQuery, onlyNotes, tr])')
+    expect(notes).toContain('[sorted, deferredQuery, tr]')
+    // the haystack moved with the filter rule into the pure module
+    expect(read('src/lib/notesRows.ts')).toContain('[label(a), a.note ?? \'\'')
     expect(notes).toContain('if (aliveRef.current && ok) flashCopied')
   })
 

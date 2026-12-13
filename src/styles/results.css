@@ -123,6 +123,35 @@
   min-width: 0;
 }
 
+/* The determinate index build bar sits on the same 8px rhythm as the rest of
+   the batch bar. `appearance: none` is needed because Chromium otherwise
+   paints its own blue-gray track, which clashed with both palettes; the two
+   vendor value rules are the only way to colour the filled part. */
+.refs-progress {
+  flex: 1 1 120px;
+  min-width: 80px;
+  max-width: 240px;
+  height: 6px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--accent);
+}
+.refs-progress::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+.refs-progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+  transition: width var(--t) linear;
+}
+.refs-progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+}
+
 /* the file currently being parsed. it has to be able to shrink to nothing
    when the name is missing, otherwise the progress text gets pushed off */
 .ft-current {

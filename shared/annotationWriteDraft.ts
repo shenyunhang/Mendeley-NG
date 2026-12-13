@@ -22,33 +22,10 @@
  * Pure: no Electron, no filesystem, no clock.
  */
 
+import { sameJsonValue } from './jsonValue'
+
 /** Depth of a row's known shape: row -> rects/pos array -> box -> number. */
 const MAX_COMPARE_DEPTH = 4
-
-function sameValue(a: unknown, b: unknown, depth: number): boolean {
-  if (a === b) return true
-  if (depth <= 0 || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) {
-      if (!sameValue(a[i], b[i], depth - 1)) return false
-    }
-    return true
-  }
-  const left = a as Record<string, unknown>
-  const right = b as Record<string, unknown>
-  // A key whose value is undefined is absent from JSON.stringify's answer,
-  // so it is absent when deciding whether the file needs a new answer too.
-  const keys = (o: Record<string, unknown>) => Object.keys(o).filter((k) => o[k] !== undefined)
-  const leftKeys = keys(left)
-  const rightKeys = keys(right)
-  if (leftKeys.length !== rightKeys.length) return false
-  for (const key of leftKeys) {
-    if (!Object.prototype.hasOwnProperty.call(right, key)) return false
-    if (!sameValue(left[key], right[key], depth - 1)) return false
-  }
-  return true
-}
 
 /**
  * Same answer as `JSON.stringify(before) !== JSON.stringify(next)` for the
@@ -63,7 +40,7 @@ export function annotationTableChanged(
   if (before === next) return false
   if (before.length !== next.length) return true
   for (let i = 0; i < before.length; i++) {
-    if (!sameValue(before[i], next[i], MAX_COMPARE_DEPTH)) return true
+    if (!sameJsonValue(before[i], next[i], MAX_COMPARE_DEPTH)) return true
   }
   return false
 }
