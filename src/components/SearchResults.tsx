@@ -26,6 +26,10 @@ interface Props {
   multi: string[]
   /** base UI font size; the card height follows it */
   fontSize: number
+  /** The deferred query is still settling: the cards on screen are the
+   *  previous answer. Say so on the listbox instead of only on the toolbar
+   *  badge, which a screen reader never reaches while reading the list. */
+  searching?: boolean
   empty?: React.ReactNode
 }
 
@@ -69,6 +73,7 @@ export default memo(function SearchResults({
   onContextMenu,
   multi,
   fontSize,
+  searching,
   empty
 }: Props) {
   const t = useI18n()
@@ -153,6 +158,7 @@ export default memo(function SearchResults({
       role="listbox"
       aria-label={t('文献列表')}
       aria-multiselectable="true"
+      aria-busy={searching || undefined}
       onClick={(e) => {
         if (isListBlank(e.target, 'res-row')) onClearSelection()
       }}

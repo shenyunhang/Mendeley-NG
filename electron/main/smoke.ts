@@ -4633,7 +4633,7 @@ export async function runSmoke() {
     // The handler is a stable callback now (the reader is memoised), so the
     // block lives beside the other reader props rather than in the JSX prop.
     const openBlock = (appText.match(
-      /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[docsById, openPaper\]\)/
+      /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[openPaper\]\)/
     ) ?? [])[0] ?? ''
     expect(
       'the citation-open handler itself moves the folder and clears a saved search',
@@ -4817,7 +4817,8 @@ export async function runSmoke() {
       'local writes keep the watermark and only a real sync advances it',
       /prev\?\.syncedAt \?\? new Date\(0\)\.toISOString\(\)/.test(storeSrc) &&
         (storeSrc.match(/export async function saveLibraryFromSync/g) ?? []).length === 1 &&
-        storeSrc.includes('const answer = reconcile(libraryForWrite())') &&
+        storeSrc.includes('const answer = reconcile(current)') &&
+        storeSrc.includes('if (!syncAnswerChanged(current, answer))') &&
         storeSrc.includes('await atomicWriteLibraryAsync(lib)') &&
         storeSrc.includes('fsp.writeFile(tmp, text'),
       { bytes: storeSrc.length }

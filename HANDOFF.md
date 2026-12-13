@@ -2774,6 +2774,31 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   无逗号的名字逐值与旧的内联规则一致，带逗号的「Doe, Jane」不再把名当姓，
   空 `<name>` 不再写进库里一条空作者（`tests/stable-toolbar-menus-and-shared-author-rules.test.ts`
   用抄下来的旧规则做逐值对照）。
+- **三处「没变就别写盘」共用一条行身份规则**：`shared/rowIdentity.ts` 的
+  `rowsIdentityChanged()` 比长度与逐项引用，被 `libraryWriteChanged` 用来识别
+  `.filter()` / `.map()` 型 mutator 只换了数组没换行的情况；
+  `shared/syncWriteChanged.ts` 的 `syncAnswerChanged()` 让默认启动增量同步在
+  云端无改动时跳过 12MB 的 stringify、rename、缓存回填与 IPC 整车答复，但
+  `reconcile` 仍在写链头部对着新快照跑，拉取期间落地的本地编辑照旧被保住。
+  此时水印不前进是安全的：`since` 带 60 秒重叠，等真有改动落盘时一起前进，
+  `tests/library-write-queue.test.ts` 已把这条行为写进断言。
+  `shared/tableEntryChanged.ts` 的 `tableEntryChanged()` 让 `setNoteAsync` /
+  `setReadingAsync` 在值没变时回 `SKIP_JSON_WRITE`，不再为一次失焦或同页
+  flush 覆盖整张笔记表并占住写链。旧规则复现探测器、逐值对照与真文件
+  mtimeNs 用例见 `tests/noop-writes-framed-gestures-and-tall-menus.test.ts`。
+- **帧手势与单页标注只读一次索引**：`src/lib/dragRect.ts` 的 `dragRectFor()`
+  与旧内联公式逐值一致，`PdfViewer.onMove` 把最新点写进 `dragNext` 并交给
+  `createFrameSchedule` 一帧发布一次；`onUp` 用 `dragNext.current ?? drag`
+  提交，一帧内松手不会丢掉最后那点，卸载与重按都 `dispose()`。单页的
+  `pageAnns` 改读已建好的 `annsByPageNumber`，不再每次 render 全表 `filter`；
+  App 的 `readerOpenDoc` 改走 `docsByIdRef`，整库写入不再击穿 `memo(PdfViewer)`。
+- **菜单、结果与批量条的三处收口**：`.menu-pop` 补
+  `max-height: calc(100vh - 8px)` 与 `overflow-y: auto`，让「更多」在矮窗口里
+  最后几项仍能被鼠标和键盘焦点够到，`spotFor` 的钳位拿到的是受限后的高度；
+  `SearchResults` 改收 `deferredQuery` 并用 `aria-busy` 声明结果仍在结算，
+  `<mark>`、字段摘要、`nearTerms` 与列表终于同属一次查询；批量条的导出菜单
+  改走 `batchExportItems` 这个 `useMemo`，`memo(MenuButton)` 在多选状态下
+  才真的能跳过按键带来的重渲。
 
 ---
 

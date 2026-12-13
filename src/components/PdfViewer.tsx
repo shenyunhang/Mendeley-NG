@@ -41,6 +41,7 @@ import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
 import { createFrameSchedule } from '../lib/frameSchedule'
+import { dragRectFor } from '../lib/dragRect'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
@@ -143,6 +144,20 @@ export default memo(function PdfViewer({
     for (const id of frameIds.current) cancelAnimationFrame(id)
     frameIds.current = []
   }, [])
+
+  /** The rubber band is pure visual feedback. Chromium can deliver a hundred
+   *  `mousemove` events a second, and each `setDrag` used to re-render the
+   *  whole reader — page column, find marks and every annotation overlay —
+   *  for one rectangle. Remember the latest point and publish once per frame. */
+  const dragNext = useRef<Rect | null>(null)
+  const dragFrames = useMemo(
+    () => createFrameSchedule(requestAnimationFrame, cancelAnimationFrame, () => {
+      const next = dragNext.current
+      if (next) setDrag(next)
+    }),
+    []
+  )
+  useEffect(() => () => dragFrames.dispose(), [dragFrames])
 
   const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [numPages, setNumPages] = useState(0)
@@ -1136,43 +1151,49 @@ export default memo(function PdfViewer({
     dragPage.current = p
     dragStart.current = { x: e.clientX - box.left, y: e.clientY - box.top }
     dragBox.current = box
+    dragNext.current = null
+    dragFrames.dispose()
     setDrag(null)
   }
   const onMove = (e: React.MouseEvent) => {
-    if (!dragStart.current || !dragBox.current) return
+    const start = dragStart.current
+    const box = dragBox.current
+    if (!start || !box) return
     // while the browser is building a text selection, drawing a rubber band
     // on top of it is just noise
     if (!(window.getSelection()?.isCollapsed ?? true)) return
-    const box = dragBox.current
-    const x = e.clientX - box.left
-    const y = e.clientY - box.top
-    setDrag({
-      x: Math.min(dragStart.current.x, x) / box.width,
-      y: Math.min(dragStart.current.y, y) / box.height,
-      w: Math.abs(x - dragStart.current.x) / box.width,
-      h: Math.abs(y - dragStart.current.y) / box.height
-    })
+    dragNext.current = dragRectFor(
+      start,
+      { x: e.clientX - box.left, y: e.clientY - box.top },
+      box
+    )
+    dragFrames.schedule()
   }
   const onUp = async () => {
     // with highlighting off, a drag is a text selection and nothing more:
     // picking words to copy must not also mark the page
     if (!marking) return
+    // The last pointer position may still be waiting for its frame; a drag
+    // released inside one frame must commit the rectangle actually drawn.
+    const drawn = dragNext.current ?? drag
+    dragFrames.dispose()
     // a real text selection wins: it follows the words rather than a box
     const picked = selectionRects(selLayers(), page)
     if (picked.rects.length) {
       setJustMade(await commitHighlight(picked.rects, picked.page, picked.text))
       window.getSelection()?.removeAllRanges()
-    } else if (drag && drag.w > 0.01 && drag.h > 0.005) {
+    } else if (drawn && drawn.w > 0.01 && drawn.h > 0.005) {
       // a band drawn over the page: no selection to read, so the words are
       // taken from the text layer underneath it
       const on = dragPage.current ?? page
       const layer = layerOf(on)
-      await commitHighlight([drag], on, layer ? textInRect(layer, drag) : '')
+      await commitHighlight([drawn], on, layer ? textInRect(layer, drawn) : '')
     } else {
       setSel(null)
     }
     dragStart.current = null
     dragBox.current = null
+    dragNext.current = null
     setDrag(null)
   }
 
@@ -1226,7 +1247,25 @@ export default memo(function PdfViewer({
     noteDirty.current = false
     void saveNote(selected.id, note)
   }
-  const pageAnns = annsOn(page)
+  /** One index answers both the visible hint and every page's overlays.
+   *  `annsOn(n)` filtered the whole table on demand: the single page asked
+   *  once per render, the continuous column once per page. A drag, a scroll,
+   *  a zoom or a keystroke in a note draft therefore walked hundreds of
+   *  marks and allocated a new array each time. */
+  const annsByPageNumber = useMemo(() => {
+    const m = new Map<number, Annotation[]>()
+    for (const a of anns) {
+      // The same rule as annsOn: a positioned mark can span several pages.
+      const pages = a.pos?.length ? new Set(a.pos.map((p) => p.page)) : new Set([a.page])
+      for (const n of pages) {
+        const arr = m.get(n) ?? []
+        arr.push(a)
+        m.set(n, arr)
+      }
+    }
+    return m
+  }, [anns])
+  const pageAnns = annsByPageNumber.get(page) ?? NO_PAGE_ANNOTATIONS
   // One sentence for the visible hint and its tooltip, translated as a whole
   // with the count as a placeholder.
   const hint = t(readerHint(marking), { n: pageAnns.length })
@@ -1282,23 +1321,9 @@ export default memo(function PdfViewer({
     />
   )
 
-  /** Continuous scroll draws one box per page. `annsOn(n)` filtered every
-   *  annotation for every page and `findMarks(n)` walked every hit for every
-   *  page, so a long paper with many marks cost O(pages * marks) on each
-   *  render. Both answers are indexed by page once, when they change. */
-  const annsByPageNumber = useMemo(() => {
-    const m = new Map<number, Annotation[]>()
-    for (const a of anns) {
-      // The same rule as annsOn: a positioned mark can span several pages.
-      const pages = a.pos?.length ? new Set(a.pos.map((p) => p.page)) : new Set([a.page])
-      for (const n of pages) {
-        const arr = m.get(n) ?? []
-        arr.push(a)
-        m.set(n, arr)
-      }
-    }
-    return m
-  }, [anns])
+  /** Continuous scroll draws one box per page. The annotation index above
+   *  and the find-hit index below are both built once, when their answers
+   *  change, rather than once per page per render. */
   const findHitsByPage = useMemo(() => {
     const m = new Map<number, { hit: FindHit; index: number }[]>()
     findHits.forEach((hit, index) => {

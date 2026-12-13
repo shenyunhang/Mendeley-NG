@@ -20,6 +20,8 @@
  * where a row is and how to undo one edit.
  */
 
+import { rowsIdentityChanged } from './rowIdentity'
+
 export interface IndexedRow {
   id: string
 }
@@ -99,9 +101,10 @@ export function writeYieldPoints(
  *
  * Indexed edits write a single cell in place, so identity of the docs array
  * says nothing about them; `writes()` counts those. Older `(lib)` mutators
- * replace the array or the folders array, so references still have to be
- * compared. Only a batch with at least one of these writes needs the atomic
- * disk write at its tail.
+ * replace the array or the folders array — a `filter` for a trash id that is
+ * already gone, a `map` whose rows all come back unchanged — so the *rows*
+ * have to be compared rather than the array reference. Only a batch with at
+ * least one of these writes needs the atomic disk write at its tail.
  */
 export function libraryWriteChanged<T extends IndexedRow>(
   before: { docs: T[]; folders: unknown[] },
@@ -110,8 +113,8 @@ export function libraryWriteChanged<T extends IndexedRow>(
   afterWrites: number
 ): boolean {
   return (
-    before.docs !== lib.docs ||
-    before.folders !== lib.folders ||
+    rowsIdentityChanged(before.docs, lib.docs) ||
+    rowsIdentityChanged(before.folders, lib.folders) ||
     afterWrites > beforeWrites
   )
 }

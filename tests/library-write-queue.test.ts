@@ -131,7 +131,34 @@ describe('queued library writes', () => {
     expect(seen).toEqual(['a', 'local'])
     expect(answer.docs.map((d) => d.id)).toEqual(['a', 'local'])
     expect(readFile().docs.map((d) => d.id)).toEqual(['a', 'local'])
-    expect(readFile().syncedAt).toBe('2026-03-03T00:00:00.000Z')
+    // The reconcile answered with the very rows already on disk, so the
+    // no-op gate skips the twelve-megabyte write. The watermark stays where
+    // it was; the next incremental pull asks with a sixty-second overlap and
+    // advances it as soon as there is a real change to write.
+    expect(readFile().syncedAt).toBe('2026-01-01T00:00:00.000Z')
+  })
+
+  it('the same note and the same page do not rename their files', async () => {
+    const notes = path.join(m.dir, 'library', 'notes.json')
+    const reading = path.join(m.dir, 'library', 'reading.json')
+    await mod.setNoteAsync('paper', '  First note  ')
+    await mod.setReadingAsync('paper', 4)
+    expect(JSON.parse(fs.readFileSync(notes, 'utf8'))).toEqual({ paper: 'First note' })
+    expect(JSON.parse(fs.readFileSync(reading, 'utf8'))).toEqual({ paper: 4 })
+    const noteStamp = fs.statSync(notes, { bigint: true }).mtimeNs
+    const readStamp = fs.statSync(reading, { bigint: true }).mtimeNs
+    // Let the filesystem clock move so a real rename would be visible.
+    await new Promise<void>((r) => setTimeout(r, 20))
+    await mod.setNoteAsync('paper', 'First note')
+    await mod.setReadingAsync('paper', 4)
+    expect(fs.statSync(notes, { bigint: true }).mtimeNs).toBe(noteStamp)
+    expect(fs.statSync(reading, { bigint: true }).mtimeNs).toBe(readStamp)
+    await mod.setNoteAsync('paper', 'Changed')
+    await mod.setReadingAsync('paper', 5)
+    expect(JSON.parse(fs.readFileSync(notes, 'utf8'))).toEqual({ paper: 'Changed' })
+    expect(JSON.parse(fs.readFileSync(reading, 'utf8'))).toEqual({ paper: 5 })
+    await mod.setNoteAsync('paper', '   ')
+    expect(JSON.parse(fs.readFileSync(notes, 'utf8'))).toEqual({})
   })
 
   it('a reconcile that throws reports it without writing or poisoning the queue', async () => {

@@ -162,6 +162,15 @@ html.custom-title-bar .toolbar {
   flex-direction: column;
   padding: 4px;
   gap: 2px;
+  /* The "更多" menu has about 27 rows. On a 768px-tall window it is taller
+     than the space under the toolbar, and a fixed card has no scrolling
+     ancestor: flipping it above the anchor or clamping it to GAP still puts
+     the last choices outside the window, where neither the pointer nor the
+     keyboard focus ring can reach them. Leave GAP on both edges so the
+     measured card height stays inside `spotFor`'s viewport rule. */
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

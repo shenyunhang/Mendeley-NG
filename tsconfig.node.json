@@ -49,6 +49,7 @@
     "src/lib/documentNotes.ts",
     "src/lib/documentScope.ts",
     "src/lib/documentSourceLinks.ts",
+    "src/lib/dragRect.ts",
     "src/lib/doctypes.ts",
     "src/lib/doubleClickRead.ts",
     "src/lib/dupes.ts",

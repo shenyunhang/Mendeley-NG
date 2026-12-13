@@ -69,7 +69,7 @@ import AskDialog from './components/AskDialog'
 import ConfirmDialog from './components/ConfirmDialog'
 import DocTable from './components/DocTable'
 import SearchResults from './components/SearchResults'
-import MenuButton from './components/MenuButton'
+import MenuButton, { type MenuItem } from './components/MenuButton'
 import FullTextView from './components/FullTextView'
 import RefsView from './components/RefsView'
 import {
@@ -3554,7 +3554,11 @@ export default function App() {
   const readerFolderRef = useRef({ folderId, folders })
   readerFolderRef.current = { folderId, folders }
   const readerOpenDoc = useCallback((id: string) => {
-    const d = docsById.get(id)
+    // A star, a read flag or a tag patches one row but replaces the whole
+    // `docs` array, so `docsById` gets a fresh Map. Reading it through the
+    // ref keeps `onOpenDoc` stable and the memoised reader out of that
+    // render; the ref is refreshed on every render above.
+    const d = docsByIdRef.current.get(id)
     // Opening a link out of the paper keeps the paper it came from on
     // its own tab instead of replacing it.
     if (d) openPaper(d, null)
@@ -3565,7 +3569,7 @@ export default function App() {
     const { folderId: current, folders: treeNow } = readerFolderRef.current
     setFolderId(folderForOpenedDoc(d, current, treeNow))
     setActiveSearch(null)
-  }, [docsById, openPaper])
+  }, [openPaper])
 
   const reader = selected ? (
     <PdfViewer
@@ -3696,6 +3700,17 @@ export default function App() {
     onTheme: () => chromeLive.current.toggleTheme(),
     onThemeSystem: () => chromeLive.current.followSystemTheme()
   }
+
+  /** The batch bar is rendered on every keystroke, download tick and
+   *  selection change. Its export dropdown is memoised, so an inline items
+   *  array made that memo fail every time and re-ran the pop-spot layout
+   *  effect for a menu that had not changed. The delegates read the current
+   *  selection when pressed, exactly as the toolbar's own menus do. */
+  const batchExportItems = useMemo<MenuItem[]>(() => [
+    { label: 'BibTeX', run: () => chromeLive.current.exportBib() },
+    { label: 'RIS', run: () => chromeLive.current.exportRis() },
+    { label: 'EndNote XML', run: () => chromeLive.current.exportEndnote() }
+  ], [])
 
   /**
    * The same answer for the two hit panes. Roughly forty snippets are on
@@ -4394,11 +4409,7 @@ export default function App() {
               <MenuButton
                 label={translator('导出')}
                 title={translator('把选中的这些写成 BibTeX / RIS / EndNote XML')}
-                items={[
-                  { label: 'BibTeX', run: exportBib },
-                  { label: 'RIS', run: exportRis },
-                  { label: 'EndNote XML', run: exportEndnote }
-                ]}
+                items={batchExportItems}
               />
               <button onClick={() => copyCitation(selectedDocs)}>
                 {translator('复制引文')}
@@ -4572,7 +4583,12 @@ export default function App() {
           ) : query.trim() ? (
             <SearchResults
               docs={filtered}
-              query={query}
+              // The list, the near-match terms and the <mark>s on the cards
+              // all belong to the deferred answer. Giving the raw query to
+              // the cards rebuilt their match cache on every keystroke and
+              // highlighted words the list was not filtered by.
+              query={deferredQuery}
+              searching={deferredQuery !== query}
               nearTerms={nearTerms}
               noteMap={noteMap}
               fontSize={fontSize}

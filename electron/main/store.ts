@@ -7,6 +7,8 @@ import type { Annotation, AppConfig, Doc, Folder, Library } from '../../shared/t
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'
 import { annotationTableChanged } from '../../shared/annotationWriteDraft'
+import { syncAnswerChanged } from '../../shared/syncWriteChanged'
+import { tableEntryChanged } from '../../shared/tableEntryChanged'
 import {
   annotationRowIndex,
   annotationScopedRows,
@@ -621,7 +623,17 @@ export async function saveLibraryFromSync(
   reconcile: (current: Library) => SyncWriteAnswer
 ): Promise<Omit<SyncWriteAnswer, 'syncedAt'>> {
   return enqueueLibraryWrite(async () => {
-    const answer = reconcile(libraryForWrite())
+    const current = libraryForWrite()
+    const answer = reconcile(current)
+    // The default start-up pull is incremental and usually finds nothing.
+    // The reconcile still has to run against this head's fresh snapshot so a
+    // local edit made during the network calls survives, but its answer is a
+    // fresh array over the very rows already on disk. Skipping the write in
+    // that case keeps a quiet launch from paying a twelve-megabyte
+    // stringify, rename, cache refill and IPC answer for no change at all.
+    if (!syncAnswerChanged(current, answer)) {
+      return { docs: current.docs, folders: current.folders, trashedIds: answer.trashedIds }
+    }
     await atomicWriteLibraryAsync({
       docs: answer.docs,
       folders: answer.folders,
@@ -846,6 +858,10 @@ export async function setNoteAsync(docId: string, text: string): Promise<void> {
   const value = text.trim()
   await queueJsonTransform(notesFile(), async () => {
     const notes = await loadNotesAsync()
+    // The chain head is the only place this answer is safe: a blur on an
+    // unchanged note must not rewrite years of text while another paper's
+    // real save is queued behind it.
+    if (!tableEntryChanged(notes, docId, value || undefined)) return SKIP_JSON_WRITE
     if (value) notes[docId] = value
     else delete notes[docId]
     return notes
@@ -939,7 +955,12 @@ export async function setReadingAsync(docId: string, page: number): Promise<void
     const raw = await readTableJsonAsync(readFile())
     assertReadingRaw(raw)
     const reading = readingFromRaw(raw)
-    reading[docId] = Math.max(1, Math.floor(Number(page) || 1))
+    const next = Math.max(1, Math.floor(Number(page) || 1))
+    // A second debounced flush for the page already on disk is a no-op; the
+    // chain has a skip answer for exactly this, and the annotations table
+    // already uses it.
+    if (!tableEntryChanged(reading, docId, next)) return SKIP_JSON_WRITE
+    reading[docId] = next
     return reading
   })
 }

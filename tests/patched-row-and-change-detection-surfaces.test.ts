@@ -48,7 +48,9 @@ describe('only a real change is worth a whole-file write', () => {
     const same = { docs: start.docs, folders: start.folders }
     expect(libraryWriteChanged(start, same, 3, 3)).toBe(false)
     expect(libraryWriteChanged(start, same, 3, 4)).toBe(true)
-    expect(libraryWriteChanged(start, { ...same, docs: [...start.docs] }, 3, 3)).toBe(true)
+    // a new array over the same rows is what filter/map mutators produce
+    expect(libraryWriteChanged(start, { ...same, docs: [...start.docs] }, 3, 3)).toBe(false)
+    expect(libraryWriteChanged(start, { ...same, docs: [{ ...start.docs[0]! }] }, 3, 3)).toBe(true)
     expect(libraryWriteChanged(start, { ...same, folders: [{}] }, 3, 3)).toBe(true)
     // a rollback cannot leave the count above its starting point
     expect(libraryWriteChanged(start, same, 3, 2)).toBe(false)
