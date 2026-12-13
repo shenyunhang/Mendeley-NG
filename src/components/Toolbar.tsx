@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type RefObject } from 'react'
+import { memo, useMemo, useRef, useState, type RefObject } from 'react'
 import type { PickedImportPdf } from '../../shared/importFileRules'
 import {
   PROJECT_URL,
@@ -190,7 +190,7 @@ export default memo(function Toolbar(p: Props) {
    *  project page are both about this program rather than about the library.
    *  A menu called 更多 grows by admitting that a command had nowhere to go,
    *  so the four that did have somewhere went there. */
-  const more: MenuItem[] = [
+  const more: MenuItem[] = useMemo(() => [
     {
       label: t('查重'),
       disabled: !p.docs.length,
@@ -259,14 +259,18 @@ export default memo(function Toolbar(p: Props) {
       note: true,
       title: t('当前筛选结果 / 库内总数')
     }
-  ]
+  ], [
+    t, p.docs, p.filtered.length, p.docs.length, p.undoing, p.undoLabel, p.fontSize,
+    p.theme, p.recentSearches.length, p.canSaveSearch, p.onView, p.onNotes, p.onTrash,
+    p.onSaveSearch, p.onClearRecentSearches, p.onUndo, p.onFont, p.onTheme, p.onThemeSystem
+  ])
 
   /** The two ways a paper arrives, under the word that already covers both.
    *  Adding by identifier used to sit two menus away from the button called
    *  导入文献 while being the same job without a file — and it is the one a
    *  reader who has no PDF yet needs first. A picked PDF takes the same path
    *  as a dropped one; only the bibliography formats need the preview. */
-  const imports: MenuItem[] = [
+  const imports: MenuItem[] = useMemo(() => [
     {
       label: t('导入文件…'),
       title: t('导入 BibTeX / RIS / EndNote XML / PDF'),
@@ -277,14 +281,14 @@ export default memo(function Toolbar(p: Props) {
       title: t('按 DOI / arXiv id / 标题添加条目，不需要 PDF'),
       run: () => p.onView({ kind: 'add' })
     }
-  ]
+  ], [t, p.onImportFiles, p.onView])
 
   /** The program itself: how it is set up, whether it is current, and where
    *  it lives.  These four were in 更多 for want of anywhere else, not because
    *  they belong beside 查重 and 回收站.  The settings panel already carries a
    *  同步 section and its own update button, which is exactly where somebody
    *  who has just found out that they have no token goes looking. */
-  const setup: MenuItem[] = [
+  const setup: MenuItem[] = useMemo(() => [
     {
       label: t('设置…'),
       title: t('主题、字号、PDF 目录、命名模板、全文索引'),
@@ -350,7 +354,62 @@ export default memo(function Toolbar(p: Props) {
         if (r.error) p.onErr(friendlyError(r.error, t('打开项目主页失败'), t))
       }).catch((e) => p.onErr(friendlyError(e, t('打开项目主页失败'), t)))
     }
-  ]
+  ], [t, p.upd, p.onSettings, p.onSetup, p.onSync, p.onErr])
+
+  /** The export card is built from the same stable pieces as the three
+   *  named menus. It used to be an array literal in the JSX, so every
+   *  keystroke in the search box allocated the whole card again even though
+   *  not one of those six entries depends on the query. */
+  const exports: MenuItem[] = useMemo(() => [
+    { label: 'BibTeX', disabled: p.exportBusy, run: p.onExportBib },
+    { label: 'RIS', disabled: p.exportBusy, run: p.onExportRis },
+    { label: 'EndNote XML', disabled: p.exportBusy, run: p.onExportEndnote },
+    {
+      label: t('笔记（Markdown）'),
+      disabled: p.exportBusy || !p.canExportNotes,
+      // said out loud because the disabled state alone does not say why:
+      // a note is the one thing here with no other copy, so the way out
+      // has to exist, and has to be visible even when there is nothing
+      // to carry
+      title: p.exportBusy
+        ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
+        : p.canExportNotes
+          ? t('笔记只存在本机，Mendeley 云端不保存，这是把它们带走的方式')
+          : t('当前这些文献没有写笔记'),
+      run: p.onExportNotes
+    },
+    {
+      label: t('标注（Markdown）'),
+      disabled: p.exportBusy || !p.canExportAnnotations,
+      title: p.exportBusy
+        ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
+        : p.canExportAnnotations
+          ? t('高亮与批注按篇分组导出，带页码和被划的那句话')
+          : t('当前这些文献没有任何标注'),
+      run: p.onExportAnnotations
+    },
+    { sep: true },
+    {
+      // named by what the reader is really asking: not "导出" but "can I
+      // take all of this somewhere else".  The count is in the label
+      // because "整个库" would be a lie when a folder is selected, and a
+      // menu item that silently exports something else than it says is
+      // worse than one that never offers it.
+      label:
+        p.target.length === 0 || p.target.length === p.docs.length
+          ? t('带走整个库…')
+          : t('带走这 {n} 篇…', { n: p.target.length }),
+      disabled: p.leaveBusy,
+      title: p.leaveBusy
+        ? t('上一次导出还在进行，可以在进度条上停止它')
+        : t('书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处导入不了'),
+      run: p.onLeave
+    }
+  ], [
+    t, p.exportBusy, p.canExportNotes, p.canExportAnnotations, p.target.length,
+    p.docs.length, p.leaveBusy, p.onExportBib, p.onExportRis, p.onExportEndnote,
+    p.onExportNotes, p.onExportAnnotations, p.onLeave
+  ])
 
   return (
     <div className="toolbar">
@@ -383,52 +442,7 @@ export default memo(function Toolbar(p: Props) {
           : t('把当前列表写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown；列表为空时导出整库')}
         disabled={!p.docs.length}
         busy={p.exportBusy}
-        items={[
-          { label: 'BibTeX', disabled: p.exportBusy, run: p.onExportBib },
-          { label: 'RIS', disabled: p.exportBusy, run: p.onExportRis },
-          { label: 'EndNote XML', disabled: p.exportBusy, run: p.onExportEndnote },
-          {
-            label: t('笔记（Markdown）'),
-            disabled: p.exportBusy || !p.canExportNotes,
-            // said out loud because the disabled state alone does not say why:
-            // a note is the one thing here with no other copy, so the way out
-            // has to exist, and has to be visible even when there is nothing
-            // to carry
-            title: p.exportBusy
-              ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
-              : p.canExportNotes
-                ? t('笔记只存在本机，Mendeley 云端不保存，这是把它们带走的方式')
-                : t('当前这些文献没有写笔记'),
-            run: p.onExportNotes
-          },
-          {
-            label: t('标注（Markdown）'),
-            disabled: p.exportBusy || !p.canExportAnnotations,
-            title: p.exportBusy
-              ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
-              : p.canExportAnnotations
-                ? t('高亮与批注按篇分组导出，带页码和被划的那句话')
-                : t('当前这些文献没有任何标注'),
-            run: p.onExportAnnotations
-          },
-          { sep: true },
-          {
-            // named by what the reader is really asking: not "导出" but "can I
-            // take all of this somewhere else".  The count is in the label
-            // because "整个库" would be a lie when a folder is selected, and a
-            // menu item that silently exports something else than it says is
-            // worse than one that never offers it
-            label:
-              p.target.length === 0 || p.target.length === p.docs.length
-                ? t('带走整个库…')
-                : t('带走这 {n} 篇…', { n: p.target.length }),
-            disabled: p.leaveBusy,
-            title: p.leaveBusy
-              ? t('上一次导出还在进行，可以在进度条上停止它')
-              : t('书目（BibTeX + RIS + EndNote XML）、笔记、标注、PDF，一次写进一个文件夹，附一份说明哪个文件是什么、哪两样别处导入不了'),
-            run: p.onLeave
-          }
-        ]}
+        items={exports}
       />
       <span className="cite-box">
         <button

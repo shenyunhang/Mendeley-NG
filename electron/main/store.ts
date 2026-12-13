@@ -1001,6 +1001,19 @@ export async function queueAnnotationsTransform(
   // broadcast for an answer that is already on disk. `changed` is written at
   // the chain head, so the caller cannot mistake an earlier job's write for
   // its own; a failed write still rejects before either side effect.
+  //
+  // The rows handed to the mutator come from `readTableJsonAsync` at the
+  // chain head: a private `JSON.parse` of the fresh file, never `annCache`.
+  // Deep-cloning them again used to defend that shared read cache, but the
+  // cache is already a different array of different objects, so a quiet
+  // start-up pass allocated a row, a rect array, a pos array and every box in
+  // both arrays for every mark of every paper — thousands of allocations per
+  // paper, multiplied by the number of papers, for a merge that usually has
+  // nothing to add. The production mutators (`applyMergedAnnotations` and
+  // `markPushedMany`) are pure: they return a new array and never write into
+  // a row. Purity is now the contract of this door instead of being bought
+  // with a deep copy; a mutator that edits rows in place would make the
+  // comparison below blind to its own edit, so it must not do that.
   let changed = false
   await queueJsonTransform(annFile(), async () => {
     const raw = await readTableJsonAsync(annFile())
@@ -1008,7 +1021,7 @@ export async function queueAnnotationsTransform(
     const current = raw === undefined
       ? []
       : (raw as unknown[]).filter((a) => !!a && typeof a === 'object') as Annotation[]
-    const next = await mutator(current.map(cloneAnnotation))
+    const next = await mutator(current)
     if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
     changed = annotationTableChanged(current, next)
     return changed ? next : SKIP_JSON_WRITE

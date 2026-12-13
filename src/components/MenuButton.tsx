@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usePopSpot } from '../lib/popspot'
 import { menuKeyAction, nextMenuIndex } from '../lib/menuNav'
 
@@ -57,8 +57,13 @@ interface Props {
  * picking a choice give the focus back to the button that opened it rather
  * than dropping it on the body — a keyboard reader should end up where
  * they started.
+ *
+ * The card is memoised because the toolbar re-renders on every keystroke in
+ * the search box. Its own `open` state and refs are unaffected by a skipped
+ * render; what changes is that four closed menus no longer re-run their
+ * layout effects and allocation of items is decided by the toolbar's memos.
  */
-export default function MenuButton({ label, title, disabled, primary, busy, items }: Props) {
+export default memo(function MenuButton({ label, title, disabled, primary, busy, items }: Props) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const btn = useRef<HTMLButtonElement>(null)
@@ -198,4 +203,4 @@ export default function MenuButton({ label, title, disabled, primary, busy, item
       )}
     </div>
   )
-}
+})

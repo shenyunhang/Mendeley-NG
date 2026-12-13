@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Annotation, PdfPos } from '../shared/types'
 import { annotationTableChanged } from '../shared/annotationWriteDraft'
-import { applyMergedAnnotations } from '../src/lib/annotationMerge'
+import { applyMergedAnnotations, markPushedMany } from '../src/lib/annotationMerge'
 import { SKIP_JSON_WRITE, queueJsonTransform } from '../shared/jsonWriteQueue'
 import {
   createStartupMarksBudget,
@@ -288,6 +288,40 @@ describe('the annotation table is not rewritten when the answer is already on di
     expect(fs.readFileSync(annFile(), 'utf8')).toBe(before)
     await settle()
     expect(profile.sent).toEqual([])
+  })
+
+  it('the mutator reads the fresh private rows and a real edit still lands', async () => {
+    const rows = [mark('L1', { pos: pos(1) }), mark('L2', { docId: 'other' })]
+    fs.writeFileSync(annFile(), JSON.stringify(rows, null, 1), 'utf8')
+    await store.queueAnnotationsTransform((fresh) => {
+      // The chain head hands over the rows it just parsed, nested values
+      // included; no deep clone stands between the file and the mutator.
+      expect(fresh).toHaveLength(2)
+      expect(fresh[0]!.pos![0]!.page).toBe(1)
+      expect(fresh[1]!.docId).toBe('other')
+      return markPushedMany(fresh, [{ id: 'L1', remoteId: 'R1', pos: pos(7) }])
+    })
+    const written = JSON.parse(fs.readFileSync(annFile(), 'utf8'))
+    expect(written[0].remoteId).toBe('R1')
+    expect(written[0].pos[0].page).toBe(7)
+    expect(written[1].id).toBe('L2')
+    expect(store.loadAnnotations()[1]!.id).toBe('L2')
+    // Drain the debounced broadcast so it cannot land in the next test's
+    // quiet window and look like a write that test did not make.
+    await settle()
+  })
+
+  it('the fresh parse is private: a row edited in the mutator cannot reach the read cache', async () => {
+    fs.writeFileSync(annFile(), JSON.stringify([mark('base')], null, 1), 'utf8')
+    const cached = store.loadAnnotations()
+    await store.queueAnnotationsTransform((fresh) => {
+      expect(fresh[0]).not.toBe(cached[0])
+      fresh[0]!.id = 'tampered'
+      expect(store.loadAnnotations()[0]!.id).toBe('base')
+      return [mark('written')]
+    })
+    expect(store.loadAnnotations().map((a) => a.id)).toEqual(['written'])
+    await settle()
   })
 
   it('a real merge still writes and still broadcasts once', async () => {

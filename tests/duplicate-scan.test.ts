@@ -104,6 +104,14 @@ describe('the answer is computed once per version of the library', () => {
     const toolbar = read('src/components/Toolbar.tsx')
     expect(toolbar).toContain("from '../lib/duplicateScan'")
     expect(toolbar).toContain('duplicateGroupsFor(p.docs)')
-    expect(toolbar).not.toContain('useMemo')
+    // Memoising the menu array does not memoise the scan: the only call is
+    // still inside the item's `run`, so a cached menu can never answer with
+    // groups from a library the reader has since replaced.
+    expect(toolbar).toContain(
+      "run: () => p.onView({ kind: 'dupes', groups: duplicateGroupsFor(p.docs) })"
+    )
+    expect((toolbar.match(/duplicateGroupsFor\(/g) ?? [])).toHaveLength(1)
+    expect(toolbar.indexOf('groups: duplicateGroupsFor(p.docs)'))
+      .toBeGreaterThan(toolbar.indexOf("label: t('查重')"))
   })
 })

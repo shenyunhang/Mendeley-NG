@@ -14,3 +14,19 @@ export function splitPersonName(raw: string): PersonName {
   const p = raw.split(/\s+/)
   return { last_name: p[p.length - 1], first_name: p.slice(0, -1).join(' ') }
 }
+
+/**
+ * One whole author list, with empty names dropped. An Atom `<name>` and a
+ * Crossref organisation `name` can both arrive blank; a row with no surname
+ * is not an author, and letting it through wrote an empty name into the
+ * library. Order and repeated names are kept: the feed's order is the
+ * published author order, which a Set would silently change.
+ */
+export function personNames(raws: Iterable<string>): PersonName[] {
+  const out: PersonName[] = []
+  for (const raw of raws) {
+    const name = splitPersonName(raw.trim())
+    if (name.last_name) out.push(name)
+  }
+  return out
+}

@@ -2,6 +2,7 @@ import type { Doc, MetaCandidate } from '../../shared/types'
 import { acceptable, norm, ratio } from '../../shared/text'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
+import { personNames, splitPersonName } from '../../src/lib/splitPersonName'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -9,7 +10,10 @@ import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
  * implemented, so this goes to Crossref and arXiv directly.
  *
  * The matching threshold lives in shared/text.ts next to `ratio`, because
- * duplicate detection has to agree with it.
+ * duplicate detection has to agree with it. Author names use the same
+ * `splitPersonName` rule as the RIS and EndNote importers, so a feed that
+ * writes "Doe, Jane" cannot disagree with a bibliography file about which
+ * half is the surname.
  */
 
 type Candidate = MetaCandidate
@@ -46,8 +50,7 @@ function fromCrossref(it: CrItem): Partial<Doc> {
     .map((a) => {
       if (a.family || a.given) return { first_name: a.given ?? '', last_name: a.family ?? '' }
       // organisations come through as a single "name"
-      const parts = (a.name ?? '').split(/\s+/)
-      return { first_name: parts.slice(0, -1).join(' '), last_name: parts[parts.length - 1] ?? '' }
+      return splitPersonName(a.name ?? '')
     })
     .filter((a) => a.last_name)
   const type = it.type ? CROSSREF_TYPE[it.type] : undefined
@@ -147,10 +150,9 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
     // https, so both spellings must resolve to the same arXiv identifier.
     const id = e.match(/<id>https?:\/\/arxiv\.org\/abs\/([^<]+)<\/id>/)?.[1]
     const published = e.match(/<published>([^<]+)<\/published>/)?.[1]
-    const authors = [...e.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => {
-      const parts = m[1].trim().split(/\s+/)
-      return { first_name: parts.slice(0, -1).join(' '), last_name: parts[parts.length - 1] }
-    })
+    const authors = personNames(
+      [...e.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])
+    )
     out.push({
       from: 'arxiv',
       score: ratio(title, t),
@@ -261,10 +263,9 @@ async function arxivById(id: string): Promise<MetaCandidate[]> {
   const title = decodeXml((entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())
   if (!title || /Error/i.test(title)) return []
   const published = entry.match(/<published>([^<]+)<\/published>/)?.[1]
-  const authors = [...entry.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => {
-    const parts = m[1].trim().split(/\s+/)
-    return { first_name: parts.slice(0, -1).join(' '), last_name: parts[parts.length - 1] }
-  })
+  const authors = personNames(
+    [...entry.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])
+  )
   return [
     {
       from: 'arxiv',

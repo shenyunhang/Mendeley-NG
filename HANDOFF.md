@@ -2703,6 +2703,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   实测在 `tests/library-write-queue.test.ts` 与
   `tests/patched-row-and-change-detection-surfaces.test.ts`。整表重写的存储形状
   仍是 §9 记着的边界，本轮只削掉了完全无意义的那一次。
+- **工具栏四张菜单不再随每次按键重建，也不会给出过期命令**：`Toolbar` 的
+  `more` / `imports` / `setup` / `exports` 都用 `useMemo` 按各自读到的 props 建数组，
+  导出的 `items` 不再是 JSX 里的字面量；`MenuButton` 用 `memo` 包住，关着的菜单
+  连布局 effect 都不再跑。依赖覆盖由
+  `tests/stable-toolbar-menus-and-shared-author-rules.test.ts` 逐块解析源码核对：
+  块里出现的每个 `p.*` 都必须在自己的依赖数组里（或由它的基对象覆盖），少一个就会
+  让缓存的 `run` 拿着旧库继续执行命令。`duplicateGroupsFor(p.docs)` 仍只在
+  「查重」的 `run` 里出现一次，缓存菜单不会拿旧分组当答案。
+- **安静的启动合并不再深拷贝整张标注表**：`store.ts` 的
+  `queueAnnotationsTransform()` 在写链头部用 `readTableJsonAsync()` 拿的是一次
+  私有 `JSON.parse`，与 `annCache` 既不同数组也不同对象；`mutator(current.map(cloneAnnotation))`
+  因此只是给每篇文献的每条标注再分配行、rect 数组、pos 数组和每个坐标框，
+  而两个生产 mutator（`applyMergedAnnotations` / `markPushedMany`）本来就是纯函数。
+  现在直接传 `current`，纯性改为这条写门的契约：谁在原地改行，下面的
+  `annotationTableChanged` 就看不见自己的改动。同步读门的
+  `loadAnnotations()` 仍发副本，因为它发的是共享缓存的行。冻结行验证纯性与
+  真文件行为用例见上面那份新测试与
+  `tests/annotation-noop-writes-and-startup-overlap.test.ts`。
+- **元数据补全与书目导入共用一条姓名规则**：`src/lib/splitPersonName.ts` 的
+  `personNames()` 过滤空名并保持作者顺序，`electron/main/lookup.ts` 的 Crossref
+  组织名、arXiv 标题检索与 arXiv 按 id 三处改用 `splitPersonName` / `personNames`。
+  无逗号的名字逐值与旧的内联规则一致，带逗号的「Doe, Jane」不再把名当姓，
+  空 `<name>` 不再写进库里一条空作者（`tests/stable-toolbar-menus-and-shared-author-rules.test.ts`
+  用抄下来的旧规则做逐值对照）。
 
 ---
 
