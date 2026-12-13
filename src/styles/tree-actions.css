@@ -13,6 +13,9 @@
 }
 .folder-row .acts {
   display: none;
+  /* The name takes the remaining width; the actions must never be the item
+     that shrinks, or hover reveals clipped 26px buttons. */
+  flex: 0 0 auto;
   gap: 2px;
   margin-left: 4px;
 }

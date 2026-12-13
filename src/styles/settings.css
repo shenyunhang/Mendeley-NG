@@ -5,7 +5,13 @@
   --set-key-width: 92px;
   --set-column-gap: 8px;
   --set-value-start: calc(var(--set-key-width) + var(--set-column-gap));
-  width: 520px;
+  /* The veil is a fixed, centred flex sheet. A fixed 520px card is clipped
+     by a narrow window: the right-hand controls and the bottom buttons fall
+     outside the viewport, and the veil itself cannot scroll to reach them.
+     Keeping the 12px veil padding on both sides makes the card reachable
+     all the way down to a phone-sized window. */
+  width: min(520px, calc(100vw - 24px));
+  max-width: 100%;
   max-height: 84vh;
   overflow: auto;
 }

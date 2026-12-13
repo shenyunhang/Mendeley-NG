@@ -3683,12 +3683,12 @@ export default function App() {
   const paneLive = useRef({
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
-    retryRefs, cancelRefsBuild, buildRefs
+    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation
   })
   paneLive.current = {
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
-    retryRefs, cancelRefsBuild, buildRefs
+    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation
   }
   const paneDelegates = useRef<{
     onFtRetry: () => void
@@ -3703,6 +3703,10 @@ export default function App() {
     onRefsBuild: () => void
     onRefsClose: () => void
     onOpen: (d: Doc, page: number) => void
+    onNotesClose: () => void
+    onNotesOpen: (d: Doc, page: number) => void
+    onNotesDelete: (id: string) => void
+    onNotesCopy: (a: Annotation, d: Doc | undefined) => Promise<boolean>
   } | null>(null)
   const panes = paneDelegates.current ??= {
     onFtRetry: () => paneLive.current.retrySearch(),
@@ -3750,7 +3754,19 @@ export default function App() {
       paneLive.current.setView(LIBRARY)
       paneLive.current.onScope('all')
     },
-    onOpen: (d: Doc, page: number) => paneLive.current.openPaper(d, page)
+    onOpen: (d: Doc, page: number) => paneLive.current.openPaper(d, page),
+    onNotesClose: () => paneLive.current.setView(LIBRARY),
+    onNotesOpen: (d: Doc, page: number) => {
+      paneLive.current.setView(LIBRARY)
+      paneLive.current.openPaper(d, page)
+    },
+    onNotesDelete: (id: string) => void paneLive.current.deleteAnnotation(id),
+    onNotesCopy: (a: Annotation, d: Doc | undefined) =>
+      window.api.copyText(
+        [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
+          .filter(Boolean)
+          .join('\n')
+      )
   }
 
   return (
@@ -4076,21 +4092,12 @@ export default function App() {
           <NotesView
             anns={view.anns}
             docById={docsById}
-            onClose={() => setView(LIBRARY)}
-            onOpen={(d, p) => {
-              setView(LIBRARY)
-              openPaper(d, p)
-            }}
-            onDelete={(id) => void deleteAnnotation(id)}
+            onClose={panes.onNotesClose}
+            onOpen={panes.onNotesOpen}
+            onDelete={panes.onNotesDelete}
             deleting={deletingAnn}
             onErr={setErr}
-            onCopy={(a, d) =>
-              window.api.copyText(
-                [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
-                  .filter(Boolean)
-                  .join('\n')
-              )
-            }
+            onCopy={panes.onNotesCopy}
           />
         ) : view.kind === 'dupes' ? (
           <DupesView

@@ -5,6 +5,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* The same 12px breathing room the settings sheet subtracts from 100vw.
+     Without it a centred card wider than the viewport loses its edges, and
+     a taller card loses its footer with no way to scroll the veil. */
+  padding: 12px;
+  overflow: auto;
   z-index: 50;
 }
 
@@ -13,7 +18,11 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 14px 16px;
-  min-width: 320px;
+  /* In a scrollable, centred veil an auto margin keeps the top of a tall
+     card reachable instead of letting flex centring clip it. */
+  margin: auto;
+  min-width: min(320px, 100%);
+  max-width: 100%;
   box-shadow: var(--shadow-pop);
 }
 

@@ -946,6 +946,7 @@ export function saveAnnotations(list: Annotation[]) {
   if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
   atomicWriteJson(annFile(), list, 1)
   annCache = null
+  annHeadCache = null
 }
 
 /**
@@ -978,6 +979,36 @@ function notifyAnnotationsChanged() {
 }
 
 /**
+ * The private, stamp-checked rows for the head of the annotation write chain.
+ *
+ * A quiet start-up sync asks the cloud about one paper at a time. Each answer
+ * used to run its own `fsp.readFile` + `JSON.parse` of the entire annotation
+ * table at the chain head: a few megabytes parsed thousands of times for
+ * answers that changed nothing. The freshness rule is the same nanosecond
+ * stamp the read doors already use, so a hand edit or another process's write
+ * still forces a real read before the next mutator runs.
+ *
+ * The rows are deliberately *not* `annCache.rows`. A mutator that broke the
+ * purity contract and edited a row in place must not be able to reach the
+ * shared read cache; keeping one private snapshot for the chain preserves
+ * that boundary while removing the repeated parse. Real writes drop it.
+ */
+let annHeadCache: { stamp: string | null; raw: unknown; rows: Annotation[] } | null = null
+
+async function annotationChainHead(): Promise<{ raw: unknown; rows: Annotation[] }> {
+  const stamp = await fileStampAsync(annFile())
+  if (annHeadCache?.stamp === stamp) {
+    assertAnnotationRaw(annHeadCache.raw)
+    return { raw: annHeadCache.raw, rows: annHeadCache.rows }
+  }
+  const raw = await readTableJsonAsync(annFile())
+  assertAnnotationRaw(raw)
+  const rows = annotationRowsFromRaw(raw)
+  annHeadCache = { stamp, raw, rows }
+  return { raw, rows }
+}
+
+/**
  * The single read-modify-write door for the annotation table.
  *
  * Every writer for `annotations.json` now goes through the same per-file
@@ -1002,25 +1033,21 @@ export async function queueAnnotationsTransform(
   // the chain head, so the caller cannot mistake an earlier job's write for
   // its own; a failed write still rejects before either side effect.
   //
-  // The rows handed to the mutator come from `readTableJsonAsync` at the
-  // chain head: a private `JSON.parse` of the fresh file, never `annCache`.
-  // Deep-cloning them again used to defend that shared read cache, but the
-  // cache is already a different array of different objects, so a quiet
-  // start-up pass allocated a row, a rect array, a pos array and every box in
-  // both arrays for every mark of every paper — thousands of allocations per
-  // paper, multiplied by the number of papers, for a merge that usually has
-  // nothing to add. The production mutators (`applyMergedAnnotations` and
-  // `markPushedMany`) are pure: they return a new array and never write into
-  // a row. Purity is now the contract of this door instead of being bought
-  // with a deep copy; a mutator that edits rows in place would make the
-  // comparison below blind to its own edit, so it must not do that.
+  // The rows handed to the mutator come from a private parse at the chain
+  // head, never from `annCache`. Deep-cloning them again used to defend that
+  // shared read cache, but the cache is already a different array of
+  // different objects, so a quiet start-up pass allocated a row, a rect
+  // array, a pos array and every box in both arrays for every mark of every
+  // paper — thousands of allocations per paper, multiplied by the number of
+  // papers, for a merge that usually has nothing to add. The production
+  // mutators (`applyMergedAnnotations` and `markPushedMany`) are pure: they
+  // return a new array and never write into a row. Purity is now the contract
+  // of this door instead of being bought with a deep copy; a mutator that
+  // edits rows in place would make the comparison below blind to its own
+  // edit, so it must not do that.
   let changed = false
   await queueJsonTransform(annFile(), async () => {
-    const raw = await readTableJsonAsync(annFile())
-    assertAnnotationRaw(raw)
-    const current = raw === undefined
-      ? []
-      : (raw as unknown[]).filter((a) => !!a && typeof a === 'object') as Annotation[]
+    const { rows: current } = await annotationChainHead()
     const next = await mutator(current)
     if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
     changed = annotationTableChanged(current, next)
@@ -1028,6 +1055,7 @@ export async function queueAnnotationsTransform(
   }, 1, '.queue.tmp')
   if (!changed) return
   annCache = null
+  annHeadCache = null
   notifyAnnotationsChanged()
 }
 
@@ -1065,12 +1093,12 @@ export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
   // still created: that is how `annotations.json` first comes to exist.
   let changed = true
   await queueJsonTransform(annFile(), async () => {
-    const raw = await readTableJsonAsync(annFile())
-    assertAnnotationRaw(raw)
+    const { raw } = await annotationChainHead()
     changed = raw === undefined || annotationTableChanged(raw as unknown[], list)
     return changed ? list : SKIP_JSON_WRITE
   }, 1, '.queue.tmp')
   if (!changed) return
   annCache = null
+  annHeadCache = null
   notifyAnnotationsChanged()
 }

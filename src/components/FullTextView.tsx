@@ -6,6 +6,7 @@ import { compareDocs, type SortKey } from '../lib/columns'
 import HitSnippet from './HitSnippet'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { paperTitleLine } from '../lib/paperTitleLine'
+import { NO_IDS } from '../lib/emptyIds'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -120,7 +121,7 @@ export default memo(function FullTextView({
   const [expanded, setExpanded] = useState<{ key: string; ids: Set<string> }>(() => ({
     key: query, ids: new Set()
   }))
-  const openIds = expanded.key === query ? expanded.ids : new Set<string>()
+  const openIds = expanded.key === query ? expanded.ids : NO_IDS
 
   const building = status?.building
   const pct =

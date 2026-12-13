@@ -21,10 +21,19 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .folder-row .name {
+  /* A flex item defaults to min-width:auto, which refuses to shrink below
+     its nowrap content. A folder name or a saved search can be arbitrarily
+     long: without min-width:0 the ellipsis never fires, the count and the
+     hover actions are pushed out of the pane, and .folders gains a
+     horizontal scrollbar. Long names still have their full text in the
+     row's title. */
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .folder-row .n {
+  flex: 0 0 auto;
   margin-left: auto;
   color: var(--fg-dim);
   font-size: var(--fs-sm);

@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
@@ -16,6 +16,7 @@ import {
   type ResultPage
 } from '../lib/resultPaging'
 import { useFlashMessage } from '../lib/hooks/useFlashMessage'
+import { NO_IDS } from '../lib/emptyIds'
 
 interface Props {
   /** Every annotation in the store, not just the open document's. */
@@ -77,7 +78,7 @@ export function shownAnnotationLabel(a: Annotation, tr: (s: string) => string): 
  * answer it, and the annotations live in a local store keyed by document id,
  * so a cross-document view is a join rather than a new data structure.
  */
-export default function NotesView({
+function NotesView({
   anns,
   docById,
   onClose,
@@ -162,7 +163,7 @@ export default function NotesView({
     key: '',
     ids: new Set<string>()
   }))
-  const rowIds = expandedRows.key === key ? expandedRows.ids : new Set<string>()
+  const rowIds = expandedRows.key === key ? expandedRows.ids : NO_IDS
 
   return (
     <div className="pane pane-mid">
@@ -359,3 +360,9 @@ export default function NotesView({
     </div>
   )
 }
+
+/** The answer only depends on the annotation table and the id index. The
+ *  view used to take four inline arrow callbacks, so every keystroke in the
+ *  library's search box rebuilt its grouped and sorted list as well. Its
+ *  callbacks now come from the same stable delegates as the two hit panes. */
+export default memo(NotesView)

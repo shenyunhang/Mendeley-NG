@@ -1367,6 +1367,24 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `fsp.access` 立刻 resolve 时，IPC、进度事件和配置写入现在能插进来
   （`tests/async-pdf-matching.test.ts` 用排队 immediate 实测）。
 
+- **静默启动的一整排答案只解析一次标注表**：`store.ts` 的
+  `annotationChainHead()` 在写链头部先做 `fileStampAsync()` 的纳秒检查，命中就用
+  `annHeadCache` 里那份**私有**行数组，未命中才 `readTableJsonAsync()` +
+  `assertAnnotationRaw()` 并缓存；两个写门（`queueAnnotationsTransform` 与
+  `saveAnnotationsAsync`）共用它，真写入后与 `annCache` 一起丢掉。私有是硬要求：
+  交给 mutator 的不能是 `annCache.rows`，否则一个违反纯性契约、就地改行的 mutator
+  能污染读缓存。`annotationMerge.ts` 的两个 mutator 在稳态答同一数组，
+  `annotationTableChanged()` 的 `before === next` 因此连整表值比较都省掉
+  （`tests/quiet-chain-head-and-narrow-layout-surfaces.test.ts` 用 `fsp.readFile`
+  桩证明三篇文献只解析一次、真写入与手工改文件都会强制重读）。
+- **窄窗口、长名称与穿透明文重渲染**：`.settings` 宽 `min(520px, calc(100vw - 24px))`
+  与 `.modal-veil` 的 12px padding / `overflow:auto`、`.modal` 的 `margin:auto` 和
+  `min-width: min(320px, 100%)` 是一套数，改一个要同时改另一个；
+  `.folder-row .name` 必须保持 `flex: 1 1 auto` + `min-width: 0`，否则 nowrap 的
+  长文件夹名不吃 ellipsis，会把计数和 hover 操作挤出左栏。`NotesView` 用 `memo`
+  包住并从 `paneLive` / `panes` 收四个稳定委托，三个结果面板折叠态共用
+  `src/lib/emptyIds.ts` 的 `NO_IDS`，别把内联箭头和 `: new Set()` 写回来。
+
 - **一批本地编辑共用一份带索引的草稿，不再每行扫全库**：`shared/libraryWriteDraft.ts`
   的 `createLibraryWriteDraft()` 一次建 `id -> 行号` Map，只有数组身份变了才重建；
   `replaceDoc()` 写单格并记一条 O(1) 撤销项，`begin`/`commit`/`rollback` 让抛错的

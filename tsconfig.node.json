@@ -52,6 +52,7 @@
     "src/lib/doubleClickRead.ts",
     "src/lib/dupes.ts",
     "src/lib/duplicateScan.ts",
+    "src/lib/emptyIds.ts",
     "src/lib/export.ts",
     "src/lib/exportBudget.ts",
     "src/lib/exportTypes.ts",

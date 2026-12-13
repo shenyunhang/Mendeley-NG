@@ -159,7 +159,14 @@ describe('open and reveal commands answer with one actionable line', () => {
     expect(notes()).toContain("'复制列表失败'")
     expect(notes()).toContain("'复制失败'")
     expect(notes()).toContain('Promise<boolean>')
-    expect(read('src/App.tsx')).toContain('onCopy={(a, d) =>\n              window.api.copyText(')
+    // The copy text moved into a stable delegate so the pane can be
+    // memoised; the boolean answer and the one visible receipt stay.
+    const app = read('src/App.tsx')
+    const delegates = app.indexOf('const panes = paneDelegates')
+    expect(delegates).toBeGreaterThan(0)
+    expect(app.slice(app.indexOf('onNotesCopy:', delegates)).slice(0, 400))
+      .toContain('window.api.copyText(')
+    expect(app).toContain('onCopy={panes.onNotesCopy}')
   })
 })
 

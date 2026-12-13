@@ -97,6 +97,7 @@ export function applyMergedAnnotations(
   const mergedById = new Map<string, Annotation>()
   for (const m of merged) if (!mergedById.has(m.id)) mergedById.set(m.id, m)
   const out: Annotation[] = []
+  let same = true
   for (const a of current) {
     if (a.docId !== docId) {
       out.push(a)
@@ -117,14 +118,19 @@ export function applyMergedAnnotations(
       out.push(a)
       continue
     }
+    same = false
     out.push({ ...a, remoteId: m.remoteId, pos })
   }
   // Walking `current` in file order instead of collecting the other papers
   // first also stops a background merge from moving one paper's marks to
   // the end of the table. That reordering was a real write on every paper
   // of a quiet launch, and it changed the order the reader sees the marks.
-  for (const m of merged) if (!byId.has(m.id)) out.push(m)
-  return out
+  let appended = 0
+  for (const m of merged) if (!byId.has(m.id)) { out.push(m); appended++ }
+  // The steady-state answer is "this paper is already in step". Handing the
+  // very same array back lets the write door short-circuit on identity and
+  // skip both its whole-table comparison and the array we just built.
+  return same && appended === 0 ? current : out
 }
 
 /** Only the fields the cloud owns are compared: the rest of the row is
@@ -172,8 +178,16 @@ export function markPushedMany(
   if (!pushed.length) return current
   const byId = new Map<string, { remoteId: string; pos: PdfPos[] }>()
   for (const p of pushed) byId.set(p.id, { remoteId: p.remoteId, pos: p.pos })
-  return current.map((a) => {
+  // An upload that only repeats what is already on the table is still the
+  // old array: the write door can then answer "nothing changed" without
+  // walking every row of every other paper.
+  let same = true
+  const out = current.map((a) => {
     const hit = byId.get(a.id)
-    return hit ? { ...a, remoteId: hit.remoteId, pos: hit.pos } : a
+    if (!hit) return a
+    if (a.remoteId === hit.remoteId && samePos(a.pos, hit.pos)) return a
+    same = false
+    return { ...a, remoteId: hit.remoteId, pos: hit.pos }
   })
+  return same ? current : out
 }

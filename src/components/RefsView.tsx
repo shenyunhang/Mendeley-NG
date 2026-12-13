@@ -9,6 +9,7 @@ import {
 } from '../lib/resultPaging'
 import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
+import { NO_IDS } from '../lib/emptyIds'
 import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
@@ -90,7 +91,7 @@ export default memo(function RefsView({
   const [expanded, setExpanded] = useState<{ key: string; ids: Set<string> }>(() => ({
     key: query, ids: new Set()
   }))
-  const openIds = expanded.key === query ? expanded.ids : new Set<string>()
+  const openIds = expanded.key === query ? expanded.ids : NO_IDS
 
   const pct =
     progress && progress.total
