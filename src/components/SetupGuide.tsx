@@ -18,7 +18,7 @@
  * details live behind a disclosure: they explain why the trip exists, but
  * they are not part of doing it.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { OAUTH_REDIRECT } from '../../shared/types'
 import { COPIED_FEEDBACK_VISIBLE_MS } from '../lib/timing'
 import { describeActionFailure, friendlyError } from '../lib/actionFailure'
@@ -50,6 +50,10 @@ export default function SetupGuide({
   const [running, setRunning] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  /** A ref, not just state: two Enter presses in one frame share the render's
+   *  `running` value, and each authorization call opens its own sign-in
+   *  window. A second window left behind the first reads as a hang. */
+  const runningRef = useRef(false)
 
   useEffect(() => {
     if (!copied) return
@@ -58,6 +62,8 @@ export default function SetupGuide({
   }, [copied])
 
   const run = async () => {
+    if (runningRef.current || busy || !id.trim() || !secret.trim()) return
+    runningRef.current = true
     setErr(null)
     setRunning(true)
     try {
@@ -66,6 +72,7 @@ export default function SetupGuide({
     } catch (e) {
       setErr(describeActionFailure(e, t))
     } finally {
+      runningRef.current = false
       setRunning(false)
     }
   }
@@ -116,10 +123,20 @@ export default function SetupGuide({
                 {t('。注册完会拿到应用编号和应用密钥两串字符。')}
               </li>
               <li>
-                {t('把这两个值填进下面，点「授权并接入」。会弹一个窗口让你登录并同意，同意完就好了——授权文件会自动放好，不用再回命令行。')}
+                {t('把这两个值填进下面，点「授权并接入」或按 Enter。会弹一个窗口让你登录并同意，同意完就好了——授权文件会自动放好，不用再回命令行。')}
               </li>
             </ol>
-            <div className="setup-auth">
+            {/* A real form so Enter in either field authorizes. Two pasted
+                values then a keystroke is the natural end of this step;
+                making the reader reach for the button with the mouse was one
+                unnecessary move on the first screen they ever see. */}
+            <form
+              className="setup-auth"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void run()
+              }}
+            >
               <input
                 className="setup-id"
                 placeholder={t('应用编号')}
@@ -142,13 +159,14 @@ export default function SetupGuide({
                 onChange={(e) => setSecret(e.target.value)}
               />
               <button
+                type="submit"
                 className="primary"
                 disabled={busy || running || !id.trim() || !secret.trim()}
-                onClick={() => void run()}
+                aria-busy={running || busy || undefined}
               >
                 {running || busy ? t('授权中…') : t('授权并接入')}
               </button>
-            </div>
+            </form>
             {err && <p className="setup-err" role="alert">{err}</p>}
             <div className="setup-actions">
               <button disabled={busy || running} onClick={onImportToken}>

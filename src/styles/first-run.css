@@ -461,3 +461,22 @@
 .setup h2 {
   font-family: var(--font-serif);
 }
+/* The secondary actions are whole sentences in both languages. On a narrow
+   window two of them side by side used to push the second one past the
+   pane's edge, where overflow: auto hid it behind a horizontal scrollbar. */
+.setup-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 620px) {
+  /* 34px on each side is a fifth of a 340px pane; the guide is reading,
+     not a card that needs a margin. */
+  .setup {
+    padding: 18px 16px;
+  }
+  .setup-auth {
+    gap: 8px;
+  }
+  .setup-actions button {
+    flex: 1 1 auto;
+  }
+}

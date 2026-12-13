@@ -8,6 +8,14 @@ import { atomicWriteJson } from '../../shared/atomicJson'
 import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'
 import { annotationTableChanged } from '../../shared/annotationWriteDraft'
 import {
+  annotationRowIndex,
+  annotationScopedRows,
+  restoreScopedAnswer,
+  scopedAnswerIsSame,
+  scopedAnswerKeepsRows,
+  type AnnotationRowIndex
+} from '../../shared/annotationScope'
+import {
   createLibraryWriteDraft,
   libraryWriteChanged,
   writeYieldPoints,
@@ -993,19 +1001,31 @@ function notifyAnnotationsChanged() {
  * shared read cache; keeping one private snapshot for the chain preserves
  * that boundary while removing the repeated parse. Real writes drop it.
  */
-let annHeadCache: { stamp: string | null; raw: unknown; rows: Annotation[] } | null = null
+let annHeadCache: {
+  stamp: string | null
+  raw: unknown
+  rows: Annotation[]
+  index: AnnotationRowIndex
+} | null = null
 
-async function annotationChainHead(): Promise<{ raw: unknown; rows: Annotation[] }> {
+interface AnnotationChainHead {
+  raw: unknown
+  rows: Annotation[]
+  index: AnnotationRowIndex
+}
+
+async function annotationChainHead(): Promise<AnnotationChainHead> {
   const stamp = await fileStampAsync(annFile())
   if (annHeadCache?.stamp === stamp) {
     assertAnnotationRaw(annHeadCache.raw)
-    return { raw: annHeadCache.raw, rows: annHeadCache.rows }
+    return { raw: annHeadCache.raw, rows: annHeadCache.rows, index: annHeadCache.index }
   }
   const raw = await readTableJsonAsync(annFile())
   assertAnnotationRaw(raw)
   const rows = annotationRowsFromRaw(raw)
-  annHeadCache = { stamp, raw, rows }
-  return { raw, rows }
+  const index = annotationRowIndex(rows)
+  annHeadCache = { stamp, raw, rows, index }
+  return { raw, rows, index }
 }
 
 /**
@@ -1023,7 +1043,10 @@ async function annotationChainHead(): Promise<{ raw: unknown; rows: Annotation[]
  * cache is dropped once the rename is done.
  */
 export async function queueAnnotationsTransform(
-  mutator: (current: Annotation[]) => Annotation[] | Promise<Annotation[]>
+  mutator: (current: Annotation[]) => Annotation[] | Promise<Annotation[]>,
+  /** One paper's marks are the only rows this mutator can change. Leaving it
+   *  out keeps the whole-table door for writers that genuinely span papers. */
+  scopeDocId?: string
 ): Promise<void> {
   // The start-up pass calls this once per annotated paper with a merge that
   // usually has nothing to add. Answering the chain with SKIP_JSON_WRITE at
@@ -1047,8 +1070,25 @@ export async function queueAnnotationsTransform(
   // edit, so it must not do that.
   let changed = false
   await queueJsonTransform(annFile(), async () => {
-    const { rows: current } = await annotationChainHead()
-    const next = await mutator(current)
+    const { rows: current, index } = await annotationChainHead()
+    let next: Annotation[]
+    if (scopeDocId === undefined) {
+      next = await mutator(current)
+    } else {
+      // The start-up pass merges one paper at a time. The chain head already
+      // knows where that paper's rows are, so the mutator sees a handful of
+      // rows instead of the whole table and its answer goes back at exactly
+      // those positions. A mutator whose answer does not keep the original
+      // ids in order is answered with the old whole-table call instead of
+      // splicing a guess into the file.
+      const before = annotationScopedRows(current, index, scopeDocId)
+      const scoped = await mutator(before)
+      if (!Array.isArray(scoped)) throw new Error('标注列表格式不正确，原文件未被替换。')
+      if (scopedAnswerIsSame(before, scoped)) next = current
+      else if (scopedAnswerKeepsRows(before, scoped)) {
+        next = restoreScopedAnswer(current, index, scopeDocId, scoped)
+      } else next = await mutator(current)
+    }
     if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
     changed = annotationTableChanged(current, next)
     return changed ? next : SKIP_JSON_WRITE

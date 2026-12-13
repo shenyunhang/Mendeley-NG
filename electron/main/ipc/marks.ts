@@ -217,8 +217,11 @@ export function registerMarksIpc() {
           // The merge applies cloud-owned rows to the table as it is when
           // this write reaches the head of the shared chain, not to the
           // snapshot taken before the cloud answered.
+          // Only this paper's rows can change. The write chain therefore
+          // hands the mutator the few rows it owns instead of every mark in
+          // the library, then puts the answer back at the same positions.
           await queueAnnotationsTransform((fresh) =>
-            applyMergedAnnotations(fresh, docId, cloudOwned)
+            applyMergedAnnotations(fresh, docId, cloudOwned), docId
           )
         }
         out.pulled += cloud.length
@@ -271,7 +274,10 @@ export function registerMarksIpc() {
           // renderer's highlight edits and the other papers' merges, so the
           // ids just recorded cannot be erased by a rename that lands after
           // them with an older snapshot.
-          await queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow))
+          // Every id in `pushedNow` came from this paper's rows, so the
+          // second write is scoped too: the whole startup pass then never
+          // walks the full table for an answer about one paper.
+          await queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow), docId)
           out.pushed += pushedNow.length
         }
       } catch (e) {

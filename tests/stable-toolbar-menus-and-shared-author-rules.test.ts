@@ -228,15 +228,20 @@ describe('the annotation write door no longer buys purity with a deep copy', () 
 
   it('the chain head hands the mutator the private fresh rows', () => {
     const store = read('electron/main/store.ts')
-    expect(store).toContain('const next = await mutator(current)')
+    expect(store).toContain('next = await mutator(current)')
     expect(store).not.toContain('mutator(current.map(cloneAnnotation))')
     expect(store).toContain('annotationTableChanged(current, next)')
     expect(store).toContain('const raw = await readTableJsonAsync(annFile())')
+    // A scoped mutator sees the private fresh rows of its own paper only;
+    // an answer with a different shape falls back to the whole-table call.
+    expect(store).toContain('const before = annotationScopedRows(current, index, scopeDocId)')
+    expect(store).toContain('restoreScopedAnswer(current, index, scopeDocId, scoped)')
+    expect(store).toContain('else next = await mutator(current)')
     // `cloneAnnotation` stays for the synchronous read door: those rows
     // really are the shared cache's rows.
     expect(store).toContain('function cloneAnnotation(a: Annotation): Annotation')
     expect(store).toContain('return annotationRows().map(cloneAnnotation)')
-    expect(store.indexOf('const next = await mutator(current)'))
+    expect(store.indexOf('next = await mutator(current)'))
       .toBeGreaterThan(store.indexOf('const raw = await readTableJsonAsync(annFile())'))
   })
 })

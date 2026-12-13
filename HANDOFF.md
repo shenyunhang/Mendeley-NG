@@ -2223,6 +2223,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `annotations:changed` / `update:state` 三个监听。`DetailsPanel` 的脏字段判定走
   `documentFieldIndex(allFields)`，`PdfViewer` 的选中标注走 `annsById`，
   都不在每次 render 上做线性 `find`。
+- **安静启动的合并只看本篇的标注**：`shared/annotationScope.ts` 的
+  `annotationRowIndex()` 在链头那次解析里顺手建 docId → 行位置索引；
+  `queueAnnotationsTransform(mutator, scopeDocId?)` 把该篇的几行交给 mutator，
+  `marks.ts` 的云端合并与上传回执两处写入都传入 `docId`。`scopedAnswerIsSame` 保住恒等快路径，
+  `scopedAnswerKeepsRows` 只认「原 id 顺序不变、后面才是追加」的答案，
+  `restoreScopedAnswer` 按原位置替换、追加行仍放表尾，所以文件顺序与读出顺序不变；
+  id 被改名、重排或删掉时退回旧的整表 mutator 调用，绝不用猜测去拼接。
+  不带 scope 的写入仍收到整表。旧实现每篇都要 `filter` + 遍历全表一次，
+  两千篇 × 一万行是两千万次行访问，全在主进程的安静启动窗口里。
+  值对照、5000 行顺序、回退、真文件落盘与接线在
+  `tests/scoped-annotation-chain-and-enter-to-authorize.test.ts`。
+- **首跑引导可以只用键盘走完**：`SetupGuide` 的两个输入框包在
+  `<form className="setup-auth">` 里，Enter 提交、`type="submit"` 的主按钮带
+  `aria-busy`，`runningRef` 挡住同一帧的两次 Enter 各开一个授权窗口。
+  `first-run.css` 的 `.setup-actions` 换行、620px 以下收紧 `.setup` 内距并让
+  两个整句式按钮平分宽度，窄窗口不再把第二颗按钮推到横向滚动条后面。
 
 ### 8.10 通用
 

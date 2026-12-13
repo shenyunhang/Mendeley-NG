@@ -616,8 +616,8 @@ const EN: Record<string, string> = {
     'Register an application at dev.mendeley.com/myapps.html and set the Redirect URL to',
   '。注册完会拿到应用编号和应用密钥两串字符。':
     '. You will get an application ID and an application secret.',
-  '把这两个值填进下面，点「授权并接入」。会弹一个窗口让你登录并同意，同意完就好了——授权文件会自动放好，不用再回命令行。':
-    'Paste both values below and press "Authorize and connect". A window opens for you to sign in and agree; the authorization file is then stored for you, with no terminal involved.',
+  '把这两个值填进下面，点「授权并接入」或按 Enter。会弹一个窗口让你登录并同意，同意完就好了——授权文件会自动放好，不用再回命令行。':
+    'Paste both values below and press "Authorize and connect", or press Enter. A window opens for you to sign in and agree; the authorization file is then stored for you, with no terminal involved.',
   '为什么非要这一步：Mendeley 的 OAuth 没有 PKCE，implicit 流程又不给 refresh token（access token 约一小时就过期），所以只有这条路能拿到一把不会一小时就失效的钥匙。':
     'Why this step exists: Mendeley OAuth has no PKCE, and its implicit flow gives no refresh token (the access token expires in about an hour), so this is the only way to get a key that lasts.',
   '不想把应用密钥粘进输入框，也可以在项目目录里跑':

@@ -90,7 +90,7 @@ describe('the highlight table is written off the main thread', () => {
     expect(marks).toContain("ipcMain.handle('annotations:save', async (_e, list: Annotation[]) => {")
     expect(marks).toContain('await saveAnnotationsAsync(list)')
     // The start-up pass joins the same chain as the renderer's writes.
-    expect(marks).toContain('queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow))')
+    expect(marks).toContain('queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow), docId)')
     expect(marks).toContain('queueAnnotationsTransform((fresh) =>')
     expect(marks).not.toContain('saveAnnotations(')
     const store = read('electron/main/store.ts')
