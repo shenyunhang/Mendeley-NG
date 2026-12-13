@@ -1855,7 +1855,14 @@ export default memo(function PdfViewer({
               // Dismissing this status line must not also answer the
               // window-level Escape and leave the reading view.
               e.stopPropagation()
+              // The line is focusable so a keyboard reader can dismiss it.
+              // Unmounting it used to drop the caret on <body>, where the
+              // pane's Space / PageDown / Home / End keys stop answering
+              // until the page is clicked again.
+              const box = e.currentTarget
+              const wasHere = document.activeElement === box
               setMsg(null)
+              if (wasHere) paneRef.current?.focus()
             }
           }}
         >
@@ -1880,7 +1887,8 @@ export default memo(function PdfViewer({
             <button
               key={c}
               className="swatch"
-              style={{ background: c, outline: selected.color === c ? '2px solid var(--accent)' : 'none' }}
+              style={{ background: c }}
+              data-selected={selected.color === c ? 'true' : undefined}
               onClick={() => recolor(selected.id, c)}
               title={c}
               aria-label={t('把高亮改成 {color}', { color: c })}

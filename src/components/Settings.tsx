@@ -133,7 +133,10 @@ export default function Settings({
     if (changed) p.onFtPages(applied)
   }, [])
   const sheet = useRef<HTMLDivElement>(null)
-  useDialogFocus(sheet)
+  // Opening on the sheet itself lets a screen reader announce the dialog's
+  // name before its first command, and the first Tab then walks the controls
+  // from the top. Every other dialog passes a control it needs opened on.
+  useDialogFocus(sheet, sheet)
   const canDismiss = useVeilArm()
 
   // Scrolls to the section that was asked for.  It cannot be done by id: the
@@ -190,6 +193,7 @@ export default function Settings({
       <div
         className="modal settings"
         ref={sheet}
+        tabIndex={-1}
         data-focus={focus ?? undefined}
         role="dialog"
         aria-modal="true"

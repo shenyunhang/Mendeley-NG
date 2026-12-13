@@ -5,6 +5,7 @@ import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
 import type { FindHit, TextRun } from '../pdfgeom'
 import { findInPage } from '../pdffind'
+import { shouldPublishFindHits } from '../findPublish'
 import {
   answerBusy,
   answerHits,
@@ -174,10 +175,12 @@ export function usePdfFind(o: {
   }
 
   /**
-   * Walk every page.  Hits are published as they are found rather than at the
-   * end, so a long paper reports its first matches while the rest is still
-   * being read.  Every publish and the final `finish` go through the scan
-   * handle, so a word that has been replaced cannot write again.
+   * Walk every page.  Hits are published a screenful at a time rather than at
+   * the end, so a long paper reports its first matches while the rest is still
+   * being read, without copying the whole accumulated list on every hit and
+   * re-rendering the column that holds it.  Every publish and the final
+   * `finish` go through the scan handle, so a word that has been replaced
+   * cannot write again.
    */
   const runFind = useCallback(
     async (q: string) => {
@@ -191,6 +194,7 @@ export function usePdfFind(o: {
       }
       const s = scan.current!.start(needle)
       const all: FindHit[] = []
+      let openedBar = false
       for (let n = 1; n <= numPages; n++) {
         if (!s.alive()) return
         try {
@@ -198,14 +202,19 @@ export function usePdfFind(o: {
           if (!s.alive()) return
           if (hits.length) {
             all.push(...hits)
-            s.publish([...all])
             // The marks are on the page now. Waiting for the last page to
             // open the bar left blue highlights with nothing naming their
             // word for as long as a hundred-page walk takes — the very thing
-            // the bar exists to prevent. The first publish already proves the
+            // the bar exists to prevent. The first hit already proves the
             // word is in *this* paper, which was the only reason to wait: a
             // library term that matches only a title never gets here.
-            if (queryDriven.current) setFindOpen(true)
+            if (queryDriven.current && !openedBar) {
+              openedBar = true
+              setFindOpen(true)
+            }
+            // `finish` owns the last page's answer, so publishing it too
+            // would be one render for nothing.
+            if (shouldPublishFindHits(n, numPages)) s.publish([...all])
           }
         } catch {
           /* a page that will not give up its text costs a hit, not the scan */

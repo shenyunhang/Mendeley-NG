@@ -34,6 +34,7 @@ import {
 import { folderForOpenedDoc } from './lib/folderForDoc'
 import { createBatchGate } from './lib/batchGate'
 import { runBatch } from './lib/batch'
+import { applyRestoredDocs, RESTORE_FLUSH_EVERY, shouldFlushRestores } from './lib/restoreBatch'
 import {
   RESTORE_PROGRESS,
   ROLLBACK_FAILED_LINE,
@@ -1089,6 +1090,15 @@ export default function App() {
       // table too. The reader's own onPaneKey stops propagation for its keys,
       // so this guard only concerns the library's namesake shortcuts.
       if (libraryKeysActive(view.kind) && !claimed && !inTreeRow && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // Holding Delete queued one confirm dialog per key repeat, each for a
+        // different paper as the selection moved down the list. Enter on a
+        // repeat would keep reopening the right pane the same way. Arrow
+        // repeats stay live: holding an arrow to move the selection is the
+        // point of the shortcut.
+        if (e.repeat && (e.key === 'Delete' || e.key === 'Enter')) {
+          e.preventDefault()
+          return
+        }
         if (e.key === 'ArrowDown') {
           e.preventDefault()
           navRef.current.step(1)
@@ -2125,23 +2135,17 @@ export default function App() {
 
   /** Bring a trashed document back, locally as well as in the cloud. The
    *  throwing half is what the batch pool needs to count a failure; the
-   *  single-paper path below turns the same error into one readable line. */
-  const readmitDoc = async (d: Doc): Promise<void> => {
+   *  single-paper path below turns the same error into one readable line.
+   *  A batch hands in a collector so two hundred restores do not hand React
+   *  two hundred whole-library commits; see `restoreBatch.ts`. */
+  const readmitDoc = async (d: Doc, collect?: (id: string, back: Doc) => void): Promise<void> => {
     // `trash:restore` only writes library.json after the cloud confirms.
     // Inserting the cached copy into React state on failure would put a row
     // on screen that the next pull either deletes as a stale addition or
     // keeps forever, disagreeing with the disk until a restart.
     const back = await window.api.restoreDoc(d.id)
-    setLib((l) =>
-      l
-        ? {
-            ...l,
-            docs: l.docs.some((x) => x.id === d.id)
-              ? l.docs.map((x) => (x.id === d.id ? { ...x, ...back } : x))
-              : [...l.docs, back]
-          }
-        : l
-    )
+    if (collect) collect(d.id, back)
+    else setLib((l) => (l ? { ...l, docs: applyRestoredDocs(l.docs, new Map([[d.id, back]])) } : l))
   }
 
   const readmit = async (d: Doc) => {
@@ -2161,20 +2165,42 @@ export default function App() {
    *  as every other batch gives it lanes, a ceiling and an honest summary. */
   const restoreDocs = async (list: Doc[]) => {
     if (!list.length) return
+    // One cloud answer per paper, but only one library commit per handful.
+    // Each commit used to re-run the sort, the haystack and every memo over
+    // the whole library, so undoing a big delete made the window stutter for
+    // the entire duration of the restore. The final flush is in `finally`:
+    // a stop, a failure or an early return still owes the reader the rows it
+    // already got back from the cloud.
+    const pendingRestores = new Map<string, Doc>()
+    const flushRestores = () => {
+      if (!pendingRestores.size) return
+      const batch = new Map(pendingRestores)
+      pendingRestores.clear()
+      setLib((l) => (l ? { ...l, docs: applyRestoredDocs(l.docs, batch) } : l))
+    }
     let reason: unknown = null
-    const { ok, failed } = await runBatch(
-      list,
-      (d) => d.title || d.id,
-      async (d) => {
-        try {
-          await readmitDoc(d)
-        } catch (e) {
-          reason ??= e
-          throw e
-        }
-      },
-      (done, total) => batchProgress(RESTORE_PROGRESS, done, total)
-    )
+    let ok = 0
+    let failed: string[] = []
+    try {
+      const result = await runBatch(
+        list,
+        (d) => d.title || d.id,
+        async (d) => {
+          try {
+            await readmitDoc(d, (id, back) => pendingRestores.set(id, back))
+            if (shouldFlushRestores(pendingRestores.size, RESTORE_FLUSH_EVERY)) flushRestores()
+          } catch (e) {
+            reason ??= e
+            throw e
+          }
+        },
+        (done, total) => batchProgress(RESTORE_PROGRESS, done, total)
+      )
+      ok = result.ok
+      failed = result.failed
+    } finally {
+      flushRestores()
+    }
     const summary = rollbackSummary(ok, failed.length)
     flashBatch(
       translator(summary.key, summary.vars),

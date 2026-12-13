@@ -205,10 +205,17 @@ describe('an undo of many papers is a bounded batch with an answer', () => {
 
   it('the throwing half and the friendly single-paper half stay separate', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain('const readmitDoc = async (d: Doc): Promise<void> =>')
+    expect(app).toContain('const readmitDoc = async (d: Doc, collect?: (id: string, back: Doc) => void): Promise<void> =>')
     expect(app).toContain('const back = await window.api.restoreDoc(d.id)')
     expect(app).toContain('const readmit = async (d: Doc) =>')
     expect(app).toContain('await readmitDoc(d)')
+    // The batch path collects answers instead of committing the whole
+    // library once per cloud round trip.
+    expect(app).toContain('const pendingRestores = new Map<string, Doc>()')
+    expect(app).toContain('if (shouldFlushRestores(pendingRestores.size, RESTORE_FLUSH_EVERY)) flushRestores()')
+    expect(app).toContain('} finally {')
+    expect(app).toContain('flushRestores()')
+    expect(app).toContain('applyRestoredDocs(l.docs, batch)')
     expect(app).toContain('translator(ROLLBACK_REASON_LINE, {')
     expect(app).toContain('friendlyError(e, translator(\'撤销删除失败\'), translator)')
   })

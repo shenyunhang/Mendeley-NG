@@ -54,7 +54,8 @@
    the gradient is only 1.86:1, far below WCAG AA, so the single most
    important button in the dialog was the hardest one to read. */
 .update-prompt-acts .primary,
-.update-prompt-acts .primary:hover:not(:disabled) {
+.update-prompt-acts .primary:hover:not(:disabled),
+.update-prompt-acts .primary:active:not(:disabled) {
   background: linear-gradient(
     135deg,
     color-mix(in srgb, var(--brand-from) 62%, #08131f),
@@ -66,6 +67,13 @@
 
 .update-prompt-acts .primary:hover:not(:disabled) {
   filter: brightness(1.12);
+}
+/* Enter/Space activates without hover. The generic button:active background
+   is more specific than the plain rule above, so white text ended up on the
+   light --btn-active for the whole press. Keep the gradient and say so with
+   a small step in brightness instead. */
+.update-prompt-acts .primary:active:not(:disabled) {
+  filter: brightness(0.94);
 }
 
 /* A narrow window cannot keep the three columns side by side without

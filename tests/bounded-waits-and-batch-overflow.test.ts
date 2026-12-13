@@ -168,7 +168,13 @@ describe('late answers stay with the context that asked', () => {
   it('the index commands and the annotation write queue stop repainting on unmount', () => {
     const ft = read('src/lib/hooks/useFullText.ts')
     expect(ft).toContain('alive.current = false')
-    expect(ft.match(/if \(!alive\.current\) return/g) ?? []).toHaveLength(6)
+    // Only the unmount guard is bare now. A command answer also has to be
+    // the newest generation: progress can have spoken dozens of times while
+    // the invoke was in flight, and an old answer must not overwrite it.
+    expect(ft.match(/if \(!alive\.current\) return/g) ?? []).toHaveLength(1)
+    expect(ft.match(/if \(!alive\.current \|\| !commandEpoch\.current\.isCurrent\(mine\)\) return/g) ?? []).toHaveLength(5)
+    expect(ft).toContain('commandEpoch.current.observe()')
+    expect(ft).toContain('const mine = commandEpoch.current.send()')
     const anns = read('src/lib/hooks/usePdfAnnotations.ts')
     expect(anns).toContain('if (alive.current && docIdRef.current === docId)')
     expect(anns).toContain('const alive = useRef(true)')

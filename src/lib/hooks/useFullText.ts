@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FULL_TEXT_QUERY_DEBOUNCE_MS } from '../timing'
 import { boundedIndexCommand } from '../indexCommand'
+import { createCommandEpoch } from '../commandEpoch'
 import type { FtHit, FtStatus } from '../../../shared/types'
 import {
   answerFor,
@@ -96,10 +97,15 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   }, [])
 
   const wasBuilding = useRef(false)
+  /** A command invoke can answer up to thirty seconds late, by which time
+   *  progress has said something newer. Only the newest command answer is
+   *  allowed to write status, bump the epoch or show its own failure line. */
+  const commandEpoch = useRef(createCommandEpoch())
   useEffect(() => {
     // The edge, rather than every update: a build reports progress once per
     // paper, and a search is not wanted a thousand times over.
     return window.api.onFtProgress((s) => {
+      commandEpoch.current.observe()
       setFtStat(s)
       if (wasBuilding.current && !s.building) setFtEpoch((e) => e + 1)
       wasBuilding.current = !!s.building
@@ -116,8 +122,9 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    * since been read in full.
    */
   const build = useCallback((rebuild: boolean) => {
+    const mine = commandEpoch.current.send()
     boundedIndexCommand(window.api.ftBuild(rebuild)).then((s) => {
-      if (!alive.current) return
+      if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
       setFtStat(s)
       wasBuilding.current = !!s.building
       // ftBuild answers with the status the run *starts* with.  When that
@@ -126,7 +133,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // here instead of leaving "not found" over a library that has changed.
       if (!s.building) setFtEpoch((e) => e + 1)
     }).catch((e: unknown) => {
-      if (!alive.current) return
+      if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
       // The progress subscription owns the index state and will answer with
       // what the index is really doing. The reader still needs one line: a
       // refused build used to look exactly like a button that did nothing.
@@ -135,13 +142,14 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   }, [onError])
 
   const cancel = useCallback(() => {
+    const mine = commandEpoch.current.send()
     boundedIndexCommand(window.api.ftCancel()).then((s) => {
-      if (!alive.current) return
+      if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
       setFtStat(s)
       wasBuilding.current = false
       setFtEpoch((e) => e + 1)
     }).catch((e: unknown) => {
-      if (!alive.current) return
+      if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
       // As above: the next progress event is the authority on the index,
       // but a refused stop must not be silent.
       onError(e)
@@ -151,16 +159,20 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   /** The index goes, and the hits go with it: they are hits into text that is
    *  no longer there, and leaving them up reads as a search that worked. */
   const clear = useCallback(() => {
+    const mine = commandEpoch.current.send()
     boundedIndexCommand(window.api.ftClear()).then((s) => {
       if (!alive.current) return
-      setFtStat(s)
+      // Only the status is old news once progress has spoken; blanking the
+      // hits is this command's own job and must still happen, or a clear
+      // that reported progress would leave hits into a deleted index up.
+      if (commandEpoch.current.isCurrent(mine)) setFtStat(s)
       search.current?.cancel()
       setAnswer(null)
       // answer === null means "still searching" to the view; without a new
       // epoch the search effect would never re-ask and that phase would hang.
       setFtEpoch((e) => e + 1)
     }).catch((e: unknown) => {
-      if (!alive.current) return
+      if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
       // The hits stay up until a progress event proves the index changed;
       // a failed clear must not quietly blank a working search either.
       onError(e)

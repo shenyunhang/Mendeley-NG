@@ -95,6 +95,13 @@
   background: var(--bg-3);
   box-shadow: none;
 }
+/* The hover rule locks background and box-shadow, and this stylesheet comes
+   last, so the generic button:active never reached the copy button. A press
+   on the one URI that has to match character for character was silent. */
+.setup button.copyable:active:not(:disabled) {
+  background: var(--btn-active);
+  border-color: var(--border-active);
+}
 .setup-auth {
   display: flex;
   align-items: center;
@@ -369,6 +376,13 @@
 .swatch:hover {
   box-shadow: inset 0 0 0 1px var(--fg-dim);
 }
+/* The chosen colour is selected state, not focus. Keeping it in CSS lets the
+   inline `outline` go: an inline outline beat :focus-visible for every one of
+   the seven unchosen swatches, so a keyboard focus had only the low-contrast
+   accent ring to show for it. */
+.swatch[data-selected='true'] {
+  outline: 2px solid var(--accent);
+}
 
 /* A citation in the body.  Nothing is drawn for one until the pointer is on
    it, for the same reason a link is drawn that way: a page ringed in boxes
@@ -420,12 +434,19 @@
   font-size: var(--fs-sm);
 }
 /* ---- shared polish ---- */
+/* Same solid ring as every other button; the accent-ring token is a soft
+   halo, not a focus indicator. This rule comes after [data-selected] on
+   purpose, so the selected swatch still says where the keyboard is. */
 .swatch:focus-visible {
-  outline: 2px solid var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-ring);
+  outline: 2px solid var(--focus-ring);
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
+/* The colour is an inline background and the chip has no border, so neither
+   the generic button:active background nor a border-color change can be
+   seen. A dimmed chip plus an inset ring is the press feedback. */
 .swatch:active {
-  border-color: var(--accent);
+  filter: brightness(0.85);
+  box-shadow: inset 0 0 0 2px var(--fg-dim);
 }
 .cand-row:focus-visible {
   background: var(--cand-hover);

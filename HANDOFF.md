@@ -1328,6 +1328,19 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ### 8.9 性能与测量
 
+- **一次云端批次只交 handful 次全库 render，逐页遍历只交 handful 次状态发布**：
+  `src/lib/restoreBatch.ts` 的 `applyRestoredDocs()` 一次遍历合并已存在的行、按答复
+  顺序追加新行，`shouldFlushRestores()` 让撤销批量删除每 8 篇做一次 `setLib`，
+  `finally` 负责收尾；`src/lib/findPublish.ts` 的 `shouldPublishFindHits()` 复用
+  `PAGE_BATCH_SIZE`，让篇内查找与另两段逐页遍历同样按 8 页发一次，最后一页交给
+  `finish()`（`tests/restore-batch-find-publish-and-command-epoch-surfaces.test.ts`
+  与旧逐条规则逐值对照）。别让云节奏的批处理器在每个 await 后直接 `setLib`／`publish`：
+  前者击穿排序、haystack 与全部 memo，后者复制累积数组并重画整列。
+- **迟到 30 秒的命令答复不再覆盖索引进度**：`src/lib/commandEpoch.ts` 的
+  `createCommandEpoch()` 让 `useFullText` 的三条命令与 `ft:progress` 共用一个代数，
+  `send()` / `observe()` 都推进它，`.then` / `.catch` 只有 `isCurrent()` 才写状态；
+  `clear` 的「清掉命中并重启搜索」是命令自身的副作用，不受代数约束，
+  只把 `setFtStat` 挡在门内。
 - **连续列的页偏移由前缀和回答，不再每帧走全表或量全 DOM**：
   `src/lib/continuousGeometry.ts` 的 `PageTops` 存 PDF 点数单位的累积页高，
   `extendPageTops()` 每批只追加 16 项且不随缩放失效；`pageTop()`、

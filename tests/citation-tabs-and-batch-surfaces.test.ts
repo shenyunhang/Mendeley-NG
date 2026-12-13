@@ -48,8 +48,12 @@ describe('one Escape closes the citation card, not the reading view too', () => 
     const branch = viewer.slice(
       viewer.indexOf("e.key === 'Enter' || e.key === ' ' || e.key === 'Escape'")
     )
-    expect(branch.slice(0, 320)).toContain('e.stopPropagation()')
-    expect(branch.slice(0, 320)).toContain('setMsg(null)')
+    expect(branch.slice(0, 900)).toContain('e.stopPropagation()')
+    expect(branch.slice(0, 900)).toContain('setMsg(null)')
+    // Taking the line away must hand the caret back to the pane, or the
+    // paging keys stop answering after a keyboard dismissal.
+    expect(branch.slice(0, 900)).toContain('document.activeElement === box')
+    expect(branch.slice(0, 900)).toContain('paneRef.current?.focus()')
   })
 
   it('the hot-spot activation key does not fall through to the global Enter handler', () => {

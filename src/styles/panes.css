@@ -268,6 +268,11 @@ body.resizing {
   font-style: italic;
 }
 .paper-tab-label {
+  /* The pin and close buttons beside it are 26px square; the label is the
+     most-used click in the tab and must not be a 19px sliver. */
+  display: flex;
+  align-items: center;
+  min-height: 26px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -139,6 +139,9 @@
 }
 .all-fields-toggle {
   flex: 0 0 auto;
+  /* The generic 5px vertical padding is gone here; keep the 26px target the
+     rest of the app promises for small buttons. */
+  min-height: 26px;
   padding: 0 0.35rem;
   font-size: var(--fs-sm);
 }
@@ -164,7 +167,11 @@
 }
 .all-fields-row {
   display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
+  /* The right pane can be dragged down to 180px. A fixed 9rem label track
+     left about 25px for the value, so an editable field was unclickable and a
+     read-only value unreadable. Give the value a floor and let the label
+     track give up its extra width instead. */
+  grid-template-columns: minmax(0, 9rem) minmax(4rem, 1fr);
   gap: 0.4rem;
   padding: 0.15rem 0.45rem;
   border-top: 1px solid var(--row-line);
