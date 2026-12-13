@@ -19,6 +19,13 @@ import {
   isValidHighlightBatch
 } from '../../../shared/ipcInputCaps'
 import {
+  annotationEditRemoved,
+  applyAnnotationEdit,
+  isAnnotationEditAllowed,
+  scopedAnnotationRows,
+  type AnnotationEdit
+} from '../../../shared/annotationEdit'
+import {
   applyMergedAnnotations,
   markPushedMany,
   mergeCloudAnnotations
@@ -332,6 +339,36 @@ export function registerLocalMarksIpc() {
     // transform-save queue cannot run ahead of its own write.
     await saveAnnotationsAsync(list)
     return { ok: true }
+  })
+
+  /** One reader gesture, one paper's rows. The renderer used to send the
+   *  entire annotations table twice per highlight: once to read it and once
+   *  to write it back. The intent is a handful of bytes; the chain head
+   *  already has the docId -> row positions index, so the mutator sees only
+   *  this paper's rows and the answer is only this paper's rows. A scoped
+   *  answer that drops or reorders rows makes `queueAnnotationsTransform`
+   *  call the mutator again with the whole table, which this pure rule also
+   *  answers correctly. Both doors join the same per-file chain as
+   *  `annotations:save`, so a manual sync and a highlight cannot interleave
+   *  their read-modify-writes. */
+  ipcMain.handle('annotations:edit', async (_e, edit: AnnotationEdit) => {
+    if (!isAnnotationEditAllowed(edit)) {
+      throw new Error('标注修改格式不正确或超出上限，原文件未被替换。')
+    }
+    let answer: Annotation[] = []
+    let removed: Annotation | null = null
+    await queueAnnotationsTransform((current) => {
+      const next = applyAnnotationEdit(current, edit)
+      // Captured from the fresh rows at the chain head, not from a renderer
+      // snapshot: a start-up merge may have attached a cloud id to the mark
+      // since the reader last painted it, and that id is the only way to
+      // delete the cloud copy afterwards.
+      const gone = annotationEditRemoved(current, edit)
+      if (gone) removed = gone
+      answer = next
+      return next
+    }, edit.docId)
+    return { rows: scopedAnnotationRows(answer, edit.docId), removed }
   })
 
   // notes are local only: Mendeley's /notes endpoint does not exist.

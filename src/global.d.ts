@@ -25,6 +25,7 @@ import type {
   UpdateState
 } from '../shared/types'
 import type { PickedImportFiles } from '../shared/importFileRules'
+import type { AnnotationEdit, AnnotationEditAnswer } from '../shared/annotationEdit'
 import type { RenameProgress } from '../shared/renamePlan'
 
 export interface Api {
@@ -129,6 +130,9 @@ export interface Api {
   deleteRemoteAnnotation: (id: string) => Promise<{ ok: boolean }>
   fileHash: (docId: string) => Promise<string | null>
   saveAnnotations: (list: Annotation[]) => Promise<{ ok: boolean }>
+  /** One paper's edit, applied at the head of the annotation write chain.
+   *  Answers that paper's rows and the row a removal took out. */
+  editAnnotations: (edit: AnnotationEdit) => Promise<AnnotationEditAnswer>
   /** Best-effort start-up pass over the papers that already have local marks.
    *  `skipped` is a bounded diagnostic sample; `skippedTotal` is the count. */
   syncAnnotationsAtStart: () => Promise<{

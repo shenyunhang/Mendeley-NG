@@ -266,7 +266,7 @@ describe('the remaining fades do not discount interactive state', () => {
     expect(rule(css, '.find-hit.cur {')).not.toContain('opacity')
     expect(rule(css, '.find-hit.cur {')).toContain('box-shadow: 0 0 0 1.5px var(--accent)')
     expect(rule(css, '.ann-hit:focus-visible {')).not.toContain('opacity')
-    expect(rule(css, '.ann-hit:focus-visible {')).toContain('outline: 2px solid var(--focus-ring)')
+    expect(rule(css, '.ann-hit:focus-visible {')).toContain('outline: 2px solid var(--paper-ring)')
     const light = themes()[1]!.css
     const faded = blend(token(light, 'accent'), token(light, 'panel-head'), 0.6)
     expect(ratio(faded, token(light, 'panel-head'))).toBeLessThan(3)

@@ -470,8 +470,12 @@
   border-left: 2px solid var(--err);
 }
 .cite-hot:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 2px solid var(--paper-ring);
+  outline-offset: 0;
   background: var(--accent-soft);
+}
+.cite-hot:active {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 /* citation cards use the same surface as every other floating sheet */
 .cite-pop {

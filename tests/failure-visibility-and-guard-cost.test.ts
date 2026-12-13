@@ -55,7 +55,7 @@ describe('an undo is a batch with a visible answer', () => {
 describe('a write that did not land is not described as a success', () => {
   it('commitHighlight returns null when the queue reports a failure', () => {
     const hook = read('src/lib/hooks/usePdfAnnotations.ts')
-    expect(hook).toContain('const saved = await enqueueWrite((all) => [...all, a], docId)')
+    expect(hook).toContain("const saved = await enqueueEdit({ kind: 'add', docId, annotation: a }, docId)")
     expect(hook).toContain('if (!saved) return null')
     expect(hook.indexOf('if (!saved) return null')).toBeLessThan(hook.indexOf('if (docIdRef.current === docId) setSel(a.id)'))
   })

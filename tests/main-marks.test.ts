@@ -243,6 +243,7 @@ describe('the harness', () => {
       'annotations:syncAtStart',
       'annotations:load',
       'annotations:save',
+      'annotations:edit',
       'reading:load',
       'reading:set',
       'notes:load',
@@ -544,5 +545,68 @@ describe('reading position', () => {
     await invoke('reading:set', 'd3', 5)
     expect(stub.state.reading).toEqual({ d1: 3, d2: 7, d3: 5 })
     expect(await invoke('reading:load')).toEqual({ d1: 3, d2: 7, d3: 5 })
+  })
+})
+
+describe('one gesture, one paper: the scoped edit channel', () => {
+  const row = (id: string, docId: string, remoteId?: string): Annotation => ({
+    id,
+    docId,
+    page: 2,
+    type: 'highlight',
+    color: '#ffd54a',
+    rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.02 }],
+    created: '2026-01-01T00:00:00.000Z',
+    ...(remoteId ? { remoteId } : {})
+  })
+
+  it('adds one mark and answers only that paper\'s rows', async () => {
+    stub.state.annotations = [row('a1', 'paper-a'), row('b1', 'paper-b')]
+    const added = row('a2', 'paper-a')
+    const answer = await invoke('annotations:edit', {
+      kind: 'add', docId: 'paper-a', annotation: added
+    }) as { rows: Annotation[]; removed: Annotation | null }
+    expect(stub.state.annotations.map((a) => a.id)).toEqual(['a1', 'b1', 'a2'])
+    expect(answer.rows.map((a) => a.id)).toEqual(['a1', 'a2'])
+    expect(answer.removed).toBeNull()
+    // The transform reads the fresh table once at the chain head; the
+    // renderer never sends or receives another paper's rows.
+    expect(stub.state.annotationReads).toBe(1)
+  })
+
+  it('hands back the fresh cloud id of the row a removal took out', async () => {
+    stub.state.annotations = [row('a1', 'paper-a', 'R-cloud-1'), row('a2', 'paper-a'), row('b1', 'paper-b')]
+    const answer = await invoke('annotations:edit', {
+      kind: 'remove', docId: 'paper-a', id: 'a1'
+    }) as { rows: Annotation[]; removed: Annotation | null }
+    expect(answer.removed?.remoteId).toBe('R-cloud-1')
+    expect(answer.rows.map((a) => a.id)).toEqual(['a2'])
+    expect(stub.state.annotations.map((a) => a.id)).toEqual(['a2', 'b1'])
+    expect((await invoke('annotations:load')) as Annotation[]).toHaveLength(2)
+  })
+
+  it('a second gesture sees the answer of the first', async () => {
+    stub.state.annotations = [row('a1', 'paper-a')]
+    const first = await invoke('annotations:edit', {
+      kind: 'color', docId: 'paper-a', id: 'a1', color: '#62d3c4'
+    }) as { rows: Annotation[] }
+    expect(first.rows[0]?.color).toBe('#62d3c4')
+    const second = await invoke('annotations:edit', {
+      kind: 'note', docId: 'paper-a', id: 'a1', text: 'a note'
+    }) as { rows: Annotation[] }
+    expect(second.rows[0]?.note).toBe('a note')
+    expect(second.rows[0]?.color).toBe('#62d3c4')
+  })
+
+  it('refuses a malformed intent without touching the table', async () => {
+    stub.state.annotations = [row('a1', 'paper-a')]
+    const before = JSON.stringify(stub.state.annotations)
+    await expect(invoke('annotations:edit', {
+      kind: 'add', docId: 'paper-a', annotation: { ...row('a2', 'paper-a'), docId: 'paper-b' }
+    })).rejects.toThrow('标注修改格式不正确或超出上限')
+    await expect(invoke('annotations:edit', { kind: 'remove', docId: 'paper-a' }))
+      .rejects.toThrow('标注修改格式不正确或超出上限')
+    expect(JSON.stringify(stub.state.annotations)).toBe(before)
+    expect(stub.state.savedAnnotations).toEqual([])
   })
 })

@@ -29,6 +29,13 @@ export function useDragX(onMove: (clientX: number) => void) {
       moveRef.current(lastX)
     }
     const move = (e: MouseEvent) => {
+      // The button can come up outside the window (or over an Electron
+      // native dialog), in which case no mouseup reaches us. The next move
+      // with no button held is the only signal that the drag is over.
+      if (!(e.buttons & 1)) {
+        up()
+        return
+      }
       // without this the browser starts a text selection in the pane behind
       // and the drag turns into a highlighted paragraph
       e.preventDefault()
@@ -37,7 +44,8 @@ export function useDragX(onMove: (clientX: number) => void) {
     }
     const up = () => {
       // the last move may still be waiting for its frame; dropping it would
-      // mean a quick flick — down, move, up inside one frame — moved nothing
+      // mean a quick flick — down, move, up inside one frame — moved nothing.
+      // Idempotent: blur, pointercancel and mouseup can all report one end.
       if (queued) {
         cancelAnimationFrame(queued)
         flush()
@@ -46,6 +54,12 @@ export function useDragX(onMove: (clientX: number) => void) {
     }
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)
+    // Alt+Tab, a system prompt or a native file dialog takes the mouseup
+    // away from this window. Without these two the global `body.resizing`
+    // cursor and the mousemove listener stayed for the rest of the session,
+    // and moving the pointer with no button held kept changing column widths.
+    window.addEventListener('blur', up)
+    window.addEventListener('pointercancel', up)
     // the cursor has to stay a resize cursor even once the pointer has run
     // past the strip and is over a pane or a row
     document.body.classList.add('resizing')
@@ -53,6 +67,8 @@ export function useDragX(onMove: (clientX: number) => void) {
       if (queued) cancelAnimationFrame(queued)
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
+      window.removeEventListener('blur', up)
+      window.removeEventListener('pointercancel', up)
       document.body.classList.remove('resizing')
     }
   }, [on])

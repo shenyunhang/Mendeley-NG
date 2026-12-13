@@ -125,10 +125,10 @@
 /* A highlight is a real control: the keyboard can pick the one whose colour
    or note it wants to edit, instead of hunting for it in the side list.
    Its translucent colour is now in the inline background too, so the solid
-   focus ring stays above 3:1 on the page instead of being faded with the
-   rectangle. */
+   paper-facing ring stays above 3:1 on the white page instead of being
+   faded with the rectangle. */
 .ann-hit:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 2px solid var(--paper-ring);
   outline-offset: 1px;
 }
 .pdf-body {

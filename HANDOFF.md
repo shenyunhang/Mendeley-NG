@@ -2253,6 +2253,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `first-run.css` 的 `.setup-actions` 换行、620px 以下收紧 `.setup` 内距并让
   两个整句式按钮平分宽度，窄窗口不再把第二颗按钮推到横向滚动条后面。
 
+- **一次标注编辑只带一个意图过 IPC，不带整张表**：`shared/annotationEdit.ts` 的
+  `AnnotationEdit` 是 add / remove / color / note 四类小对象，`applyAnnotationEdit()`
+  与旧渲染层四个整表 transform 逐值一致，且在 scoped 切片和整表回退两种调用下都成立；
+  `isAnnotationEditAllowed()` 在通道边界挡住畸形行、超大文本与坐标框。
+  `annotations:edit` 在 `queueAnnotationsTransform(mutator, edit.docId)` 的链头施加改动，
+  只把本篇行和 remove 取出的那一行答回去，所以启动合并后新挂上的 `remoteId` 仍能用于云端补刀。
+  `usePdfAnnotations` 的 `enqueueEdit` 与手动同步的 `enqueueWrite` 共用同一个 `writeQueue`
+  链尾，云端同步持链时新画的高亮仍排在它后面；`src/lib/editAnnotations.ts` 用
+  `IPC_LOCAL_WRITE_TIMEOUT_MS` 给这条通道上钟，失联不会永久占住队列。
+  值对照、边界、真 handler 行为与接线在
+  `tests/scoped-annotation-edits-paper-focus-and-gesture-release.test.ts` 和 `tests/main-marks.test.ts`。
+- **白纸上的焦点环与 chrome 上的不是一种颜色**：`base.css` 的 `--paper-ring`
+  在两套主题都是 `#175f9e`，对 pdf.js 的白色纸面 6.7:1；深色主题原来的
+  `--accent` 与 `--focus-ring` 只有 1.85:1 / 2.6:1。`.pdf-link`、`.cite-hot`、
+  `.ann-hit` 三个 `:focus-visible` 一律用 2px 实心 `--paper-ring`，
+  前两者补 `:active` 按下态；装饰性 hover 环仍用 `--accent`。
+  数字由新测试从真实主题 token 实算，不写死在文档里。
+- **拖拽与批量泳道都有结束条件**：`src/lib/useDragX.ts` 的 `move` 遇到
+  `!(e.buttons & 1)` 就收尾，effect 另听 `blur` 与 `pointercancel` 并在 cleanup 对称移除；
+  Alt+Tab 或原生对话框抢走 mouseup 时不再把 `body.resizing` 和 mousemove 监听留到会话结束。
+  冒烟的三次合成 `mousemove` 因此带 `buttons: 1`，模拟真实按住状态。
+  `App.batchDownload` 的每个 `downloadPdf` 与导入池共用 `IPC_PDF_DOWNLOAD_TIMEOUT_MS`，
+  一条失联泳道不再拖住 `Promise.all`、进度条和 `dlRunning` 门。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

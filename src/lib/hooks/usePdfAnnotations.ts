@@ -15,6 +15,8 @@ import { friendlyError } from '../actionFailure'
 import { parallelInOrder } from '../parallelInOrder'
 import { readAnnotationTable } from '../annotationRead'
 import { writeAnnotationTable } from '../annotationWrite'
+import { editAnnotations } from '../editAnnotations'
+import type { AnnotationEdit, AnnotationEditAnswer } from '../../../shared/annotationEdit'
 
 /** One stable empty list, so a paper with no marks does not hand a new array
  *  to every memo that depends on `anns` on every render. */
@@ -155,8 +157,32 @@ export function usePdfAnnotations(o: {
    */
   const docIdRef = useRef(o.docId)
   docIdRef.current = o.docId
-  const writeQueue = useRef<Promise<boolean>>(Promise.resolve(true))
+  /** The chain tail is intentionally untyped: the manual sync's whole-table
+   *  transform and a scoped edit both have to queue behind the same door, so
+   *  a highlight made while the cloud is answering cannot be overwritten by
+   *  a snapshot taken when that sync button was pressed. Each caller casts
+   *  its own tail back to the answer it owns. */
+  const writeQueue = useRef<Promise<unknown>>(Promise.resolve(true))
   type AnnotationTransform = (all: Annotation[]) => Annotation[] | Promise<Annotation[]>
+
+  /** The queue must always resolve. Recolouring, deleting and note-saving
+   *  are fire-and-forget from the reader's point of view, so a rejected
+   *  write used to become an unhandled rejection and leave the mark looking
+   *  changed while nothing reached disk. Reporting it here also unpoisons
+   *  the queue for the next edit. Both write doors share this one sentence. */
+  const reportWriteFailure = (
+    e: unknown,
+    report = true,
+    onError?: (error: unknown) => void
+  ) => {
+    console.warn('[mendeley-ng] saveAnnotations:', e)
+    if (report) {
+      o.onMsg(o.describeFailure
+        ? o.describeFailure(e, '保存高亮失败')
+        : friendlyError(e, '保存高亮失败'))
+    }
+    onError?.(e)
+  }
 
   const enqueueWrite = (
     transform: AnnotationTransform,
@@ -183,22 +209,40 @@ export function usePdfAnnotations(o: {
       }
       return true
     }
-    // The queue must always resolve.  Recolouring, deleting and note-saving
-    // are fire-and-forget from the reader's point of view, so a rejected
-    // write used to become an unhandled rejection and leave the mark looking
-    // changed while nothing reached disk.  Reporting it here also unpoisons
-    // the queue for the next edit.
-    writeQueue.current = writeQueue.current.then(run, run).catch((e) => {
-      console.warn('[mendeley-ng] saveAnnotations:', e)
-      if (report) {
-        o.onMsg(o.describeFailure
-          ? o.describeFailure(e, '保存高亮失败')
-          : friendlyError(e, '保存高亮失败'))
-      }
-      onError?.(e)
+    const tail: Promise<boolean> = writeQueue.current.then(run, run).catch((e) => {
+      reportWriteFailure(e, report, onError)
       return false
     })
-    return writeQueue.current
+    writeQueue.current = tail
+    return tail
+  }
+
+  /**
+   * One gesture, one paper's rows.
+   *
+   * This is the path every highlight, recolour, note and delete takes. It
+   * sends the intent across IPC instead of the whole annotations table, and
+   * the main process applies it at the head of the same per-file write chain
+   * as the manual sync and the start-up cloud pass. The answer is only this
+   * paper's rows, so nothing here allocates another paper's highlights in
+   * the renderer, and a no-op edit costs no write at all.
+   */
+  const enqueueEdit = (edit: AnnotationEdit, docId: string): Promise<AnnotationEditAnswer | null> => {
+    const run = async (): Promise<AnnotationEditAnswer> => {
+      const answer = await editAnnotations(edit)
+      if (alive.current && docIdRef.current === docId) {
+        loader.current?.cancel()
+        setAnnotationsAnswer({ docId, value: answer.rows })
+      }
+      return answer
+    }
+    const tail: Promise<AnnotationEditAnswer | null> =
+      writeQueue.current.then(run, run).catch((e) => {
+        reportWriteFailure(e)
+        return null
+      })
+    writeQueue.current = tail
+    return tail
   }
 
   // A highlight that was just made out of a text selection, so that it can be
@@ -277,7 +321,7 @@ export function usePdfAnnotations(o: {
     // resolves rather than throwing. Returning the id anyway used to select a
     // mark that never reached disk and offer 「已高亮 · 撤销」 for it, so the
     // same annotation was described as both saved and failed.
-    const saved = await enqueueWrite((all) => [...all, a], docId)
+    const saved = await enqueueEdit({ kind: 'add', docId, annotation: a }, docId)
     if (!saved) return null
     if (docIdRef.current === docId) setSel(a.id)
     return a.id
@@ -286,18 +330,16 @@ export function usePdfAnnotations(o: {
   /** Take the last highlight back, locally first and then in the cloud. */
   const undoHighlight = async (id: string) => {
     const docId = o.docId
-    let gone: Annotation | undefined
-    await enqueueWrite((all) => {
-      gone = all.find((a) => a.id === id)
-      return all.filter((a) => a.id !== id)
-    }, docId)
+    const answer = await enqueueEdit({ kind: 'remove', docId, id }, docId)
     if (docIdRef.current === docId) {
       setSel(null)
       setJustMade(null)
     }
     // after the local copy is safely written, so a failure here leaves a stray
-    // cloud highlight rather than a lost local one
-    const remoteId = gone?.remoteId
+    // cloud highlight rather than a lost local one. The row comes from the
+    // fresh read at the chain head, not from the list painted on screen: a
+    // start-up merge may have attached the cloud id since then.
+    const remoteId = answer?.removed?.remoteId
     if (remoteId) {
       await boundedCloudFollowUp(
         () => window.api.deleteRemoteAnnotation(remoteId),
@@ -511,7 +553,7 @@ export function usePdfAnnotations(o: {
     const remoteId = target.remoteId
     if (docIdRef.current === o.docId) setSel(null)
     await afterLocalWrite(
-      enqueueWrite((all) => all.filter((a) => a.id !== id), o.docId),
+      enqueueEdit({ kind: 'remove', docId: o.docId, id }, o.docId),
       remoteId ? () => window.api.deleteRemoteAnnotation(remoteId) : null,
       {
         timeoutMs: IPC_CLOUD_ACTION_TIMEOUT_MS,
@@ -521,17 +563,11 @@ export function usePdfAnnotations(o: {
   }
 
   const recolor = async (id: string, color: string) => {
-    await enqueueWrite(
-      (all) => all.map((a) => (a.id === id ? { ...a, color } : a)),
-      o.docId
-    )
+    await enqueueEdit({ kind: 'color', docId: o.docId, id, color }, o.docId)
   }
 
   const saveNote = async (id: string, text: string) => {
-    await enqueueWrite(
-      (all) => all.map((a) => (a.id === id ? { ...a, note: text } : a)),
-      o.docId
-    )
+    await enqueueEdit({ kind: 'note', docId: o.docId, id, text }, o.docId)
   }
 
   /** Everything on this document, in reading order, for the sidebar. */

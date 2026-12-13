@@ -1400,7 +1400,7 @@ export async function runSmoke() {
     if (!started) return 0
     await wait(200)
     await w.webContents.executeJavaScript(
-      'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,'
+      'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,buttons:1,'
       + 'clientX:window.__cd.x+' + dx + ',clientY:window.__cd.y}))'
     )
     await wait(200)
@@ -1955,7 +1955,7 @@ export async function runSmoke() {
   )
   await pressMove(
     '(()=>{const m=window.__mv;if(!m)return 0;'
-    + 'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,'
+    + 'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,buttons:1,'
     + 'clientX:m.tx,clientY:m.y}));return 1})()'
   )
   // The move is coalesced into one per frame, and a frame in a window that is
@@ -10692,7 +10692,7 @@ export async function runSmoke() {
     await w.webContents.executeJavaScript(
       `(()=>{const s=document.querySelectorAll(".splitter")[${which}];`
       + `const x=Math.round(s.getBoundingClientRect().left+3+${dx});`
-      + 'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,clientX:x,clientY:400}));'
+      + 'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,buttons:1,clientX:x,clientY:400}));'
       + 'return 1})()'
     )
     await new Promise((r) => setTimeout(r, 150))

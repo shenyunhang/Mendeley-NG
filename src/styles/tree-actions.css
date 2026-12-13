@@ -257,11 +257,21 @@ button.danger:hover:not(:disabled) {
   cursor: pointer;
   text-decoration: none;
 }
-.pdf-link:hover,
-.pdf-link:focus-visible {
+.pdf-link:hover {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
   background: var(--accent-soft);
+}
+/* The decorative hover ring is a light accent on white paper. A keyboard
+   focus indicator has to clear 3:1 against that paper, so it gets its own
+   solid token and a 2px outline instead. */
+.pdf-link:focus-visible {
+  outline: 2px solid var(--paper-ring);
+  outline-offset: 0;
+  background: var(--accent-soft);
+}
+.pdf-link:active {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 /* A link that leaves the paper and lands on a paper already on the shelf is
    not a link out: it says so instead of showing the arrow, so the reader

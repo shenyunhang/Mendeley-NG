@@ -2707,7 +2707,15 @@ export default function App() {
           const d = queue.shift()
           if (!d || dlStop.current) return
           try {
-            const r = await window.api.downloadPdf(d.id)
+            // A lost channel here used to hold one of the three lanes
+            // forever: the stop button only sets dlStop, which the loop
+            // checks after the await, so neither the progress bar nor
+            // dlRunning ever finished and no failure was named. The same
+            // ceiling bounds the import pool's per-file download.
+            const r = await raceWithTimeout(
+              window.api.downloadPdf(d.id),
+              IPC_PDF_DOWNLOAD_TIMEOUT_MS
+            )
             if (!r.ok || !r.path) throw new Error(r.error ?? '下载失败')
             got.set(d.id, r.path)
           } catch (e) {
