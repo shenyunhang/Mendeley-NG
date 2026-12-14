@@ -65,7 +65,7 @@ function finite(v: unknown): boolean {
 /** Boxes in `rects` and `pos` are plain coordinate records. Anything else
  *  would survive `assertAnnotationRaw` (which only checks that rows are
  *  objects) and then poison the next read's geometry. */
-function boxesAllowed(boxes: unknown): boolean {
+export function annotationBoxesAllowed(boxes: unknown): boolean {
   if (!Array.isArray(boxes) || boxes.length > MAX_ANNOTATION_EDIT_BOXES) return false
   for (const b of boxes) {
     if (!isPlainObject(b)) return false
@@ -95,8 +95,8 @@ export function isAnnotationEditAllowed(value: unknown): value is AnnotationEdit
     if (a.docId !== edit.docId) return false
     if (typeof a.type !== 'string' || a.type.length > 64) return false
     if (!finite(a.page)) return false
-    if (!boxesAllowed(a.rects)) return false
-    if (a.pos !== undefined && !boxesAllowed(a.pos)) return false
+    if (!annotationBoxesAllowed(a.rects)) return false
+    if (a.pos !== undefined && !annotationBoxesAllowed(a.pos)) return false
     if (a.color !== undefined && !withinLength(a.color, MAX_ANNOTATION_EDIT_COLOR)) return false
     if (a.text !== undefined && !withinLength(a.text, MAX_ANNOTATION_EDIT_TEXT)) return false
     if (a.note !== undefined && !withinLength(a.note, MAX_NOTE_TEXT)) return false

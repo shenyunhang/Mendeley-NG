@@ -26,6 +26,7 @@ import type {
 } from '../shared/types'
 import type { PickedImportFiles } from '../shared/importFileRules'
 import type { AnnotationEdit, AnnotationEditAnswer } from '../shared/annotationEdit'
+import type { AnnotationSyncAnswer, AnnotationSyncIntent } from '../shared/annotationSyncIntent'
 import type { RenameProgress } from '../shared/renamePlan'
 
 export interface Api {
@@ -133,6 +134,12 @@ export interface Api {
   /** One paper's edit, applied at the head of the annotation write chain.
    *  Answers that paper's rows and the row a removal took out. */
   editAnnotations: (edit: AnnotationEdit) => Promise<AnnotationEditAnswer>
+  /** Only this paper's marks, for the manual sync's upload list. The read
+   *  is cached in the main process, so no whole table crosses IPC. */
+  annotationRowsFor: (docId: string) => Promise<Annotation[]>
+  /** One paper's sync intent, applied at the head of the same write chain.
+   *  Answers that paper's rows after the merge. */
+  syncAnnotations: (intent: AnnotationSyncIntent) => Promise<AnnotationSyncAnswer>
   /** Best-effort start-up pass over the papers that already have local marks.
    *  `skipped` is a bounded diagnostic sample; `skippedTotal` is the count. */
   syncAnnotationsAtStart: () => Promise<{

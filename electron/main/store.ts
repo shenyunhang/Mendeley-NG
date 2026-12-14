@@ -13,6 +13,7 @@ import {
   annotationRowIndex,
   annotationScopedRows,
   restoreScopedAnswer,
+  scopedAnswerChanged,
   scopedAnswerIsSame,
   scopedAnswerKeepsRows,
   type AnnotationRowIndex
@@ -1093,6 +1094,10 @@ export async function queueAnnotationsTransform(
   await queueJsonTransform(annFile(), async () => {
     const { rows: current, index } = await annotationChainHead()
     let next: Annotation[]
+    /** The scoped branch knows exactly which positions its answer touched,
+     *  so it can answer "changed" without walking every other paper's
+     *  highlights. A whole-table fallback still takes the old guard. */
+    let scopedChanged: boolean | null = null
     if (scopeDocId === undefined) {
       next = await mutator(current)
     } else {
@@ -1106,13 +1111,18 @@ export async function queueAnnotationsTransform(
       const before = annotationScopedRows(current, index, scopeDocId)
       const scoped = await mutator(before)
       if (!Array.isArray(scoped)) throw new Error('标注列表格式不正确，原文件未被替换。')
-      if (scopedAnswerIsSame(before, scoped)) next = current
-      else if (scopedAnswerKeepsRows(before, scoped)) {
+      if (scopedAnswerIsSame(before, scoped)) {
+        next = current
+        scopedChanged = false
+      } else if (scopedAnswerKeepsRows(before, scoped)) {
         next = restoreScopedAnswer(current, index, scopeDocId, scoped)
+        scopedChanged = scopedAnswerChanged(before, scoped)
       } else next = await mutator(current)
     }
     if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
-    changed = annotationTableChanged(current, next)
+    changed = scopedChanged === null
+      ? annotationTableChanged(current, next)
+      : scopedChanged
     return changed ? next : SKIP_JSON_WRITE
   }, 1, '.queue.tmp')
   if (!changed) return

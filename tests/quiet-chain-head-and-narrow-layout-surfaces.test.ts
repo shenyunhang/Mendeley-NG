@@ -138,7 +138,8 @@ describe('a steady-state answer is the same array, not a fresh copy of the table
     expect(got).toBe(current)
     expect(annotationTableChanged(current, got)).toBe(false)
     const store = read('electron/main/store.ts')
-    expect(store).toContain('changed = annotationTableChanged(current, next)')
+    expect(store).toContain('annotationTableChanged(current, next)')
+    expect(store).toContain('scopedAnswerChanged(before, scoped)')
     expect(read('shared/annotationWriteDraft.ts')).toContain('if (before === next) return false')
   })
 

@@ -18,6 +18,7 @@ import type {
 } from '../../shared/types'
 import type { PickedImportFiles } from '../../shared/importFileRules'
 import type { AnnotationEdit, AnnotationEditAnswer } from '../../shared/annotationEdit'
+import type { AnnotationSyncAnswer, AnnotationSyncIntent } from '../../shared/annotationSyncIntent'
 import type { Api } from '../../src/global'
 
 /** Every channel the renderer can call, checked against the one shared
@@ -184,6 +185,10 @@ const api: Api = {
     ipcRenderer.invoke('annotations:save', list) as Promise<{ ok: boolean }>,
   editAnnotations: (edit: AnnotationEdit) =>
     ipcRenderer.invoke('annotations:edit', edit) as Promise<AnnotationEditAnswer>,
+  annotationRowsFor: (docId: string) =>
+    ipcRenderer.invoke('annotations:rowsFor', docId) as Promise<Annotation[]>,
+  syncAnnotations: (intent: AnnotationSyncIntent) =>
+    ipcRenderer.invoke('annotations:sync', intent) as Promise<AnnotationSyncAnswer>,
   syncAnnotationsAtStart: () =>
     ipcRenderer.invoke('annotations:syncAtStart') as Promise<{
       docs: number

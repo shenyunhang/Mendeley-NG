@@ -492,6 +492,27 @@
 .setup-actions {
   flex-wrap: wrap;
 }
+/* Touch screens get the 44px hit area the desktop chrome does not need.
+   Kept behind pointer: coarse so the mouse-driven window keeps the exact
+   button rectangles the smoke run measures and the one-row bars keep their
+   height. The colour swatches grow with the rest of the annotation row:
+   eight 44px chips still fit a narrow pane because the row already scrolls
+   horizontally, and overscroll containment stops a swipe in that row from
+   scrolling the pane underneath it. */
+@media (pointer: coarse) {
+  .pdf-bar button,
+  .pdf-bar input,
+  .ann-box button,
+  .ann-box input {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .pdf-bar,
+  .ann-box {
+    overscroll-behavior-x: contain;
+  }
+}
+
 @media (max-width: 620px) {
   /* 34px on each side is a fifth of a 340px pane; the guide is reading,
      not a card that needs a margin. */

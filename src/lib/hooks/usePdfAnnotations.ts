@@ -1,10 +1,11 @@
 import { reportFailure, FAILURE } from '../../../shared/failures'
+import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ANNOTATION_SYNC_TIMEOUT_MS, HIGHLIGHT_UNDO_WINDOW_MS, IPC_CLOUD_ACTION_TIMEOUT_MS } from '../timing'
 import { afterLocalWrite, boundedCloudFollowUp } from '../cloudFollowUp'
 import { createActionDeadline } from '../actionDeadline'
 import type { Annotation, PdfPos } from '../../../shared/types'
-import { DEFAULT_HIGHLIGHT_COLOR, fromCloudPositions, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
+import { DEFAULT_HIGHLIGHT_COLOR, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
 import {
   createDocumentLoad,
   valueForDocument,
@@ -14,9 +15,10 @@ import {
 import { friendlyError } from '../actionFailure'
 import { parallelInOrder } from '../parallelInOrder'
 import { readAnnotationTable } from '../annotationRead'
-import { writeAnnotationTable } from '../annotationWrite'
 import { editAnnotations } from '../editAnnotations'
+import { syncAnnotations } from '../annotationSyncChannel'
 import type { AnnotationEdit, AnnotationEditAnswer } from '../../../shared/annotationEdit'
+import type { AnnotationSyncIntent, AnnotationSyncUpload } from '../../../shared/annotationSyncIntent'
 
 /** One stable empty list, so a paper with no marks does not hand a new array
  *  to every memo that depends on `anns` on every render. */
@@ -157,13 +159,12 @@ export function usePdfAnnotations(o: {
    */
   const docIdRef = useRef(o.docId)
   docIdRef.current = o.docId
-  /** The chain tail is intentionally untyped: the manual sync's whole-table
-   *  transform and a scoped edit both have to queue behind the same door, so
-   *  a highlight made while the cloud is answering cannot be overwritten by
-   *  a snapshot taken when that sync button was pressed. Each caller casts
-   *  its own tail back to the answer it owns. */
+  /** The chain tail is intentionally untyped: the manual sync's scoped
+   *  intent and a scoped edit both have to queue behind the same door, so a
+   *  highlight made while the cloud is answering cannot be overwritten by an
+   *  answer taken when that sync button was pressed. Each caller casts its
+   *  own tail back to the answer it owns. */
   const writeQueue = useRef<Promise<unknown>>(Promise.resolve(true))
-  type AnnotationTransform = (all: Annotation[]) => Annotation[] | Promise<Annotation[]>
 
   /** The queue must always resolve. Recolouring, deleting and note-saving
    *  are fire-and-forget from the reader's point of view, so a rejected
@@ -185,7 +186,10 @@ export function usePdfAnnotations(o: {
   }
 
   const enqueueWrite = (
-    transform: AnnotationTransform,
+    /** Builds the intent only once the queue turn has arrived. Cloud calls
+     *  still hold this queue, by design, but the answer they produce is a
+     *  small object rather than a multi-megabyte table snapshot. */
+    plan: () => Promise<AnnotationSyncIntent>,
     docId: string,
     /** The manual sync reports its own classified failure. Letting the queue
      *  report the same rejection as 「保存高亮失败」 used to cover the sync
@@ -195,17 +199,15 @@ export function usePdfAnnotations(o: {
     onError?: (error: unknown) => void
   ): Promise<boolean> => {
     const run = async (): Promise<boolean> => {
-      const all = await readAnnotationTable()
-      const next = await transform(all)
-      await writeAnnotationTable(next)
+      const intent = await plan()
+      const answer = await syncAnnotations(intent)
       // A write started under paper A must not repaint paper B, and one
       // finishing after the pane closed must not repaint anything at all.
+      // The channel answers with this paper's rows as they are on disk
+      // after the merge, so nothing here needs a copy of the other papers.
       if (alive.current && docIdRef.current === docId) {
         loader.current?.cancel()
-        setAnnotationsAnswer({
-          docId,
-          value: next.filter((a) => a.docId === docId)
-        })
+        setAnnotationsAnswer({ docId, value: answer.rows })
       }
       return true
     }
@@ -359,9 +361,11 @@ export function usePdfAnnotations(o: {
 
   /** Pull cloud annotations, merge them in, then push anything local-only.
    *  The whole run holds the write queue, so a highlight made while the
-   *  cloud is answering cannot be overwritten by a snapshot taken at start.
-   *  One deadline bounds the whole run and every step in it, because the
-   *  queue is exactly what must never be held forever. */
+   *  cloud is answering cannot be overwritten by a stale answer. The merge
+   *  itself is applied at the head of the main-process chain against the
+   *  freshest rows, and only a small intent crosses IPC. One deadline bounds
+   *  the whole run and every step in it, because the queue is exactly what
+   *  must never be held forever. */
   const syncCloud = async () => {
     const statusLine = (key: string, vars?: Record<string, string | number>) =>
       o.describeStatus ? o.describeStatus(key, vars) : key
@@ -389,45 +393,27 @@ export function usePdfAnnotations(o: {
     let failed = 0
     let hash: string | null = ''
     try {
-      const run = enqueueWrite(async (all) => {
+      // Three independent answers start together. The cloud pull is a network
+      // round trip, the hash reads local bytes and the rows come from the main
+      // process's cached read. Running them one after another used to add all
+      // three latencies to the window where the write queue is held.
+      // `settledWork` attaches the handlers at once, so a run that ends on
+      // the deadline leaves no unhandled rejection behind.
+      const rowsReady = settledWork(deadline.race(window.api.annotationRowsFor(docId)))
+      const hashReady = settledWork(deadline.race(window.api.fileHash(docId)))
+      const run = enqueueWrite(async () => {
         const cloud = await deadline.race(window.api.pullAnnotations(docId))
         deadline.check()
         cloudCount = cloud.length
-        // The file as it is when this write gets its turn, not as it was
-        // when the button was pressed.
-        const mine = all.filter((a) => a.docId === docId)
-        const byRemote = new Map(
-          mine.filter((a) => a.remoteId).map((a) => [a.remoteId!, a])
-        )
-        const merged: Annotation[] = []
-        for (const c of cloud) {
-          const pos = fromCloudPositions(c)
-          if (!pos.length && c.type !== 'sticky_note') continue
-          const prev = byRemote.get(c.id)
-          byRemote.delete(c.id)
-          merged.push({
-            id: prev?.id ?? 'cloud-' + c.id,
-            docId,
-            page: pos[0]?.page ?? prev?.page ?? 1,
-            type: c.type === 'sticky_note' ? 'note' : 'highlight',
-            color: prev?.color ?? DEFAULT_HIGHLIGHT_COLOR,
-            rects: prev?.rects ?? [],
-            // Mendeley keeps the rectangles and not the words, so its copy of
-            // a highlight made here has no text; taking it would throw away
-            // the only record of what was marked
-            text: prev?.text ?? c.text,
-            note: prev?.note ?? c.text,
-            created: prev?.created ?? c.created ?? new Date().toISOString(),
-            remoteId: c.id,
-            pos
-          })
-        }
-        // local-only ones survive; anything we knew from the cloud but that
-        // the cloud no longer lists was deleted elsewhere, so it is dropped
-        const localOnly = mine.filter((a) => !a.remoteId)
-        const docHash = await deadline.race(window.api.fileHash(docId))
+        // Only this paper's rows cross IPC. The merge itself happens at the
+        // head of the main-process write chain, against the file as it is
+        // when the sync's intent gets its turn, not as it was when the
+        // button was pressed.
+        const mine = takeSettled(await rowsReady)
+        const docHash = takeSettled(await hashReady)
         deadline.check()
         hash = docHash
+        const localOnly = mine.filter((a) => !a.remoteId)
         // Report real cloud round trips, not the loop that pastes the answers
         // back: by the time the pool resolves, every upload has already ended
         // and a progress line there would jump from zero to finished at once.
@@ -473,18 +459,19 @@ export function usePdfAnnotations(o: {
             })
           : []
         deadline.check()
+        const pushedNow: AnnotationSyncUpload[] = []
         for (const r of uploaded) {
           if (r) {
             r.a.remoteId = r.id
             r.a.pos = r.items
             pushed++
+            pushedNow.push({ id: r.a.id, remoteId: r.id, pos: r.items })
           }
         }
-        return [
-          ...all.filter((a) => a.docId !== docId),
-          ...merged,
-          ...localOnly
-        ]
+        // The cloud answer and the upload receipts are the whole intent.
+        // A clean sync still answers with the same array at the chain head,
+        // so it costs no stringify, no rename and no refresh broadcast.
+        return { docId, cloud, uploaded: pushedNow }
       }, docId, false, (error) => { syncFailure = error })
       // The clock releases the busy flag even if the queue is still held;
       // the gate above keeps a second press from stacking another run.

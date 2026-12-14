@@ -40,7 +40,7 @@ describe('the manual annotation sync', () => {
     expect(hook).toContain('const run = enqueueWrite(')
     expect(hook).toContain('const saved = await deadline.race(run)')
     expect(hook).toContain('if (!saved) {')
-    expect(hook).toContain('const docHash = await deadline.race(window.api.fileHash(docId))')
+    expect(hook).toContain('const docHash = takeSettled(await hashReady)')
     expect(hook).toContain('hash = docHash')
     expect(hook).toContain('SYNC_PUSH_LANES')
     expect(hook).toContain('parallelInOrder(localOnly, SYNC_PUSH_LANES')

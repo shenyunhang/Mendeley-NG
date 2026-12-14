@@ -23,6 +23,12 @@
  * Pure: no Electron, no filesystem, no clock.
  */
 import type { Annotation } from './types'
+import { sameJsonValue } from './jsonValue'
+
+/** Depth of a row's known shape: row -> rects/pos array -> box -> number.
+ *  The same bound the whole-table write guard uses, so an exotic answer
+ *  takes the safe always-write path instead of being called a no-op. */
+const MAX_SCOPED_COMPARE_DEPTH = 4
 
 /** docId -> positions in the file-ordered row array. */
 export type AnnotationRowIndex = Map<string, number[]>
@@ -134,6 +140,36 @@ export function scopedAnswerKeepsRows(
   after: readonly unknown[]
 ): boolean {
   return scopedAnswerPlan(before, after) !== null
+}
+
+/**
+ * Did a scoped mutator's answer actually change anything?
+ *
+ * The chain head used to answer this with `annotationTableChanged(current,
+ * next)` even when it already knew exactly which positions the answer could
+ * have touched. On a real write that walks every highlight in the library,
+ * and on a table of ten thousand rows it does so for every single
+ * highlight drawn in the reader. Only the paper's own rows can differ here:
+ * a surviving row is compared by value, a missing position is a removal,
+ * and anything after the plan's prefix is an append. A plan that does not
+ * qualify answers `true` and falls back to the old whole-table comparison.
+ *
+ * Pure: no Electron, no filesystem, no clock.
+ */
+export function scopedAnswerChanged(
+  before: readonly Annotation[],
+  after: readonly unknown[]
+): boolean {
+  const plan = scopedAnswerPlan(before, after)
+  if (!plan) return true
+  if (plan.positions.length !== before.length) return true
+  if (plan.appendFrom < after.length) return true
+  for (let i = 0; i < plan.positions.length; i++) {
+    if (!sameJsonValue(before[plan.positions[i]!], after[i], MAX_SCOPED_COMPARE_DEPTH)) {
+      return true
+    }
+  }
+  return false
 }
 
 /** Put a scoped answer back. Surviving rows are replaced at their file

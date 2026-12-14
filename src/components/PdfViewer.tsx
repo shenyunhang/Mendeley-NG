@@ -1851,7 +1851,12 @@ export default memo(function PdfViewer({
           {t('查找')}
         </button>
         <span className="grow" />
-        <button onClick={syncCloud} disabled={busy}>
+        <button
+          onClick={syncCloud}
+          disabled={busy}
+          aria-busy={busy}
+          title={t('把云端标注取回本篇，并上传还没同步的高亮')}
+        >
           {t('云同步标注')}
         </button>
         <span

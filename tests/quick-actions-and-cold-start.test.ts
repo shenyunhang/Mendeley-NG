@@ -138,8 +138,9 @@ describe('the shortest first action and cold-start work', () => {
     expect(block).toContain('const still = findAnnotation(item.id)')
     expect(block).toContain('const pushedNow = pushed.filter(')
     expect(block).toContain('queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow), docId)')
-    // Two for the start-up pass, one for the reader's scoped edit channel.
-    expect((block.match(/queueAnnotationsTransform\(/g) ?? [])).toHaveLength(3)
+    // Two for the start-up pass, one for the reader's scoped edit channel
+    // and one for the manual sync's scoped intent below the block's start.
+    expect((block.match(/queueAnnotationsTransform\(/g) ?? [])).toHaveLength(4)
     expect(block).toContain('}, edit.docId)')
     expect(block).not.toContain('for (const item of candidates)')
   })

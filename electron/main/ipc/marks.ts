@@ -14,6 +14,7 @@ import {
 } from '../store'
 import type { Annotation, CloudAnnotation, PdfPos } from '../../../shared/types'
 import {
+  MAX_NOTE_DOC_ID_LENGTH,
   isAnnotationTableAllowed,
   isNoteInputAllowed,
   isValidHighlightBatch
@@ -25,6 +26,11 @@ import {
   scopedAnnotationRows,
   type AnnotationEdit
 } from '../../../shared/annotationEdit'
+import {
+  isAnnotationSyncIntentAllowed,
+  type AnnotationSyncIntent
+} from '../../../shared/annotationSyncIntent'
+import { syncScopedRows } from '../../../src/lib/annotationSyncRows'
 import {
   applyMergedAnnotations,
   markPushedMany,
@@ -369,6 +375,44 @@ export function registerLocalMarksIpc() {
       return next
     }, edit.docId)
     return { rows: scopedAnnotationRows(answer, edit.docId), removed }
+  })
+
+  /** One paper's rows, for the manual sync's upload list. The old sync read
+   *  the whole annotation table into the renderer before its first cloud
+   *  call and held that snapshot for the entire deadline. The cached read
+   *  stays here and only the handful of rows for this paper cross IPC. */
+  ipcMain.handle('annotations:rowsFor', async (_e, docId: string) => {
+    if (typeof docId !== 'string' || !docId || docId.length > MAX_NOTE_DOC_ID_LENGTH) {
+      throw new Error('文献编号格式不正确。')
+    }
+    return (await readAnnotationRowsAsync()).filter((a) => a && a.docId === docId)
+  })
+
+  /** One manual cloud sync, applied as an intent at the head of the same
+   *  per-file chain as highlight edits and the start-up pass. Pulling and
+   *  uploading still need the reader (page sizes live in pdf.js there), so
+   *  the renderer sends the cloud answer and the ids its upload pool
+   *  created. The merge runs against the freshest rows on disk, so a cloud
+   *  id attached while the network was answering is no longer erased, and
+   *  the answer back to the reader is only this paper's rows. */
+  ipcMain.handle('annotations:sync', async (_e, intent: AnnotationSyncIntent) => {
+    if (!isAnnotationSyncIntentAllowed(intent)) {
+      throw new Error('标注同步数据格式不正确或超出上限，原文件未被替换。')
+    }
+    const now = new Date().toISOString()
+    let answer: Annotation[] = []
+    await queueAnnotationsTransform((current) => {
+      const next = syncScopedRows(
+        current,
+        intent.docId,
+        intent.cloud,
+        intent.uploaded,
+        now
+      )
+      answer = next
+      return next
+    }, intent.docId)
+    return { rows: scopedAnnotationRows(answer, intent.docId) }
   })
 
   // notes are local only: Mendeley's /notes endpoint does not exist.

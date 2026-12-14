@@ -28,6 +28,8 @@
     "src/lib/annotationRead.ts",
     "src/lib/annotationWrite.ts",
     "src/lib/annotationSyncSkips.ts",
+    "src/lib/annotationSyncRows.ts",
+    "src/lib/annotationSyncChannel.ts",
     "src/lib/batch.ts",
     "src/lib/batchGate.ts",
     "src/lib/batchOutcome.ts",

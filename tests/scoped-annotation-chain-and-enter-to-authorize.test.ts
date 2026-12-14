@@ -288,8 +288,9 @@ describe('the scoped door, the guide form and the narrow guide layout are wired'
     const marks = read('electron/main/ipc/marks.ts')
     expect(marks).toContain('applyMergedAnnotations(fresh, docId, cloudOwned), docId')
     expect(marks).toContain('queueAnnotationsTransform((fresh) => markPushedMany(fresh, pushedNow), docId)')
-    // Two start-up writes plus the reader's one-gesture scoped edit.
-    expect((marks.match(/await queueAnnotationsTransform\(/g) ?? [])).toHaveLength(3)
+    // Two start-up writes, the reader's one-gesture scoped edit and the
+    // manual sync's scoped intent.
+    expect((marks.match(/await queueAnnotationsTransform\(/g) ?? [])).toHaveLength(4)
     expect(marks).toContain('}, edit.docId)')
     const store = read('electron/main/store.ts')
     expect(store).toContain('scopeDocId?: string')

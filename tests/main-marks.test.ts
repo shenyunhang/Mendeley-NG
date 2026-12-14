@@ -610,3 +610,80 @@ describe('one gesture, one paper: the scoped edit channel', () => {
     expect(stub.state.savedAnnotations).toEqual([])
   })
 })
+
+describe('annotations:rowsFor and annotations:sync', () => {
+  const points = (page: number) => [{ page, x: 1, y: 2, w: 3, h: 4 }]
+  const cloud = (id: string): CloudAnnotation => ({
+    id,
+    document_id: 'paper-a',
+    type: 'highlight',
+    text: 'cloud words',
+    positions: [{ top_left: { x: 1, y: 2 }, bottom_right: { x: 4, y: 6 }, page: 1 }]
+  })
+  const intent = (over: Record<string, unknown> = {}) => ({
+    docId: 'paper-a', cloud: [cloud('R-cloud-1')], uploaded: [], ...over
+  })
+  const local = (id: string, docId: string, remoteId?: string): Annotation => ({
+    id,
+    docId,
+    page: 1,
+    type: 'highlight',
+    color: '#ffd54a',
+    rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.02 }],
+    created: '2026-01-01T00:00:00.000Z',
+    pos: points(1),
+    ...(remoteId ? { remoteId } : {})
+  })
+
+  it('reads only this paper\'s rows from the cached table', async () => {
+    stub.state.annotations = [local('a1', 'paper-a'), local('b1', 'paper-b')]
+    const answer = (await invoke('annotations:rowsFor', 'paper-a')) as Annotation[]
+    expect(answer.map((a) => a.id)).toEqual(['a1'])
+    await expect(invoke('annotations:rowsFor', 'x'.repeat(5000))).rejects.toThrow()
+    await expect(invoke('annotations:rowsFor', 42)).rejects.toThrow()
+  })
+
+  it('merges the cloud and the upload receipts without touching another paper', async () => {
+    stub.state.annotations = [
+      local('a1', 'paper-a', 'R-cloud-1'),
+      local('a2', 'paper-a'),
+      local('b1', 'paper-b')
+    ]
+    const answer = (await invoke('annotations:sync', intent({
+      cloud: [cloud('R-cloud-1'), cloud('R-new')],
+      uploaded: [{ id: 'a2', remoteId: 'R-cloud-2', pos: points(7) }]
+    }))) as { rows: Annotation[] }
+    expect(answer.rows.map((a) => a.id).sort()).toEqual(['a1', 'a2', 'cloud-R-new'])
+    expect(answer.rows.find((a) => a.id === 'a2')?.remoteId).toBe('R-cloud-2')
+    expect(stub.state.annotations.filter((a) => a.docId === 'paper-b').map((a) => a.id))
+      .toEqual(['b1'])
+    expect(stub.state.annotations.find((a) => a.id === 'cloud-R-new')?.remoteId).toBe('R-new')
+  })
+
+  it('drops a cloud-owned row the cloud no longer lists', async () => {
+    stub.state.annotations = [local('a1', 'paper-a', 'R-gone'), local('a2', 'paper-a')]
+    const answer = (await invoke('annotations:sync', intent({ cloud: [] }))) as { rows: Annotation[] }
+    expect(answer.rows.map((a) => a.id)).toEqual(['a2'])
+    expect(stub.state.annotations.map((a) => a.id)).toEqual(['a2'])
+  })
+
+  it('the merge sees rows that landed while the network was answering', async () => {
+    stub.state.annotations = [local('a1', 'paper-a')]
+    stub.state.transformGate = async () => {
+      stub.state.annotations = [local('a1', 'paper-a'), local('late', 'paper-a')]
+    }
+    const answer = (await invoke('annotations:sync', intent({ cloud: [cloud('R-cloud-1')] }))) as { rows: Annotation[] }
+    expect(answer.rows.map((a) => a.id).sort()).toEqual(['a1', 'cloud-R-cloud-1', 'late'])
+  })
+
+  it('refuses a malformed intent without touching the table', async () => {
+    stub.state.annotations = [local('a1', 'paper-a')]
+    const before = JSON.stringify(stub.state.annotations)
+    await expect(invoke('annotations:sync', intent({
+      cloud: [{ ...cloud('R'), positions: [{ top_left: { x: NaN, y: 1 }, bottom_right: { x: 2, y: 2 }, page: 1 }] }]
+    }))).rejects.toThrow('标注同步数据格式不正确或超出上限')
+    await expect(invoke('annotations:sync', null)).rejects.toThrow('标注同步数据格式不正确或超出上限')
+    expect(JSON.stringify(stub.state.annotations)).toBe(before)
+    expect(stub.state.savedAnnotations).toEqual([])
+  })
+})

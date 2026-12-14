@@ -163,8 +163,9 @@ describe('the write side of the annotation table has the same shaped door', () =
   it('both reader-side doors and the App delete path use the shared modules', () => {
     const hook = read('src/lib/hooks/usePdfAnnotations.ts')
     expect(hook).toContain('readAnnotationTable()')
-    expect(hook).toContain('writeAnnotationTable(next)')
+    expect(hook).toContain('await syncAnnotations(intent)')
     expect(hook).not.toContain('window.api.saveAnnotations(')
+    expect(hook).toContain('return { docId, cloud, uploaded: pushedNow }')
     // The notes pane's delete is the third door: it sends one paper's intent
     // through the main process chain head rather than writing the table.
     expect(read('src/App.tsx')).toContain('await editAnnotations(')

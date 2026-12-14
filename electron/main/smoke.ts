@@ -12002,7 +12002,11 @@ export async function runSmoke() {
       expect(
         'the batch downloader is wired to the gate',
         appSrc.includes('createBatchGate()') &&
-          appSrc.includes('if (!dlRunning.current.tryStart()) return') &&
+          appSrc.includes('if (!dlRunning.current.tryStart()) {') &&
+          // A failed gate now holds the files for the next batch rather than
+          // dropping them; the guard has to name that branch, not the old
+          // one-line early return.
+          appSrc.includes('dlPending.current.set(d.id, d)') &&
           appSrc.includes('dlRunning.current.finish()'),
         {}
       )

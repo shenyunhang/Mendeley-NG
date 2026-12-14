@@ -2929,6 +2929,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `<mark>`、字段摘要、`nearTerms` 与列表终于同属一次查询；批量条的导出菜单
   改走 `batchExportItems` 这个 `useMemo`，`memo(MenuButton)` 在多选状态下
   才真的能跳过按键带来的重渲。
+- **手动云同步只带意图过 IPC**：`shared/annotationSyncIntent.ts` 给云端答复、
+  上传回执与坐标设形状与尺寸门（复用 `annotationBoxesAllowed`），
+  `src/lib/annotationSyncRows.ts` 的 `syncScopedRows()` 是阅读器旧内联合并
+  的纯规则版：保留下来的行仍按文件顺序摆回原位，只有全新的云端标注追加到
+  表尾，因此同时满足 `scopedAnswerPlan` 的拼接契约；安静同步返回原数组。
+  `annotations:rowsFor` 只回本篇行，`annotations:sync` 在
+  `queueAnnotationsTransform(..., intent.docId)` 链头拿最新行合并，回执
+  也只是本篇行。`usePdfAnnotations` 的 `syncCloud` 不再把整张表读进渲染层
+  并跨 180 秒云端往返持有它：拉取、文件哈希与本篇行由 `settledWork` 一起
+  发出，上传池照旧需要渲染层的页面尺寸。旧整表规则逐值对照、拼接契约、
+  畸形 intent、真 handler 落盘与「网络回答期间落地的行不被抹掉」都在
+  `tests/scoped-manual-sync-and-scoped-change-surfaces.test.ts` 与
+  `tests/main-marks.test.ts` 里。
+- **真写入也不再全表走一遍**：`shared/annotationScope.ts` 的
+  `scopedAnswerChanged()` 只对本篇的少数行做限深值比较，缺席位置即删除、
+  `appendFrom` 之后即追加；`store.ts` 的 scoped 分支用它替代
+  `annotationTableChanged(current, next)`，无法拼接的答案仍退回旧的全表
+  守卫。与「把 scoped 答案拼回整表再比一遍」在十种答案形状上逐值对照，
+  真文件用例证明值相同的替换 0 次写、真改字段仍只写本篇。
+- **同步按钮说得清、触控够得着**：`PdfViewer` 的「云同步标注」补
+  `title`（中英词典同源）与 `aria-busy`；`first-run.css` 的
+  `@media (pointer: coarse)` 给 `.pdf-bar` / `.ann-box` 的按钮与输入框
+  44px 下限并加 `overscroll-behavior-x: contain`，鼠标窗口的按钮矩形与
+  单行工具条高度不变。
 
 ---
 

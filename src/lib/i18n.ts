@@ -922,6 +922,8 @@ const EN: Record<string, string> = {
   '查找': 'Find',
   '在这篇 PDF 里查找文字  (Ctrl+F)': 'Find text in this PDF  (Ctrl+F)',
   '云同步标注': 'Sync annotations',
+  '把云端标注取回本篇，并上传还没同步的高亮':
+    'Bring this paper’s cloud annotations in and upload highlights that are still local',
   '已高亮': 'Highlighted',
   '撤销这条高亮': 'Undo this highlight',
   '颜色': 'Colour',
