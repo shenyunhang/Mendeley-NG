@@ -2002,7 +2002,9 @@ export default function App() {
     if (next === 'body') {
       setView({ kind: 'fulltext' })
       if (!ftQuery.trim()) setFtQuery(query.trim())
-      void readFtStatus().then((s) => { if (s) setFtStat(s) })
+      void readFtStatus()
+        .then((s) => { if (s) setFtStat(s) })
+        .catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))
     } else if (next === 'references') {
       setView(LIBRARY)
     } else {
@@ -2020,7 +2022,9 @@ export default function App() {
     setScope('body')
     setActiveSearch(null)
     setView({ kind: 'fulltext' })
-    void readFtStatus().then((s) => { if (s) setFtStat(s) })
+    void readFtStatus()
+      .then((s) => { if (s) setFtStat(s) })
+      .catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))
   }
 
   /**
@@ -3813,7 +3817,7 @@ export default function App() {
     onFtRetryStatus: () => {
       void paneLive.current.readFtStatus().then((s) => {
         if (s) paneLive.current.setFtStat(s)
-      })
+      }).catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))
     },
     onFtClose: () => paneLive.current.leaveView(),
     onFtBuild: (rebuild: boolean) => {

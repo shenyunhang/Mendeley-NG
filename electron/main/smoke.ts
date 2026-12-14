@@ -5892,8 +5892,8 @@ export async function runSmoke() {
     const reasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      // The rename preview's stop-after-timeout ask is the fifteenth door.
-      reasons.length === 15 &&
+      // The best-effort index status refresh is the sixteenth door.
+      reasons.length === 16 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -5999,8 +5999,10 @@ export async function runSmoke() {
       // The reader's delete path now reports a lost cloud delete as well as
       // the undo path's one, so the same named door is used eight times.
       // A timed-out local annotation edit re-reads the table on its failure
-      // path; that optional read is the twelfth named ignore.
-      swallowed.length === 0 && ignores.length === 12 && reports.length === 8,
+      // path; that optional read is the twelfth named ignore. The three
+      // best-effort index status reads (scope, empty state, panel retry)
+      // now have a named catch of their own, so the count is fifteen.
+      swallowed.length === 0 && ignores.length === 15 && reports.length === 8,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -6014,7 +6016,8 @@ export async function runSmoke() {
       'startupPdfSync',
       'testPdfCleanup',
       'pageMeasurementOptional',
-      'renameStopAfterTimeout'
+      'renameStopAfterTimeout',
+      'indexStatusOptional'
     ]
     const REPORT_KEYS = [
       'undoFolderRemove',
@@ -6183,9 +6186,20 @@ export async function runSmoke() {
     // every real column floor is on the safe side of it.
     const root = path.join(__dirname, '../..')
     const colSrc = fs.readFileSync(path.join(root, 'src/lib/columns.ts'), 'utf8')
+    const capSrc = fs.readFileSync(path.join(root, 'shared/colWidthCaps.ts'), 'utf8')
     const floors = [...colSrc.matchAll(/min:\s*(\d+)/g)].map((m) => Number(m[1]))
-    const minPx = Number((colSrc.match(/MIN_PX\s*=\s*(\d+)/) ?? [])[1])
-    const maxPx = Number((colSrc.match(/MAX_PX\s*=\s*(\d+)/) ?? [])[1])
+    // The range moved into shared/ so the config write door and the drag
+    // clamp cannot drift apart. Read the numbers where they are literals and
+    // prove the renderer still exports the same two aliases.
+    const minPx = Number((capSrc.match(/MIN_COL_WIDTH_PX\s*=\s*(\d+)/) ?? [])[1])
+    const maxPx = Number((capSrc.match(/MAX_COL_WIDTH_PX\s*=\s*(\d+)/) ?? [])[1])
+    expect(
+      'the renderer reads one shared column-width range',
+      colSrc.includes('export const MIN_PX = MIN_COL_WIDTH_PX') &&
+        colSrc.includes('export const MAX_PX = MAX_COL_WIDTH_PX') &&
+        capSrc.includes('export function isAllowedColWidth('),
+      { minPx, maxPx }
+    )
     expect(
       'the max-outside form really diverges when the floor exceeds the ceiling',
       oldCol(20, 1200) === 1200 && clampToRange(20, 1200, 1000) === 1000,

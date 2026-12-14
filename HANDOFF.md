@@ -2976,6 +2976,39 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `@media (pointer: coarse)` 给 `.pdf-bar` / `.ann-box` 的按钮与输入框
   44px 下限并加 `overscroll-behavior-x: contain`，鼠标窗口的按钮矩形与
   单行工具条高度不变。
+- **IPC 边界最后几处无界形状收在一处**：`shared/ipcInputCaps.ts` 的
+  `isDocIdAllowed()` 同时管长度与 `__proto__` / `constructor` / `prototype`，
+  `reading:set`、`annotations:rowsFor` 与 `isNoteInputAllowed` 共用它，因为
+  `reading.json` / `notes.json` 都是 `{}` 映射，键名会写到原型上。
+  `isAnnotationRowAllowed()` 让 `annotations:save` 的整表写门与
+  `annotations:edit` 的 scoped 门共用 `MAX_ANNOTATION_ROW_*` 四个常量；只数
+  行数的旧规则仍允许 2 万行任意长度的文本进一次主线程 `JSON.stringify`。
+  `isWithinExportPayloadCaps` 加 `MAX_EXPORT_TOTAL_TEXT` 总预算（单项仍是
+  `MAX_EXPORT_TEXT`），`dialog:saveText` 的 `kind` 走 `dialogLabel` 后才有界。
+  这四处规则都在
+  `tests/bounded-ipc-inputs-and-touch-surfaces.test.ts` 里与旧规则逐值对照。
+- **提前发出的本地 IO 不留下浮空 promise**：`trash:list` 的 `readPdfNames`
+  和 `trash:restore` 一样改走 `settledWork` / `takeSettled`，云端先拒绝时不再
+  由全局 `unhandledrejection` 弹出一条无关的「文献库没有改动」。
+  `src/App.tsx` 三个 `readFtStatus().then` 补
+  `.catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))`，`.then` 回调
+  自身的异常也不再落到那条全局横幅；`shared/failures.ts` 的 reason 集合与
+  `smoke.ts` 的具名门计数一起扩到 16 个 reason / 15 个 ignore。
+- **配置只持久化窗口能读的形状**：`shared/colWidthCaps.ts` 的
+  `MIN_COL_WIDTH_PX` / `MAX_COL_WIDTH_PX` 是 `clampColWidth` 的唯一范围来源，
+  `pathPolicy.validColWidths` 改用 `isAllowedColWidth` 拒绝负数与 `1e300`；
+  小于拖拽下限的存盘宽度仍合法，因为显示时本就会被夹到 48px。
+  `pathPolicy` 另加 `isShortStringArray` / `isDupeIgnoreGroups` 管
+  `savedSearches`、`views`、`cols`、`dupeIgnores` 的条数与元素长度，
+  `validWindow` 的 x/y 允许左侧显示器的负值但限制绝对值，宽高必须为正数，
+  `validSort` 的 key 也有上限。`config:set` 是同步写盘，这些上限守住的是写盘
+  前的字符串分配与之后每次启动的 `cols.includes` 扫描。
+- **44px 触控热区覆盖整个 chrome**：`first-run.css` 的
+  `@media (pointer: coarse)` 从阅读器两条 bar 扩到 `.mini-btn` / `.mini` /
+  `.search-clear` / `.menu-item` / `.paper-tab-pin` / `.paper-tab-close` /
+  `.err-close` / `.col-row label` / `.folder-row .acts button` 这份共享
+  26px 基线清单；规则仍只在 coarse 指针生效，鼠标窗口的按钮矩形与冒烟量到
+  的高度不变，选择器清单由新测试逐项断言。
 
 ---
 

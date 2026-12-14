@@ -80,9 +80,11 @@ describe('reading the PDF folder is off the main thread', () => {
     expect(read('electron/main/library.ts')).toContain('pdf = await pullPdfTail(')
     expect(read('electron/main/library.ts')).toContain('(rows) => attachPdfsAsync(rows, cfg.pdfDir)')
     expect(read('electron/main/ipc/docs.ts')).toContain(
-      'const names = cfg.pdfDir ? readPdfNames(cfg.pdfDir) : Promise.resolve([])'
+      'const namesReady = cfg.pdfDir ? settledWork(readPdfNames(cfg.pdfDir)) : null'
     )
-    expect(read('electron/main/ipc/docs.ts')).toContain('matchPdfFiles(docs, cfg.pdfDir, await names)')
+    expect(read('electron/main/ipc/docs.ts')).toContain(
+      'matchPdfFiles(docs, cfg.pdfDir, takeSettled(await namesReady))'
+    )
     expect(read('electron/main/pdfindex.ts')).toContain(
       'await fsp.readdir(pdfDir, { withFileTypes: true })'
     )

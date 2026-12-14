@@ -197,10 +197,10 @@ describe('the wiring keeps the overlap and the honest trash semantics', () => {
 
     const docs = read('electron/main/ipc/docs.ts')
     expect(docs).not.toContain('attachPdfsAsync')
-    expect(docs.indexOf('const names = cfg.pdfDir ? readPdfNames(cfg.pdfDir)')).toBeLessThan(
+    expect(docs.indexOf('const namesReady = cfg.pdfDir ? settledWork(readPdfNames(cfg.pdfDir))')).toBeLessThan(
       docs.indexOf('const docs = await c.listTrash()')
     )
-    expect(docs).toContain('matchPdfFiles(docs, cfg.pdfDir, await names)')
+    expect(docs).toContain('matchPdfFiles(docs, cfg.pdfDir, takeSettled(await namesReady))')
 
     const files = read('electron/main/ipc/files.ts')
     expect(files).toContain('settledWork(fsp.mkdir(dir, { recursive: true }))')

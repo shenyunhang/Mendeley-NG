@@ -468,10 +468,10 @@ export function registerSystemIpc(demoMode = false) {
     'dialog:saveText',
     async (_e, name: string, text: string, kind: string, ext: string, title?: string) => {
       if (!getWin()) return { canceled: true }
-      // Every other argument here has a bound (basename, extension regex,
-      // dialog label). The text is the one unbounded string crossing this
-      // channel; `clipboard:write` and `export:leave` already answer with
-      // the same MAX_EXPORT_TEXT. Refuse before the dialog opens: asking
+      // Every argument here has a bound now (basename, extension regex,
+      // dialog label, filter name). The text is the largest string crossing
+      // this channel; `clipboard:write` and `export:leave` already answer
+      // with the same MAX_EXPORT_TEXT. Refuse before the dialog opens: asking
       // where to save a file we will not write is a worse answer than a line
       // explaining the limit.
       if (!isWithinLength(text, MAX_EXPORT_TEXT)) return { error: EXPORT_TEXT_TOO_LARGE }
@@ -483,10 +483,14 @@ export function registerSystemIpc(demoMode = false) {
       // Windows-style name would survive whole as the suggested filename.
       const safeName = path.basename(String(name ?? '').replace(/\\/g, '/')) || 'export.txt'
       const safeExt = /^[a-z0-9]{1,8}$/i.test(String(ext ?? '')) ? String(ext) : 'txt'
+      // `kind` is displayed twice: the title's fallback sentence and the
+      // native filter's name. It was the one string here with no bound, so a
+      // bad value went straight to the OS dialog.
+      const safeKind = dialogLabel(kind, '文件')
       const r = await dialog.showSaveDialog(getWin()!, {
-        title: dialogLabel(title, `导出为 ${kind}`),
+        title: dialogLabel(title, `导出为 ${safeKind}`),
         defaultPath: path.join(cfg.exportDir || app.getPath('downloads'), safeName),
-        filters: [{ name: kind, extensions: [safeExt] }],
+        filters: [{ name: safeKind, extensions: [safeExt] }],
         properties: ['showOverwriteConfirmation']
       })
       if (r.canceled || !r.filePath) return { canceled: true }

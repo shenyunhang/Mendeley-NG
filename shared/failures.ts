@@ -36,7 +36,8 @@ export const FAILURE = {
   pageMeasurementOptional: 'one page measurement is optional',
   startupAnnotationSync: 'start-up annotation sync is best effort',
   startupPdfSync: 'start-up PDF download is best effort',
-  renameStopAfterTimeout: 'rename stop after a lost channel was not delivered'
+  renameStopAfterTimeout: 'rename stop after a lost channel was not delivered',
+  indexStatusOptional: 'a best-effort index status refresh is optional'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

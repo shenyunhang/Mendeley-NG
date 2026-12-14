@@ -62,10 +62,13 @@ export function registerDocsIpc() {
     // before the network round trip so opening the bin on a weak connection
     // pays the larger of the two waits rather than their sum; the shared
     // in-flight readdir still means a concurrent pull does not scan twice.
-    const names = cfg.pdfDir ? readPdfNames(cfg.pdfDir) : Promise.resolve([])
+    // `settledWork` holds a refused readdir as a value: a failed cloud call
+    // used to abandon the promise, which then arrived as a global
+    // "the library did not change" banner on top of the real failure.
+    const namesReady = cfg.pdfDir ? settledWork(readPdfNames(cfg.pdfDir)) : null
     const c = ensureClient()
     const docs = await c.listTrash()
-    if (cfg.pdfDir) matchPdfFiles(docs, cfg.pdfDir, await names)
+    if (cfg.pdfDir && namesReady) matchPdfFiles(docs, cfg.pdfDir, takeSettled(await namesReady))
     return docs
   })
 

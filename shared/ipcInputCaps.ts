@@ -35,6 +35,10 @@ export const MAX_EXPORT_COPIES = 20_000
 export const MAX_EXPORT_FILES = 64
 /** Whole-library BibTeX/RIS/EndNote text is legitimately several megabytes. */
 export const MAX_EXPORT_TEXT = 64 * 1024 * 1024
+/** One file is bounded above, but 64 such files were not: the leave channel
+ *  used to accept a sum of 4 GB of text for one dialog press. Two whole-
+ *  library files still fit with an order of magnitude of headroom. */
+export const MAX_EXPORT_TOTAL_TEXT = 2 * MAX_EXPORT_TEXT
 /** Destination folder and relative names crossing the path boundary. */
 export const MAX_EXPORT_PATH_LENGTH = 4096
 
@@ -51,6 +55,18 @@ export const MAX_ANNOTATION_ROWS = 20_000
 export const MAX_NOTE_TEXT = 256 * 1024
 /** A document id is a cloud UUID; the path cap is a generous shape bound. */
 export const MAX_NOTE_DOC_ID_LENGTH = 4096
+/** `notes.json` and `reading.json` are plain `{}` maps keyed by document id.
+ *  A key that reaches the object's prototype is not a document at all; the
+ *  config boundary already keeps this set out of its writes. */
+export const FORBIDDEN_DOC_ID_KEYS = ['__proto__', 'constructor', 'prototype'] as const
+
+/** One row of the whole-table annotation door, described in the same units
+ *  the scoped edit door uses. Both doors must agree on what a highlight is;
+ *  `shared/annotationEdit.ts` aliases its named caps to these. */
+export const MAX_ANNOTATION_ROW_ID_LENGTH = 4096
+export const MAX_ANNOTATION_ROW_COLOR = 64
+export const MAX_ANNOTATION_ROW_TEXT = 64 * 1024
+export const MAX_ANNOTATION_ROW_BOXES = 200
 
 /** Stable ASCII verdict from the save-dialog guard. The renderer recognises
  *  the prefix and turns it into a whole sentence in the reader's language. */
@@ -101,17 +117,57 @@ export function isImportPdfTooLargeError(error: unknown): boolean {
   return errorDetail(error).includes(IMPORT_PDF_TOO_LARGE)
 }
 
+/** Document ids cross three local write doors (`reading:set`,
+ *  `annotations:rowsFor`, `notes:set`) and end up as keys in `{}` JSON maps.
+ *  A shape bound alone leaves a prototype-mutating key legitimate, so this
+ *  one rule owns all of them. */
+export function isDocIdAllowed(value: unknown, cap: number = MAX_NOTE_DOC_ID_LENGTH): boolean {
+  return (
+    isWithinLength(value, cap) &&
+    !FORBIDDEN_DOC_ID_KEYS.includes(value as (typeof FORBIDDEN_DOC_ID_KEYS)[number])
+  )
+}
+
+/** The whole-table door accepts the same row the scoped edit door accepts.
+ *  Absent optional fields stay absent (`{}` is still a valid sparse row, and
+ *  the store's shape assertion owns the rest); only the strings and arrays
+ *  that could make one `JSON.stringify` unbounded are bounded here. */
+export function isAnnotationRowAllowed(row: unknown): boolean {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+  const a = row as Record<string, unknown>
+  const texts: [string, number][] = [
+    ['id', MAX_ANNOTATION_ROW_ID_LENGTH],
+    ['docId', MAX_ANNOTATION_ROW_ID_LENGTH],
+    ['type', MAX_ANNOTATION_ROW_COLOR],
+    ['color', MAX_ANNOTATION_ROW_COLOR],
+    ['created', MAX_ANNOTATION_ROW_ID_LENGTH],
+    ['remoteId', MAX_ANNOTATION_ROW_ID_LENGTH],
+    ['text', MAX_ANNOTATION_ROW_TEXT],
+    ['note', MAX_NOTE_TEXT]
+  ]
+  for (const [key, cap] of texts) {
+    if (a[key] !== undefined && !isWithinLength(a[key], cap)) return false
+  }
+  for (const key of ['rects', 'pos']) {
+    const boxes = a[key]
+    if (boxes !== undefined && (!Array.isArray(boxes) || boxes.length > MAX_ANNOTATION_ROW_BOXES)) return false
+  }
+  if (a.page !== undefined && !(typeof a.page === 'number' && Number.isFinite(a.page))) return false
+  return true
+}
+
 /** Two whole-table write doors share these shape-and-size rules. Refuse
  *  rather than truncate: a truncated annotation table would silently delete
  *  the reader's highlights, and a truncated note would silently delete the
- *  end of what they wrote. */
+ *  end of what they wrote. Counting rows alone still let 20,000 rows of
+ *  unbounded prose into one stringify on the main thread. */
 export function isAnnotationTableAllowed(
   items: unknown,
   cap: number = MAX_ANNOTATION_ROWS
 ): boolean {
   if (!Array.isArray(items)) return false
   const room = Number.isFinite(cap) && cap > 0 ? Math.max(1, Math.floor(cap)) : MAX_ANNOTATION_ROWS
-  return items.length <= room
+  return items.length <= room && items.every(isAnnotationRowAllowed)
 }
 
 export function isNoteInputAllowed(
@@ -119,7 +175,7 @@ export function isNoteInputAllowed(
   text: unknown,
   textCap: number = MAX_NOTE_TEXT
 ): boolean {
-  if (!isWithinLength(docId, MAX_NOTE_DOC_ID_LENGTH)) return false
+  if (!isDocIdAllowed(docId)) return false
   const room = Number.isFinite(textCap) && textCap > 0 ? Math.floor(textCap) : MAX_NOTE_TEXT
   return isWithinLength(text, room)
 }
@@ -168,16 +224,23 @@ export function isValidHighlightBatch(items: unknown, cap: number = MAX_PUSH_HIG
 export function isWithinExportPayloadCaps(
   dir: unknown,
   files: unknown,
-  copies: unknown
+  copies: unknown,
+  totalTextCap: number = MAX_EXPORT_TOTAL_TEXT
 ): boolean {
   if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) return false
   if (!Array.isArray(files) || files.length > MAX_EXPORT_FILES) return false
   if (!Array.isArray(copies) || copies.length > MAX_EXPORT_COPIES) return false
+  const room = Number.isFinite(totalTextCap) && totalTextCap > 0
+    ? Math.floor(totalTextCap)
+    : MAX_EXPORT_TOTAL_TEXT
+  let totalText = 0
   for (const f of files) {
     if (!f || typeof f !== 'object' || Array.isArray(f)) return false
     const row = f as Record<string, unknown>
     if (!isWithinLength(row.name, MAX_EXPORT_PATH_LENGTH)) return false
     if (!isWithinLength(row.text, MAX_EXPORT_TEXT)) return false
+    totalText += (row.text as string).length
+    if (totalText > room) return false
   }
   for (const c of copies) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return false

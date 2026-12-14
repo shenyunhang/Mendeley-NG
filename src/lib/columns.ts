@@ -1,4 +1,5 @@
 import { clampToRange } from '../../shared/clamp'
+import { MAX_COL_WIDTH_PX, MIN_COL_WIDTH_PX } from '../../shared/colWidthCaps'
 import { shortDate } from '../../shared/shortDate'
 import type { Doc } from '../../shared/types'
 import type { Translator } from './i18n'
@@ -284,11 +285,11 @@ export function migrateCols(cols: string[] | undefined): ColKey[] {
   return same ? [...DEFAULT_COLS] : cur
 }
 
-/** Narrowest a column with no floor of its own can be dragged. */
-export const MIN_PX = 48
-/** Widest any column can be dragged.  Past this a single column is taking the
- *  whole window and the rest of the row is not readable anyway. */
-export const MAX_PX = 1000
+/** The named aliases the rest of the renderer uses; the range itself lives in
+ *  `shared/colWidthCaps.ts` so `safeConfigPatch` can refuse the same values
+ *  `clampColWidth` would refuse to paint. */
+export const MIN_PX = MIN_COL_WIDTH_PX
+export const MAX_PX = MAX_COL_WIDTH_PX
 
 /** Bring a dragged width into range.  Stored values go through this too, so a
  *  width from an older build cannot produce a column that cannot be seen. */

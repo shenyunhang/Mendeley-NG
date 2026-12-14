@@ -1,10 +1,12 @@
 import path from 'node:path'
 import { isSkyMode, MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, type AppConfig } from './types'
+import { isAllowedColWidth } from './colWidthCaps'
 import { isAllowedFontSize } from './fontSize'
 import {
   isWithinLength,
   MAX_EXPORT_PATH_LENGTH,
-  MAX_PDF_NAME_TEMPLATE
+  MAX_PDF_NAME_TEMPLATE,
+  MAX_SEARCH_QUERY
 } from './ipcInputCaps'
 
 /**
@@ -169,18 +171,49 @@ function isFiniteNumber(v: unknown): v is number {
 function isString(v: unknown): v is string {
   return typeof v === 'string'
 }
-function isStringArray(v: unknown): v is string[] {
-  return Array.isArray(v) && v.every(isString)
+/** Lists in config are small and their members are short labels: column keys,
+ *  saved filters, document ids in one ignored-duplicate group. The list caps
+ *  were already here; the member caps stop one hand-edited config from making
+ *  the synchronous `config:set` write a multi-megabyte string on the main
+ *  thread and from turning every later `cols.includes` into a long scan. */
+const MAX_CONFIG_TEXT = 500
+const MAX_CONFIG_LIST_ITEMS = 64
+const MAX_CONFIG_IGNORE_GROUPS = 1000
+const MAX_WINDOW_COORDINATE = 100_000
+const MAX_OPEN_PAPERS = 50
+const MAX_PAPER_ID_LENGTH = 200
+
+function isConfigText(v: unknown, cap: number): boolean {
+  return isString(v) && v.length <= cap
 }
-function isStringArrayArray(v: unknown): v is string[][] {
-  return Array.isArray(v) && v.every(isStringArray)
+function isShortStringArray(v: unknown, maxItems: number, maxLength: number): boolean {
+  return (
+    Array.isArray(v) &&
+    v.length <= maxItems &&
+    v.every((s) => isConfigText(s, maxLength))
+  )
+}
+function isDupeIgnoreGroups(v: unknown): boolean {
+  return (
+    Array.isArray(v) &&
+    v.length <= MAX_CONFIG_IGNORE_GROUPS &&
+    v.every((group) => isShortStringArray(group, MAX_CONFIG_LIST_ITEMS, MAX_PAPER_ID_LENGTH))
+  )
+}
+/** A saved window rectangle is compared with the display's work area. A
+ *  finite but astronomical number has no useful meaning there, and persisting
+ *  one makes every later restore do pointless arithmetic. A left-hand monitor
+ *  legitimately has negative x/y, so only the two sizes must be positive. */
+function isAllowedWindowNumber(v: unknown): boolean {
+  return isFiniteNumber(v) && Math.abs(v) <= MAX_WINDOW_COORDINATE
+}
+function isAllowedWindowSize(v: unknown): boolean {
+  return isFiniteNumber(v) && v > 0 && v <= MAX_WINDOW_COORDINATE
 }
 
 /** A tab id is a document id from the local library, not a path or a blob.
  *  Both caps keep a hand-edited config from growing without bound; a config
  *  from an older version has neither key at all. */
-const MAX_OPEN_PAPERS = 50
-const MAX_PAPER_ID_LENGTH = 200
 function isOpenPaperIds(v: unknown): v is string[] {
   return (
     Array.isArray(v) &&
@@ -195,26 +228,29 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
-/** window: x/y/width/height finite numbers, maximized a boolean when present. */
+/** window: x/y inside a plausible desktop range, width/height positive and
+ *  bounded, maximized a boolean when present. */
 function validWindow(v: unknown): boolean {
   if (!isPlainObject(v)) return false
   if (
-    !isFiniteNumber(v.x) ||
-    !isFiniteNumber(v.y) ||
-    !isFiniteNumber(v.width) ||
-    !isFiniteNumber(v.height)
+    !isAllowedWindowNumber(v.x) ||
+    !isAllowedWindowNumber(v.y) ||
+    !isAllowedWindowSize(v.width) ||
+    !isAllowedWindowSize(v.height)
   ) return false
   return v.maximized === undefined || typeof v.maximized === 'boolean'
 }
 
-/** colWidths: each column width is a finite number. */
+/** colWidths: each column width is inside the range the renderer clamps to. */
 function validColWidths(v: unknown): boolean {
-  return isPlainObject(v) && Object.values(v).every(isFiniteNumber)
+  return isPlainObject(v) && Object.values(v).every(isAllowedColWidth)
 }
 
-/** sort: exactly { key: string, dir: 1 | -1 }. */
+/** sort: exactly { key: short string, dir: 1 | -1 }. */
 function validSort(v: unknown): boolean {
-  return isPlainObject(v) && isString(v.key) && (v.dir === 1 || v.dir === -1)
+  return isPlainObject(v) &&
+    isConfigText(v.key, MAX_PAPER_ID_LENGTH) &&
+    (v.dir === 1 || v.dir === -1)
 }
 
 /** One saved search: id/name/query strings, a nullable folder, a boolean
@@ -222,16 +258,23 @@ function validSort(v: unknown): boolean {
  *  starred/folderId, so those are allowed to be absent. */
 function validSavedSearch(v: unknown): boolean {
   if (!isPlainObject(v)) return false
-  if (!isString(v.id) || !isString(v.name) || !isString(v.query)) return false
-  if (v.folderId !== undefined && v.folderId !== null && !isString(v.folderId)) return false
+  if (!isConfigText(v.id, MAX_PAPER_ID_LENGTH) ||
+      !isConfigText(v.name, MAX_CONFIG_TEXT) ||
+      !isConfigText(v.query, MAX_SEARCH_QUERY)) return false
+  if (v.folderId !== undefined && v.folderId !== null &&
+      !isConfigText(v.folderId, MAX_PAPER_ID_LENGTH)) return false
   if (v.starred !== undefined && typeof v.starred !== 'boolean') return false
-  if (v.filters !== undefined && !isStringArray(v.filters)) return false
+  if (v.filters !== undefined &&
+      !isShortStringArray(v.filters, MAX_CONFIG_LIST_ITEMS, MAX_CONFIG_TEXT)) return false
   return true
 }
 
 /** One view: id, name and an ordered list of column keys. */
 function validSavedView(v: unknown): boolean {
-  return isPlainObject(v) && isString(v.id) && isString(v.name) && isStringArray(v.cols)
+  return isPlainObject(v) &&
+    isConfigText(v.id, MAX_PAPER_ID_LENGTH) &&
+    isConfigText(v.name, MAX_CONFIG_TEXT) &&
+    isShortStringArray(v.cols, MAX_CONFIG_LIST_ITEMS, MAX_PAPER_ID_LENGTH)
 }
 
 /** An oversized list is dropped rather than truncated here, exactly like
@@ -284,9 +327,9 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
     } else if (FLAGS.has(key)) {
       if (typeof value !== 'boolean') continue
     } else if (key === 'cols') {
-      if (!isStringArray(value)) continue
+      if (!isShortStringArray(value, MAX_CONFIG_LIST_ITEMS, MAX_PAPER_ID_LENGTH)) continue
     } else if (key === 'dupeIgnores') {
-      if (!isStringArrayArray(value)) continue
+      if (!isDupeIgnoreGroups(value)) continue
     } else if (key === 'savedSearches') {
       if (!isSavedSearchArray(value)) continue
     } else if (key === 'views') {

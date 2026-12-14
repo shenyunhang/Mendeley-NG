@@ -15,8 +15,8 @@ import {
 } from '../store'
 import type { Annotation, CloudAnnotation, PdfPos } from '../../../shared/types'
 import {
-  MAX_NOTE_DOC_ID_LENGTH,
   isAnnotationTableAllowed,
+  isDocIdAllowed,
   isNoteInputAllowed,
   isValidHighlightBatch
 } from '../../../shared/ipcInputCaps'
@@ -384,7 +384,7 @@ export function registerLocalMarksIpc() {
    *  entire deadline. The stamp-checked read and its by-document index stay
    *  in the main process; only the handful of rows for this paper cross IPC. */
   ipcMain.handle('annotations:rowsFor', async (_e, docId: string) => {
-    if (typeof docId !== 'string' || !docId || docId.length > MAX_NOTE_DOC_ID_LENGTH) {
+    if (!isDocIdAllowed(docId) || !docId) {
       throw new Error('文献编号格式不正确。')
     }
     return await readAnnotationRowsByDocAsync(docId)
@@ -439,6 +439,11 @@ export function registerLocalMarksIpc() {
   // navigating away mid-write.
   ipcMain.handle('reading:load', async () => await loadReadingAsync())
   ipcMain.handle('reading:set', async (_e, docId: string, page: number) => {
+    // `reading.json` is a plain `{}` map written in one piece. The page was
+    // already clamped by `setReadingAsync`; the key was the one argument with
+    // no bound at all, and `__proto__` would not have been a document key but
+    // a write onto the object's prototype.
+    if (!isDocIdAllowed(docId) || !docId) throw new Error('文献编号格式不正确。')
     // Re-read before every write. A process-local snapshot looked cheaper but
     // went stale the moment anything else wrote reading.json: the next set put
     // the old pages back, and reading:load -- which always reads the file --

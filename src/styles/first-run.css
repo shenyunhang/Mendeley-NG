@@ -495,7 +495,13 @@
 /* Touch screens get the 44px hit area the desktop chrome does not need.
    Kept behind pointer: coarse so the mouse-driven window keeps the exact
    button rectangles the smoke run measures and the one-row bars keep their
-   height. The colour swatches grow with the rest of the annotation row:
+   height. The first version only covered the reader's two bars, so the
+   toolbar, menus, tree row actions, error dismiss and column rows still
+   asked for 26px precision from a fingertip. This one list is the shared
+   26px baseline (base.css .mini-btn, layout.css .search-clear / .menu-item,
+   panes.css .paper-tab-pin / .paper-tab-close, results.css .err-close,
+   overlays.css .col-row label, tree-actions.css .mini / .acts) grown to
+   44px. The colour swatches grow with the rest of the annotation row:
    eight 44px chips still fit a narrow pane because the row already scrolls
    horizontally, and overscroll containment stops a swipe in that row from
    scrolling the pane underneath it. */
@@ -503,7 +509,16 @@
   .pdf-bar button,
   .pdf-bar input,
   .ann-box button,
-  .ann-box input {
+  .ann-box input,
+  button.mini-btn,
+  button.mini,
+  .search-clear,
+  .menu-item,
+  .paper-tab-pin,
+  .paper-tab-close,
+  .err-close,
+  .col-row label,
+  .folder-row .acts button {
     min-height: 44px;
     min-width: 44px;
   }

@@ -23,17 +23,21 @@
  * Pure: no Electron, no filesystem, no clock.
  */
 import type { Annotation } from './types'
-import { MAX_NOTE_TEXT } from './ipcInputCaps'
+import {
+  MAX_ANNOTATION_ROW_BOXES,
+  MAX_ANNOTATION_ROW_COLOR,
+  MAX_ANNOTATION_ROW_ID_LENGTH,
+  MAX_ANNOTATION_ROW_TEXT,
+  MAX_NOTE_TEXT
+} from './ipcInputCaps'
 
-/** A document id is a cloud UUID; a mark id adds the page and the clock.
- *  The cap is a generous shape bound, not a length anyone can reach. */
-export const MAX_ANNOTATION_EDIT_ID_LENGTH = 4096
-/** A colour is a short hex/rgb string, never a paragraph. */
-export const MAX_ANNOTATION_EDIT_COLOR = 64
-/** A highlight can cover a long sentence, but not a whole paper. */
-export const MAX_ANNOTATION_EDIT_TEXT = 64 * 1024
-/** A page can carry dozens of rects; push batches cap at 200 highlights. */
-export const MAX_ANNOTATION_EDIT_BOXES = 200
+/** The scoped edit door and the whole-table door read the very same caps:
+ *  a row accepted by one must be accepted by the other. Aliases keep the
+ *  names the edit tests and callers already use. */
+export const MAX_ANNOTATION_EDIT_ID_LENGTH = MAX_ANNOTATION_ROW_ID_LENGTH
+export const MAX_ANNOTATION_EDIT_COLOR = MAX_ANNOTATION_ROW_COLOR
+export const MAX_ANNOTATION_EDIT_TEXT = MAX_ANNOTATION_ROW_TEXT
+export const MAX_ANNOTATION_EDIT_BOXES = MAX_ANNOTATION_ROW_BOXES
 
 export type AnnotationEdit =
   | { kind: 'add'; docId: string; annotation: Annotation }

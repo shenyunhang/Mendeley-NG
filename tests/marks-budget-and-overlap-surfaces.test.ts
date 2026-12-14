@@ -101,9 +101,15 @@ describe('the last overlapping reads and one honest in-flight flag', () => {
     expect(src.indexOf('settledWork(fsp.mkdir(dir, { recursive: true }))', importPdf))
       .toBeLessThan(importNet)
     expect(src.indexOf('takeSettled(await dirReady)', importPdf)).toBeGreaterThan(importNet)
-    // An early cloud failure must not abandon either held promise.
-    expect((src.match(/settledWork\(/g) ?? []).length).toBe(2)
-    expect((src.match(/takeSettled\(/g) ?? []).length).toBe(2)
+    // An early cloud failure must not abandon any of the three held promises:
+    // the bin listing now holds its own readdir alongside restore and import.
+    const bin = src.indexOf("ipcMain.handle('trash:list'")
+    const binNet = src.indexOf('const docs = await c.listTrash()', bin)
+    expect(bin).toBeGreaterThan(-1)
+    expect(src.indexOf('settledWork(readPdfNames(cfg.pdfDir))', bin)).toBeLessThan(binNet)
+    expect(src.indexOf('takeSettled(await namesReady)', bin)).toBeGreaterThan(binNet)
+    expect((src.match(/settledWork\(/g) ?? []).length).toBe(3)
+    expect((src.match(/takeSettled\(/g) ?? []).length).toBe(3)
   })
 
   it('the updater releases the download slot on the raw transfer, not the race', () => {
