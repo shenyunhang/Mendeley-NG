@@ -14,7 +14,7 @@ import {
 } from '../documentScope'
 import { friendlyError } from '../actionFailure'
 import { parallelInOrder } from '../parallelInOrder'
-import { readAnnotationTable } from '../annotationRead'
+import { readAnnotationRowsFor } from '../annotationRead'
 import { editAnnotations } from '../editAnnotations'
 import { syncAnnotations } from '../annotationSyncChannel'
 import type { AnnotationEdit, AnnotationEditAnswer } from '../../../shared/annotationEdit'
@@ -103,16 +103,16 @@ export function usePdfAnnotations(o: {
    * `useUndo`'s stack is: it is started by an effect and outlives it, and it
    * must not close over a stale `docId`.
    *
-   * `readAnnotationTable()` gives it the same ceiling as the other five read
-   * doors; a stalled channel used to leave the sidebar at 「这篇还没有标注」
-   * with every highlight rectangle gone and no way to ask again. The failure
-   * branch now also raises a retry line for exactly this paper.
+   * `readAnnotationRowsFor()` gives it the same ceiling as the other read
+   * doors and asks the scoped channel for only this paper's rows; a stalled
+   * channel used to leave the sidebar at 「这篇还没有标注」 with every
+   * highlight rectangle gone and no way to ask again. The failure branch
+   * now also raises a retry line for exactly this paper.
    */
   const loader = useRef<DocumentLoad | null>(null)
   if (loader.current === null) {
     loader.current = createDocumentLoad<Annotation[]>(
-      async (docId) =>
-        (await readAnnotationTable()).filter((a) => a.docId === docId),
+      (docId) => readAnnotationRowsFor(docId),
       (state) => {
         setAnnotationsAnswer(state)
         setLoadFailedAnswer({ docId: state.docId, value: false })

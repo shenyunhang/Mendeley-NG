@@ -749,6 +749,18 @@ export async function readAnnotationRowsAsync(): Promise<Annotation[]> {
   return annotationRowsAsync()
 }
 
+/** One paper's rows over IPC, off the same index the start-up pass uses.
+ *
+ *  The manual sync asks for exactly one paper before its cloud calls. Its
+ *  handler used to read the cached whole table and `filter` it, which walked
+ *  every highlight of every paper on the main process each time the reader
+ *  pressed the button. The stamp-checked read still happens on libuv; only
+ *  the lookup after it changes, from a full-table pass to one Map lookup. */
+export async function readAnnotationRowsByDocAsync(docId: string): Promise<Annotation[]> {
+  await annotationRowsAsync()
+  return annCache?.byDocId.get(docId) ?? []
+}
+
 /** Which papers have local marks, without cloning the table to answer.
  *  The start-up pass asks this once before it fans out to the cloud; the old
  *  `loadAnnotations().map(a => a.docId)` cloned the whole table on the main
@@ -1021,7 +1033,9 @@ function notifyAnnotationsChanged() {
  * The rows are deliberately *not* `annCache.rows`. A mutator that broke the
  * purity contract and edited a row in place must not be able to reach the
  * shared read cache; keeping one private snapshot for the chain preserves
- * that boundary while removing the repeated parse. Real writes drop it.
+ * that boundary while removing the repeated parse. A real write refills it
+ * from the rows just renamed into place; a failed parse or a hand edit still
+ * forces a fresh read.
  */
 let annHeadCache: {
   stamp: string | null
@@ -1051,6 +1065,38 @@ async function annotationChainHead(): Promise<AnnotationChainHead> {
 }
 
 /**
+ * The rows this process just renamed into place are the rows on disk, so keep
+ * them as the private chain head instead of parsing the same table back.
+ *
+ * Dropping the head after a real write used to be free when every write was
+ * the last one of its run. A start-up pass that really merged several papers,
+ * or a reader drawing a few highlights in a row, is a chain of writes: each
+ * of them re-read and re-parsed the multi-megabyte table the previous one had
+ * only just serialised, and rebuilt the by-document index from scratch. The
+ * library cache has refilled itself from the written rows for exactly this
+ * reason; the annotation chain now follows the same rule.
+ *
+ * The stamp is read *after* the rename, on libuv, with the same nanosecond
+ * identity as every read door, so a hand edit or another process's write
+ * still misses the cache. Only the private head is refilled: the shared read
+ * cache keeps its own parse and its own row objects, so a mutator that broke
+ * purity could never hand an edited row to a reader.
+ */
+async function rememberAnnotationChainWrite(rows: Annotation[]): Promise<void> {
+  // A malformed answer must not become a cached raw: the next chain head
+  // asserts its raw, and a bad file should keep failing on read instead of
+  // looking like a valid head.
+  try {
+    assertAnnotationRaw(rows)
+  } catch {
+    return
+  }
+  const stamp = await fileStampAsync(annFile())
+  if (stamp === null) return
+  annHeadCache = { stamp, raw: rows, rows, index: annotationRowIndex(rows) }
+}
+
+/**
  * The single read-modify-write door for the annotation table.
  *
  * Every writer for `annotations.json` now goes through the same per-file
@@ -1061,8 +1107,9 @@ async function annotationChainHead(): Promise<AnnotationChainHead> {
  * rows the other had just added. Running the mutator at the chain head means
  * it sees the fresh file on libuv, after every earlier write has landed, and
  * its own answer is what the next queued write reads. The full-table guard
- * and the pretty-printed format are unchanged; the nanosecond-stamped read
- * cache is dropped once the rename is done.
+ * and the pretty-printed format are unchanged; the shared read cache is
+ * dropped once the rename is done, while the private chain head is refilled
+ * from the rows just written.
  */
 export async function queueAnnotationsTransform(
   mutator: (current: Annotation[]) => Annotation[] | Promise<Annotation[]>,
@@ -1091,6 +1138,7 @@ export async function queueAnnotationsTransform(
   // edits rows in place would make the comparison below blind to its own
   // edit, so it must not do that.
   let changed = false
+  let written: Annotation[] = []
   await queueJsonTransform(annFile(), async () => {
     const { rows: current, index } = await annotationChainHead()
     let next: Annotation[]
@@ -1123,11 +1171,13 @@ export async function queueAnnotationsTransform(
     changed = scopedChanged === null
       ? annotationTableChanged(current, next)
       : scopedChanged
+    if (changed) written = next
     return changed ? next : SKIP_JSON_WRITE
   }, 1, '.queue.tmp')
   if (!changed) return
   annCache = null
   annHeadCache = null
+  await rememberAnnotationChainWrite(written)
   notifyAnnotationsChanged()
 }
 
@@ -1172,5 +1222,6 @@ export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
   if (!changed) return
   annCache = null
   annHeadCache = null
+  await rememberAnnotationChainWrite(list)
   notifyAnnotationsChanged()
 }

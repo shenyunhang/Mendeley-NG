@@ -16,10 +16,14 @@ import { isListBlank } from '../lib/listBlank'
 import { useDragX } from '../lib/useDragX'
 import { useI18n } from '../lib/i18nContext'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
-import { buildSelectionIndex, selectionScrollTarget } from '../lib/virtualSelection'
+import { selectionScrollTarget } from '../lib/virtualSelection'
 
 interface Props {
   docs: Doc[]
+  /** The same id -> position map App uses for arrow keys. Both panes used to
+   *  build an identical Map from `docs` on every keystroke; the caller owns
+   *  the one derivation and hands it down. */
+  indexById: Map<string, number>
   sort: { key: string; dir: 1 | -1 }
   onSort: (k: SortKey) => void
   selectedId: string | null
@@ -65,6 +69,7 @@ interface Props {
 
 export default memo(function DocTable({
   docs,
+  indexById,
   sort,
   onSort,
   selectedId,
@@ -108,11 +113,6 @@ export default memo(function DocTable({
   useEffect(() => {
     v.measure()
   }, [rowH])
-
-  // One id -> index pass per list change, not a linear findIndex on every
-  // arrow key. The map also makes a re-sort or a sync answer the same
-  // question: the selected paper has moved, so the viewport follows it.
-  const indexById = useMemo(() => buildSelectionIndex(docs), [docs])
 
   // Arrow keys move the selection through rows that are not on screen, so the
   // list has to follow it; without this, arrowing past the fold looks exactly

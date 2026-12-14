@@ -101,6 +101,14 @@ vi.mock('../electron/main/store', () => ({
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
     return stub.state.annotations.map((a) => ({ ...a }))
   },
+  // The real door answers from the stamp-checked by-document index; the stub
+  // filters the same table so the handler's failure cases stay about the
+  // input gate and the answer, not about how the index was built.
+  readAnnotationRowsByDocAsync: async (docId: string) => {
+    stub.state.annotationReads++
+    if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)
+    return stub.state.annotations.filter((a) => a.docId === docId).map((a) => ({ ...a }))
+  },
   annotationStartSnapshot: () => {
     stub.state.annotationReads++
     if (stub.state.annotationsReadError) throw new Error(stub.state.annotationsReadError)

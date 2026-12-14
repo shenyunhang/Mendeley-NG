@@ -1731,7 +1731,7 @@ export default memo(function PdfViewer({
         <button
           onClick={() => goPage(page - 1)}
           disabled={page <= 1}
-          aria-label={t('上一页')}
+          title={t('上一页')} aria-label={t('上一页')}
         >
           ←
         </button>
@@ -1753,7 +1753,7 @@ export default memo(function PdfViewer({
         <button
           onClick={() => goPage(page + 1)}
           disabled={page >= numPages}
-          aria-label={t('下一页')}
+          title={t('下一页')} aria-label={t('下一页')}
         >
           →
         </button>

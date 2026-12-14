@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -91,6 +92,49 @@ describe('the annotation read door answers the same on libuv', () => {
   it('rejects illegal UTF-8 bytes rather than substituting them', async () => {
     seedRaw('annotations.json', Buffer.from([0x5b, 0x7b, 0x22, 0x69, 0x64, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d, 0x5d]))
     await expect(store.readAnnotationRowsAsync()).rejects.toThrow()
+  })
+})
+
+describe('one paper\'s read door answers off the by-document index', () => {
+  const annotations = () => path.join(store.dataDir(), 'annotations.json')
+
+  it('answers the same rows as filtering the cached whole table, in file order', async () => {
+    seed('annotations.json', [
+      { id: 'L1', docId: 'd1' },
+      null,
+      { id: 'M1', docId: 'd2' },
+      { id: 'L2', docId: 'd1' }
+    ])
+    const whole = await store.readAnnotationRowsAsync()
+    expect((await store.readAnnotationRowsByDocAsync('d1')).map((a) => a.id))
+      .toEqual(['L1', 'L2'])
+    expect(await store.readAnnotationRowsByDocAsync('d1'))
+      .toEqual(whole.filter((a) => a.docId === 'd1'))
+    expect(await store.readAnnotationRowsByDocAsync('missing')).toEqual([])
+  })
+
+  it('asks several papers without parsing the table again', async () => {
+    seed('annotations.json', [
+      { id: 'L1', docId: 'd1' },
+      { id: 'M1', docId: 'd2' },
+      { id: 'N1', docId: 'd3' }
+    ])
+    const spy = vi.spyOn(fsp, 'readFile')
+    for (const docId of ['d1', 'd2', 'd3', 'd1']) {
+      expect((await store.readAnnotationRowsByDocAsync(docId)).map((a) => a.id))
+        .toEqual([{ d1: 'L1', d2: 'M1', d3: 'N1' }[docId]])
+    }
+    expect(spy.mock.calls.filter((c) => c[0] === annotations())).toHaveLength(1)
+  })
+
+  it('sees a hand edit before the next answer and still rejects a malformed table', async () => {
+    seed('annotations.json', [{ id: 'L1', docId: 'd1' }])
+    expect((await store.readAnnotationRowsByDocAsync('d1')).map((a) => a.id)).toEqual(['L1'])
+    seedRaw('annotations.json', JSON.stringify([{ id: 'L2', docId: 'd1' }], null, 1))
+    expect((await store.readAnnotationRowsByDocAsync('d1')).map((a) => a.id)).toEqual(['L2'])
+    seedRaw('annotations.json', '{"not":"an array"}')
+    await expect(store.readAnnotationRowsByDocAsync('d1'))
+      .rejects.toThrow('annotations.json 格式不正确')
   })
 })
 

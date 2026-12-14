@@ -7,10 +7,13 @@ import { normaliseQuery } from '../lib/searchScope'
 import { useI18n } from '../lib/i18nContext'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
-import { buildSelectionIndex, createSelectionFollower } from '../lib/virtualSelection'
+import { createSelectionFollower } from '../lib/virtualSelection'
 
 interface Props {
   docs: Doc[]
+  /** The same id -> position map App uses for arrow keys. It belongs to the
+   *  filtered answer, so the caller builds it once for either pane. */
+  indexById: Map<string, number>
   /** What is being searched for.  The same list is drawn without any marks
    *  when this is empty, which is why the caller only shows this pane while
    *  there is something in the box. */
@@ -64,6 +67,7 @@ function Runs({ parts }: { parts: Part[] }) {
  */
 export default memo(function SearchResults({
   docs,
+  indexById,
   query,
   nearTerms,
   noteMap,
@@ -109,7 +113,6 @@ export default memo(function SearchResults({
   // scroll to the selected index, holding Down past the fold leaves the
   // highlight, `aria-selected` and every visible card unchanged — the key
   // looks broken even though the details pane is moving through papers.
-  const indexById = useMemo(() => buildSelectionIndex(docs), [docs])
   // Seeded with the id present when the pane mounted; only the first value of
   // a useRef is kept, so a later render does not move the baseline.
   const follower = useRef(createSelectionFollower(selectedId))

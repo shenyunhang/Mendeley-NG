@@ -218,14 +218,26 @@ describe('the write chain reuses one private parse across a quiet start-up pass'
     expect(store.loadAnnotations()[0]!.id).toBe('base')
   })
 
-  it('a real write drops the private snapshot so the next mutator sees the new rows', async () => {
+  it('a chain of real writes refills the head so the next mutator still sees the new rows', async () => {
     seed([mark('L1', { pos: pos(1) })])
     const spy = reads()
     await store.queueAnnotationsTransform((fresh) =>
       markPushedMany(fresh, [{ id: 'L1', remoteId: 'R1', pos: pos(7) }]))
     await store.queueAnnotationsTransform((fresh) => {
+      expect(fresh.map((a) => a.id)).toEqual(['L1'])
       expect(fresh[0]!.remoteId).toBe('R1')
       expect(fresh[0]!.pos![0]!.page).toBe(7)
+      return fresh
+    })
+    // The first parse happened before the first rename. The rows that rename
+    // put on disk are the private head for the second mutator, so a run of
+    // real writes parses once instead of once per write.
+    expect(spy.mock.calls.filter((c) => c[0] === annFile())).toHaveLength(1)
+    // Freshness is unchanged: an edit outside the chain still misses the
+    // refilled stamp and parses again before the next mutator runs.
+    seed([mark('L1', { pos: pos(7) }), mark('L2', { docId: 'other' })])
+    await store.queueAnnotationsTransform((fresh) => {
+      expect(fresh.map((a) => a.id)).toEqual(['L1', 'L2'])
       return fresh
     })
     expect(spy.mock.calls.filter((c) => c[0] === annFile())).toHaveLength(2)
@@ -250,11 +262,11 @@ describe('the write chain reuses one private parse across a quiet start-up pass'
     const spy = reads()
     const before = fs.readFileSync(annFile(), 'utf8')
     await store.saveAnnotationsAsync(cleanRows(rows))
-    // The first call created the file, so its own head was dropped. The
-    // next one parses once and every later quiet snapshot reuses that head.
-    expect(spy.mock.calls.filter((c) => c[0] === annFile())).toHaveLength(1)
+    // The first call created the file and refilled the head from its own
+    // rows, so no quiet snapshot needs to parse anything at all.
+    expect(spy.mock.calls.filter((c) => c[0] === annFile())).toHaveLength(0)
     await store.saveAnnotationsAsync(cleanRows(rows))
-    expect(spy.mock.calls.filter((c) => c[0] === annFile())).toHaveLength(1)
+    expect(spy.mock.calls.filter((c) => c[0] === annFile())).toHaveLength(0)
     expect(fs.readFileSync(annFile(), 'utf8')).toBe(before)
     await store.saveAnnotationsAsync([...cleanRows(rows), mark('L2')])
     expect(store.loadAnnotations().map((a) => a.id)).toEqual(['L1', 'L2'])
@@ -282,6 +294,9 @@ describe('the write chain reuses one private parse across a quiet start-up pass'
     expect(src).toContain('const { rows: current, index } = await annotationChainHead()')
     expect(src).toContain('const { raw } = await annotationChainHead()')
     expect((src.match(/annHeadCache = null/g) ?? [])).toHaveLength(3)
+    expect(src).toContain('async function rememberAnnotationChainWrite(')
+    expect((src.match(/await rememberAnnotationChainWrite\(/g) ?? [])).toHaveLength(2)
+    expect(src).toContain('const stamp = await fileStampAsync(annFile())')
     expect(src.indexOf('async function annotationChainHead()'))
       .toBeLessThan(src.indexOf('export async function queueAnnotationsTransform('))
   })

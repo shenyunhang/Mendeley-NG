@@ -5,6 +5,7 @@ import {
   annotationStartSnapshot,
   findAnnotation,
   readAnnotationRowsAsync,
+  readAnnotationRowsByDocAsync,
   loadNotesAsync,
   loadReadingAsync,
   queueAnnotationsTransform,
@@ -377,15 +378,16 @@ export function registerLocalMarksIpc() {
     return { rows: scopedAnnotationRows(answer, edit.docId), removed }
   })
 
-  /** One paper's rows, for the manual sync's upload list. The old sync read
-   *  the whole annotation table into the renderer before its first cloud
-   *  call and held that snapshot for the entire deadline. The cached read
-   *  stays here and only the handful of rows for this paper cross IPC. */
+  /** One paper's rows, for the manual sync's upload list and for the
+   *  reader's first paint. The old sync read the whole annotation table into
+   *  the renderer before its first cloud call and held that snapshot for the
+   *  entire deadline. The stamp-checked read and its by-document index stay
+   *  in the main process; only the handful of rows for this paper cross IPC. */
   ipcMain.handle('annotations:rowsFor', async (_e, docId: string) => {
     if (typeof docId !== 'string' || !docId || docId.length > MAX_NOTE_DOC_ID_LENGTH) {
       throw new Error('文献编号格式不正确。')
     }
-    return (await readAnnotationRowsAsync()).filter((a) => a && a.docId === docId)
+    return await readAnnotationRowsByDocAsync(docId)
   })
 
   /** One manual cloud sync, applied as an intent at the head of the same

@@ -162,7 +162,8 @@ describe('the write side of the annotation table has the same shaped door', () =
 
   it('both reader-side doors and the App delete path use the shared modules', () => {
     const hook = read('src/lib/hooks/usePdfAnnotations.ts')
-    expect(hook).toContain('readAnnotationTable()')
+    expect(hook).toContain('(docId) => readAnnotationRowsFor(docId)')
+    expect(hook).not.toContain('readAnnotationTable()')
     expect(hook).toContain('await syncAnnotations(intent)')
     expect(hook).not.toContain('window.api.saveAnnotations(')
     expect(hook).toContain('return { docId, cloud, uploaded: pushedNow }')

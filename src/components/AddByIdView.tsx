@@ -88,7 +88,13 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
   // Two hundred pasted queries can bring back two thousand candidate rows.
   // Drawing all of them on every checkbox press made the result pane the
   // last catalogue-sized list that could freeze on a single selection.
-  const windowKey = pagingKey(found.length, found.reduce((n, f) => n + f.cands.length, 0))
+  // The candidates are stable once a lookup ends; a checkbox press, a
+  // progress tick or a status line used to re-reduce every one of them just
+  // to rebuild the same paging key.
+  const windowKey = useMemo(
+    () => pagingKey(found.length, found.reduce((n, f) => n + f.cands.length, 0)),
+    [found]
+  )
   const [page, setPage] = useState(() => firstPage(windowKey))
   const limit = shownLimit(page, windowKey, found.length)
   const more = nextPage(page, windowKey, found.length)

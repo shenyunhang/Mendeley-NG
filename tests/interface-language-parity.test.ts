@@ -251,9 +251,11 @@ describe('keyboard and pointer agree on what a control does', () => {
     expect(read('src/styles/table.css')).toContain('.col-head > div:focus-visible')
   })
 
-  it('selection follows a re-sorted list through one id to index pass', () => {
+  it('selection follows a re-sorted list through the caller\'s id to index map', () => {
     const src = table()
-    expect(src).toContain('const indexById = useMemo(')
+    // App owns the single pass over `filtered` and hands the map down.
+    expect(src).toContain('indexById: Map<string, number>')
+    expect(src).not.toContain('const indexById = useMemo(')
     expect(src).toContain('}, [selectedId, indexById, v])')
     expect(src).not.toContain('const i = docs.findIndex((d) => d.id === selectedId)')
   })

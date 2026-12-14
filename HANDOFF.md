@@ -2382,6 +2382,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `src/lib/trashHay.ts` 用 `WeakMap<Doc, string>` 把回收站每行的折叠串按行
   身份缓存，查询网格与旧内联规则逐值对照。两个 `<select>`（引文样式、
   批量加入文件夹）补上与 `title` 同源的 `aria-label`。
+- **打开一篇文献只读这一篇的标注**：`store.readAnnotationRowsByDocAsync()` 在
+  `annotationRowsAsync()` 的纳秒 stamp 检查之后走 `annCache.byDocId`，
+  `annotations:rowsFor` 不再把整表 `filter` 一遍；`src/lib/annotationRead.ts`
+  的 `readAnnotationRowsFor()` 与整表读门共用 `IPC_STATUS_TIMEOUT_MS`、
+  `unresponsiveIpcError` 和注入式时钟，`usePdfAnnotations` 的 loader、
+  切文献与失败后的「重试」都走它。别把 `readAnnotationTable()` 写回 loader：
+  那是一次随全库高亮数增长的跨 IPC 结构化克隆，只为留下其中几行。
+- **一串真实的标注写只解析一次表**：`store.rememberAnnotationChainWrite()`
+  在 rename 之后用 `fileStampAsync()` 取新 stamp，把刚写下的私有行数组与
+  `annotationRowIndex()` 一起回填 `annHeadCache`；`queueAnnotationsTransform`
+  与 `saveAnnotationsAsync` 各调一次。共享读缓存 `annCache` 仍照旧丢掉，
+  私有头与读缓存因此保持两份不同的行对象。手工改文件、另一个进程的写
+  依旧靠 stamp 未命中强制重读（`quiet-chain-head-and-narrow-layout-surfaces`
+  的真文件用例）。
+- **一次筛选只建一张位置表**：`App.filteredIndex` 是 `filtered` 的唯一
+  `id -> 行号` 派生，`DocTable` 与 `SearchResults` 收 `indexById` prop，
+  不再各自 `buildSelectionIndex(docs)`；`AddByIdView.windowKey` 按 `found`
+  memo，复选框与进度 tick 不再重算整批候选数。删除失败分支的迟到整表读
+  带 `annGeneration`，与 `refreshAnns` 同一个代次，不覆盖更新的导出菜单快照。
+- **两个浮层/控件补齐已有规则**：`.row-menu` 与 `.menu-pop` 共用
+  `max-height: calc(100vh - 8px)` + `overflow-y: auto` +
+  `overscroll-behavior: contain`，矮窗口里右键菜单尾部选项可达；PDF 工具条
+  的上一页/下一页补与 `aria-label` 同源的 `title`，鼠标 hover 也能确认字形。
 
 ### 8.10 通用
 

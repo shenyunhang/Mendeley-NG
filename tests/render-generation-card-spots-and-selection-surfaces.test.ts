@@ -239,20 +239,24 @@ describe('the virtualised answer follows the keyboard selection', () => {
     expect(follow(reordered, 'missing')).toBeNull()
   })
 
-  it('both virtual lists use the shared rule', () => {
+  it('both virtual lists use the one index App builds and the shared rule', () => {
     const table = read('src/components/DocTable.tsx')
-    expect(table).toContain('buildSelectionIndex, selectionScrollTarget')
-    expect(table).toContain('const indexById = useMemo(() => buildSelectionIndex(docs), [docs])')
+    expect(table).toContain("import { selectionScrollTarget } from '../lib/virtualSelection'")
+    expect(table).toContain('indexById: Map<string, number>')
     expect(table).toContain('const i = selectionScrollTarget(indexById, selectedId)')
     const results = read('src/components/SearchResults.tsx')
     for (const file of [table, results]) {
-      expect(file).toContain('const indexById = useMemo(() => buildSelectionIndex(docs), [docs])')
+      expect(file).not.toContain('buildSelectionIndex(docs)')
+      expect(file).toContain('  indexById,')
       expect(file).toContain("v.scrollToIndex(i, { align: 'auto' })")
       expect(file).toContain('}, [selectedId, indexById, v])')
     }
-    expect(results).toContain('buildSelectionIndex, createSelectionFollower')
+    expect(results).toContain("import { createSelectionFollower } from '../lib/virtualSelection'")
     expect(results).toContain('const follower = useRef(createSelectionFollower(selectedId))')
     expect(results).toContain('const i = follower.current(indexById, selectedId)')
+    const app = read('src/App.tsx')
+    expect((app.match(/indexById=\{filteredIndex\}/g) ?? [])).toHaveLength(2)
+    expect((app.match(/new Map\(filtered\.map\(\(d, i\) => \[d\.id, i\]\)\)/g) ?? [])).toHaveLength(1)
   })
 })
 

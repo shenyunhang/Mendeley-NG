@@ -1324,9 +1324,12 @@ export default function App() {
     [sortedAll, search.matched]
   )
 
-  /** One id → row-number map for the arrow keys. The window listener is
-   *  installed once and reads this through `navRef`, so holding ArrowDown
-   *  used to run a fresh `findIndex` over the visible list on every repeat. */
+  /** One id → row-number map for the arrow keys, the table and the result
+   *  cards. The window listener is installed once and reads this through
+   *  `navRef`, so holding ArrowDown used to run a fresh `findIndex` over the
+   *  visible list on every repeat. Both panes used to build an identical map
+   *  from `filtered`; handing this one down keeps a keystroke to a single
+   *  pass over the list. */
   const filteredIndex = useMemo(
     () => new Map(filtered.map((d, i) => [d.id, i])),
     [filtered]
@@ -2985,8 +2988,13 @@ export default function App() {
       // A local invoke that stopped answering may still have landed in the
       // main process. Show the table that actually exists rather than a row
       // that is already gone or one that is still there after a failed write.
+      // The read starts after the failed await, so it can lose the race with
+      // the debounced refresh; the same generation as `refreshAnns` keeps a
+      // late snapshot from rolling the export menu back.
+      const mine = annGeneration.current
       void readAnnotationTable()
         .then((fresh) => {
+          if (mine !== annGeneration.current) return
           setAnns(fresh)
           setView((v) => (v.kind === 'annotations' ? { ...v, anns: fresh } : v))
         })
@@ -4635,6 +4643,7 @@ export default function App() {
           ) : query.trim() ? (
             <SearchResults
               docs={filtered}
+              indexById={filteredIndex}
               // The list, the near-match terms and the <mark>s on the cards
               // all belong to the deferred answer. Giving the raw query to
               // the cards rebuilt their match cache on every keystroke and
@@ -4654,6 +4663,7 @@ export default function App() {
           ) : (
             <DocTable
               docs={filtered}
+              indexById={filteredIndex}
               fontSize={fontSize}
               cols={cols}
               colWidths={colWidths}

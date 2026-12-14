@@ -215,6 +215,13 @@ html[lang='en'] .settings {
   box-shadow: var(--shadow-pop);
   padding: 4px 0;
   font-size: var(--fs-md);
+  /* A tall right-click menu on a short window used to keep its last items
+     off screen even after the flip above the pointer. The toolbar popover
+     already uses this same ceiling; measuring a clipped card also makes the
+     flip land on a position where every item is reachable. */
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .row-menu-head {
   padding: 4px 10px 6px;
