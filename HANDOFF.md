@@ -26,7 +26,7 @@
 | 节 | 内容 |
 | --- | --- |
 | 1 | 产品主张、三件事的层级、明确不做的事 |
-| 2 | 跑起来、本地验证顺序、CI 与发布门禁、自检口径 |
+| 2 | 跑起来、本地验证顺序、CI 与发布门禁、发版与签名、只编译不发布、自检口径 |
 | 3 | 代码结构与分层约定 |
 | 4 | 工程约定：数据、凭据、仓库、图标、配置写入、测试纪律 |
 | 5 | IPC 与信任边界 |
@@ -227,6 +227,64 @@ PACKAGE_INSTALLER_DRY_RUN=1 node scripts/package-installer.mjs windows
 - Linux CI 还使用本机 Chrome 和合成 IPC 运行首次使用、重新授权、离线重读三条交互测试；本地用 `CHROMIUM_BIN` 指定 Chromium 可执行文件可复现。
 - **`smoke` 不进 CI**：它要真实库、真实 PDF 和一个本地桌面会话，还要量按键那一帧
   的主线程耗时，托管 runner 给不出诚实的答案。
+
+### 发版操作
+
+安装包不进 git，走 GitHub Release。推送 annotated `v*` tag 触发 `release.yml`：`gate` 类型与单测 → 三个 `package` job 各在对应 runner 打包并做离线验收 → `publish` 把三份产物挂到同一个 Release。
+
+| 平台 | runner | 安装包 | 更新清单 |
+| --- | --- | --- | --- |
+| Windows | `windows-latest` | `Mendeley-NG-<版本>-Setup.exe` | `latest.yml` |
+| macOS | `macos-latest` | `Mendeley-NG-<版本>-macOS.dmg` 与同名 `.zip` | `latest-mac.yml` |
+| Linux | `ubuntu-latest` | `Mendeley-NG-<版本>-linux.AppImage` | `latest-linux.yml` |
+
+macOS 的 `zip` 不是可选格式：Squirrel.Mac 靠它写 `latest-mac.yml`，只打 dmg 会静默丢掉自动更新。macOS 包固定 x64，Apple Silicon 经 Rosetta 2 运行。
+
+```bash
+npm version X.Y.Z --no-git-tag-version   # 同时改 package.json 与 package-lock.json
+git add package.json package-lock.json
+git commit -m "Release vX.Y.Z"
+git tag -a vX.Y.Z -m "Release vX.Y.Z"   # 必须是 annotated tag
+git push origin vX.Y.Z
+```
+
+- tag 必须 annotated：`git cat-file -t` 对轻量 tag 返回 `commit` 而不是 `tag`，会被 gate 拒绝，结果是 Release commit 有了、Release 页面空的。
+- `package.json`、`package-lock.json` 与 tag 三处版本要一致；安装包文件名与三份更新清单都取自它，不一致会让自更新判断错乱。**功能改动单独一个提交，版本 bump 单独一个提交。**
+- gate 还要求 tag 版本数值高于线上 latest，同一版本号不能打第二次 tag 指向另一份代码。
+- `scripts/hooks/post-commit` 会自动推 `main`（见第 4 节），所以最后只需推 tag。手动运行（`workflow_dispatch`）没有 tag，不做 commit 绑定。
+
+### 只编译，不发布
+
+打开 [Build installers](https://github.com/shenyunhang/Mendeley-NG/actions/workflows/release.yml) → **Run workflow → main → Run workflow**。也可用已有的 Git 推送权限触发同一构建，不必为命令行额外登录 GitHub：
+
+```bash
+tag="build-$(git rev-parse --short HEAD)"
+git tag -a "$tag" -m "Build desktop installers"
+git push origin "refs/tags/$tag"
+```
+
+打开本次运行的 **Artifacts**，按系统下载 `Mendeley-NG-windows` / `Mendeley-NG-macos` / `Mendeley-NG-linux`，解压即是上表的安装包，产物保留 30 天。`build-*` 标签与手动运行都不创建 Release，也不向已安装的客户端推更新。同一提交已有构建标签时，在原运行页点 **Re-run all jobs**，不要覆盖标签。
+
+### 代码签名与公证的配置
+
+未签名的 Windows 安装包每次安装都弹 SmartScreen 的「未知发布者」，要点两次「更多信息 → 仍要运行」；未签名或未公证的 macOS 包会被 Gatekeeper 拦下。消除它只有一条路：**用代码签名证书签名**。
+
+Windows 要一张 OV 代码签名证书（IV 声誉建立更快；各 CA 价格差异大，属个人开支），拿到 `.pfx` / `.p12` 与密码：
+
+```bash
+base64 -w0 cert.pfx > cert.b64      # Linux / Git Bash
+certutil -encode cert.pfx cert.b64  # Windows cmd
+```
+
+到仓库 Settings → Secrets and variables → Actions 建两个 secret：`CSC_LINK` 是上面那串 base64 单行文本，`CSC_KEY_PASSWORD` 是 pfx 的密码。
+
+macOS 用另一张证书（Apple Developer ID Application），另建五个 secret：`MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。前两个用于签名，后三个用于公证；证书 secret 按平台隔离，Windows 的 OV 证书不能发给 macOS job。
+
+`build.mac.notarize` 为 `true`，上面三个 Apple secret 由 macOS job 注入后才真正公证；fork 没有这些凭证时 `scripts/package-installer.mjs` 临时传 `-c.mac.notarize=false`，构建照常成功。Windows 的 `build.win.signtoolOptions` 时间戳服务器必须走 HTTPS 的 RFC3161：没有时间戳，证书一过期签名就失效。
+
+electron-builder 读到证书环境变量就自动签名，读不到就静默跳过——安装包照样能编出来、能运行，看不出区别。所以每个打包 job 之后都跑 `npm run signcheck`；三档判定口径（无证书只警告、配证书强制、仓库变量 `RELEASE_SIGNING_REQUIRED=true` 强制且先查 secret）见第 7 节。本地自查：`npm run signcheck`，或显式 `REQUIRE_SIGNATURE=1 EXPECT_SIGNING_SECRETS=1 CSC_LINK=… CSC_KEY_PASSWORD=… npm run signcheck`。
+
+新证书的声誉要下载量积累一段时间才会完全消失提示，这是 SmartScreen 的机制，不是配置问题。
 
 ### 自检口径
 
@@ -740,6 +798,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （subset 字体存的是字形索引）。
 
 ---
+
+- `electron-updater` 锁在 `^6.8.11`；官方文档当前描述的较新版本行为（`crossOriginHeaders`、签名 manifest）尚未评估，升级要单独验三份更新清单。
+- 仓库没有 `.gitattributes`：源码串护栏靠测试内的 CRLF 归一化，三平台 CI 上尚未实跑过这一层。
 
 ## 8. 改这些地方之前先读
 
