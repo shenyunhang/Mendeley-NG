@@ -2468,6 +2468,33 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   各补 `:active`；`DetailsPanel` 的保存与补全元数据、`DupesView` 的合并按钮各补
   `aria-busy`，让持有云写门 / 全局动作门的等待也进无障碍树。
 
+- **派生量只跟着自己的输入重算**：`src/lib/columnPickerFacts.ts` 的
+  `columnPickerIndex()`（首次位置胜出，与 `indexOf` 同答案）与
+  `savedViewTitles()` 让 `ColumnPicker` 的两个 `useMemo` 替掉每行两遍 `includes` /
+  `indexOf` 和每个视图的 `map` + `join` + 逐列翻译；`cite.ts` 的
+  `citeStyleOptions()`、`recentSearches.ts` 的 `searchBoxTitle()`、
+  `shortcutRows(t)` 各挂到 `[t]` 的 memo；`src/lib/fullTextStatusLines.ts` 的
+  `fullTextStatusLines()` 一次回答全文面板的三条长句（含 `budgetWords`），
+  `src/lib/detailsForm.ts` 的 `detailsFormBaseline()` / `detailsFormDirty()`
+  把「已保存的一侧」从每次按键的 `dirty` 比较里分出来。`StatusBar` 的更新 / 同步
+  两行各挂自己的输入，下载百分比推送不再顺带翻译同步句。这些纯规则都与被替掉的
+  内联表达式逐值对照（`tests/derived-chrome-busy-identity-and-bounded-summaries.test.ts`）。
+- **忙碌播报与触控清单共用一条规则**：`src/lib/updateText.ts` 的 `updateBusy()`
+  收掉设置页与工具条菜单里 `['checking','downloading']` 的两份判定，两者与
+  `data-full-resync`、全文 / 参考文献两个建索引按钮及停止按钮各补 `aria-busy`；
+  `first-run.css` 的 `@media (pointer: coarse)` 第三批补进 `.pane-head-btn`、
+  `.row-menu-item`、`.ft-more` 等十二个同样声明 26px 下限的控件，鼠标窗口矩形不变。
+- **带 stamp 的快照不需要 TTL**：`shared/pdfGuardCache.ts` 的 `pdfGuardCacheHit()`
+  只按 `loadLibrarySnapshot()` 的对象身份与 `pdfDir` 判命中，`system.ts` 的
+  `libraryPdfGuard()` 去掉一秒 TTL 与 `Date.now()`；库文件或配置一变身份就变，
+  隔一秒再点「在文件夹中显示」不再于主进程重扫 5700 行造路径 Set，`canServePdf`
+  的信任边界不动。
+- **前 N 名与「相近」徽章不该付整表排序 / 每行扫描**：`electron/main/ipc/timing.ts`
+  的 `slowestIpc()` 用有界插入取代 `[...list].sort().slice(0, 8)`，等值仍按调用顺序
+  （与稳定排序同答案）；`src/lib/hitGroups.ts` 的 `hasNearHit()` /
+  `annotateNearGroups()` 在两张结果面板的 `groups` memo 里一次附上 `near`，
+  JSX 只读那个布尔，分组对象本身的 `{ id, hs, d }` 形状不变。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

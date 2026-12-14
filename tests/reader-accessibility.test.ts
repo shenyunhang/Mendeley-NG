@@ -59,8 +59,9 @@ describe('the last interface words in the table are translated', () => {
     // that produced the rows on screen.
     expect(app).toContain("translator('文件夹「{name}」', { name: emptyFolderName })")
     expect(app).toContain("translator('「{query}」', { query: deferredQuery.trim() })")
-    expect(read('src/components/ColumnPicker.tsx'))
-      .toContain("COL_BY_KEY.get(k as ColKey)?.label || 'PDF'")
+    expect(read('src/components/ColumnPicker.tsx')).toContain('savedViewTitles(views, t)')
+    expect(read('src/lib/columnPickerFacts.ts'))
+      .toContain("COL_BY_KEY.get(key as ColKey)?.label || 'PDF'")
   })
 })
 

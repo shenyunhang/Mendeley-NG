@@ -1,4 +1,4 @@
-import { memo, useEffect } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
 import { updateLine } from '../lib/updateText'
 import { syncDetailLine, syncLine } from '../lib/syncLine'
@@ -25,14 +25,19 @@ export default memo(function StatusBar({
   onRestartUpdate?: () => void
 }) {
   const t = useI18n()
-  const update = updateLine(upd, upd?.current ?? '')
-  const updateText = update ? t(update.key, update.vars) : null
+  // A download pushes `percent` over and over while `status` has not moved;
+  // keeping the two lines on their own inputs stops each push from answering
+  // the other one's structured sentence and interpolating it again.
+  const update = useMemo(() => updateLine(upd, upd?.current ?? ''), [upd])
+  const updateText = useMemo(() => (update ? t(update.key, update.vars) : null), [update, t])
   // The main process writes `message` for the smoke run and the log. The
   // reader sees the structured answer through the dictionary instead, so an
   // English interface does not get a Chinese sentence and a raw `401` never
   // reaches this row.
-  const sync = syncLine(status)
-  const syncText = sync ? t(sync.key, sync.vars) : null
+  const sync = useMemo(() => syncLine(status), [status])
+  const syncText = useMemo(() => (sync ? t(sync.key, sync.vars) : null), [sync, t])
+  const syncNote = useMemo(() => syncDetailLine(status), [status])
+  const syncDetail = useMemo(() => (syncNote ? t(syncNote.key, syncNote.vars) : null), [syncNote, t])
 
   // `.pdf-link.own` is rendered by PdfViewer, which this pass must not touch,
   // so its hover label cannot be a span added in that component. The text is
@@ -61,9 +66,6 @@ export default memo(function StatusBar({
   // sentence names a stage, and the dictionary says it in the interface
   // language. An unrecognised sentence (or a raw error) is a diagnostic for
   // the log, never a tooltip in a language the reader did not choose.
-  const syncNote = syncDetailLine(status)
-  const syncDetail = syncNote ? t(syncNote.key, syncNote.vars) : null
-
   return (
     <div className="status-bar" role="status" aria-live="polite">
       {updateText && (

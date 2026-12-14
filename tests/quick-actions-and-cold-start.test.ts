@@ -56,7 +56,7 @@ describe('the shortcut list is findable and honest', () => {
   it('the settings sheet uses the shared list', () => {
     const settings = read('src/components/Settings.tsx')
     expect(settings).toContain("from '../lib/shortcutHelp'")
-    expect(settings).toContain('const shortcuts = shortcutRows(t)')
+    expect(settings).toContain('const shortcuts = useMemo(() => shortcutRows(t), [t])')
   })
 })
 

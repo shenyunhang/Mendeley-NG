@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FtStatus, Language, SkyMode, Theme, UpdateState } from '../../shared/types'
 import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
 import { LANGUAGE_LABEL, SKY_MODE_LABEL } from '../lib/i18n'
 import { pendingBudgetChange } from '../lib/pageBudgetCommit'
 import { shortcutRows } from '../lib/shortcutHelp'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
-import { updateLine } from '../lib/updateText'
+import { updateBusy, updateLine } from '../lib/updateText'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { useVeilArm } from '../lib/hooks/useVeilArm'
@@ -181,7 +181,7 @@ export default function Settings({
   /** Shortcuts that already work, listed where someone who wonders "is there
    *  a faster way" would look. A shortcut nobody can find is a feature that
    *  does not exist. */
-  const shortcuts = shortcutRows(t)
+  const shortcuts = useMemo(() => shortcutRows(t), [t])
 
   return (
     <div
@@ -336,6 +336,7 @@ export default function Settings({
           <button
             data-full-resync
             disabled={syncBusy}
+            aria-busy={syncBusy || undefined}
             title={t('忽略上次同步时间，重新拉全库；每次同步都会对账云端回收站')}
             onClick={() => { commit(); onFullResync() }}
           >
@@ -428,7 +429,8 @@ export default function Settings({
                 <span className="upd-line">{t('当前 {version}', { version })}</span>
               )}
               <button
-                disabled={upd?.phase === 'checking' || upd?.phase === 'downloading'}
+                disabled={updateBusy(upd)}
+                aria-busy={updateBusy(upd) || undefined}
                 title={t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', { version })}
                 onClick={() => {
                   if (upd?.phase === 'downloaded') onInstallUpdate?.()

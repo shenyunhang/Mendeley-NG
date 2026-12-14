@@ -30,3 +30,15 @@ export function skipNamesTitle(
   if (hidden === 0) return joined
   return `${joined} · ${t('等 {n} 篇', { n: hidden })}`
 }
+
+/** One chip's visible text and its tooltip are the same sentence. Computing
+ *  it twice per chip, on every 300ms index-progress message, translated the
+ *  fixed reason phrase twice for a value that only changes with the name,
+ *  the reason and the language. The file name is reader data; the reason is
+ *  an interface word and goes through the dictionary. */
+export function skipReasonLine(
+  s: { name: string; why: string },
+  t: SkipTitleTranslator
+): string {
+  return `${s.name} · ${t(s.why)}`
+}

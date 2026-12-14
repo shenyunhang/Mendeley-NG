@@ -17,6 +17,7 @@ import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabels'
 import { documentSourceLinks, sourceLinkKind } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldIndex, documentFieldsToPatch } from '../lib/allDocumentFields'
+import { detailsFormBaseline, detailsFormDirty } from '../lib/detailsForm'
 
 interface Props {
   doc: Doc
@@ -31,44 +32,20 @@ interface Props {
   onErr?: (message: string) => void
 }
 
-const AUTHOR_SEP = '; '
-
-function authorsToText(d: Doc): string {
-  return (d.authors ?? [])
-    .map((a) => [a.last_name, a.first_name].filter(Boolean).join(', '))
-    .filter(Boolean)
-    .join(AUTHOR_SEP)
-}
-
-function doiOf(d: Doc): string {
-  return d.identifiers?.doi ?? d.doi ?? ''
-}
-
 /** The editable form is a copy of one document's fields, so building that
  *  copy has one owner. The reset effect and the "does the reader have unsaved
- *  edits" check must look at exactly the same values. */
+ *  edits" check must look at exactly the same values. The saved values come
+ *  from the shared baseline rule, so the two cannot drift apart. */
 function formFromDoc(doc: Doc) {
   return {
-    title: doc.title ?? '',
-    authors: authorsToText(doc),
-    year: doc.year != null ? String(doc.year) : '',
-    source: doc.source ?? '',
-    citation_key: doc.citation_key ?? '',
-    doi: doiOf(doc),
-    abstract: doc.abstract ?? '',
+    ...detailsFormBaseline(doc),
     // a type the API's vocabulary does not contain would come back from a
     // select as if it were the first entry, which is a different type than
     // the paper has; it is left blank instead, and blank is a choice the
     // reader can make on purpose
     type: DOC_TYPES.includes((doc.type ?? '') as (typeof DOC_TYPES)[number])
       ? (doc.type as string)
-      : '',
-    volume: doc.volume ?? '',
-    issue: doc.issue ?? '',
-    pages: doc.pages ?? '',
-    publisher: doc.publisher ?? '',
-    url: doc.url ?? '',
-    keywords: (doc.keywords ?? []).join(', ')
+      : ''
   }
 }
 
@@ -222,23 +199,13 @@ export default memo(function DetailsPanel({
     }
   }, [fieldIndex, fieldEdits])
 
+  // The saved side of the comparison belongs to `doc`, not to the keystroke
+  // that changed `form`. Splitting it means an edit only compares fourteen
+  // strings instead of joining the author and keyword lists again.
+  const baseline = useMemo(() => detailsFormBaseline(doc), [doc])
   const dirty = useMemo(
-    () =>
-      form.title !== (doc.title ?? '') ||
-      form.authors !== authorsToText(doc) ||
-      form.year !== (doc.year != null ? String(doc.year) : '') ||
-      form.source !== (doc.source ?? '') ||
-      form.citation_key !== (doc.citation_key ?? '') ||
-      form.doi !== doiOf(doc) ||
-      form.abstract !== (doc.abstract ?? '') ||
-      form.volume !== (doc.volume ?? '') ||
-      form.issue !== (doc.issue ?? '') ||
-      form.pages !== (doc.pages ?? '') ||
-      form.publisher !== (doc.publisher ?? '') ||
-      form.url !== (doc.url ?? '') ||
-      form.keywords !== (doc.keywords ?? []).join(', ') ||
-      fieldDirty,
-    [form, doc, fieldDirty]
+    () => detailsFormDirty(form, baseline, fieldDirty),
+    [form, baseline, fieldDirty]
   )
 
   const save = async () => {

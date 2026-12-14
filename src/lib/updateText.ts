@@ -106,7 +106,16 @@ export function updateLine(
 }
 
 /**
- * Which update lines retire on their own.  Only the answer to a manual
+ * The two phases during which the update button is disabled. The settings
+ * sheet and the toolbar's "more" item each had their own copy of the test;
+ * the label changes in both, so `aria-busy` has to use the same enumeration
+ * or a screen reader hears "checking" while the button claims to be idle.
+ */
+export function updateBusy(upd: UpdateState | null | undefined): boolean {
+  return upd?.phase === 'checking' || upd?.phase === 'downloading'
+}
+
+/** Which update lines retire on their own.  Only the answer to a manual
  * "check for updates" press is prose with nothing left to do; a download, an
  * error or an installer waiting to be run has to stay until the reader acts.
  * A named rule rather than a condition buried in an effect, so the phases

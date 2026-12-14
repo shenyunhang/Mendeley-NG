@@ -215,7 +215,7 @@ describe('the index-skip tooltip is bounded, honest and memoised', () => {
 
   it('is computed from the sample, the real total and the language', () => {
     const view = read('src/components/FullTextView.tsx')
-    expect(view).toContain("import { skipNamesTitle } from '../lib/skipNames'")
+    expect(view).toContain("import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'")
     expect(view).toContain('skipNamesTitle(status?.skipped.map((s) => s.name) ?? [], skipTotal, t)')
     expect(view).toContain('[status?.skipped, skipTotal, t]')
     expect(view).toContain('title={skipTitle}')

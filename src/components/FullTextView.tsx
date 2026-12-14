@@ -1,14 +1,14 @@
 import { memo, useMemo, useState } from 'react'
-import { FULL_TEXT_ALL_PAGES, type Doc, type FtHit, type FtStatus } from '../../shared/types'
-import { isFullTextAllPages } from '../../shared/fullTextPages'
+import { type Doc, type FtHit, type FtStatus } from '../../shared/types'
 import { shownSkipCount } from '../../shared/skipSample'
+import { budgetWords, fullTextStatusLines } from '../lib/fullTextStatusLines'
 import { compareDocs, type SortKey } from '../lib/columns'
 import HitSnippet from './HitSnippet'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
-import { groupHitsByDocId } from '../lib/hitGroups'
-import { skipNamesTitle } from '../lib/skipNames'
+import { annotateNearGroups, groupHitsByDocId } from '../lib/hitGroups'
+import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -17,13 +17,6 @@ import {
   shownLimit,
   type ResultPage
 } from '../lib/resultPaging'
-
-/** How far the index read, as a phrase that follows 每篇: the all-pages
- *  default has to read as an answer, not as a zero. Translated like any other
- *  label, so the head and the prose agree in either language. */
-function budgetWords(budget: number, t: ReturnType<typeof useI18n>): string {
-  return isFullTextAllPages(budget) ? t('全文') : t('前 {budget} 页', { budget })
-}
 
 interface Props {
   query: string
@@ -88,14 +81,17 @@ export default memo(function FullTextView({
     ? null
     : describeLookupFailure(error, t('正文检索失败'), t)
   // A status that has not arrived yet is not a limited index: until it does,
-  // the panel must not claim a three-page budget it has no evidence for.
-  const everyPage = isFullTextAllPages(status?.pages ?? FULL_TEXT_ALL_PAGES)
+  // the panel must not claim a three-page budget it has no evidence for. The
+  // three long sentences answer to `status` and the language only, so a
+  // paging press or a query keystroke does not translate them again.
+  const statusLines = useMemo(() => fullTextStatusLines(status, t), [status, t])
+  const { everyPage, indexReason, indexStat, budgetReason } = statusLines
   // One row per document, with every page it matched on, in the order the
   // reader asked for.  Without this a hit comes out in the order it happens
   // to sit in the index file, which is the order the papers were read in and
   // means nothing to anybody looking at the list.
   const groups = useMemo(() => {
-    const withDoc = groupHitsByDocId(hits, docById)
+    const withDoc = annotateNearGroups(groupHitsByDocId(hits, docById))
     withDoc.sort((a, b) => {
       if (!a.d || !b.d) return a.d ? -1 : b.d ? 1 : 0
       return compareDocs(a.d, b.d, sort.key, sort.dir)
@@ -147,15 +143,15 @@ export default memo(function FullTextView({
       <span>
         {t('{n} 篇没能进索引，搜不到的词可能就在其中：', { n: skipTotal })}
       </span>
-      {status.skipped.slice(0, 6).map((s) => (
+      {status.skipped.slice(0, 6).map((s) => {
         // The reason is a fixed phrase written by the indexer, not reader
         // data: interface words belong in the dictionary, the file name does
         // not. Without this the one row that explains why a paper is missing
-        // stayed Chinese in an English interface.
-        <span key={s.name} className="ft-skip" title={`${s.name} · ${t(s.why)}`}>
-          {s.name} · {t(s.why)}
-        </span>
-      ))}
+        // stayed Chinese in an English interface. The tooltip and the text
+        // are one string, answered once per chip by the shared rule.
+        const line = skipReasonLine(s, t)
+        return <span key={s.name} className="ft-skip" title={line}>{line}</span>
+      })}
       {skipTotal > 6 ? (
         <span
           className="ft-skip"
@@ -166,33 +162,6 @@ export default memo(function FullTextView({
       ) : null}
     </div>
   ) : null
-
-  /** The explanation for an index that is missing or cannot be read. One
-   *  answer per cause, in the interface language. */
-  const indexReason = status?.voided === 'budget'
-    ? t('「每篇索引页数」从「{from}」改成了「{to}」：按旧范围读出来的索引对不上新的范围，所以作废了。不是更新弄丢的，是你刚改的——把设置改回去，或者重建一遍。', {
-      from: budgetWords(status.voidedPages ?? FULL_TEXT_ALL_PAGES, t),
-      to: budgetWords(status.pages, t)
-    })
-    : status?.legacy
-      ? t('这次更新改进了索引的存放方式，中途停下半次还能接着建，不用从头再来。旧索引读不了，重建一遍就好。')
-      : t('建索引会读一遍本地 PDF 的正文，几千篇要几分钟——中途可以停，下次会接着读。')
-
-  // The head is the one line that can be clipped on a narrow pane. Its
-  // tooltip is the whole string, not a shorter paraphrase.
-  const indexStat = status
-    ? t('已索引 {indexed} / {total} 篇 · 每篇{budget}', {
-      indexed: status.indexed,
-      total: status.total,
-      budget: budgetWords(status.pages, t)
-    })
-    : t('索引状态还没读到')
-
-  const budgetReason = everyPage
-    ? t('默认读完整篇 PDF，正文、参考文献和附录都在搜索范围内。')
-    : t('当前只取每篇的{budget}：标题、作者、摘要和引言开头，正文后面的部分还读不到。要搜整篇，去「设置 ▸ 全文检索」把「每篇索引页数」填「全部」。', {
-      budget: budgetWords(status?.pages ?? 3, t)
-    })
 
   return (
     <div className="pane pane-mid">
@@ -205,6 +174,7 @@ export default memo(function FullTextView({
         <button
           className="pane-head-btn"
           disabled={building}
+          aria-busy={building || undefined}
           title={t('把还没索引的本地 PDF 补进索引')}
           onClick={() => onBuild(false)}
         >
@@ -417,7 +387,7 @@ export default memo(function FullTextView({
             </div>
           ) : (
             <>
-              {groups.slice(0, limit).map(({ id, hs: list, d }) => {
+              {groups.slice(0, limit).map(({ id, hs: list, d, near }) => {
                 const shownHits = openIds.has(id) ? list.length : Math.min(4, list.length)
                 return (
                   <div key={id} data-id={id} className="ft-row">
@@ -441,7 +411,7 @@ export default memo(function FullTextView({
                         {d?.year ? ` ${d.year}` : ''}
                         {d?.source ? ` · ${d.source}` : ''}
                       </span>
-                      {list.some((h) => h.near) ? (
+                      {near ? (
                         <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
                           {t('相近')}
                         </span>

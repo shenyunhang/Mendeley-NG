@@ -13,13 +13,15 @@ import FilterMenu from './FilterMenu'
 import TitleBar, { TitleBarControls } from './TitleBar'
 import MenuButton, { type MenuItem } from './MenuButton'
 import SortMenu from './SortMenu'
-import { CITE_STYLES, isCiteStyle, type CiteStyle } from '../lib/cite'
+import { citeStyleOptions, isCiteStyle, type CiteStyle } from '../lib/cite'
 import { duplicateGroupsFor } from '../lib/duplicateScan'
 import { EXPORT_FORMAT_LABEL, exportFormatTitle } from '../lib/exportFormatTitles'
 import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
 import { SCOPE_LABEL, SEARCH_SCOPES, type SearchScope } from '../lib/searchScope'
+import { searchBoxTitle } from '../lib/recentSearches'
+import { updateBusy } from '../lib/updateText'
 import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
@@ -161,6 +163,10 @@ interface Props {
  */
 export default memo(function Toolbar(p: Props) {
   const t = useI18n()
+  // Three labels that only change with the language, not with the query that
+  // re-renders this bar on every keystroke.
+  const citeOptions = useMemo(() => citeStyleOptions(t), [t])
+  const searchTitle = useMemo(() => searchBoxTitle(t), [t])
   const filterBtn = useRef<HTMLButtonElement>(null)
   const sortBtn = useRef<HTMLButtonElement>(null)
   const colsBtn = useRef<HTMLButtonElement>(null)
@@ -321,8 +327,7 @@ export default memo(function Toolbar(p: Props) {
           : t('检查更新'),
       // Same gate as the settings sheet: an `available` answer still offers
       // 重试下载 there, so the menu must not disable only this copy of it.
-      disabled:
-        !!p.upd && ['checking', 'downloading'].includes(p.upd.phase),
+      disabled: updateBusy(p.upd),
       title: p.upd?.current
         ? t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', {
             version: p.upd.current
@@ -478,9 +483,9 @@ export default memo(function Toolbar(p: Props) {
           title={t('引文样式')}
           aria-label={t('引文样式')}
         >
-          {CITE_STYLES.map((c) => (
+          {citeOptions.map((c) => (
             <option key={c.key} value={c.key} title={c.sample}>
-              {t(c.label)}
+              {c.label}
             </option>
           ))}
         </select>
@@ -603,11 +608,7 @@ export default memo(function Toolbar(p: Props) {
               ? t('搜索 PDF 正文（默认读完整篇）  (Ctrl+F)')
               : t('搜索标题 / 作者 / 期刊 / 摘要 / 标签 / 笔记  (Ctrl+F)')
           }
-          title={
-            t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记') +
-            ' · ' +
-            t('聚焦后按 ↓ 选最近用过的搜索词')
-          }
+          title={searchTitle}
           value={p.view.kind === 'fulltext' ? p.ftQuery : p.query}
           onChange={(e) => (p.view.kind === 'fulltext' ? p.onFtQuery : p.onQuery)(e.target.value)}
           // .has-clear makes room for the ×, so a long term does not run

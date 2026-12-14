@@ -125,7 +125,8 @@ describe('every full-text status entry shares one bounded reader', () => {
 
   it('a missing status is described as unread, not as an empty index', () => {
     const view = fulltext()
-    expect(view).toContain("t('索引状态还没读到')")
+    expect(view).toContain('fullTextStatusLines(status, t)')
+    expect(read('src/lib/fullTextStatusLines.ts')).toContain("t('索引状态还没读到')")
     expect(view).toContain('!status && !building')
     expect(view).toContain("t('还没读到索引状态。')")
     expect(view).toContain('disabled={building || !status}')

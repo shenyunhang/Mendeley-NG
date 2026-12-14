@@ -1,4 +1,5 @@
 import { normaliseQuery } from './searchScope'
+import type { Translator } from './i18n'
 
 /**
  * The search box's own history.
@@ -68,4 +69,20 @@ export function rememberRecentSearch(
   const rest = base.filter((s) => normaliseQuery(s) !== key)
   const next = [clean, ...rest].slice(0, Math.max(1, limit))
   return next.length === base.length && next.every((s, i) => s === base[i]) ? base : next
+}
+
+/**
+ * The two-sentence tooltip on the search box. It names every field the box
+ * looks in and then says how to get the history back. Both halves are whole
+ * dictionary keys, so the sentence reads in the interface language. The
+ * translator only changes when the language does: memoising one string is
+ * cheaper than two dictionary lookups (each with an interpolation pass) on
+ * every keystroke in the box the tooltip describes.
+ */
+export function searchBoxTitle(t: Translator): string {
+  return (
+    t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记') +
+    ' · ' +
+    t('聚焦后按 ↓ 选最近用过的搜索词')
+  )
 }

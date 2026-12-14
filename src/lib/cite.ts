@@ -35,6 +35,16 @@ export const DEFAULT_CITE_STYLE: CiteStyle = 'author-year'
 export const isCiteStyle = (s: unknown): s is CiteStyle =>
   CITE_STYLES.some((c) => c.key === s)
 
+/** The `<option>` answer the citation-style picker renders. The toolbar is
+ *  re-rendered by every search keystroke, while the six labels can only change
+ *  with the interface language, so this pure rule belongs to a `useMemo` over
+ *  `t` rather than to the JSX body. */
+export function citeStyleOptions(
+  t: (text: string) => string
+): { key: CiteStyle; label: string; sample: string }[] {
+  return CITE_STYLES.map((c) => ({ key: c.key, label: t(c.label), sample: c.sample }))
+}
+
 const trim = (s?: string | null) => (s ?? '').trim()
 
 const CJK = /[\u3400-\u9fff]/

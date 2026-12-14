@@ -131,12 +131,14 @@ describe('the main process does less work for the same answers', () => {
 
   it('the PDF trust guard caches by library identity and directory', () => {
     const src = read('electron/main/ipc/system.ts')
-    const block = src.slice(src.indexOf('const PDF_GUARD_TTL_MS'), src.indexOf('export function registerSystemIpc'))
-    expect(block).toContain('pdfGuardCache.lib === lib')
-    expect(block).toContain('pdfGuardCache.pdfDir === cfg.pdfDir')
-    expect(block).toContain('now - pdfGuardCache.at < PDF_GUARD_TTL_MS')
-    expect(block).toContain('pdfGuardCache = { lib, pdfDir: cfg.pdfDir, at: now, allowed }')
+    const block = src.slice(src.indexOf('let pdfGuardCache: PdfGuardCache'), src.indexOf('export function registerSystemIpc'))
+    expect(block).toContain('pdfGuardCacheHit(pdfGuardCache, lib, cfg.pdfDir)')
+    expect(block).toContain('pdfGuardCache = { lib, pdfDir: cfg.pdfDir, allowed }')
+    expect(block).not.toContain('PDF_GUARD_TTL_MS')
     expect(block).toContain('libraryPdfGuard(): (p: string) => boolean')
+    const rule = read('shared/pdfGuardCache.ts')
+    expect(rule).toContain('cache.lib !== lib')
+    expect(rule).toContain('cache.pdfDir !== pdfDir')
   })
 
   it('a manual sync reuses the rows it just wrote', () => {

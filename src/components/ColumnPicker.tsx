@@ -1,5 +1,6 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
-import { COLUMNS, COL_BY_KEY, DEFAULT_COLS, type ColKey } from '../lib/columns'
+import { useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { COLUMNS, DEFAULT_COLS, type ColKey } from '../lib/columns'
+import { columnPickerIndex, savedViewTitles } from '../lib/columnPickerFacts'
 import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { useI18n } from '../lib/i18nContext'
@@ -37,6 +38,12 @@ export default function ColumnPicker({
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
   usePopoverFocus(anchor, card)
+  // The toolbar re-renders this card on every search keystroke. Neither the
+  // visible order nor the saved-view tooltips can change in that render, so
+  // both are answered once per `cols` / `views` / language instead of once
+  // per column row and once per view row.
+  const colIndex = useMemo(() => columnPickerIndex(cols), [cols])
+  const viewTitles = useMemo(() => savedViewTitles(views, t), [views, t])
   const toggle = (k: ColKey) => {
     // the last column cannot be switched off: a table with no columns is not
     // a view of anything
@@ -87,8 +94,8 @@ export default function ColumnPicker({
 
       <div className="col-list">
         {COLUMNS.map((c) => {
-          const on = cols.includes(c.key)
-          const i = cols.indexOf(c.key)
+          const i = colIndex.get(c.key) ?? -1
+          const on = i >= 0
           // The last column cannot be switched off. A checkbox that silently
           // refuses a click reads as a broken control; a disabled one says
           // what the boundary is, and the label explains why on hover.
@@ -148,9 +155,7 @@ export default function ColumnPicker({
               // The apply press is a real button now, while the whole row
               // still answers a mouse click.
               onClick={() => onApplyView(v)}
-              title={`${v.name} · ${v.cols
-                .map((k) => t(COL_BY_KEY.get(k as ColKey)?.label || 'PDF'))
-                .join(' · ')}`}
+              title={viewTitles.get(v.id)}
             >
               <button
                 type="button"

@@ -26,6 +26,7 @@ import {
   MAX_LEAVE_FAILED_SAMPLE
 } from '../../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
+import { pdfGuardCacheHit, type PdfGuardCache } from '../../../shared/pdfGuardCache'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import { LEAVE_COPY_LANES as EXPORT_LEAVE_COPY_LANES } from '../../../src/lib/exportBudget'
 import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
@@ -74,15 +75,11 @@ let activeLeaveRun: { stopped: boolean } | null = null
 /** The guard is called once per PDF in a plan and again for reveal / open
  *  external. Rebuilding the normalised Set for each call paid O(library)
  *  `path.resolve` + fold work on the main thread for an answer that only
- *  changes when the library or the PDF directory changes. The short TTL is
- *  the same shape as the protocol handler's `knownLocalPdfs()` cache. */
-const PDF_GUARD_TTL_MS = 1000
-let pdfGuardCache: {
-  lib: unknown
-  pdfDir: string
-  at: number
-  allowed: (p: string) => boolean
-} | null = null
+ *  changes when the library or the PDF directory changes. The snapshot's
+ *  identity already carries its nanosecond stamp, so the hit rule needs no
+ *  clock: a hand edit, another process's write or a config change all give a
+ *  different `lib` or `pdfDir` and force the rebuild. */
+let pdfGuardCache: PdfGuardCache<(p: string) => boolean> | null = null
 
 /**
  * The PDF sources an export may copy.
@@ -99,13 +96,8 @@ let pdfGuardCache: {
 function libraryPdfGuard(): (p: string) => boolean {
   const cfg = loadConfig()
   const lib = loadLibrarySnapshot()
-  const now = Date.now()
-  if (
-    pdfGuardCache &&
-    pdfGuardCache.lib === lib &&
-    pdfGuardCache.pdfDir === cfg.pdfDir &&
-    now - pdfGuardCache.at < PDF_GUARD_TTL_MS
-  ) return pdfGuardCache.allowed
+  const hit = pdfGuardCacheHit(pdfGuardCache, lib, cfg.pdfDir)
+  if (hit) return hit
   const roots = [cfg.pdfDir]
   // A plan names thousands of PDFs. Comparing each one against an array of
   // 5,700 paths made the guard resolve every known path again and again;
@@ -119,7 +111,7 @@ function libraryPdfGuard(): (p: string) => boolean {
   )
   const allowed = (p: string) =>
     typeof p === 'string' && canServePdf({ candidate: p, roots, knownSet })
-  pdfGuardCache = { lib, pdfDir: cfg.pdfDir, at: now, allowed }
+  pdfGuardCache = { lib, pdfDir: cfg.pdfDir, allowed }
   return allowed
 }
 

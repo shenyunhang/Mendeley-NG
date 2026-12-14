@@ -90,6 +90,31 @@ interface IpcTimingSummary {
   byChannel: Record<string, { calls: number; blockedMs: number; worstBlockMs: number }>
 }
 
+/**
+ * The eight slowest calls, without copying and sorting the whole ring.
+ *
+ * A `--perf` run asks for the summary several times while up to 4,000 records
+ * are live; `[...list].sort()` allocated a second full array and paid
+ * O(N log N) each time to keep eight rows. A bounded insertion keeps at most
+ * `n` records and allocates `n` answer objects. New records are placed after
+ * equals, so ties come out in the same call order as the stable sort did.
+ */
+export function slowestIpc(
+  list: readonly IpcTimingRecord[],
+  n = 8
+): IpcTimingSummary['slowest'] {
+  if (n <= 0) return []
+  const top: IpcTimingRecord[] = []
+  for (const r of list) {
+    let at = 0
+    while (at < top.length && top[at]!.syncMs >= r.syncMs) at++
+    if (at >= n) continue
+    if (top.length >= n) top.length = n - 1
+    top.splice(at, 0, r)
+  }
+  return top.map((r) => ({ channel: r.channel, syncMs: r.syncMs, settled: r.settled }))
+}
+
 export function summariseIpcTimings(list: readonly IpcTimingRecord[] = records): IpcTimingSummary {
   const byChannel: IpcTimingSummary['byChannel'] = {}
   let blockedMs = 0
@@ -106,10 +131,7 @@ export function summariseIpcTimings(list: readonly IpcTimingRecord[] = records):
     b.blockedMs = round(b.blockedMs)
     b.worstBlockMs = round(b.worstBlockMs)
   }
-  const slowest = [...list]
-    .sort((a, b) => b.syncMs - a.syncMs)
-    .slice(0, 8)
-    .map((r) => ({ channel: r.channel, syncMs: r.syncMs, settled: r.settled }))
+  const slowest = slowestIpc(list, 8)
   return {
     calls: list.length,
     blockedMs: round(blockedMs),

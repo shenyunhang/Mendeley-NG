@@ -520,7 +520,13 @@
    scrolling the pane underneath it. The second pass adds the four controls
    that also declare the 26px floor in their own rule but were missing here:
    the catalogue star, the sort card rows, the notes row actions and the
-   deferred-update button in the status line. */
+   deferred-update button in the status line. The third pass covers the
+   remaining controls that declare the same 26px floor in their own rule:
+   pane heads, right-click menu items, "and N more" buttons, saved views,
+   note rows, the all-fields disclosure, citation cards, error actions and
+   the trash row buttons. On a touch screen those were still asking for
+   26px precision from a fingertip for exactly the actions a reader reaches
+   for most often. */
 @media (pointer: coarse) {
   .pdf-bar button,
   .pdf-bar input,
@@ -538,7 +544,19 @@
   button.star,
   .notes-act,
   .status-restart,
-  .folder-row .acts button {
+  .folder-row .acts button,
+  .pane-head-btn,
+  .row-menu-item,
+  .ft-more,
+  .col-views .ol-row-open,
+  .notes-row-open,
+  .all-fields-toggle,
+  .cite-open,
+  .pane-error-actions button,
+  button.ol-row,
+  .trash-doc-actions button,
+  .trash-list .trash-row button,
+  .folders .ft-more-pager .ft-empty-action {
     min-height: 44px;
     min-width: 44px;
   }

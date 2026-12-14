@@ -10,7 +10,7 @@ import {
 import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
-import { groupHitsByDocId } from '../lib/hitGroups'
+import { annotateNearGroups, groupHitsByDocId } from '../lib/hitGroups'
 import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
@@ -66,7 +66,7 @@ export default memo(function RefsView({
 }: Props) {
   const t = useI18n()
   const groups = useMemo(() =>
-    groupHitsByDocId(hits, docById)
+    annotateNearGroups(groupHitsByDocId(hits, docById))
       // The library's one shared collator: `localeCompare` constructs a new
       // Intl.Collator on every comparison, which is the cost already removed
       // from the main table's title column.
@@ -110,6 +110,7 @@ export default memo(function RefsView({
         <button
           className="pane-head-btn"
           disabled={building}
+          aria-busy={building || undefined}
           title={t('读取每篇本地 PDF 末尾的参考文献段；已索引且文件未变的会跳过')}
           onClick={onBuild}
         >
@@ -144,6 +145,7 @@ export default memo(function RefsView({
           <button
             className="danger mini-btn"
             disabled={stopping}
+            aria-busy={stopping || undefined}
             title={t('停下这次索引，已经读过的会留着')}
             onClick={onCancel}
           >
@@ -235,7 +237,7 @@ export default memo(function RefsView({
             </div>
           ) : (
             <>
-              {groups.slice(0, limit).map(({ id, hs, d }) => {
+              {groups.slice(0, limit).map(({ id, hs, d, near }) => {
                 const shownHits = openIds.has(id) ? hs.length : Math.min(4, hs.length)
                 return (
                   // Double clicking a hit reads the paper it belongs to, at the
@@ -261,7 +263,7 @@ export default memo(function RefsView({
                         {d?.year ? ` ${d.year}` : ''}
                         {d?.source ? ` · ${d.source}` : ''}
                       </span>
-                      {hs.some((h) => h.near) ? (
+                      {near ? (
                         <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
                           {t('相近')}
                         </span>
