@@ -39,6 +39,7 @@ import { COLUMN_FIT_GRACE_MS, IPC_PDF_DOWNLOAD_TIMEOUT_MS, READING_POSITION_PERS
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
+import { findLayerRects } from '../lib/pdfFindLayer'
 import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
 import { createFrameSchedule } from '../lib/frameSchedule'
 import { dragRectFor } from '../lib/dragRect'
@@ -191,6 +192,10 @@ export default memo(function PdfViewer({
   const [err, setErr] = useState<string | null>(null)
   const [drag, setDrag] = useState<Rect | null>(null)
   const [sizes, setSizes] = useState<Record<number, Size>>({})
+  /** The text layer is painted asynchronously. Find boxes are measured from
+   *  that DOM, so a page turn has to re-render once it lands or the old page's
+   *  boxes stay on the new one. */
+  const [, setTextLayerReady] = useState(0)
   /** What is typed into the note box, tagged with the annotation it belongs
    *  to.  A bare string used to be reset in only two of the places that
    *  change the selection: drawing a new highlight selects it without
@@ -971,6 +976,7 @@ export default memo(function PdfViewer({
       prefetch.current.touch(key)
       await drawTextLayer(pg, viewport, layerRef.current, still)
       if (!still()) return
+      setTextLayerReady((n) => n + 1)
       document.documentElement.dataset.renderSrc = 'cache'
       prefetch.current.stamp()
       // the turn came from the cache, so the neighbours of the new page are
@@ -1008,6 +1014,7 @@ export default memo(function PdfViewer({
     document.documentElement.dataset.renderSrc = 'pdf'
     await drawTextLayer(pg, viewport, layerRef.current, still)
     if (!still()) return
+    setTextLayerReady((n) => n + 1)
 
     // Warm the neighbours now that the page the user asked for is on screen.
     warmAround(page, scale)
@@ -1361,10 +1368,16 @@ export default memo(function PdfViewer({
   }, [findHits])
 
   /** The query's boxes on page `n`.  The one the caret is on is drawn louder,
-   *  because "which of them am I looking at" is the whole point of a count. */
-  const findMarks = (n: number) =>
-    (findHitsByPage.get(n) ?? []).flatMap(({ hit, index }) =>
-      hit.rects.map((r, k) => (
+   *  because "which of them am I looking at" is the whole point of a count.
+   *  The page scan supplies the count and a fallback, but its boxes divide a
+   *  text run into equal character slots while the painted layer stretches
+   *  the whole run once; on a proportional font the two disagree by whole
+   *  words. Measure the characters that are actually on the page instead. */
+  const findMarks = (n: number) => {
+    const exact = findLayerRects(layerOf(n), findQ)
+    return (findHitsByPage.get(n) ?? []).flatMap(({ hit, index }, onPage) =>
+      // `index` is global (the count), `exact` is this page's own list.
+      (exact[onPage]?.w ? [exact[onPage]!] : hit.rects).map((r, k) => (
         <div
           key={`f-${index}-${k}`}
           className={index === findAt ? 'find-hit cur' : 'find-hit'}
@@ -1378,6 +1391,7 @@ export default memo(function PdfViewer({
         />
       ))
     )
+  }
 
   /**
    * The links of one page, as a transparent layer over the paper.
