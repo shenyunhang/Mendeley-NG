@@ -97,7 +97,7 @@ describe('a preview tab can be kept without a mouse', () => {
 describe('reader data cannot push the pane chrome out of the row', () => {
   it('the citation-key badge clips with a full-value title', () => {
     expect(read('src/App.tsx')).toContain('className="badge" title={selected.citation_key}')
-    expect(read('src/App.tsx')).toContain('{selected.citation_key.slice(0, 60)}')
+    expect(read('src/App.tsx')).toContain('{clampText(selected.citation_key, 60)}')
     const css = codeOnly(read('src/styles/results.css'))
     const rule = css.slice(css.indexOf('.badge {')).split('}')[0]!
     expect(rule).toContain('max-width')

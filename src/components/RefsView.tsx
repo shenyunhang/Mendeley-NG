@@ -10,6 +10,7 @@ import {
 import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
+import { groupHitsByDocId } from '../lib/hitGroups'
 import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
@@ -64,20 +65,13 @@ export default memo(function RefsView({
   onOpen
 }: Props) {
   const t = useI18n()
-  const groups = useMemo(() => {
-    const m = new Map<string, RefHit[]>()
-    for (const h of hits) {
-      const list = m.get(h.docId)
-      if (list) list.push(h)
-      else m.set(h.docId, [h])
-    }
-    return [...m.entries()]
-      .map(([id, hs]) => ({ id, hs, d: docById.get(id) }))
+  const groups = useMemo(() =>
+    groupHitsByDocId(hits, docById)
       // The library's one shared collator: `localeCompare` constructs a new
       // Intl.Collator on every comparison, which is the cost already removed
       // from the main table's title column.
-      .sort((a, b) => TITLE_ORDER.compare(a.d?.title ?? a.id, b.d?.title ?? b.id))
-  }, [hits, docById])
+      .sort((a, b) => TITLE_ORDER.compare(a.d?.title ?? a.id, b.d?.title ?? b.id)),
+  [hits, docById])
 
   // A surname shared by hundreds of papers puts hundreds of groups here, each
   // with four snippet rows. Drawing all of them in one commit is the stall the

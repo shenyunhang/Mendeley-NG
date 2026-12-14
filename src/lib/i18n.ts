@@ -313,6 +313,9 @@ const EN: Record<string, string> = {
   '下载 PDF': 'Download PDF',
   '无标题': 'Untitled',
   '未设置 PDF 目录': 'No PDF folder set',
+  // The folder's tail is a placeholder: a hard-coded "PDF: " prefix stayed
+  // Chinese in the English interface and hid the ellipsis from the reader.
+  'PDF：{dir}': 'PDF: {dir}',
   'PDF 目录读不出来，本地 PDF 的对应关系保持原样。请检查目录权限或网络盘连接，再到设置里重选一次目录。':
     'The PDF folder could not be read, so the links to your local PDFs are unchanged. Check the folder permissions or the network drive connection, then choose the folder again in Settings.',
   '关掉这条提示': 'Dismiss this message',

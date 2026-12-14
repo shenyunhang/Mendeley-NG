@@ -310,7 +310,8 @@ describe('the wiring stays at the boundary, in the reader and in the CSS', () =>
     for (const selector of [
       '.pdf-bar button', '.ann-box input', 'button.mini-btn', 'button.mini',
       '.search-clear', '.menu-item', '.paper-tab-pin', '.paper-tab-close',
-      '.err-close', '.col-row label', '.folder-row .acts button'
+      '.err-close', '.col-row label', '.sort-pick', 'button.star',
+      '.notes-act', '.status-restart', '.folder-row .acts button'
     ]) expect(block).toContain(selector)
     expect(block).toContain('min-height: 44px')
     expect(block).toContain('min-width: 44px')

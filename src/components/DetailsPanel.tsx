@@ -820,7 +820,12 @@ export default memo(function DetailsPanel({
       </div>
 
       <div className="meta-actions">
-        <button className="primary" onClick={save} disabled={!dirty || saving}>
+        <button
+          className="primary"
+          onClick={save}
+          disabled={!dirty || saving}
+          aria-busy={saving || undefined}
+        >
           {saving ? t('保存中…') : dirty ? t('保存到云端') : t('无改动')}
         </button>
         {msg && (
@@ -828,7 +833,12 @@ export default memo(function DetailsPanel({
             {msg.text}
           </span>
         )}
-        <button onClick={findMeta} disabled={looking} title={t('查 Crossref 与 arXiv 补全')}>
+        <button
+          onClick={findMeta}
+          disabled={looking}
+          aria-busy={looking || undefined}
+          title={t('查 Crossref 与 arXiv 补全')}
+        >
           {looking ? t('查询中…') : t('补全元数据')}
         </button>
         <span className="grow" />

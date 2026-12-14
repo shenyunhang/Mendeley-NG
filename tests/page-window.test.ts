@@ -81,7 +81,7 @@ describe('the continuous column wiring', () => {
   it('mounts only the windowed pages but keeps every wrapper', () => {
     expect(viewer).toContain('pageInWindow(n, pageWindow)')
     expect(viewer).toContain('{mounted && (')
-    expect(viewer).toContain('Array.from({ length: numPages }')
+    expect(viewer).toContain('useMemo(() => pageNumbers(numPages), [numPages])')
   })
 
   it('measures sizes in batches through one state update', () => {

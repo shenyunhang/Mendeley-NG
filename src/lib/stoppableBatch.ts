@@ -1,3 +1,5 @@
+import { workerCount } from './workerCount'
+
 /**
  * A bounded pool with a way out.
  *
@@ -34,7 +36,7 @@ export async function runStoppableBatch<T, R>(
 ): Promise<StoppableAnswer<R>> {
   const out = new Array<R>(items.length)
   if (!items.length) return { answers: out, attempted: 0, stopped: false }
-  const limit = Math.max(1, Math.min(items.length, Math.floor(concurrency) || 1))
+  const limit = workerCount(items.length, concurrency)
   let next = 0
   let stopped = false
   const worker = async (): Promise<void> => {

@@ -186,6 +186,7 @@ export default function DupesView({
                   // `finally` then cleared 「合并中…」 for a merge still in
                   // flight.
                   disabled={busy !== null}
+                  aria-busy={busy === g.key || undefined}
                   onClick={async () => {
                     setBusy(g.key)
                     setMergeError(null)

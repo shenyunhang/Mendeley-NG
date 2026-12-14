@@ -7,6 +7,8 @@ import HitSnippet from './HitSnippet'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
+import { groupHitsByDocId } from '../lib/hitGroups'
+import { skipNamesTitle } from '../lib/skipNames'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -93,13 +95,7 @@ export default memo(function FullTextView({
   // to sit in the index file, which is the order the papers were read in and
   // means nothing to anybody looking at the list.
   const groups = useMemo(() => {
-    const m = new Map<string, FtHit[]>()
-    for (const h of hits) {
-      const list = m.get(h.docId)
-      if (list) list.push(h)
-      else m.set(h.docId, [h])
-    }
-    const withDoc = [...m.entries()].map(([id, hs]) => ({ id, hs, d: docById.get(id) }))
+    const withDoc = groupHitsByDocId(hits, docById)
     withDoc.sort((a, b) => {
       if (!a.d || !b.d) return a.d ? -1 : b.d ? 1 : 0
       return compareDocs(a.d, b.d, sort.key, sort.dir)
@@ -137,6 +133,15 @@ export default memo(function FullTextView({
    * anything about.
    */
   const skipTotal = shownSkipCount(status?.skippedTotal, status?.skipped.length ?? 0)
+  // The index pushes a fresh status every 300ms while it is building. The
+  // sample of names is bounded, but joining it in the JSX attribute rebuilt
+  // the tooltip on every one of those messages; the value only changes with
+  // the sample, the real total and the language. The tooltip also has to say
+  // how many papers the sample left out, or it reads as a complete list.
+  const skipTitle = useMemo(
+    () => skipNamesTitle(status?.skipped.map((s) => s.name) ?? [], skipTotal, t),
+    [status?.skipped, skipTotal, t]
+  )
   const skipNote = status?.skipped.length ? (
     <div className="ft-skipped">
       <span>
@@ -154,7 +159,7 @@ export default memo(function FullTextView({
       {skipTotal > 6 ? (
         <span
           className="ft-skip"
-          title={status.skipped.map((s) => s.name).join('、')}
+          title={skipTitle}
         >
           {t('等 {n} 篇', { n: skipTotal - 6 })}
         </span>

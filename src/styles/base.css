@@ -286,7 +286,8 @@ select:focus {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+summary:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--focus-ring);
 }

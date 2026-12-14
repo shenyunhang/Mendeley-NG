@@ -175,6 +175,7 @@ import { usePersistAfterMount } from './lib/hooks/usePersistAfterMount'
 import { setConfigWriteReporter, writeConfig } from './lib/configWrite'
 import { useExport } from './lib/hooks/useExport'
 import { EXPORT_BUSY_TITLE, EXPORT_FORMAT_LABEL, exportFormatTitle } from './lib/exportFormatTitles'
+import { clampTail, clampText } from './lib/textClamp'
 import { useFlashMessage } from './lib/hooks/useFlashMessage'
 import { rememberRecentSearch, RECENT_SEARCH_SETTLE_MS } from './lib/recentSearches'
 import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
@@ -2949,9 +2950,7 @@ export default function App() {
         ? '「{text}」\n\n不可恢复，云端那条也会一并删掉。'
         : '不可恢复，云端那条也会一并删掉。',
       vars: {
-        text: mark.text
-          ? mark.text.slice(0, 60) + (mark.text.length > 60 ? '…' : '')
-          : ''
+        text: clampText(mark.text ?? '', 60)
       },
       ok: '删除标注'
     })
@@ -3678,7 +3677,7 @@ export default function App() {
     const targets = menuList
     return targets.length > 1
       ? translator('{n} 条选中', { n: targets.length })
-      : (docsById.get(menu.docId)?.title ?? '').slice(0, 40)
+      : clampText(docsById.get(menu.docId)?.title ?? '', 40)
   })()
 
   /** The toolbar and status row are always on screen, so their callbacks are
@@ -4115,7 +4114,7 @@ export default function App() {
             </button>
             <span className="grow" />
             <span className="badge" title={selected.title ?? ''}>
-              {(selected.title ?? translator('无标题')).slice(0, 60)}
+              {clampText(selected.title ?? translator('无标题'), 60)}
             </span>
           </div>
           <PaneBoundary scope={'reader:' + (selected?.id ?? '')}>{reader}</PaneBoundary>
@@ -4437,7 +4436,9 @@ export default function App() {
             <span>{translator('文献')}</span>
             <span className="grow" />
             <span className="pane-head-stat" title={pdfDir || undefined}>
-              {pdfDir ? 'PDF: ' + pdfDir.slice(-42) : translator('未设置 PDF 目录')}
+              {pdfDir
+                ? translator('PDF：{dir}', { dir: clampTail(pdfDir, 42) })
+                : translator('未设置 PDF 目录')}
             </span>
             <button
               className="pane-head-btn"
@@ -4801,7 +4802,7 @@ export default function App() {
             <span className="grow" />
             {selected?.citation_key && (
               <span className="badge" title={selected.citation_key}>
-                {selected.citation_key.slice(0, 60)}
+                {clampText(selected.citation_key, 60)}
               </span>
             )}
           </div>

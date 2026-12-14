@@ -48,6 +48,7 @@ import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
 import { pageInWindow } from '../lib/pageWindow'
+import { pageNumbers } from '../lib/pageNumbers'
 import {
   columnFitCandidates,
   fitScaleFor,
@@ -816,6 +817,12 @@ export default memo(function PdfViewer({
       forced
     })) setScale(next)
   }, [zoomMode, page, sizes, tick, continuous])
+
+  // One wrapper per page is the scroll range, so the wrapper list has to stay
+  // O(pages). The numbers that produce it do not: `page` changes on every
+  // page crossed in continuous mode, and rebuilding the array on that render
+  // allocated numPages slots for a value that only changes with numPages.
+  const contPageNumbers = useMemo(() => pageNumbers(numPages), [numPages])
 
   // Withholding a shrink is only safe while batches keep arriving. If the
   // last one never does, ask the fit effect once more with `forced`, so a
@@ -2146,7 +2153,7 @@ export default memo(function PdfViewer({
                 is. Only a window around that place mounts a canvas, a text
                 layer and the overlays -- an unpainted canvas is not free, and
                 a long paper does not need hundreds of them at once. */}
-            {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => {
+            {contPageNumbers.map((n) => {
               const s = sizes[n]
               const h = s ? s.h * scale : 0
               const w = s ? s.w * scale : 0

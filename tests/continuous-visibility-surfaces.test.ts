@@ -178,7 +178,7 @@ describe('the column has no observer to re-register', () => {
     expect(hook).not.toContain('io.observe(el)')
     expect(hook).not.toContain("querySelectorAll('[data-page]')")
     // the wrappers themselves stay: they are the scroll geometry
-    expect(read('src/components/PdfViewer.tsx')).toContain('Array.from({ length: numPages }')
+    expect(read('src/components/PdfViewer.tsx')).toContain('useMemo(() => pageNumbers(numPages), [numPages])')
   })
 
   it('the pure rule is in the node typecheck whitelist', () => {

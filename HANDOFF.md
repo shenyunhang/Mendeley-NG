@@ -2445,6 +2445,28 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   「查询」同一个 `resolve()`，`e.repeat` 与 `busy` 挡住连发，快捷键表与中英词典
   同步列名。`.cand-row .n` 用 `flex: 0 1 auto` + `min-width: 0` + ellipsis，
   `candidateMetaLine()` 让可见文本与 `title` 同源，长期刊名不再把标题和徽章挤出卡片。
+- **被截掉的标签要承认自己被截掉**：`src/lib/textClamp.ts` 的 `clampText()` /
+  `clampTail()` 给 App 五处裸 `slice()` 补一个省略号，路径取尾部、其余取头部；
+  完整值仍在各自的 `title`。`PDF 目录` 的硬编码 `PDF: ` 变成整句词典键
+  `PDF：{dir}`，英文界面不再夹一个中文前缀。别把省略号写回 JSX 里逐处拼，
+  五种调用点的界限与可读性由 `tests/clipped-labels-shared-hit-rules-and-touch-surfaces.test.ts`
+  与旧 `slice` 逐值对照守住。
+- **两张命中目录共用一个分组规则，两个批次池共用一个并发上限**：
+  `src/lib/hitGroups.ts` 的 `groupHitsByDocId()` 收掉 `FullTextView` / `RefsView`
+  各自那一段「按 docId 分桶 + 查共享索引 + 缺文献兜底」，排序仍是各自的比较器；
+  `src/lib/workerCount.ts` 的 `workerCount()` 收掉 `parallelInOrder` 与
+  `runStoppableBatch` 里逐字相同的 `Math.max(1, Math.min(len, floor(c) || 1))`。
+  连续列的 `pageNumbers(numPages)` 收进 `useMemo([numPages])`：`.pg-wrap` 仍是
+  O(页数) 个 DOM 节点，但每跨一页的 rAF render 不再新建整列页号数组。
+- **进度提示里的采样不是全量**：`src/lib/skipNames.ts` 的 `skipNamesTitle()` 让
+  「等 {n} 篇」的 tooltip 在列出有界样本后补上真正没列出的篇数，且由
+  `useMemo([status?.skipped, skipTotal, t])` 挡住每 300ms 一次的索引进度 join。
+  `FtStatus.skipped` 只是三十条采样，`skippedTotal` 才是全量，别把两者混用。
+- **触控热区与忙碌状态要说全**：`first-run.css` 的 `@media (pointer: coarse)`
+  补进 `.sort-pick` / `button.star` / `.notes-act` / `.status-restart` 四个同样声明
+  26px 下限的控件，`base.css` 的共享焦点环加 `summary:focus-visible`，两处原生折叠
+  各补 `:active`；`DetailsPanel` 的保存与补全元数据、`DupesView` 的合并按钮各补
+  `aria-busy`，让持有云写门 / 全局动作门的等待也进无障碍树。
 
 ### 8.10 通用
 

@@ -207,7 +207,8 @@ describe('the last render-wide rebuilds give way to one index', () => {
       // NotesView hands the shared index to the pure row rule instead of
       // walking it in the component's own memo.
       if (p.endsWith('NotesView.tsx')) expect(src, p).toContain('sortedNoteRows(anns, docById, onlyNotes)')
-      else expect(src, p).toMatch(/docById\.get\(/)
+      // Both hit panes now take that index to the one shared grouping rule.
+      else expect(src, p).toContain('groupHitsByDocId(hits, docById)')
     }
     expect((app.match(/docById=\{docsById\}/g) ?? []).length).toBe(3)
     expect(read('src/components/NotesView.tsx')).toContain('[sorted, deferredQuery, tr]')

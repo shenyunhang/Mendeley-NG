@@ -1,3 +1,5 @@
+import { workerCount } from './workerCount'
+
 /**
  * A bounded pool that keeps the answer in the order it was asked for.
  *
@@ -28,7 +30,7 @@ export async function parallelInOrder<T, R>(
 ): Promise<R[]> {
   const out = new Array<R>(items.length)
   if (!items.length) return out
-  const limit = Math.max(1, Math.min(items.length, Math.floor(concurrency) || 1))
+  const limit = workerCount(items.length, concurrency)
   let next = 0
   let failed = false
   const worker = async (): Promise<void> => {

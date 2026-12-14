@@ -162,6 +162,11 @@
 .setup-tech summary:hover {
   color: var(--accent);
 }
+/* The disclosure is a native keyboard target. Its ring comes from the shared
+   `summary:focus-visible` rule in base.css; the press also has to answer. */
+.setup-tech summary:active {
+  color: var(--accent);
+}
 .setup-tech[open] summary {
   margin-bottom: 12px;
 }
@@ -512,7 +517,10 @@
    44px. The colour swatches grow with the rest of the annotation row:
    eight 44px chips still fit a narrow pane because the row already scrolls
    horizontally, and overscroll containment stops a swipe in that row from
-   scrolling the pane underneath it. */
+   scrolling the pane underneath it. The second pass adds the four controls
+   that also declare the 26px floor in their own rule but were missing here:
+   the catalogue star, the sort card rows, the notes row actions and the
+   deferred-update button in the status line. */
 @media (pointer: coarse) {
   .pdf-bar button,
   .pdf-bar input,
@@ -526,6 +534,10 @@
   .paper-tab-close,
   .err-close,
   .col-row label,
+  .sort-pick,
+  button.star,
+  .notes-act,
+  .status-restart,
   .folder-row .acts button {
     min-height: 44px;
     min-width: 44px;
