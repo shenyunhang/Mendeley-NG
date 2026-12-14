@@ -273,7 +273,7 @@ describe('keyboard and pointer agree on what a control does', () => {
 
   it('the remaining hits in a paper are a real press', () => {
     const src = results()
-    expect(src).toContain('const shownHits = openIds.has(id) ? list.length : Math.min(4, list.length)')
+    expect(src).toContain('const shownHits = shownHitCount(openIds, id, list)')
     expect(src).toContain('list.slice(0, shownHits)')
     expect(src).toContain('className="ft-more"')
     expect(src).toContain('aria-expanded={openIds.has(id)}')

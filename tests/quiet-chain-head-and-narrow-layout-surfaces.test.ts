@@ -342,7 +342,7 @@ describe('a narrow window can still reach every control', () => {
     expect(actions).toContain('flex: 0 0 auto')
     // The full text is still available to a reader whose row was clipped.
     const panel = read('src/components/FolderTree.tsx')
-    expect(panel).toContain("title={t('{name} · 可以把文献拖到这里'")
+    expect(panel).toContain('title={rowLabels.dropHint}')
     expect(panel).toContain('title={savedTips.get(s.id) ?? \'\'}')
     expect(panel).toContain('savedSearchTips(visibleSaved, t)')
   })

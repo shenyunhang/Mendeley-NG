@@ -132,7 +132,8 @@ describe('the header and the folder choices do not recompute on every keystroke'
   it('App sorts folders once per folders change', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('const sortedFolders = useMemo(() => [...folders].sort(byName), [folders])')
-    expect(app).toContain('{sortedFolders.map((f) => (')
+    expect(app).toContain('const folderOptions = useMemo(')
+    expect(app).toContain('{folderOptions}')
     expect(app).not.toContain('{[...folders].sort(byName)')
   })
 

@@ -19,7 +19,8 @@ import { EXPORT_FORMAT_LABEL, exportFormatTitle } from '../lib/exportFormatTitle
 import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
-import { SCOPE_LABEL, SEARCH_SCOPES, type SearchScope } from '../lib/searchScope'
+import { type SearchScope } from '../lib/searchScope'
+import { scopeOptions } from '../lib/scopeOptions'
 import { searchBoxTitle } from '../lib/recentSearches'
 import { updateBusy } from '../lib/updateText'
 import { LIBRARY, type View } from '../lib/view'
@@ -166,6 +167,7 @@ export default memo(function Toolbar(p: Props) {
   // Three labels that only change with the language, not with the query that
   // re-renders this bar on every keystroke.
   const citeOptions = useMemo(() => citeStyleOptions(t), [t])
+  const scopeChoices = useMemo(() => scopeOptions(t), [t])
   const searchTitle = useMemo(() => searchBoxTitle(t), [t])
   const filterBtn = useRef<HTMLButtonElement>(null)
   const sortBtn = useRef<HTMLButtonElement>(null)
@@ -587,9 +589,9 @@ export default memo(function Toolbar(p: Props) {
           title={t('选择这次搜索只查哪个范围')}
           aria-label={t('搜索范围')}
         >
-          {SEARCH_SCOPES.map((s) => (
-            <option key={s} value={s}>
-              {t(SCOPE_LABEL[s])}
+          {scopeChoices.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
             </option>
           ))}
         </select>

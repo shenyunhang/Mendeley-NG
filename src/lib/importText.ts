@@ -1,4 +1,5 @@
-import { splitPersonName } from './splitPersonName'
+import { parsePersonNames, splitPersonName } from './splitPersonName'
+import { splitList } from './listText'
 
 /** What a BibTeX / RIS / EndNote record gives us, before it becomes a Doc. */
 export interface Entry {
@@ -106,22 +107,11 @@ function isEscaped(s: string, at: number): boolean {
 /** "Doe, Jane and Smith, Alan" -> authors.  BibTeX also allows the
  *  "Jane Doe" order, so a single word means it was written surname-last. */
 function bibAuthors(s: string): Entry['authors'] {
-  return s
-    .split(/\s+and\s+/i)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => {
-      if (p.includes(',')) {
-        const [last, first] = p.split(',').map((x) => x.trim())
-        return { last_name: untex(last), first_name: untex(first ?? '') }
-      }
-      const parts = p.split(/\s+/)
-      return {
-        last_name: untex(parts[parts.length - 1] ?? ''),
-        first_name: untex(parts.slice(0, -1).join(' '))
-      }
-    })
-    .filter((a) => a.last_name)
+  // The one comma-or-space rule lives with the RIS / Atom importers. Keeping
+  // a destructured copy here used to drop everything after the second comma
+  // of "Doe, Jane, Q", so the same author came out differently depending on
+  // which file format brought them in.
+  return parsePersonNames(s, /\s+and\s+/i, untex)
 }
 
 /** Split one @entry{...} body into fields, honouring nested braces so that
@@ -191,9 +181,7 @@ export function parseBibtex(text: string): Entry[] {
       issue: f.number,
       pages: f.pages,
       abstract: f.abstract,
-      keywords: f.keywords
-        ? f.keywords.split(/[,;]/).map((k) => k.trim()).filter(Boolean)
-        : undefined,
+      keywords: f.keywords ? splitList(f.keywords, /[,;]/) : undefined,
       url: f.url || f.link
     })
   }

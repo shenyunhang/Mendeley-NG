@@ -24,3 +24,26 @@ export function ignoredGroupKeys(
   for (const ids of ignored) keys.add(ignoredGroupKey(ids))
   return keys
 }
+
+/**
+ * "Restore" means forgetting exactly the decision whose ids are these ids.
+ *
+ * The duplicate pane already answers classification with the sorted-key set
+ * above. Restoring a dismissed group had kept its own copy of the identity
+ * rule, with a different separator, and re-sorted every saved decision on
+ * every press. Sharing the key makes the two screens unable to disagree
+ * about what a decision is, and the length check keeps the common case from
+ * sorting anything at all.
+ */
+export function withoutIgnoredGroup<T extends readonly string[]>(
+  ignored: readonly T[],
+  ids: readonly string[]
+): T[] {
+  const key = ignoredGroupKey(ids)
+  const out: T[] = []
+  for (const group of ignored) {
+    if (group.length === ids.length && ignoredGroupKey(group) === key) continue
+    out.push(group)
+  }
+  return out
+}

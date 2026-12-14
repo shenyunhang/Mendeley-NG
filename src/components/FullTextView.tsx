@@ -7,7 +7,7 @@ import HitSnippet from './HitSnippet'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
-import { annotateNearGroups, groupHitsByDocId } from '../lib/hitGroups'
+import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
 import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'
 import { useI18n } from '../lib/i18nContext'
 import {
@@ -138,7 +138,7 @@ export default memo(function FullTextView({
     () => skipNamesTitle(status?.skipped.map((s) => s.name) ?? [], skipTotal, t),
     [status?.skipped, skipTotal, t]
   )
-  const skipNote = status?.skipped.length ? (
+  const skipNote = useMemo(() => (status?.skipped.length ? (
     <div className="ft-skipped">
       <span>
         {t('{n} 篇没能进索引，搜不到的词可能就在其中：', { n: skipTotal })}
@@ -161,7 +161,7 @@ export default memo(function FullTextView({
         </span>
       ) : null}
     </div>
-  ) : null
+  ) : null), [status?.skipped, skipTotal, skipTitle, t])
 
   return (
     <div className="pane pane-mid">
@@ -388,7 +388,7 @@ export default memo(function FullTextView({
           ) : (
             <>
               {groups.slice(0, limit).map(({ id, hs: list, d, near }) => {
-                const shownHits = openIds.has(id) ? list.length : Math.min(4, list.length)
+                const shownHits = shownHitCount(openIds, id, list)
                 return (
                   <div key={id} data-id={id} className="ft-row">
                     <div

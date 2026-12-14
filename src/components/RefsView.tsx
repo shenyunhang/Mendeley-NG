@@ -10,7 +10,7 @@ import {
 import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
-import { annotateNearGroups, groupHitsByDocId } from '../lib/hitGroups'
+import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
 import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
@@ -238,7 +238,7 @@ export default memo(function RefsView({
           ) : (
             <>
               {groups.slice(0, limit).map(({ id, hs, d, near }) => {
-                const shownHits = openIds.has(id) ? hs.length : Math.min(4, hs.length)
+                const shownHits = shownHitCount(openIds, id, hs)
                 return (
                   // Double clicking a hit reads the paper it belongs to, at the
                   // page the single click already opened.

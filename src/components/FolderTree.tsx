@@ -1,6 +1,7 @@
 import { memo, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from 'react'
 import type { Folder, SavedSearch } from '../../shared/types'
 import { savedSearchTips } from '../lib/savedSearchTip'
+import { createFolderLabelCache } from '../lib/folderRowLabels'
 import { buildTree, isSelfOrDescendant } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
@@ -80,6 +81,10 @@ export default memo(function FolderTree({
   renameRequest
 }: Props) {
   const t = useI18n()
+  /** A folder row says the same four sentences on every paint. The cache is
+   *  keyed by the row object and the language, so typing in this pane's own
+   *  filter or dragging over a row does not re-interpolate them. */
+  const labels = useMemo(() => createFolderLabelCache(), [])
   const [filter, setFilter] = useState('')
   const [dragOver, setDragOver] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -285,6 +290,7 @@ export default memo(function FolderTree({
         {shownRows.map(({ folder: f, depth }, i) => {
           const kids = tree.children.get(f.id) ?? []
           const dragging = dragOver === f.id
+          const rowLabels = labels.labelsFor(f, t)
           return (
             <div
               key={f.id}
@@ -304,7 +310,7 @@ export default memo(function FolderTree({
               onKeyDown={(e) => onTreeKey(e, f.id, kids.length > 0)}
               // the gesture has no other affordance, and a reader who does not
               // know it is there will not discover it by accident
-              title={t('{name} · 可以把文献拖到这里', { name: f.name })}
+              title={rowLabels.dropHint}
               onClick={() => onSelect(f.id)}
               draggable={editing !== f.id}
               onDragStart={(e) => {
@@ -353,7 +359,7 @@ export default memo(function FolderTree({
                 <input
                   className="rename"
                   autoFocus
-                  aria-label={t('给「{name}」改名', { name: f.name })}
+                  aria-label={rowLabels.renameLabel}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onBlur={() => commitRename(f.id)}
@@ -372,7 +378,7 @@ export default memo(function FolderTree({
               <span className="acts">
                 <button
                   className="mini"
-                  title={t('重命名')} aria-label={t('重命名')}
+                  title={rowLabels.renameTitle} aria-label={rowLabels.renameTitle}
                   onClick={(e) => {
                     e.stopPropagation()
                     setDraft(f.name)
@@ -383,7 +389,7 @@ export default memo(function FolderTree({
                 </button>
                 <button
                   className="mini"
-                  title={t('删除文件夹（其中的文献不会被删）')} aria-label={t('删除文件夹（其中的文献不会被删）')}
+                  title={rowLabels.deleteTitle} aria-label={rowLabels.deleteTitle}
                   onClick={(e) => {
                     e.stopPropagation()
                     onDelete?.(f.id)

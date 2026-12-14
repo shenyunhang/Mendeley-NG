@@ -1701,7 +1701,12 @@ export default memo(function PdfViewer({
             : 'Mendeley 云端没有这篇的附件——那就得自己找一份。把 PDF 拖进窗口，会按里面读到的 DOI / arXiv id 挂到这条上。')}
         </p>
         {doc.file_attached && !noToken && (
-          <button className="ft-empty-action" onClick={download} disabled={busy}>
+          <button
+            className="ft-empty-action"
+            onClick={download}
+            disabled={busy}
+            aria-busy={busy}
+          >
             {t(busy ? '下载中…' : '从云端下载 PDF')}
           </button>
         )}
@@ -1709,6 +1714,7 @@ export default memo(function PdfViewer({
           <button
             className="ft-empty-action"
             disabled={importingToken}
+            aria-busy={importingToken}
             onClick={async () => {
               const id = doc.id
               const at = downloadScope.current.epoch()

@@ -3174,6 +3174,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   旧版表。现在写文件前先 `ftCancel()`、用 `ftStatus([]).building` 等到停、
   `ftClear()`，再用 `initFullText()` 丢掉缓存的偏移表，让下一次 status 真的
   读刚写下的文件；判据一条都没放宽，另加一条「检查开始时索引空闲」的断言。
+- **一条作者／标签／组身份规则只有一份**：`splitPersonName.ts` 的
+  `parsePersonNames(text, separator, transform?)` 给 BibTeX 的 `and` 与详情表单
+  的 `;` 共用逗号或空格的判定，`untex` 只作用于切好的两个字段；
+  `listText.ts` 的 `splitList` / `sameList` 给关键词、标签与 BibTeX keywords 共用
+  切分与逐项比较；`ignoredGroups.ts` 的 `withoutIgnoredGroup` 让「恢复查重组」
+  与查重面板用同一个排序 id 键。旧的各处内联副本会丢掉 `Doe, Jane, Q` 的
+  `, Q`、把含 `|` 的标签误判成未改动而跳过云端 PATCH、用 `' '` 而非 `'\0'`
+  作分隔符。`hitGroups.ts` 的 `shownHitCount` 也让两张命中目录共用四条的折叠上限。
+- **行内句子与固定词表按自己的输入重算**：`folderRowLabels.ts` 的
+  `createFolderLabelCache()` 按文件夹对象与翻译器缓存四句话，
+  `FolderTree` 每次筛选按键／拖拽换目标不再逐行插值；`scopeOptions.ts` 与
+  `docTypeOptions.ts` 把两个 `<select>` 的全部标签挂到语言，
+  `FullTextView` 的跳过提示与 `App` 批量条的文件夹 `<option>` 各挂到自己的输入。
+- **忙碌不只写在文字里**：没有本地 PDF 时的下载与导入授权文件按钮、
+  失败横幅的「重试同步」补 `aria-busy`；候选元数据框的 `aria-busy={saving}`
+  从每一条候选行移到 `.cand-box` 容器，读屏不再听到 N 个忙碌区域。
+- **新纯规则进白名单，过期源码串判据同轮跟齐**：`tsconfig.node.json` 的显式
+  文件清单补 `listText.ts`、`folderRowLabels.ts`、`docTypeOptions.ts`、
+  `scopeOptions.ts`；`tests/one-rule-per-answer-and-language-bound-options.test.ts`
+  把新规则与旧内联表达式逐值对照（双语、计数翻译器、形状网格），
+  另更新 5 组被改写的源码串判据。
 
 ---
 

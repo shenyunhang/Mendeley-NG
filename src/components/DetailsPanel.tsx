@@ -13,7 +13,10 @@ import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { runAcknowledgedAction } from '../lib/openAction'
-import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
+import { DOC_TYPES } from '../lib/doctypes'
+import { docTypeOptions } from '../lib/docTypeOptions'
+import { parsePersonNames } from '../lib/splitPersonName'
+import { sameList, splitList } from '../lib/listText'
 import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabels'
 import { documentSourceLinks, sourceLinkKind } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldIndex, documentFieldsToPatch } from '../lib/allDocumentFields'
@@ -57,21 +60,9 @@ function sameForm(a: FormValues, b: FormValues): boolean {
 }
 
 function textToAuthors(s: string): { first_name?: string; last_name?: string }[] {
-  return s
-    .split(';')
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => {
-      if (p.includes(',')) {
-        const [last, first] = p.split(',').map((x) => x.trim())
-        return { last_name: last, first_name: first }
-      }
-      const parts = p.split(/\s+/)
-      return {
-        last_name: parts[parts.length - 1],
-        first_name: parts.slice(0, -1).join(' ')
-      }
-    })
+  // Importers and this form answer the comma-or-space question with the same
+  // rule, so a suffix after a comma is not lost here and kept there.
+  return parsePersonNames(s, ';')
 }
 
 /** The whole subtree is memoised: a keystroke in the library search box
@@ -233,10 +224,7 @@ export default memo(function DetailsPanel({
     body.pages = form.pages
     body.publisher = form.publisher
     body.url = form.url
-    body.keywords = form.keywords
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
+    body.keywords = splitList(form.keywords)
     const fieldPatch = documentFieldsToPatch(dirtyFieldEdits, allFields, doc)
     Object.assign(body, fieldPatch)
     // The form owns identifiers.doi; editing another identifier below must
@@ -292,14 +280,16 @@ export default memo(function DetailsPanel({
   }
 
   const saveTags = () => {
-    const list = tags
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    if (list.join('|') === (doc.tags ?? []).join('|')) return
+    const list = splitList(tags)
+    // A tag with a `|` in it used to make two different lists join to the
+    // same string, so the PATCH that would have saved it never went out.
+    if (sameList(list, doc.tags ?? [])) return
     return setFlags({ tags: list })
   }
 
+  /** The type dropdown's vocabulary is fixed, so its labels only follow the
+   *  interface language and not the form's nine keystroke-driven states. */
+  const typeOptions = useMemo(() => docTypeOptions(t), [t])
   const owned = useMemo(() => new Set(doc.folder_uuids ?? []), [doc])
   /** This panel owns nine pieces of local state, so every keystroke in a
    *  metadata field re-renders it even though `memo` protects it from the
@@ -362,7 +352,7 @@ export default memo(function DetailsPanel({
   return (
     <>
       {visibleCands.length > 0 && (
-        <div className="cand-box">
+        <div className="cand-box" aria-busy={saving}>
           <div className="cand-head">
             <span>{t('候选元数据 · 点一条写回云端')}</span>
             <span className="grow" />
@@ -377,7 +367,6 @@ export default memo(function DetailsPanel({
               role="button"
               tabIndex={0}
               aria-disabled={saving}
-              aria-busy={saving}
               aria-label={saving ? t('保存中…') : t('用候选元数据补全：{title}', { title: c.title })}
               onClick={() => applyCandidate(c, candOwnerId)}
               onKeyDown={(e) => {
@@ -505,9 +494,9 @@ export default memo(function DetailsPanel({
               }}
             >
               <option value="">{t('（未设）')}</option>
-              {DOC_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {t(DOC_TYPE_LABELS[type] ?? type)}
+              {typeOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>

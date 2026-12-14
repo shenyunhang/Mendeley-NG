@@ -51,3 +51,20 @@ export function annotateNearGroups<H extends { docId: string; near?: boolean }>(
 ): (HitGroup<H> & { near: boolean })[] {
   return groups.map((g) => ({ ...g, near: hasNearHit(g.hs) }))
 }
+
+/** How many snippets of one paper a hit list draws.
+ *
+ *  Both panes folded a long paper to four hits and expanded it to all of
+ *  them, each with its own inline ternary. The number belongs with the
+ *  grouping rules: a change to the folding limit must reach the full-text
+ *  and references catalogues together, or the same paper looks different
+ *  depending on which tab the reader came from. */
+export const HITS_PER_PAPER = 4
+
+export function shownHitCount(
+  openIds: ReadonlySet<string>,
+  id: string,
+  hits: readonly unknown[]
+): number {
+  return openIds.has(id) ? hits.length : Math.min(HITS_PER_PAPER, hits.length)
+}

@@ -277,7 +277,7 @@ describe('the saving candidate row stays at AA contrast', () => {
     const panel = read('src/components/DetailsPanel.tsx')
     const row = panel.slice(panel.indexOf('className="cand-row"')).slice(0, 800)
     expect(row).toContain('aria-disabled={saving}')
-    expect(row).toContain('aria-busy={saving}')
+    expect(panel).toContain('<div className="cand-box" aria-busy={saving}>')
     expect(row).toContain("aria-label={saving ? t('保存中…')")
     expect(row).toContain('role="button"')
     expect(row).toContain('tabIndex={0}')

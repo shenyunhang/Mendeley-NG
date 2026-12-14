@@ -58,6 +58,7 @@ import {
 } from './lib/searchScope'
 import { createHayCache } from './lib/haystacks'
 import { succeededIds, succeededRows } from './lib/batchOutcome'
+import { withoutIgnoredGroup } from './lib/ignoredGroups'
 import { createViewGeneration } from './lib/viewGeneration'
 import FolderTree from './components/FolderTree'
 import TrashView from './components/TrashView'
@@ -1268,6 +1269,13 @@ export default function App() {
    *  search box. Sorting folders is independent of the query, so it belongs
    *  in one memo instead of an array copy and a collator pass per keystroke. */
   const sortedFolders = useMemo(() => [...folders].sort(byName), [folders])
+  /** The batch bar's <option> list is the same sorted folders. Drawing a few
+   *  hundred of them again on every search keystroke and every progress tick
+   *  is a render cost the reader cannot see any benefit from. */
+  const folderOptions = useMemo(
+    () => sortedFolders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>),
+    [sortedFolders]
+  )
 
   /** rollup: a parent also counts and shows what is inside its children */
   const folderCount = useMemo(() => {
@@ -4054,7 +4062,11 @@ export default function App() {
               setErr(null)
             }}>{translator('重新授权')}</button>
           ) : (
-            <button disabled={busy} onClick={() => void syncAndFetchPdfs(err.full)}>
+            <button
+              disabled={busy}
+              aria-busy={busy}
+              onClick={() => void syncAndFetchPdfs(err.full)}
+            >
               {translator('重试同步')}
             </button>
           ))}
@@ -4259,11 +4271,9 @@ export default function App() {
               writeConfig({ dupeIgnores: next })
             }}
             onRestore={(ids) => {
-              const next = dupeIgnores.filter((e) => {
-                if (e.length !== ids.length) return true
-                const a = [...e].sort().join(' ')
-                return a !== [...ids].sort().join(' ')
-              })
+              // The pane names a decision by its sorted-id key. Restoring
+              // uses the same key so the two answers cannot drift apart.
+              const next = withoutIgnoredGroup(dupeIgnores, ids)
               setDupeIgnores(next)
               writeConfig({ dupeIgnores: next })
             }}
@@ -4499,11 +4509,7 @@ export default function App() {
                 aria-label={translator('把选中的文献加入文件夹')}
               >
                 <option value="">{translator('＋ 加入文件夹…')}</option>
-                {sortedFolders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
+                {folderOptions}
               </select>
               {currentFolder && (
                 <button
