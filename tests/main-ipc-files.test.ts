@@ -442,6 +442,56 @@ describe('doc:importPdf', () => {
   })
 })
 
+describe('the cloud doors refuse unbounded shapes before any work starts', () => {
+  it('doc:patch refuses an oversized body before the cloud call and the library write', async () => {
+    stub.state.patch = async () => { throw new Error('the cloud was called') }
+    await expect(
+      invoke('doc:patch', 'd1', { abstract: 'x'.repeat(300_000) })
+    ).rejects.toThrow('cloud input refused')
+    expect(stub.state.saved).toHaveLength(0)
+    expect(stub.state.docs).toEqual([{ id: 'd1', title: 'Paper' }])
+  })
+
+  it('doc:patch refuses a prototype-shaped key and still allows an ordinary edit', async () => {
+    await expect(
+      invoke('doc:patch', 'd1', JSON.parse('{"__proto__":{"x":1}}'))
+    ).rejects.toThrow('cloud input refused')
+    stub.state.patch = async (id) => ({ id, title: 'Renamed' } as Doc)
+    await expect(invoke('doc:patch', 'd1', { title: 'Renamed' })).resolves.toMatchObject({
+      title: 'Renamed'
+    })
+  })
+
+  it('doc:importPdf refuses a huge guessed DOI before the upload', async () => {
+    await expect(
+      invoke('doc:importPdf', 'paper.pdf', bytes('pdf'), { doi: 'x'.repeat(600) })
+    ).rejects.toThrow('cloud input refused')
+    expect(stub.state.saved).toHaveLength(0)
+    expect(stub.state.indexed).toHaveLength(0)
+  })
+
+  it('doc:importPdf still accepts a normal identifier pair', async () => {
+    await withTmpDir(async (dir) => {
+      stub.state.pdfDir = dir
+      stub.state.created = { id: 'new-1', title: 'Paper', identifiers: { doi: '10.1/old' } }
+      const doc = (await invoke('doc:importPdf', 'paper.pdf', bytes('pdf'), {
+        doi: '10.1/old', arxiv: '2401.00001'
+      })) as Doc
+      expect(doc.id).toBe('new-1')
+      expect(stub.state.saved).toHaveLength(1)
+    })
+  })
+
+  it('pdf:download refuses a bad id without putting it in the in-flight map', async () => {
+    const answer = await invoke('pdf:download', 'x'.repeat(300))
+    expect(answer).toEqual({ ok: false, error: 'cloud input refused' })
+    expect(stub.state.saved).toHaveLength(0)
+    // A legal id still takes the ordinary path on the same handler.
+    const good = await invoke('pdf:download', 'd1')
+    expect(good).toMatchObject({ ok: true })
+  })
+})
+
 describe('pdf:reattach needs a readable folder', () => {
   it('leaves the library untouched when the listing failed', async () => {
     stub.state.docs = [

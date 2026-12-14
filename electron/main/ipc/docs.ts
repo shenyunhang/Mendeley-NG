@@ -13,7 +13,11 @@ import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { patchedRow } from '../../../shared/patchedRow'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
+  assertCloudInput,
   IMPORT_PDF_TOO_LARGE,
+  isCloudIdAllowed,
+  isCloudPatchAllowed,
+  isIdentifierPairAllowed,
   isImportPdfSizeAllowed,
   isWithinLength,
   MAX_EXPORT_PATH_LENGTH,
@@ -22,6 +26,10 @@ import {
 import type { Doc } from '../../../shared/types'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
+    // Both shapes become one cloud request body and then one merged row in the
+    // whole-library write. Refusing them here keeps an unbounded field edit
+    // from turning into an unbounded stringify on the main thread.
+    assertCloudInput(isCloudIdAllowed(id) && isCloudPatchAllowed(body))
     const c = ensureClient()
     const updated = await c.patchDocument(id, body)
     // The queued write gives an empty base when library.json does not exist
@@ -44,6 +52,7 @@ export function registerDocsIpc() {
   // POST /trash/{id}/restore; POST /documents/{id}/restore returns
   // "No service found for your request".
   ipcMain.handle('doc:trash', async (_e, id: string) => {
+    assertCloudInput(isCloudIdAllowed(id))
     const c = ensureClient()
     await c.trashDocument(id)
     await queueLibraryWrite((lib) => {
@@ -73,6 +82,7 @@ export function registerDocsIpc() {
   })
 
   ipcMain.handle('trash:restore', async (_e, id: string) => {
+    assertCloudInput(isCloudIdAllowed(id))
     const c = ensureClient()
     // The queued mutator is a synchronous block, so the folder listing is
     // read outside it. Restoring a paper whose row already names a PDF is
@@ -123,6 +133,7 @@ export function registerDocsIpc() {
   })
 
   ipcMain.handle('trash:purge', async (_e, id: string) => {
+    assertCloudInput(isCloudIdAllowed(id))
     const c = ensureClient()
     await c.purgeDocument(id)
     return { ok: true }
@@ -131,6 +142,7 @@ export function registerDocsIpc() {
   ipcMain.handle(
     'folder:add',
     async (_e, folderId: string, docId: string) => {
+      assertCloudInput(isCloudIdAllowed(folderId) && isCloudIdAllowed(docId))
       const c = ensureClient()
       await c.addToFolder(folderId, docId)
       await queueLibraryWrite((_lib, draft) => {
@@ -149,6 +161,7 @@ export function registerDocsIpc() {
   ipcMain.handle(
     'folder:remove',
     async (_e, folderId: string, docId: string) => {
+      assertCloudInput(isCloudIdAllowed(folderId) && isCloudIdAllowed(docId))
       const c = ensureClient()
       await c.removeFromFolder(folderId, docId)
       await queueLibraryWrite((_lib, draft) => {
@@ -164,6 +177,7 @@ export function registerDocsIpc() {
   ipcMain.handle(
     'folder:patch',
     async (_e, id: string, body: { name?: string; parent_id?: string | null }) => {
+      assertCloudInput(isCloudIdAllowed(id) && isCloudPatchAllowed(body))
       const c = ensureClient()
       const f = await c.patchFolder(id, body)
       await queueLibraryWrite((lib) => {
@@ -174,6 +188,7 @@ export function registerDocsIpc() {
   )
 
   ipcMain.handle('folder:delete', async (_e, id: string) => {
+    assertCloudInput(isCloudIdAllowed(id))
     const c = ensureClient()
     await c.deleteFolder(id)
     await queueLibraryWrite((lib) => {
@@ -183,6 +198,7 @@ export function registerDocsIpc() {
   })
 
   ipcMain.handle('folder:create', async (_e, name: string) => {
+    assertCloudInput(isWithinLength(name, MAX_SEARCH_QUERY))
     const c = ensureClient()
     const f = await c.createFolder(name)
     await queueLibraryWrite((lib) => {
@@ -192,6 +208,7 @@ export function registerDocsIpc() {
   })
 
   ipcMain.handle('doc:create', async (_e, body: Record<string, unknown>) => {
+    assertCloudInput(isCloudPatchAllowed(body))
     const c = ensureClient()
     const doc = await c.createDocument(body)
     await queueLibraryWrite((_lib, draft) => {
@@ -201,6 +218,7 @@ export function registerDocsIpc() {
   })
 
   ipcMain.handle('meta:lookup', async (_e, docId: string) => {
+    assertCloudInput(isCloudIdAllowed(docId))
     // A read-only question. The old editable copy deep-cloned every row
     // before this find, so opening the details pane paid 13–24 ms cloning a
     // 12 MB cache to locate one document. Never mutate what the snapshot
@@ -238,6 +256,9 @@ export function registerDocsIpc() {
       // a sentence in the reader's language.
       if (!isWithinLength(name, MAX_EXPORT_PATH_LENGTH)) throw new Error('file name too long')
       if (!isImportPdfSizeAllowed(bytes?.byteLength)) throw new Error(IMPORT_PDF_TOO_LARGE)
+      // The guessed identifiers are the only unbounded text left in this
+      // channel; they land in a cloud PATCH and then in library.json.
+      assertCloudInput(isIdentifierPairAllowed(ids))
       const c = ensureClient()
       const buf = Buffer.from(bytes)
       // The local directory does not depend on the cloud answer. Its mkdir

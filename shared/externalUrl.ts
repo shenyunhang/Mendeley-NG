@@ -8,8 +8,13 @@
  * and therefore cannot be bundled into the browser build; it re-exports this
  * function so the main process keeps the one import it already had.
  */
+import { MAX_EXTERNAL_URL_LENGTH } from './ipcInputCaps'
+
 export function isSafeExternalUrl(raw: unknown): boolean {
-  if (typeof raw !== 'string' || !raw) return false
+  // A URL constructor on a hundred-megabyte string is a main-thread stall
+  // before the scheme is even checked. Legitimate catalogue and publisher
+  // links are far below this, and the renderer uses the same rule.
+  if (typeof raw !== 'string' || !raw || raw.length > MAX_EXTERNAL_URL_LENGTH) return false
   try {
     const u = new URL(raw)
     return u.protocol === 'https:' || u.protocol === 'http:'

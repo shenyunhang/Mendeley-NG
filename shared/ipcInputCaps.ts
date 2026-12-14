@@ -68,6 +68,34 @@ export const MAX_ANNOTATION_ROW_COLOR = 64
 export const MAX_ANNOTATION_ROW_TEXT = 64 * 1024
 export const MAX_ANNOTATION_ROW_BOXES = 200
 
+/** A cloud id is a UUID; the config boundary already uses this same number
+ *  for saved paper ids. One shape owns both, so a value that is legal in a
+ *  saved view can never be refused by the channel that acts on it. */
+export const MAX_CLOUD_ID_LENGTH = 200
+/** `filehash` is a hex digest that rides along with every pushed highlight. */
+export const MAX_FILE_HASH_LENGTH = 512
+/** A pasted DOI or arXiv id, not a prose query. */
+export const MAX_IDENTIFIER_LENGTH = MAX_SEARCH_QUERY
+/** The two values copied out of the registration page. Both are short tokens;
+ *  the guide's inputs use the same cap so a whole pasted web page cannot be
+ *  sent to the authorization window. */
+export const MAX_CLOUD_CREDENTIAL_LENGTH = 500
+/** An address handed to the OS shell. Legitimate catalogue links are short. */
+export const MAX_EXTERNAL_URL_LENGTH = 4096
+
+/** A cloud PATCH body is a handful of fields. These caps bound the walk that
+ *  decides whether it is safe to put in a request body and merge into the
+ *  twelve-megabyte library: an unbounded body is an unbounded stringify on
+ *  the main thread after the network answers. */
+export const MAX_CLOUD_BODY_KEYS = 128
+export const MAX_CLOUD_BODY_STRING = MAX_NOTE_TEXT
+export const MAX_CLOUD_BODY_ARRAY = 1024
+export const MAX_CLOUD_BODY_DEPTH = 8
+export const MAX_CLOUD_BODY_NODES = 20_000
+/** Stable ASCII verdict from the IPC cloud doors. The renderer's failure
+ *  classifier turns it into a short sentence in the reader's language. */
+export const CLOUD_INPUT_REFUSED = 'cloud input refused'
+
 /** Stable ASCII verdict from the save-dialog guard. The renderer recognises
  *  the prefix and turns it into a whole sentence in the reader's language. */
 export const EXPORT_TEXT_TOO_LARGE = 'export text too long'
@@ -178,6 +206,82 @@ export function isNoteInputAllowed(
   if (!isDocIdAllowed(docId)) return false
   const room = Number.isFinite(textCap) && textCap > 0 ? Math.floor(textCap) : MAX_NOTE_TEXT
   return isWithinLength(text, room)
+}
+
+/** Every cloud channel takes one document/annotation/folder id. Empty is not
+ *  an id a channel can act on, and the prototype keys are refused for the
+ *  same reason the local JSON maps refuse them. */
+export function isCloudIdAllowed(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0 && isDocIdAllowed(value, MAX_CLOUD_ID_LENGTH)
+}
+
+/** `annotations:fileHash` answers `string | null`, and the push channel only
+ *  runs when that answer is non-empty. Absent stays legal at the boundary. */
+export function isFileHashAllowed(value: unknown): boolean {
+  return value === null || value === undefined || isWithinLength(value, MAX_FILE_HASH_LENGTH)
+}
+
+/** `doc:importPdf` receives the identifiers the renderer guessed from the
+ *  file name. They go into a cloud PATCH and then into `library.json`, so an
+ *  unbounded string here inflates the whole-library atomic write. Only the
+ *  two named fields are read by the handler; extra keys are not an error. */
+export function isIdentifierPairAllowed(ids: unknown): boolean {
+  if (ids === null || ids === undefined) return true
+  if (!ids || typeof ids !== 'object' || Array.isArray(ids)) return false
+  const p = ids as Record<string, unknown>
+  return isWithinLengthAllowingAbsent(p.doi) && isWithinLengthAllowingAbsent(p.arxiv)
+}
+
+function isWithinLengthAllowingAbsent(value: unknown): boolean {
+  return value === undefined || isWithinLength(value, MAX_IDENTIFIER_LENGTH)
+}
+
+export function isCloudCredentialAllowed(clientId: unknown, clientSecret: unknown): boolean {
+  return (
+    isWithinLength(clientId, MAX_CLOUD_CREDENTIAL_LENGTH) &&
+    isWithinLength(clientSecret, MAX_CLOUD_CREDENTIAL_LENGTH)
+  )
+}
+
+/**
+ * A PATCH body is walked with a node budget instead of stringified: measuring
+ * its size by building the string is exactly the main-thread cost the door
+ * exists to avoid. Flat objects, small arrays, strings, finite numbers,
+ * booleans and null are the shapes a metadata editor can produce. Keys that
+ * reach a prototype are refused because `patchedRow` merges the reply into a
+ * cached row with a spread.
+ */
+export function isCloudPatchAllowed(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+  let nodes = 0
+  const walk = (value: unknown, depth: number): boolean => {
+    if (value === null || value === undefined) return true
+    if (typeof value === 'string') return value.length <= MAX_CLOUD_BODY_STRING
+    if (typeof value === 'number') return Number.isFinite(value)
+    if (typeof value === 'boolean') return true
+    if (typeof value !== 'object') return false
+    if (++nodes > MAX_CLOUD_BODY_NODES || depth > MAX_CLOUD_BODY_DEPTH) return false
+    if (Array.isArray(value)) {
+      if (value.length > MAX_CLOUD_BODY_ARRAY) return false
+      return value.every((item) => walk(item, depth + 1))
+    }
+    const keys = Object.keys(value as Record<string, unknown>)
+    if (keys.length > MAX_CLOUD_BODY_KEYS) return false
+    for (const key of keys) {
+      if (!isWithinLength(key, MAX_CLOUD_ID_LENGTH)) return false
+      if (FORBIDDEN_DOC_ID_KEYS.includes(key as (typeof FORBIDDEN_DOC_ID_KEYS)[number])) return false
+      if (!walk((value as Record<string, unknown>)[key], depth + 1)) return false
+    }
+    return true
+  }
+  return walk(body, 0)
+}
+
+/** One verdict for every door. The ASCII marker is deliberately not a network
+ *  or a file error: `describeActionFailure` then answers with the ordinary
+ *  "try again in a moment" sentence in whichever language the reader picked. */
+export function assertCloudInput(allowed: boolean): void {
+  if (!allowed) throw new Error(CLOUD_INPUT_REFUSED)
 }
 
 /** The save-dialog guard's verdict, recognised at the export calls so the

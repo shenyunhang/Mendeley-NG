@@ -4,6 +4,7 @@ import { isAllowedColWidth } from './colWidthCaps'
 import { isAllowedFontSize } from './fontSize'
 import {
   isWithinLength,
+  MAX_CLOUD_ID_LENGTH,
   MAX_EXPORT_PATH_LENGTH,
   MAX_PDF_NAME_TEMPLATE,
   MAX_SEARCH_QUERY
@@ -181,7 +182,9 @@ const MAX_CONFIG_LIST_ITEMS = 64
 const MAX_CONFIG_IGNORE_GROUPS = 1000
 const MAX_WINDOW_COORDINATE = 100_000
 const MAX_OPEN_PAPERS = 50
-const MAX_PAPER_ID_LENGTH = 200
+/** The saved-id cap and the cloud-id cap are one number, so a paper a view
+ *  can name is a paper the cloud channels can act on. */
+const MAX_PAPER_ID_LENGTH = MAX_CLOUD_ID_LENGTH
 
 function isConfigText(v: unknown, cap: number): boolean {
   return isString(v) && v.length <= cap

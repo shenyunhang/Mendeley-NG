@@ -313,8 +313,13 @@ describe('the scoped door, the guide form and the narrow guide layout are wired'
     expect(guide).not.toContain('onClick={() => void run()}')
     // One sign-in window even when Enter is pressed twice in the same frame.
     expect(guide).toContain('const runningRef = useRef(false)')
-    expect(guide).toContain('if (runningRef.current || busy || !id.trim() || !secret.trim()) return')
+    expect(guide).toContain('if (runningRef.current || busy || atCap || !id.trim() || !secret.trim()) return')
     expect(guide).toContain('runningRef.current = false')
+    // A whole pasted page is refused at the same cap the main process reads,
+    // with a visible line under the fields rather than a truncated token.
+    expect(guide).toContain('maxLength={MAX_CLOUD_CREDENTIAL_LENGTH}')
+    expect(guide).toContain("t('输入框只收这两个值本身。如果粘贴了整页内容，请只保留对应的那一串字符。')")
+    expect(read('src/lib/i18n.ts')).toContain('These fields take just the two values')
     // The instruction tells the reader about the new key, in both languages.
     expect(guide).toContain('或按 Enter')
     const dict = read('src/lib/i18n.ts')

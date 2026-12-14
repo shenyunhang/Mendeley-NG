@@ -15,7 +15,9 @@ import {
   type PickedImportFile
 } from '../../../shared/importFileRules'
 import {
+  CLOUD_INPUT_REFUSED,
   EXPORT_TEXT_TOO_LARGE,
+  isCloudCredentialAllowed,
   isWithinExportPayloadCaps,
   isWithinLength,
   limitExportPlanFiles,
@@ -449,6 +451,11 @@ export function registerSystemIpc(demoMode = false) {
    * question — how does a token get here — answered two ways.
    */
   ipcMain.handle('auth:authorize', async (_e, clientId: string, clientSecret: string) => {
+    // The two values are pasted into the first-run form. Refuse a huge paste
+    // before an authorization window is opened and a URL is built from it.
+    if (!isCloudCredentialAllowed(clientId, clientSecret)) {
+      return { ok: false, error: CLOUD_INPUT_REFUSED }
+    }
     try {
       return await authorize(clientId, clientSecret)
     } catch (e) {

@@ -2405,6 +2405,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `max-height: calc(100vh - 8px)` + `overflow-y: auto` +
   `overscroll-behavior: contain`，矮窗口里右键菜单尾部选项可达；PDF 工具条
   的上一页/下一页补与 `aria-label` 同源的 `title`，鼠标 hover 也能确认字形。
+- **云通道的最后一类无界形状由一条规则收口**：`shared/ipcInputCaps.ts` 的
+  `MAX_CLOUD_ID_LENGTH = 200` 同时是 `pathPolicy` 的 `MAX_PAPER_ID_LENGTH`，
+  保存视图能写下的 id 就是云通道能用的 id；`isCloudIdAllowed`、
+  `isFileHashAllowed`、`isIdentifierPairAllowed`、`isCloudCredentialAllowed`
+  与带节点预算的 `isCloudPatchAllowed`（不靠 stringify 量大小）由
+  `assertCloudInput()` 统一报 `CLOUD_INPUT_REFUSED`。`doc:patch`、
+  `doc:create`、`folder:*`、`trash:*`、`doc:importPdf`、`annotations:*`、
+  `pdf:download`、`auth:authorize` 各在动作前自己调一次；ASCII 标记经
+  `describeActionFailure` 变成本地语句，原始细节不进可见行。外链 URL 的长度
+  也由 `isSafeExternalUrl` 与 `MAX_EXTERNAL_URL_LENGTH` 一起管住。
+- **首跑引导的输入框与主进程同一把尺**：`SetupGuide` 两处
+  `maxLength={MAX_CLOUD_CREDENTIAL_LENGTH}`，到上限时 `atCap` 挡住提交并在
+  字段下方给一条同源整句提示（新增 EN 键），不做静默截断也不弹授权窗口。
+- **右键菜单第一帧就在窗内**：`src/lib/rowMenuSpot.ts` 的 `clampMenuSpot`
+  是唯一放置规则（先翻转再夹紧，viewport 注入、尺寸可注入），`RowMenu` 的
+  首帧用估算高度、layout effect 用实测尺寸各调一次，`sameMenuSpot` 避免同值
+  重渲染；卡片仍可聚焦，方向键起点不变。冒烟相应地把 300ms 固定 sleep 换成
+  对 `inWindow` 的 `until`，无文件行的菜单在卡片被滚动关掉时于同一行重问，
+  最后一个断言的 detail 改成自己那次读的结果。
 
 ### 8.10 通用
 

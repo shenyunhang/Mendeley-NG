@@ -115,6 +115,7 @@
     "src/lib/rollbackBatch.ts",
     "src/lib/retryPicks.ts",
     "src/lib/rowMenuFacts.ts",
+    "src/lib/rowMenuSpot.ts",
     "src/lib/savedCounts.ts",
     "src/lib/savedSearch.ts",
     "src/lib/searchMatch.ts",

@@ -12,7 +12,13 @@ import type { Doc } from '../../../shared/types'
 import { claimRenameTargets } from '../../../shared/renameClaims'
 import { reattachListingError } from '../../../shared/pdfNameListing'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
-import { isWithinLength, MAX_PDF_NAME_TEMPLATE, MAX_SEARCH_QUERY } from '../../../shared/ipcInputCaps'
+import {
+  CLOUD_INPUT_REFUSED,
+  isCloudIdAllowed,
+  isWithinLength,
+  MAX_PDF_NAME_TEMPLATE,
+  MAX_SEARCH_QUERY
+} from '../../../shared/ipcInputCaps'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   RENAME_CHECK_LANES,
@@ -303,6 +309,9 @@ export function registerFilesIpc() {
     }
   }
   ipcMain.handle('pdf:download', (_e, docId: string) => {
+    // This id is a key in the in-flight map as well as a cloud path segment.
+    // An unbounded one would stay in memory until the download answered.
+    if (!isCloudIdAllowed(docId)) return { ok: false, error: CLOUD_INPUT_REFUSED }
     const existing = downloadsInFlight.get(docId)
     if (existing) return existing
     const task = runPdfDownload(docId).finally(() => {

@@ -15,8 +15,11 @@ import {
 } from '../store'
 import type { Annotation, CloudAnnotation, PdfPos } from '../../../shared/types'
 import {
+  assertCloudInput,
   isAnnotationTableAllowed,
+  isCloudIdAllowed,
   isDocIdAllowed,
+  isFileHashAllowed,
   isNoteInputAllowed,
   isValidHighlightBatch
 } from '../../../shared/ipcInputCaps'
@@ -64,11 +67,13 @@ interface HighlightToPush {
 export function registerMarksIpc() {
   registerLocalMarksIpc()
   ipcMain.handle('annotations:pull', async (_e, docId: string) => {
+    assertCloudInput(isCloudIdAllowed(docId))
     const c = ensureClient()
     return c.listAnnotations(docId)
   })
 
   ipcMain.handle('annotations:fileHash', async (_e, docId: string) => {
+    assertCloudInput(isCloudIdAllowed(docId))
     const c = ensureClient()
     return c.fileHash(docId)
   })
@@ -83,6 +88,9 @@ export function registerMarksIpc() {
       if (!isValidHighlightBatch(items)) {
         throw new Error('高亮批次超出上限，云端未做任何改动。')
       }
+      // The two strings are copied into every one of the batch's request
+      // bodies. Bound them before the first lane opens.
+      assertCloudInput(isCloudIdAllowed(docId) && isFileHashAllowed(filehash))
       const c = ensureClient()
       // Results must stay in the order of `items`: the caller pairs each
       // returned cloud id with the local highlight that produced it.
@@ -107,6 +115,7 @@ export function registerMarksIpc() {
   )
 
   ipcMain.handle('annotations:deleteRemote', async (_e, id: string) => {
+    assertCloudInput(isCloudIdAllowed(id))
     const c = ensureClient()
     await c.deleteAnnotation(id)
     return { ok: true }

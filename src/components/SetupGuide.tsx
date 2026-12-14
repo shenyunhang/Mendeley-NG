@@ -23,6 +23,7 @@ import { OAUTH_REDIRECT } from '../../shared/types'
 import { COPIED_FEEDBACK_VISIBLE_MS } from '../lib/timing'
 import { describeActionFailure, friendlyError } from '../lib/actionFailure'
 import { useI18n } from '../lib/i18nContext'
+import { MAX_CLOUD_CREDENTIAL_LENGTH } from '../../shared/ipcInputCaps'
 
 interface Props {
   /** which thing is missing; one at a time, because three problems at once
@@ -61,8 +62,15 @@ export default function SetupGuide({
     return () => clearTimeout(timer)
   }, [copied])
 
+  /** The two inputs share the main process's cap. Reaching it means a whole
+   *  page was pasted instead of one token: say so under the fields rather
+   *  than silently authorizing a truncated value. */
+  const atCap =
+    id.length >= MAX_CLOUD_CREDENTIAL_LENGTH ||
+    secret.length >= MAX_CLOUD_CREDENTIAL_LENGTH
+
   const run = async () => {
-    if (runningRef.current || busy || !id.trim() || !secret.trim()) return
+    if (runningRef.current || busy || atCap || !id.trim() || !secret.trim()) return
     runningRef.current = true
     setErr(null)
     setRunning(true)
@@ -144,6 +152,7 @@ export default function SetupGuide({
                 title={t('注册应用页面上 Client ID 那一行')}
                 spellCheck={false}
                 autoComplete="off"
+                maxLength={MAX_CLOUD_CREDENTIAL_LENGTH}
                 value={id}
                 onChange={(e) => setId(e.target.value)}
               />
@@ -155,18 +164,24 @@ export default function SetupGuide({
                 title={t('注册应用页面上 Secret 那一行')}
                 spellCheck={false}
                 autoComplete="off"
+                maxLength={MAX_CLOUD_CREDENTIAL_LENGTH}
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
               />
               <button
                 type="submit"
                 className="primary"
-                disabled={busy || running || !id.trim() || !secret.trim()}
+                disabled={busy || running || atCap || !id.trim() || !secret.trim()}
                 aria-busy={running || busy || undefined}
               >
                 {running || busy ? t('授权中…') : t('授权并接入')}
               </button>
             </form>
+            {atCap && (
+              <p className="setup-err" role="status">
+                {t('输入框只收这两个值本身。如果粘贴了整页内容，请只保留对应的那一串字符。')}
+              </p>
+            )}
             {err && <p className="setup-err" role="alert">{err}</p>}
             <div className="setup-actions">
               <button disabled={busy || running} onClick={onImportToken}>

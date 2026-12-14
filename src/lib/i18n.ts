@@ -600,6 +600,8 @@ const EN: Record<string, string> = {
   '以后再说': 'Later',
   '应用编号': 'Application ID',
   '应用密钥': 'Application secret',
+  '输入框只收这两个值本身。如果粘贴了整页内容，请只保留对应的那一串字符。':
+    'These fields take just the two values. If you pasted a whole page, keep only the matching string.',
   '注册应用页面上 Client ID 那一行': 'The Client ID line on the application page',
   '注册应用页面上 Secret 那一行': 'The Secret line on the application page',
   '已复制': 'Copied',

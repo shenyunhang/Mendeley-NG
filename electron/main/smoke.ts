@@ -7560,10 +7560,17 @@ export async function runSmoke() {
     (v) => v === 'yes',
     6000
   )
-  // and a moment for it to be placed: the card measures itself and pulls
-  // itself back inside the window, so the box read straight after it appears
-  // is the box before that, which is sometimes a box outside the window
-  await new Promise((r) => setTimeout(r, 300))
+  // Asked until the box is inside the window, not slept through. The card
+  // measures itself once it is laid out; on a busy renderer a fixed 300ms
+  // has been watched ending before that commit, which red four checks here
+  // for one placement that had nothing wrong with it.
+  await until(
+    '(()=>{const m=document.querySelector(".row-menu");if(!m)return "no";'
+    + 'const r=m.getBoundingClientRect();'
+    + 'return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight?"yes":"no"})()',
+    (v) => v === 'yes',
+    6000
+  )
   const mi = await menuRead()
   log('row menu', JSON.stringify(mi))
   expect('a right click opens the row menu', mi.open === 1, mi)
@@ -7618,13 +7625,25 @@ export async function runSmoke() {
     + 'r[0].dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,'
     + 'clientX:Math.round(b.left+40),clientY:Math.round(b.top+8)}));return 1})()'
   )
-  // asked for rather than waited out: the reader is a PDF being painted in the
-  // background, and a fixed sleep that is enough on an idle machine is not
-  // enough while one is being decoded
-  await waitFor('(()=>document.querySelectorAll(".row-menu-item").length?"yes":"no")()', 4000)
-  const noPdf = await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".row-menu-item")];'
+  // Asked until it answers, and asked again if the card is gone. A right
+  // click on a row starts a PDF paint and a virtual-list scroll in the same
+  // frame; either can dismiss the card between "the items exist" and the
+  // single read that used to follow, which turned one placement race into a
+  // red that said nothing about the shell actions. The menu is re-asked on
+  // the same no-file row only while it is absent, so the assertion still
+  // reads the menu a reader would get.
+  const NO_PDF_MENU =
+    '(()=>{let b=[...document.querySelectorAll(".row-menu-item")];'
+    + 'if(!b.length){const r=[...document.querySelectorAll("div.row")]'
+    + '.filter(e=>e.querySelector(".pdf-dot.no-pdf"))'
+    + '.filter(e=>{const q=e.getBoundingClientRect();return q.top>=0&&q.bottom<=innerHeight});'
+    + 'if(r.length){const q=r[0].getBoundingClientRect();'
+    + 'r[0].dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,'
+    + 'clientX:Math.round(q.left+40),clientY:Math.round(q.top+8)}))}'
+    + 'b=[...document.querySelectorAll(".row-menu-item")]}'
     + 'return JSON.stringify({n:b.length,reveal:(b.find(x=>x.textContent.trim()==="在文件夹中显示")||{}).disabled})})()'
+  const noPdf = String(
+    (await until(NO_PDF_MENU, (v) => /"reveal":true/.test(String(v ?? '')), 6000)) ?? '{"n":0}'
   )
   log('row menu on a row without a pdf', noPdf)
   expect('the shell actions are disabled when there is no file', /"reveal":true/.test(noPdf), noPdf)
@@ -7688,7 +7707,8 @@ export async function runSmoke() {
     String(titleCopied || '').length > 3 && titleCopied !== clipBefore,
     { titleCopied, clipBefore }
   )
-  expect('the menu closes after an item is chosen', (await menuRead()).open === 0, mi)
+  const menuAfterChoice = await menuRead()
+  expect('the menu closes after an item is chosen', menuAfterChoice.open === 0, menuAfterChoice)
   await w.webContents.executeJavaScript(
     `window.api.copyText(${JSON.stringify(String(clipBefore ?? ''))})`
   )

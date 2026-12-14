@@ -5,6 +5,12 @@ import {
   nextMenuIndex,
   type MenuCloseReason
 } from '../lib/menuNav'
+import {
+  clampMenuSpot,
+  ROW_MENU_ESTIMATED_HEIGHT,
+  ROW_MENU_WIDTH,
+  sameMenuSpot
+} from '../lib/rowMenuSpot'
 
 export interface RowMenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -30,8 +36,7 @@ interface Props {
   onClose: () => void
 }
 
-const W = 208
-const MARGIN = 8
+const W = ROW_MENU_WIDTH
 
 /**
  * The menu a row answers a right click with.  Everything in it is an action
@@ -51,7 +56,18 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const opener = useRef<HTMLElement | null>(null)
-  const [pos, setPos] = useState({ left: x, top: y })
+  /** The first commit already carries a clamped spot, computed from the same
+   *  pure rule the layout effect refines with the measured card. A menu that
+   *  landed at the raw pointer coordinates for one frame used to flash half
+   *  outside the window (and make the box read right after it appeared wrong).
+   *  Keeping a position in state also means the card is focusable on that
+   *  first commit, so arrow-key navigation still starts where it always did. */
+  const [pos, setPos] = useState(() =>
+    clampMenuSpot(x, y, W, ROW_MENU_ESTIMATED_HEIGHT, {
+      width: window.innerWidth,
+      height: window.innerHeight
+    })
+  )
   const [active, setActive] = useState(-1)
 
   // App passes an inline `() => setMenu(null)`. Making `close` depend on it
@@ -75,12 +91,15 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const h = el.offsetHeight || 240
-    const left =
-      x + W + MARGIN > window.innerWidth ? Math.max(MARGIN, x - W) : x
-    const top =
-      y + h + MARGIN > window.innerHeight ? Math.max(MARGIN, y - h) : y
-    setPos({ left, top })
+    // Measured width and height replace the estimate used for the first
+    // commit: a tall scrollable menu has to fit after `max-height` has been
+    // applied, not only in the abstract. One state write per opening keeps
+    // the parent's ordinary renders from forcing a layout.
+    const next = clampMenuSpot(x, y, el.offsetWidth || W, el.offsetHeight, {
+      width: window.innerWidth,
+      height: window.innerHeight
+    })
+    setPos((prev) => (sameMenuSpot(prev, next) ? prev : next))
   }, [x, y, items.length])
 
   useLayoutEffect(() => {
