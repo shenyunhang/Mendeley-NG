@@ -238,6 +238,19 @@ function reportUpdateError(e: unknown): void {
 export const UPDATE_CHECK_TIMEOUT_MS = 30_000
 export const UPDATE_DOWNLOAD_TIMEOUT_MS = 300_000
 
+/**
+ * electron-updater deduplicates both operations on an internal promise that
+ * is cleared only when the raw work settles. Our own timeout does not cancel
+ * that work, so leaving the slot filled makes the next press adopt the stalled
+ * promise: no `checking-for-update` event, no cycle reset, and a late result
+ * recorded against the wrong cycle. Clear just the slot; the held promise
+ * still absorbs the late settlement.
+ */
+function releaseStalledSlot(kind: 'check' | 'download'): void {
+  const slot = autoUpdater as unknown as Record<string, unknown>
+  slot[kind === 'check' ? 'checkForUpdatesPromise' : 'downloadPromise'] = null
+}
+
 function startDownload(): Promise<void> | null {
   if (downloadInFlight || downloaded) return null
   downloadInFlight = true
@@ -257,7 +270,10 @@ function startDownload(): Promise<void> | null {
     transfer,
     UPDATE_DOWNLOAD_TIMEOUT_MS,
     () => new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)
-  ).then(() => undefined)
+  ).catch((e: unknown) => {
+    if (e instanceof IpcTimeoutError) releaseStalledSlot('download')
+    throw e
+  }).then(() => undefined)
 }
 
 /**
@@ -274,7 +290,10 @@ async function runCheck(): Promise<CheckResult> {
       autoUpdater.checkForUpdates(),
       UPDATE_CHECK_TIMEOUT_MS,
       () => new IpcTimeoutError(UPDATE_CHECK_TIMEOUT_MS)
-    )
+    ).catch((e: unknown) => {
+      if (e instanceof IpcTimeoutError) releaseStalledSlot('check')
+      throw e
+    })
     const available = r?.isUpdateAvailable ?? false
     if (isQuietCycle() && !available) reportTerminal({ phase: 'idle' })
     return { version: r?.updateInfo?.version ?? null, available }

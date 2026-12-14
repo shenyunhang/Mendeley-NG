@@ -44,16 +44,23 @@ vi.mock('electron-updater', async () => {
   const { EventEmitter } = await import('node:events')
   const emitter = new EventEmitter()
   stub.state.emitter = emitter
+  const slots = emitter as unknown as { checkForUpdatesPromise?: Promise<unknown> }
   Object.assign(emitter, {
     autoDownload: false,
     autoInstallOnAppQuit: false,
     checkForUpdates: () => {
       stub.state.checks++
-      return stub.state.checkError
+      // Mirror electron-updater's own dedupe so a stalled, timed-out check
+      // cannot be silently adopted by the next press.
+      const held = slots.checkForUpdatesPromise
+      if (held) return held
+      const promise = stub.state.checkError
         ? Promise.reject(stub.state.checkError)
         : new Promise((res) => {
           stub.state.resolveCheck = res
         })
+      slots.checkForUpdatesPromise = promise
+      return promise
     },
     downloadUpdate: () => {
       stub.state.downloads++
@@ -72,6 +79,8 @@ const emitter = () =>
   stub.state.emitter as unknown as import('node:events').EventEmitter & {
     autoDownload: boolean
     autoInstallOnAppQuit: boolean
+    checkForUpdatesPromise: Promise<unknown> | null
+    downloadPromise: Promise<unknown> | null
   }
 
 beforeAll(async () => {
@@ -97,6 +106,8 @@ beforeEach(async () => {
   stub.state.throwOnEmit = false
   stub.state.transfer = null
   stub.state.resolveCheck = null
+  emitter().checkForUpdatesPromise = null
+  emitter().downloadPromise = null
   emitter().emit('checking-for-update')
   stub.state.states.length = 0
 })
@@ -286,6 +297,26 @@ describe('the download nobody asked for', () => {
       await vi.advanceTimersByTimeAsync(0)
       emitter().emit('update-available', { version: '2.0.0' })
       expect(stub.state.downloads).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a timed-out check releases the electron-updater dedupe slot', async () => {
+    const { UPDATE_CHECK_TIMEOUT_MS } = await import('../electron/main/updater')
+    vi.useFakeTimers()
+    try {
+      const first = check(true)
+      await vi.advanceTimersByTimeAsync(UPDATE_CHECK_TIMEOUT_MS + 1)
+      expect(await first).toMatchObject({ error: expect.stringContaining('timeout') })
+      // Without clearing the slot the next press would adopt the stalled
+      // promise, skipping checking-for-update and the whole cycle reset.
+      expect(emitter().checkForUpdatesPromise).toBeNull()
+
+      const second = check(false)
+      expect(stub.state.checks).toBe(2)
+      stub.state.resolveCheck!({ isUpdateAvailable: false, updateInfo: { version: '1.0.0' } })
+      await second
     } finally {
       vi.useRealTimers()
     }

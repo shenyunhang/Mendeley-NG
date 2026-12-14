@@ -2685,6 +2685,11 @@ export default function App() {
    */
   const dlStop = useRef(false)
   const dlRunning = useRef(createBatchGate())
+  /** A manual sync that finds PDFs while the quiet launch batch owns the
+   *  gate used to be answered with nothing: tryStart failed, the files were
+   *  dropped, and the sync reported success. Hold them by id until the
+   *  running batch finishes, then run a second one. */
+  const dlPending = useRef(new Map<string, Doc>())
   /** `quiet` marks the launch-time pull's own download, which nobody pressed
    *  a button for. The bar has to say so and offer the switch that owns it,
    *  or an unasked-for background download looks like a stuck app. */
@@ -2693,9 +2698,15 @@ export default function App() {
     // Two syncs in a row (or sync plus the batch button) used to start two
     // downloads over the same list: duplicate requests, `xxx (2).pdf`, two
     // progress bars fighting over dlRun, and two contradictory reports.
-    // The launch pull shares this gate; when it is already running, a manual
-    // sync simply has nothing extra to start.
-    if (!dlRunning.current.tryStart()) return
+    // The launch pull shares this gate. A quiet caller has nothing to say
+    // when someone else is downloading; a press or a sync must not lose the
+    // files it just discovered, so hold them for the next batch.
+    if (!dlRunning.current.tryStart()) {
+      if (!quiet) for (const d of list) {
+        if (d.file_attached && !d.localPdf) dlPending.current.set(d.id, d)
+      }
+      return
+    }
     try {
       const need = needsPdf(list)
       if (!need.length) {
@@ -2770,6 +2781,11 @@ export default function App() {
       if (!quiet) reportBatch('已下载', okN, failed)
     } finally {
       dlRunning.current.finish()
+      if (!dlStop.current && dlPending.current.size) {
+        const next = [...dlPending.current.values()]
+        dlPending.current.clear()
+        queueMicrotask(() => { void batchDownload(next) })
+      }
     }
   }
 
@@ -4832,6 +4848,14 @@ export default function App() {
           }}
           onSyncPdfsOnSync={(v) => {
             setSyncPdfsOnSync(v)
+            // Turning the switch off is a decision about downloads already
+            // running, not just about the next sync. Stop the bar and drop
+            // anything held for a second batch, or the reader has to find a
+            // second, unrelated button to get the same result.
+            if (!v) {
+              dlStop.current = true
+              dlPending.current.clear()
+            }
             void writeConfig({ syncPdfsOnSync: v })
           }}
           onFullResync={() => {
