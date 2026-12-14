@@ -118,7 +118,12 @@ describe('the translator', () => {
       '退出全文搜索，回到书目字段', '清空搜索',
       '已彻底删除', '已下载', '已修改', '已移入回收站', '已加入文件夹', '已移出文件夹',
       '正在清空回收站', '正在加入文件夹', '正在移出文件夹', '正在移入回收站', '批量修改',
-      '正在拉取文献…'
+      '正在拉取文献…',
+      // The three format titles are picked from a lookup table at runtime by
+      // exportFormatTitle, so the literal scanner cannot see them.
+      '把当前列表写成 BibTeX 文件，Zotero / JabRef / LaTeX 都能读',
+      '把当前列表写成 RIS 文件，EndNote / Papers 一类可以导入',
+      '把当前列表写成 EndNote XML 文件'
     ]) {
       expect(keys.has(name), name).toBe(true)
     }

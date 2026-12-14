@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DOC_TYPES, DOC_TYPE_LABELS } from '../lib/doctypes'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
+import { useVeilArm } from '../lib/hooks/useVeilArm'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { createActionDeadline } from '../lib/actionDeadline'
 import { BATCH_APPLY_TIMEOUT_MS } from '../lib/timing'
@@ -88,6 +89,10 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
    *  only surface that says which of fifty rows were already patched. */
   const alive = useRef(true)
   const busyRef = useRef(false)
+  /** This dialog opens from a menu item, so the second press of a fast double
+   *  click can land on the veil in the same commit that mounted it. The same
+   *  arming rule the other three dialogs use keeps that press from closing it. */
+  const canDismiss = useVeilArm()
   useDialogFocus(dialog, ref)
   useEffect(() => {
     alive.current = true
@@ -151,7 +156,9 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   }
 
   return (
-    <div className="modal-veil" onMouseDown={() => { if (!busyRef.current) onClose() }}>
+    <div className="modal-veil" onMouseDown={(e) => {
+      if (canDismiss() && !busyRef.current && e.target === e.currentTarget) onClose()
+    }}>
       <div className="modal batch-edit" ref={dialog} role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-labelledby="batch-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="batch-dialog-title">
           {t('批量修改 {n} 条的字段', { n: count })}

@@ -84,6 +84,12 @@ export function useConfig() {
   const [rightPct, setRightPct] = useState(DEFAULT_RIGHT_PCT)
   const [theme, setTheme] = useState<Theme>(DEFAULT_THEME)
   const [skyMode, setSkyMode] = useState<SkyMode>(DEFAULT_SKY_MODE)
+  /** Continuous scrolling is a reading habit, not a per-document decision, so
+   *  it belongs with the other remembered preferences. The reader used to ask
+   *  for the whole config again on every mount just to read this one flag,
+   *  which meant a main-process JSON parse every time the right pane switched
+   *  between details and PDF. */
+  const [pdfContinuous, setPdfContinuous] = useState(false)
   /** What the OS is using right now.  matchMedia answers immediately, before
    *  the main-process IPC round trip, and keeps a plain browser preview in
    *  step as well. */
@@ -167,6 +173,7 @@ export function useConfig() {
           : DEFAULT_THEME
       )
       setSkyMode(restoredSkyMode(c.skyMode))
+      if (typeof c.pdfContinuous === 'boolean') setPdfContinuous(c.pdfContinuous)
       // An old config has no language at all; it must keep showing Chinese
       // rather than silently switching the whole interface.
       setLanguage(c.language === 'en' ? 'en' : 'zh')
@@ -294,6 +301,8 @@ export function useConfig() {
     setTheme,
     skyMode,
     setSkyMode,
+    pdfContinuous,
+    setPdfContinuous,
     language,
     setLanguage,
     fontSize,

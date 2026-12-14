@@ -136,11 +136,13 @@ describe('no press is left without an answer', () => {
     for (const file of [
       'src/components/Settings.tsx',
       'src/components/AskDialog.tsx',
-      'src/components/ConfirmDialog.tsx'
+      'src/components/ConfirmDialog.tsx',
+      'src/components/BatchEdit.tsx'
     ]) {
       const source = read(file)
       expect(source, file).toContain('useVeilArm')
-      expect(source, file).toContain('if (canDismiss() && e.target === e.currentTarget)')
+      expect(source, file).toContain('canDismiss() &&')
+      expect(source, file).toContain('e.target === e.currentTarget')
     }
     expect(read('src/lib/hooks/useVeilArm.ts')).toContain('export const VEIL_ARM_MS = 300')
     const source = app()

@@ -78,7 +78,13 @@ export class PaneErrorBoundary extends Component<BoundaryProps, BoundaryState> {
         <p className="pane-error-title">{t('这一栏没能显示。')}</p>
         <p className="sub">{t('文献库本身没有改动。可以重新打开这一栏；如果反复出现，重启窗口即可。')}</p>
         <div className="pane-error-actions">
-          <button className="primary" onClick={() => this.setState({ failed: false })}>
+          <button className="primary" onClick={() => {
+            // The same retry contract as the compact card: a dialog that
+            // failed to render still owns a pending await, and clearing that
+            // request is part of reopening the pane.
+            this.props.onRetry?.()
+            this.setState({ failed: false })
+          }}>
             {t('重新打开这一栏')}
           </button>
           <button onClick={() => window.location.reload()}>{t('重新载入窗口')}</button>

@@ -174,6 +174,7 @@ import { usePaneWidths } from './lib/hooks/usePaneWidths'
 import { usePersistAfterMount } from './lib/hooks/usePersistAfterMount'
 import { setConfigWriteReporter, writeConfig } from './lib/configWrite'
 import { useExport } from './lib/hooks/useExport'
+import { EXPORT_BUSY_TITLE, EXPORT_FORMAT_LABEL, exportFormatTitle } from './lib/exportFormatTitles'
 import { useFlashMessage } from './lib/hooks/useFlashMessage'
 import { rememberRecentSearch, RECENT_SEARCH_SETTLE_MS } from './lib/recentSearches'
 import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
@@ -310,6 +311,8 @@ export default function App() {
     setTheme,
     skyMode,
     setSkyMode,
+    pdfContinuous,
+    setPdfContinuous,
     language,
     setLanguage,
     fontSize,
@@ -3634,9 +3637,22 @@ export default function App() {
     setActiveSearch(null)
   }, [openPaper])
 
+  /** Continuous mode is a window-wide preference now. The toggle lives here
+   *  rather than in a state updater inside the reader: an updater can run
+   *  twice in development, and a config write inside it would land twice.
+   *  `writeConfig` owns the failure report for a preference that did not
+   *  land, so the visible line is the same one every other setting uses. */
+  const toggleContinuous = useCallback(() => {
+    const next = !pdfContinuous
+    setPdfContinuous(next)
+    void writeConfig({ pdfContinuous: next })
+  }, [pdfContinuous])
+
   const reader = selected ? (
     <PdfViewer
       doc={selected}
+      continuous={pdfContinuous}
+      onToggleContinuous={toggleContinuous}
       jumpTo={jump}
       // the word in the search box, whichever of the two modes typed
       // it: a hit in the list is a claim about the paper, and the
@@ -3770,10 +3786,25 @@ export default function App() {
    *  effect for a menu that had not changed. The delegates read the current
    *  selection when pressed, exactly as the toolbar's own menus do. */
   const batchExportItems = useMemo<MenuItem[]>(() => [
-    { label: 'BibTeX', run: () => chromeLive.current.exportBib() },
-    { label: 'RIS', run: () => chromeLive.current.exportRis() },
-    { label: 'EndNote XML', run: () => chromeLive.current.exportEndnote() }
-  ], [])
+    {
+      label: EXPORT_FORMAT_LABEL.bib,
+      disabled: saving,
+      title: exportFormatTitle('bib', saving, translator),
+      run: () => chromeLive.current.exportBib()
+    },
+    {
+      label: EXPORT_FORMAT_LABEL.ris,
+      disabled: saving,
+      title: exportFormatTitle('ris', saving, translator),
+      run: () => chromeLive.current.exportRis()
+    },
+    {
+      label: EXPORT_FORMAT_LABEL.endnote,
+      disabled: saving,
+      title: exportFormatTitle('endnote', saving, translator),
+      run: () => chromeLive.current.exportEndnote()
+    }
+  ], [saving, translator])
 
   /**
    * The same answer for the two hit panes. Roughly forty snippets are on
@@ -4471,8 +4502,11 @@ export default function App() {
                 {translator('移入回收站')}
               </button>
               <MenuButton
-                label={translator('导出')}
-                title={translator('把选中的这些写成 BibTeX / RIS / EndNote XML')}
+                label={saving ? translator('导出中…') : translator('导出')}
+                title={saving
+                  ? translator(EXPORT_BUSY_TITLE)
+                  : translator('把选中的这些写成 BibTeX / RIS / EndNote XML')}
+                busy={saving}
                 items={batchExportItems}
               />
               <button onClick={() => copyCitation(selectedDocs)}>

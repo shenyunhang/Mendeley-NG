@@ -247,6 +247,7 @@ import {
   ftStatus,
   ftVoid,
   fullTextPages,
+  initFullText,
   setFullTextPages
 } from './fulltext'
 import {
@@ -5996,13 +5997,15 @@ export async function runSmoke() {
     const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
     expect(
       'all product catches go through a named door',
-      // The reader's delete path now reports a lost cloud delete as well as
-      // the undo path's one, so the same named door is used eight times.
+      // The reader's delete path reports a lost cloud delete as well as the
+      // undo path's one. Reading the continuous-mode flag moved into the
+      // startup config hydrate, whose failure is a best-effort read handled
+      // by useConfig, so the reader no longer owns a named report for it.
       // A timed-out local annotation edit re-reads the table on its failure
       // path; that optional read is the twelfth named ignore. The three
       // best-effort index status reads (scope, empty state, panel retry)
-      // now have a named catch of their own, so the count is fifteen.
-      swallowed.length === 0 && ignores.length === 15 && reports.length === 8,
+      // have a named catch of their own, so the count is fifteen.
+      swallowed.length === 0 && ignores.length === 15 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -8754,6 +8757,24 @@ export async function runSmoke() {
   // and "还没有索引" is not what happened — the reader already paid for that
   // build.  Written before anything asks for a status, because the entry
   // table is read once and kept.
+  //
+  // A PDF added earlier in this run can start a background build in the
+  // throwaway index (indexAddedMany). Its final checkpoint used to land just
+  // before this file was read, so the four checks below measured a finished
+  // build instead of the legacy table the run is here to test. Stop the run,
+  // wait for it to end, clear its table and drop the cached offset table so
+  // the next status really reads the file written below.
+  ftCancel()
+  for (let i = 0; i < 100 && ftStatus([]).building; i++) {
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  expect(
+    'the throwaway index is idle before the legacy check',
+    !ftStatus([]).building,
+    ftStatus([])
+  )
+  ftClear()
+  initFullText(process.env.MENDELEY_FT_DIR || dataDir())
   fs.writeFileSync(
     path.join(process.env.MENDELEY_FT_DIR || dataDir(), 'fulltext.json'),
     JSON.stringify({ version: 1, pages: 3, entries: {} })

@@ -60,6 +60,7 @@
     "src/lib/emptyIds.ts",
     "src/lib/export.ts",
     "src/lib/exportBudget.ts",
+    "src/lib/exportFormatTitles.ts",
     "src/lib/exportTypes.ts",
     "src/lib/filters.ts",
     "src/lib/findPublish.ts",

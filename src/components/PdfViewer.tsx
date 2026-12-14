@@ -59,7 +59,7 @@ import { usePdfLinks } from '../lib/hooks/usePdfLinks'
 import { usePdfRefs } from '../lib/hooks/usePdfRefs'
 import { usePdfAnnotations } from '../lib/hooks/usePdfAnnotations'
 import { useCiteCard } from '../lib/hooks/useCiteCard'
-import { writeConfig } from '../lib/configWrite'
+import { createDocumentScope } from '../lib/documentScope'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { useI18n } from '../lib/i18nContext'
@@ -90,6 +90,8 @@ function readerHint(marking: boolean): string {
  *  source of avoidable work on the main thread. */
 export default memo(function PdfViewer({
   doc,
+  continuous,
+  onToggleContinuous,
   onLocalPdf,
   jumpTo,
   hitQuery,
@@ -100,6 +102,9 @@ export default memo(function PdfViewer({
   confirm
 }: {
   doc: Doc
+  /** The window's remembered reading habit, owned by useConfig. */
+  continuous: boolean
+  onToggleContinuous: () => void
   onLocalPdf?: (docId: string, p: string) => void
   /** Open at this page.  The nonce is what makes a second jump to the same
    *  page on the same document possible, e.g. two hits on page 3. */
@@ -175,7 +180,6 @@ export default memo(function PdfViewer({
   const [tick, setTick] = useState(0)
   const [outline, setOutline] = useState<OutlineRow[] | null>(null)
   const [side, setSide] = useState<'none' | 'outline' | 'anns'>('none')
-  const [continuous, setContinuous] = useState(false)
   /**
    * Whether dragging over a page draws a highlight.
    *
@@ -258,32 +262,14 @@ export default memo(function PdfViewer({
   pageRef.current = page
   const idRef = useRef(doc.id)
   idRef.current = doc.id
-
-  // Continuous scrolling is a reading habit, not a per-document decision, so
-  // it is remembered like the theme rather than reset on every open.
-  useEffect(() => {
-    // The reader is mounted only while a paper is selected. A quick open and
-    // close used to let this preference answer write into an unmounted tree
-    // and report a failure for a window that had already moved on.
-    let dead = false
-    window.api
-      .getConfig()
-      .then((c) => {
-        if (!dead && typeof c.pdfContinuous === 'boolean') setContinuous(c.pdfContinuous)
-      })
-      .catch((e) => { if (!dead) reportFailure(FAILURE.continuousPreference, e) })
-    return () => { dead = true }
-  }, [])
-
-  const toggleContinuous = () => {
-    setContinuous((v) => {
-      const next = !v
-      // Every preference write goes through configWrite: a failed setConfig
-      // used to be swallowed here while the rest of the app reported it.
-      void writeConfig({ pdfContinuous: next })
-      return next
-    })
-  }
+  /** The reader is one instance across papers, so a download started under A
+   *  can answer while B is on screen. The same epoch rule the details panel
+   *  uses decides whether that answer still owns the busy state and the
+   *  message line; A -> B -> A must not be mistaken for never having left A.
+   *  `switchTo` runs during render so effects and promises in this commit
+   *  see the new paper immediately. */
+  const downloadScope = useRef(createDocumentScope(doc.id))
+  downloadScope.current.switchTo(doc.id)
 
   /** A page already asked for, even if React has not committed its size yet.
    *  The batch loop awaits its own `setSizes`, and a microtask can overtake
@@ -453,6 +439,14 @@ export default memo(function PdfViewer({
     measuredRef.current.clear()
     setMsg(null)
     setOutline(null)
+    // Two papers in a row without a local file have the same `doc.localPdf`,
+    // so without the id this effect never ran and the previous paper's
+    // 「正在从云端下载…」, its disabled button and its credential prompt all
+    // stayed on screen for the new paper. Download answers are also guarded
+    // by the document scope, so a late one cannot put them back.
+    setBusy(false)
+    setDownloadNeedsToken(false)
+    setImportingToken(false)
     if (!doc.localPdf) return
     let dead = false
     const task = pdfjs.getDocument({
@@ -489,7 +483,7 @@ export default memo(function PdfViewer({
       // the document the previous row had opened.
       void destroyLoadingTask(task)
     }
-  }, [doc.localPdf, openRetry])
+  }, [doc.localPdf, doc.id, openRetry])
 
   // Where the reader left off.  Loaded once, and only consulted once the
   // document's length is known, because a remembered page says nothing about
@@ -1643,6 +1637,13 @@ export default memo(function PdfViewer({
    */
   const download = async () => {
     if (busy) return
+    const id = doc.id
+    const at = downloadScope.current.epoch()
+    /** A download is a cloud round trip for this paper. The reader does not
+     *  remount when the row changes, so every answer must be checked against
+     *  the epoch that asked before it writes the shared busy state, the
+     *  credential button or the message line. */
+    const current = () => downloadScope.current.isCurrent(id, at)
     setBusy(true)
     setDownloadNeedsToken(false)
     setMsg(t('正在从云端下载…'))
@@ -1653,11 +1654,12 @@ export default memo(function PdfViewer({
       // longer than a catalogue call because a large PDF over a slow link is
       // real work; it is still shorter than forever.
       const r = await raceWithTimeout(
-        window.api.downloadPdf(doc.id), IPC_PDF_DOWNLOAD_TIMEOUT_MS
+        window.api.downloadPdf(id), IPC_PDF_DOWNLOAD_TIMEOUT_MS
       )
+      if (!current()) return
       if (r.ok && r.path) {
         setMsg(t('已保存到 {path}', { path: r.path }))
-        onLocalPdf?.(doc.id, r.path)
+        onLocalPdf?.(id, r.path)
       } else {
         console.warn('[mendeley-ng] downloadPdf:', failureDetail(r.error))
         setDownloadNeedsToken(classifyActionFailure(r.error) === 'auth')
@@ -1665,10 +1667,11 @@ export default memo(function PdfViewer({
       }
     } catch (e) {
       console.warn('[mendeley-ng] downloadPdf:', failureDetail(e))
+      if (!current()) return
       setDownloadNeedsToken(classifyActionFailure(e) === 'auth')
       setMsg(friendlyError(e, t('下载失败'), t))
     } finally {
-      setBusy(false)
+      if (current()) setBusy(false)
     }
   }
 
@@ -1698,9 +1701,13 @@ export default memo(function PdfViewer({
             className="ft-empty-action"
             disabled={importingToken}
             onClick={async () => {
+              const id = doc.id
+              const at = downloadScope.current.epoch()
+              const current = () => downloadScope.current.isCurrent(id, at)
               setImportingToken(true)
               try {
                 const r = await window.api.importToken()
+                if (!current()) return
                 if (r?.ok) {
                   setMsg(null)
                   setDownloadNeedsToken(false)
@@ -1714,9 +1721,10 @@ export default memo(function PdfViewer({
                   setMsg(friendlyError(r?.error, t('导入授权文件失败'), t))
                 }
               } catch (e) {
+                if (!current()) return
                 setMsg(friendlyError(e, t('导入授权文件失败'), t))
               } finally {
-                setImportingToken(false)
+                if (current()) setImportingToken(false)
               }
             }}
           >
@@ -1818,7 +1826,7 @@ export default memo(function PdfViewer({
           className={continuous ? 'primary' : ''}
           aria-pressed={continuous}
           title={t('所有页排成一列连续滚动，而不是一次一页')}
-          onClick={toggleContinuous}
+          onClick={onToggleContinuous}
         >
           {t('连续')}
         </button>

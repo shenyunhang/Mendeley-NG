@@ -119,9 +119,10 @@ describe('the four last unbounded waits have a named ceiling', () => {
     expect(IPC_PDF_DOWNLOAD_TIMEOUT_MS).toBeGreaterThan(CLOUD_DOWNLOAD_TIMEOUT_MS)
     expect(IPC_PDF_DOWNLOAD_TIMEOUT_MS).toBeLessThanOrEqual(CLOUD_DOWNLOAD_TIMEOUT_MS * 2)
     const viewer = read('src/components/PdfViewer.tsx')
-    expect(viewer).toContain('window.api.downloadPdf(doc.id), IPC_PDF_DOWNLOAD_TIMEOUT_MS')
-    expect(viewer.indexOf('window.api.downloadPdf(doc.id), IPC_PDF_DOWNLOAD_TIMEOUT_MS'))
+    expect(viewer).toContain('window.api.downloadPdf(id), IPC_PDF_DOWNLOAD_TIMEOUT_MS')
+    expect(viewer.indexOf('window.api.downloadPdf(id), IPC_PDF_DOWNLOAD_TIMEOUT_MS'))
       .toBeLessThan(viewer.indexOf('setBusy(false)', viewer.indexOf('const download = async')))
+    expect(viewer).toContain('if (current()) setBusy(false)')
   })
 
   it('the fourth patchDoc and the BibTeX createDoc answer like their siblings', () => {

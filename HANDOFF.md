@@ -3028,6 +3028,38 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `.err-close` / `.col-row label` / `.folder-row .acts button` 这份共享
   26px 基线清单；规则仍只在 coarse 指针生效，鼠标窗口的按钮矩形与冒烟量到
   的高度不变，选择器清单由新测试逐项断言。
+- **下载进度认得自己那篇文献**：`PdfViewer` 是跨文献复用的同一实例，
+  `createDocumentScope` 的 `switchTo` 在 render 期运行，`download` 与
+  「导入授权文件后再下载」各自捕获 `doc.id` 与 epoch，答复、catch 与
+  `finally` 都先问 `isCurrent(id, at)` 再写共享的 `busy` / `msg` /
+  `downloadNeedsToken` / `importingToken`。开档重置 effect 的依赖补上
+  `doc.id`，因为连续两篇都没有本地 PDF 时 `doc.localPdf` 不变，旧实现从来
+  不会重跑，A 的「正在从云端下载…」与 A 的保存路径会留在 B 的空状态上。
+  代数规则与逐值接线在
+  `tests/scoped-downloads-shared-preference-and-consistent-gates.test.ts`。
+- **连续滚动偏好只在启动时读一次**：`useConfig` 的 hydrate 接住
+  `pdfContinuous`，`App` 的 `toggleContinuous` 用 `useCallback` 管状态与
+  `writeConfig`，`memo(PdfViewer)` 收 `continuous` / `onToggleContinuous`
+  两个 prop。阅读器每次挂载（右栏 details/PDF 切换、阅读视图与右栏切换）
+  不再为读一个布尔值发一次 `config:get` 并在主进程同步解析整个
+  `config.json`；偏好写也不再藏在 state updater 里，避免开发模式下一次
+  手势落两次盘。冒烟的具名 `reportFailure` 计数因此由 8 降到 7，
+  `FAILURE.continuousPreference` 仍是失败通道的合法名字。
+- **同一命令两个入口说同一句话**：`src/lib/exportFormatTitles.ts` 给
+  BibTeX / RIS / EndNote XML 三个格式一份标签与整句 `title`，忙时统一答
+  「上一次导出还在选择保存位置…」。`Toolbar` 的导出卡与批量条
+  `batchExportItems` 共用它，批量条的 `MenuButton` 补 `busy={saving}`、
+  三个项补 `disabled`，保存对话框开着时不再静默 no-op。另收口三处同类
+  缺口：`BatchEdit` 接上 `useVeilArm` 并只认 veil 自身的按下，
+  `PaneBoundary` 的全尺寸恢复卡也调 `onRetry?.()`，
+  `NotesView` 的「复制列表」共用窗格级 `copying` 门与
+  `IPC_STATUS_TIMEOUT_MS` 上限。
+- **冒烟里的旧版索引检查不再和后台建索引赛跑**：`indexAddedMany` 在空索引
+  上收到 PDF 会自己起一次后台构建，它最后那次落盘曾恰好赶在 `smoke.ts`
+  写下 `{version:1}` 之前，于是后面四条断言量到的是刚建完的索引而不是
+  旧版表。现在写文件前先 `ftCancel()`、用 `ftStatus([]).building` 等到停、
+  `ftClear()`，再用 `initFullText()` 丢掉缓存的偏移表，让下一次 status 真的
+  读刚写下的文件；判据一条都没放宽，另加一条「检查开始时索引空闲」的断言。
 
 ---
 

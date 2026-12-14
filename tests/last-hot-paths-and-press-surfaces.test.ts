@@ -144,7 +144,7 @@ describe('an apply in flight cannot lose its own failure surface', () => {
     expect(src).toContain('const busyRef = useRef(false)')
     expect(src).toContain('if (busyRef.current) return')
     expect(src).toContain('if (!ready || busyRef.current) return')
-    expect(src).toContain('if (!busyRef.current) onClose()')
+    expect(src).toContain('if (canDismiss() && !busyRef.current && e.target === e.currentTarget) onClose()')
     expect(src).toContain('<button disabled={busy} onClick={onClose}>')
     expect(src).toContain('if (alive.current) setError(')
     expect(src).toContain('if (alive.current) setBusy(false)')

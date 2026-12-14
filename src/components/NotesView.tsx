@@ -186,15 +186,23 @@ function NotesView({
         <button
           className="pane-head-btn"
           title={tr('把当前筛选出来的标注文本复制到剪贴板')}
-          disabled={!rows.length}
+          disabled={copying || !rows.length}
+          aria-busy={copying}
           onClick={() =>
             void runAcknowledgedAction(
-              () =>
+              // `copying` is the whole pane's clipboard gate. A press here
+              // while one row's copy was in flight used to send a second
+              // clipboard write, and a channel that never answered left the
+              // list button with no feedback and no ceiling.
+              () => raceWithTimeout(
                 window.api.copyText(
                   rows
                     .map((r) => `${shownAnnotationLabel(r.a, tr)}\t${r.doc?.title ?? ''}\tp${r.page}`)
                     .join('\n')
                 ),
+                IPC_STATUS_TIMEOUT_MS,
+                () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+              ),
               '复制列表失败',
               tr,
               onErr

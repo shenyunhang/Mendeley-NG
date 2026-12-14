@@ -15,6 +15,7 @@ import MenuButton, { type MenuItem } from './MenuButton'
 import SortMenu from './SortMenu'
 import { CITE_STYLES, isCiteStyle, type CiteStyle } from '../lib/cite'
 import { duplicateGroupsFor } from '../lib/duplicateScan'
+import { EXPORT_FORMAT_LABEL, exportFormatTitle } from '../lib/exportFormatTitles'
 import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
@@ -361,9 +362,24 @@ export default memo(function Toolbar(p: Props) {
    *  keystroke in the search box allocated the whole card again even though
    *  not one of those six entries depends on the query. */
   const exports: MenuItem[] = useMemo(() => [
-    { label: 'BibTeX', disabled: p.exportBusy, run: p.onExportBib },
-    { label: 'RIS', disabled: p.exportBusy, run: p.onExportRis },
-    { label: 'EndNote XML', disabled: p.exportBusy, run: p.onExportEndnote },
+    {
+      label: EXPORT_FORMAT_LABEL.bib,
+      disabled: p.exportBusy,
+      title: exportFormatTitle('bib', p.exportBusy, t),
+      run: p.onExportBib
+    },
+    {
+      label: EXPORT_FORMAT_LABEL.ris,
+      disabled: p.exportBusy,
+      title: exportFormatTitle('ris', p.exportBusy, t),
+      run: p.onExportRis
+    },
+    {
+      label: EXPORT_FORMAT_LABEL.endnote,
+      disabled: p.exportBusy,
+      title: exportFormatTitle('endnote', p.exportBusy, t),
+      run: p.onExportEndnote
+    },
     {
       label: t('笔记（Markdown）'),
       disabled: p.exportBusy || !p.canExportNotes,

@@ -387,6 +387,12 @@ const EN: Record<string, string> = {
   '导出中…': 'Exporting…',
   '上一次导出还在选择保存位置，选好或取消后可以再导出。':
     'The previous export is still asking where to save; choose or cancel there before exporting again.',
+  '把当前列表写成 BibTeX 文件，Zotero / JabRef / LaTeX 都能读':
+    'Write the current list as a BibTeX file, readable by Zotero / JabRef / LaTeX',
+  '把当前列表写成 RIS 文件，EndNote / Papers 一类可以导入':
+    'Write the current list as a RIS file, importable by EndNote / Papers and the like',
+  '把当前列表写成 EndNote XML 文件':
+    'Write the current list as an EndNote XML file',
   '把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)':
     'Copy the formatted citation of the selected papers to the clipboard  (Ctrl+Shift+C)',
   '把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）':
