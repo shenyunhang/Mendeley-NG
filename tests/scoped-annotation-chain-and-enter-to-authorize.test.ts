@@ -12,6 +12,7 @@ import {
   scopedAnswerKeepsRows
 } from '../shared/annotationScope'
 import { applyMergedAnnotations, markPushedMany } from '../src/lib/annotationMerge'
+import { applyAnnotationEdit } from '../shared/annotationEdit'
 
 const profile = vi.hoisted(() => ({ dir: '', sent: [] as string[] }))
 vi.mock('electron', () => ({
@@ -126,17 +127,38 @@ describe('the row index answers exactly what the old linear scan did', () => {
     expect(out.slice(0, 5000)).toEqual(big)
   })
 
-  it('the scope contract accepts an append and rejects a rewrite of the prefix', () => {
+  it('the scope contract accepts an ordered removal or append and rejects a rewrite', () => {
     const before = rows().filter((a) => a.docId === 'd1')
     expect(scopedAnswerKeepsRows(before, before)).toBe(true)
     expect(scopedAnswerKeepsRows(before, [...before, mark('fresh')])).toBe(true)
-    expect(scopedAnswerKeepsRows(before, before.slice(1))).toBe(false)
+    // A remove is a one-row deletion, not a reason to walk the whole table.
+    expect(scopedAnswerKeepsRows(before, before.slice(1))).toBe(true)
+    expect(scopedAnswerKeepsRows(before, [])).toBe(true)
     expect(scopedAnswerKeepsRows(before, [...before].reverse())).toBe(false)
+    expect(scopedAnswerKeepsRows(before, [before[0]!, before[0]!])).toBe(false)
     expect(scopedAnswerKeepsRows(before, [{ ...before[0]!, id: 'renamed' }, ...before.slice(1)])).toBe(false)
     expect(scopedAnswerKeepsRows(before, ['not a row'])).toBe(false)
     expect(scopedAnswerIsSame(before, before)).toBe(true)
     expect(scopedAnswerIsSame(before, [...before])).toBe(true)
     expect(scopedAnswerIsSame(before, [{ ...before[0]! }, ...before.slice(1)])).toBe(false)
+  })
+
+  it('a scoped removal restores to the same table as the old whole-table filter', () => {
+    const current = rows()
+    const index = annotationRowIndex(current)
+    for (const docId of ['d1', 'd2', 'd3', 'missing']) {
+      const before = annotationScopedRows(current, index, docId)
+      for (let drop = 0; drop < before.length; drop++) {
+        const after = before.filter((_, i) => i !== drop)
+        expect(restoreScopedAnswer(current, index, docId, after))
+          .toEqual(current.filter((a) => a.docId !== docId ? true : a.id !== before[drop]!.id))
+      }
+    }
+    // Drop a row and append a new one in the same scoped answer.
+    const before = annotationScopedRows(current, index, 'd1')
+    const after = [...before.slice(1), mark('cloud-new')]
+    expect(restoreScopedAnswer(current, index, 'd1', after))
+      .toEqual([...current.filter((a) => a.docId !== 'd1' || a.id !== before[0]!.id), mark('cloud-new')])
   })
 })
 
@@ -205,13 +227,32 @@ describe('the write chain hands a scoped mutator only its own paper', () => {
     await settle()
   })
 
-  it('a mutator that breaks the scope contract falls back to the whole table', async () => {
+  it('one scoped remove takes one mutator call and lands at the file position', async () => {
+    const current = rows()
+    seed(current)
+    let calls = 0
+    let scoped = -1
+    await store.queueAnnotationsTransform((fresh) => {
+      calls++
+      scoped = fresh.length
+      return applyAnnotationEdit(fresh, { kind: 'remove', docId: 'd1', id: 'c' })
+    }, 'd1')
+    expect(calls).toBe(1)
+    expect(scoped).toBe(3)
+    expect(onDisk()).toEqual(current.filter((a) => a.id !== 'c'))
+    // The renderer's change signal is debounced by design; one quiet window
+    // carries a whole batch of edits, so a single delete still sends one.
+    await settle()
+    expect(profile.sent).toEqual(['annotations:changed'])
+  })
+
+  it('a mutator that reorders scoped rows falls back to the whole table', async () => {
     const current = rows()
     seed(current)
     let calls = 0
     await store.queueAnnotationsTransform((fresh) => {
       calls++
-      if (calls === 1) return [{ ...fresh[0]!, id: 'renamed' }]
+      if (calls === 1) return [...fresh].reverse()
       expect(fresh).toEqual(current)
       return fresh.filter((a) => a.docId !== 'd3')
     }, 'd1')

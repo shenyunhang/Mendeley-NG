@@ -1096,11 +1096,12 @@ export async function queueAnnotationsTransform(
     if (scopeDocId === undefined) {
       next = await mutator(current)
     } else {
-      // The start-up pass merges one paper at a time. The chain head already
-      // knows where that paper's rows are, so the mutator sees a handful of
-      // rows instead of the whole table and its answer goes back at exactly
-      // those positions. A mutator whose answer does not keep the original
-      // ids in order is answered with the old whole-table call instead of
+      // The start-up pass merges one paper at a time and the reader's edits
+      // name one paper. The chain head already knows where that paper's rows
+      // are, so the mutator sees a handful of rows instead of the whole table
+      // and its answer goes back at exactly those positions; a removal is
+      // just a missing position. A mutator whose answer reorders, renames or
+      // duplicates ids is answered with the old whole-table call instead of
       // splicing a guess into the file.
       const before = annotationScopedRows(current, index, scopeDocId)
       const scoped = await mutator(before)

@@ -83,14 +83,18 @@ export default function DupesView({
   /** One identity per saved decision instead of one sorted-array comparison
    *  per group per decision. Both the classification and the row's
    *  "dismissed" badge read the same index. */
-  const { open, put, ignoredKeys } = useMemo(() => {
+  const { open, put, goneKeys } = useMemo(() => {
     const keys = ignoredGroupKeys(ignored)
     const open: DupeGroup[] = []
     const put: DupeGroup[] = []
-    for (const g of groups) (keys.has(ignoredGroupKey(idsOf(g))) ? put : open).push(g)
-    return { open, put, ignoredKeys: keys }
+    const goneKeys = new Set<string>()
+    for (const g of groups) {
+      if (keys.has(ignoredGroupKey(idsOf(g)))) { put.push(g); goneKeys.add(g.key) }
+      else open.push(g)
+    }
+    return { open, put, goneKeys }
   }, [groups, ignored])
-  const isIgnored = (g: DupeGroup) => ignoredKeys.has(ignoredGroupKey(idsOf(g)))
+  const isIgnored = (g: DupeGroup) => goneKeys.has(g.key)
 
   const keeperOf = (g: DupeGroup) =>
     g.docs.find((d) => d.id === keep[g.key]) ?? pickKeeper(g.docs)

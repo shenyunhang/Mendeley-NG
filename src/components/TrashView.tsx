@@ -1,7 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
-import { normaliseQuery } from '../lib/searchScope'
-import { queryMatches } from '../lib/searchMatch'
+import { createTrashHayCache } from '../lib/trashHay'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -53,24 +52,17 @@ export default function TrashView({
 }: Props) {
   const t = useI18n()
   const [q, setQ] = useState('')
-  // A bin can hold years of deletions. Filtering it is cheap next to drawing
-  // it, so the box answers the key on this frame and the list catches up.
+  // A bin can hold years of deletions. Drawing it is windowed to 40 rows,
+  // so the folded hay is cached per row object instead of being rebuilt for
+  // every row on every key. The box answers the key on this frame and the
+  // list catches up through the deferred value.
   const deferredQuery = useDeferredValue(q)
+  const hay = useMemo(() => createTrashHayCache(), [])
 
-  const rows = useMemo(() => {
-    const s = normaliseQuery(deferredQuery)
-    if (!s) return docs
-    return docs.filter((d) =>
-      queryMatches(
-        normaliseQuery(
-          [d.title, d.source, d.citation_key, (d.authors ?? []).map((a) => a.last_name ?? '').join(' ')]
-            .join(' ')
-        ),
-        s,
-        true
-      )
-    )
-  }, [docs, deferredQuery])
+  const rows = useMemo(
+    () => hay.rows(docs, deferredQuery),
+    [docs, deferredQuery, hay]
+  )
 
   // One press for the next window, shared with the annotation, full-text and
   // references panes. The filter is the answer's identity, so widening the

@@ -44,10 +44,12 @@ describe('dismissed duplicate groups are an index, not a nested scan', () => {
   it('the browser builds the index once and looks it up', () => {
     const src = read('src/components/DupesView.tsx')
     expect(src).toContain('ignoredGroupKeys(ignored)')
-    expect(src).toContain('ignoredKeys.has(ignoredGroupKey(idsOf(g)))')
+    expect(src).toContain('goneKeys.add(g.key)')
+    expect(src).toContain('const isIgnored = (g: DupeGroup) => goneKeys.has(g.key)')
+    expect(src).not.toContain('ignoredKeys.has(ignoredGroupKey(idsOf(g)))')
     expect(src).not.toContain('ignored.some(')
     expect(src).not.toContain('samePapers')
-    expect(src.indexOf('const { open, put, ignoredKeys }')).toBeGreaterThan(-1)
+    expect(src.indexOf('const { open, put, goneKeys }')).toBeGreaterThan(-1)
   })
 
   it('the pure rule is in the node project whitelist', () => {
@@ -91,15 +93,18 @@ describe('a quiet start-up pass leaves a bounded, named trace', () => {
 })
 
 describe('a confirmation cannot erase what was drawn while it was open', () => {
-  it('the delete path re-reads after the question and bails out if it is gone', () => {
+  it('the delete path sends an intent to the chain head and uses its fresh row', () => {
     const app = read('src/App.tsx')
     const asked = app.indexOf('const go = await askConfirm({')
-    const fresh = app.indexOf('const fresh = await readAnnotationTable()')
+    const edit = app.indexOf('await editAnnotations({')
     expect(asked).toBeGreaterThan(-1)
-    expect(fresh).toBeGreaterThan(asked)
-    expect(app).toContain('if (!fresh.some((a) => a.id === id)) {')
-    expect(app).toContain('setAnns(fresh)')
-    expect(app).toContain('const next = fresh.filter((a) => a.id !== id)')
+    expect(edit).toBeGreaterThan(asked)
+    expect(app).toContain('const rows = answer.rows')
+    expect(app).toContain('replaceScopedRows(v.anns, mark.docId, rows)')
+    expect(app).toContain('const remoteId = answer.removed?.remoteId')
+    expect(app).not.toContain('const fresh = await readAnnotationTable()')
+    expect(app).not.toContain('const next = fresh.filter((a) => a.id !== id)')
+    expect(read('electron/main/ipc/marks.ts')).toContain('annotationEditRemoved(current, edit)')
   })
 })
 

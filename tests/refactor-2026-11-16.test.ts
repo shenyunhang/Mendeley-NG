@@ -155,7 +155,9 @@ describe('source-string guards for the optimisation pass', () => {
   it('the four search UIs and the result cards now use normaliseQuery', () => {
     const files = [
       'src/components/SearchResults.tsx',
-      'src/components/TrashView.tsx',
+      // TrashView's hay moved with its filter rule into the pure row module
+      // so a deferred key no longer rebuilds a string for every deleted doc.
+      'src/lib/trashHay.ts',
       // NotesView's haystack moved with its filter rule into the pure row
       // module so sorting no longer runs on the typed word.
       'src/lib/notesRows.ts',

@@ -202,13 +202,14 @@ export function useExport({
    *  libraries have no notes at all, and walking several thousand rows to
    *  decide whether one menu item is greyed out is not a thing to do once per
    *  character typed — so the empty case answers without looking at the list.
+   *  The id Set belongs to the notes themselves: `target` changes identity on
+   *  each keystroke, `noteMap` does not.
    */
+  const noteIds = useMemo(() => new Set(Object.keys(noteMap)), [noteMap])
   const canExportNotes = useMemo(() => {
-    const ids = Object.keys(noteMap)
-    if (!ids.length) return false
-    const have = new Set(ids)
-    return target.some((d) => have.has(d.id))
-  }, [target, noteMap])
+    if (!noteIds.size) return false
+    return target.some((d) => noteIds.has(d.id))
+  }, [target, noteIds])
 
   /**
    * The highlights, separately from the bibliography and from the notes.
@@ -396,12 +397,13 @@ export function useExport({
 
   /** Whether there is anything to export.  Same shape as the notes: this is
    *  recomputed on every keystroke, so the empty case — most libraries —
-   *  answers without walking the list. */
+   *  answers without walking the list, and a library that does have marks
+   *  builds their id Set once per change signal rather than once per key. */
+  const annDocIds = useMemo(() => new Set(anns.map((a) => a.docId)), [anns])
   const canExportAnnotations = useMemo(() => {
-    if (!anns.length) return false
-    const have = new Set(anns.map((a) => a.docId))
-    return target.some((d) => have.has(d.id))
-  }, [target, anns])
+    if (!annDocIds.size) return false
+    return target.some((d) => annDocIds.has(d.id))
+  }, [target, annDocIds])
 
   return {
     exportBib,

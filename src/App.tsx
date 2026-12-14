@@ -161,7 +161,8 @@ import { MERGE_TRASH_LANES, mergeTrashOutcome, type TrashVerdict } from './lib/m
 import { boundedCloudFollowUp } from './lib/cloudFollowUp'
 import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'
 import { readAnnotationTable } from './lib/annotationRead'
-import { writeAnnotationTable } from './lib/annotationWrite'
+import { editAnnotations } from './lib/editAnnotations'
+import { replaceScopedRows } from './lib/scopedAnnotationAnswer'
 import { resolveSelected, stepIndex } from './lib/selectedDoc'
 import type { RowMenuAnchor } from './lib/contextMenuKey'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
@@ -2032,6 +2033,11 @@ export default function App() {
     () => (folderId ? folders.find((x) => x.id === folderId)?.name ?? null : null),
     [folderId, folders]
   )
+  /** Building an index sends a fresh `ftStat` object every 300 ms for minutes.
+   *  The empty state only asks whether the index is still empty, so a boolean
+   *  keeps a progress tick from rebuilding this JSX and with it both memoised
+   *  list surfaces. */
+  const ftIndexEmpty = !!ftStat && ftStat.indexed === 0
   const emptyState = useMemo(() => {
     if (!docs.length) {
       if (startView === 'loading') {
@@ -2103,7 +2109,7 @@ export default function App() {
           <>
             <p className="sub">
               {translator('搜的是书目字段：标题、作者、期刊、摘要、标签和你写的笔记。PDF 正文里的内容要用「全文」搜索{hint}。', {
-                hint: ftStat && ftStat.indexed === 0 ? translator('（要先建一次索引）') : ''
+                hint: ftIndexEmpty ? translator('（要先建一次索引）') : ''
               })}
             </p>
             <button className="ft-empty-action" onClick={() => searchInFullText(deferredQuery.trim())}>
@@ -2127,7 +2133,7 @@ export default function App() {
       </div>
     )
   }, [docs.length, startView, retryLocalRead, hasToken, translator, deferredQuery, folderId,
-    emptyFolderName, filters, view.kind, ftStat, clearFilters, scope])
+    emptyFolderName, filters, view.kind, ftIndexEmpty, clearFilters, scope])
 
   const {
     message: batchMsg,
@@ -2903,28 +2909,22 @@ export default function App() {
     }
   }
 
-  const deleteAnnotation = async (id: string) => {
+  const deleteAnnotation = async (mark: Annotation) => {
     if (deletingAnnRef.current) return
-    let all: Annotation[]
-    try {
-      all = await readAnnotationTable()
-    } catch (e) {
-      console.warn('[mendeley-ng] read annotations:', failureDetail(e))
-      setErr(friendlyError(e, translator('读取标注失败'), translator))
-      return
-    }
-    const gone = all.find((a) => a.id === id)
+    // The row on screen already carries the quoted sentence and the paper it
+    // belongs to. Reading the whole table before asking a question used to
+    // clone every other paper's highlights over IPC just to print one line.
     // An annotation is the one thing here that is gone for good: there is no
-    // trash for it, and deleting it also deletes it in the cloud.  Everything
+    // trash for it, and deleting it also deletes it in the cloud. Everything
     // else that can be removed has a way back.
     const go = await askConfirm({
       title: '删除这条标注？',
-      body: gone?.text
+      body: mark.text
         ? '「{text}」\n\n不可恢复，云端那条也会一并删掉。'
         : '不可恢复，云端那条也会一并删掉。',
       vars: {
-        text: gone?.text
-          ? gone.text.slice(0, 60) + (gone.text.length > 60 ? '…' : '')
+        text: mark.text
+          ? mark.text.slice(0, 60) + (mark.text.length > 60 ? '…' : '')
           : ''
       },
       ok: '删除标注'
@@ -2936,25 +2936,24 @@ export default function App() {
     deletingAnnRef.current = true
     setDeletingAnn(true)
     try {
-      // The first read above was only for the confirmation sentence. The
-      // reader can keep marking pages while the question is open, and its own
-      // write queue does not share this path, so writing `all.filter(...)`
-      // here would overwrite every highlight made during the wait.
-      const fresh = await readAnnotationTable()
-      if (!fresh.some((a) => a.id === id)) {
-        // It was removed by another path while the question was open. Show
-        // the fresh answer instead of leaving a row that no longer exists.
-        setAnns(fresh)
-        setView((v) => (v.kind === 'annotations' ? { ...v, anns: fresh } : v))
-        return
-      }
-      const next = fresh.filter((a) => a.id !== id)
-      await writeAnnotationTable(next)
-      setAnns(next)
-      setView((v) => (v.kind === 'annotations' ? { ...v, anns: next } : v))
+      // Send the intent, not the answer. The main process applies it at the
+      // head of its write chain, where a highlight drawn while the question
+      // was open cannot be overwritten by a stale whole-table snapshot. The
+      // answer carries only this paper's rows and the row actually removed.
+      const answer = await editAnnotations({ kind: 'remove', docId: mark.docId, id: mark.id })
+      const rows = answer.rows
+      setView((v) => (v.kind === 'annotations'
+        ? { ...v, anns: replaceScopedRows(v.anns, mark.docId, rows) }
+        : v))
+      // The change signal refreshes the export menu's copy on its own clock;
+      // asking for it here as well keeps a coalesced read from being missed.
+      refreshAnns()
       // the cloud copy is deleted after the local one is safely written, and a
-      // failure there leaves a stray cloud highlight rather than a lost local one
-      const remoteId = gone?.remoteId
+      // failure there leaves a stray cloud highlight rather than a lost local one.
+      // `removed` comes from the fresh rows at the chain head: a start-up sync
+      // can attach a cloud id while the question is open, and the row on screen
+      // would have named nothing.
+      const remoteId = answer.removed?.remoteId
       if (remoteId) {
         await boundedCloudFollowUp(
           () => window.api.deleteRemoteAnnotation(remoteId),
@@ -2967,6 +2966,15 @@ export default function App() {
     } catch (e) {
       console.warn('[mendeley-ng] delete annotation:', failureDetail(e))
       setErr(friendlyError(e, translator('删除标注失败'), translator))
+      // A local invoke that stopped answering may still have landed in the
+      // main process. Show the table that actually exists rather than a row
+      // that is already gone or one that is still there after a failed write.
+      void readAnnotationTable()
+        .then((fresh) => {
+          setAnns(fresh)
+          setView((v) => (v.kind === 'annotations' ? { ...v, anns: fresh } : v))
+        })
+        .catch((e2) => ignoreFailure(FAILURE.annotationCacheOptional, e2))
     } finally {
       deletingAnnRef.current = false
       setDeletingAnn(false)
@@ -3773,7 +3781,7 @@ export default function App() {
     onOpen: (d: Doc, page: number) => void
     onNotesClose: () => void
     onNotesOpen: (d: Doc, page: number) => void
-    onNotesDelete: (id: string) => void
+    onNotesDelete: (a: Annotation) => void
     onNotesCopy: (a: Annotation, d: Doc | undefined) => Promise<boolean>
   } | null>(null)
   const panes = paneDelegates.current ??= {
@@ -3828,7 +3836,7 @@ export default function App() {
       paneLive.current.setView(LIBRARY)
       paneLive.current.openPaper(d, page)
     },
-    onNotesDelete: (id: string) => void paneLive.current.deleteAnnotation(id),
+    onNotesDelete: (a: Annotation) => void paneLive.current.deleteAnnotation(a),
     onNotesCopy: (a: Annotation, d: Doc | undefined) =>
       window.api.copyText(
         [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
@@ -4412,6 +4420,7 @@ export default function App() {
                   if (fid) batchFolder(fid)
                 }}
                 title={translator('把选中的文献加入文件夹')}
+                aria-label={translator('把选中的文献加入文件夹')}
               >
                 <option value="">{translator('＋ 加入文件夹…')}</option>
                 {sortedFolders.map((f) => (

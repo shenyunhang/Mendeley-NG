@@ -165,8 +165,12 @@ describe('the write side of the annotation table has the same shaped door', () =
     expect(hook).toContain('readAnnotationTable()')
     expect(hook).toContain('writeAnnotationTable(next)')
     expect(hook).not.toContain('window.api.saveAnnotations(')
-    expect(read('src/App.tsx')).toContain('await writeAnnotationTable(next)')
+    // The notes pane's delete is the third door: it sends one paper's intent
+    // through the main process chain head rather than writing the table.
+    expect(read('src/App.tsx')).toContain('await editAnnotations(')
+    expect(read('src/App.tsx')).not.toContain('await writeAnnotationTable(next)')
     expect(read('tsconfig.node.json')).toContain('"src/lib/annotationWrite.ts"')
+    expect(read('tsconfig.node.json')).toContain('"src/lib/editAnnotations.ts"')
   })
 })
 

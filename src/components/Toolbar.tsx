@@ -460,6 +460,7 @@ export default memo(function Toolbar(p: Props) {
             p.onCiteStyle(s)
           }}
           title={t('引文样式')}
+          aria-label={t('引文样式')}
         >
           {CITE_STYLES.map((c) => (
             <option key={c.key} value={c.key} title={c.sample}>

@@ -71,7 +71,7 @@ describe('an unfinished merge has a way back', () => {
 describe('a destructive delete cannot overlap itself or fail silently', () => {
   it('the gate and the catch live in the action, the button shows it', () => {
     const src = app()
-    const start = src.indexOf('const deleteAnnotation = async (id: string) => {')
+    const start = src.indexOf('const deleteAnnotation = async (mark: Annotation) => {')
     // The action grows as its failure handling grows; a fixed character
     // window used to cut the finally block off after any added line.
     const end = src.indexOf('\n\n  /**', start)
@@ -80,8 +80,11 @@ describe('a destructive delete cannot overlap itself or fail silently', () => {
     expect(block).toContain('if (deletingAnnRef.current) return')
     expect(block).toContain('deletingAnnRef.current = true')
     expect(block).toContain('deletingAnnRef.current = false')
-    expect(block).toContain('let all: Annotation[]')
-    expect(block).toContain("friendlyError(e, translator('读取标注失败'), translator)")
+    expect(block).toContain("kind: 'remove', docId: mark.docId, id: mark.id")
+    expect(block).toContain('const remoteId = answer.removed?.remoteId')
+    expect(block).not.toContain('await writeAnnotationTable(')
+    expect(block).not.toContain('await readAnnotationTable()')
+    expect(block).toContain('refreshAnns()')
     expect(block).toContain('setDeletingAnn(true)')
     expect(block).toContain("friendlyError(e, translator('删除标注失败'), translator)")
     expect(block).toContain('} finally {')

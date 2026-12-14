@@ -344,7 +344,7 @@ describe('the notes pane joins the stable delegates', () => {
     expect(block).not.toContain('onClose={() =>')
     expect(block).not.toContain('onCopy={(a, d) =>')
     expect(app).toContain('onNotesCopy: (a: Annotation, d: Doc | undefined) => Promise<boolean>')
-    expect(app).toContain('paneLive.current.deleteAnnotation(id)')
+    expect(app).toContain('paneLive.current.deleteAnnotation(a)')
     expect(notes).toContain('memo, useDeferredValue')
     expect(notes).toContain('export default memo(NotesView)')
     expect(notes).not.toContain('export default function NotesView')

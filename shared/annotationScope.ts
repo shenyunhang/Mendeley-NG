@@ -16,9 +16,11 @@
  * full-table rule used to put them, so file order and the reader's mark
  * order do not change.
  *
- * Scoping is conservative. A mutator whose answer does not keep the scoped
- * ids in order falls back to the old full-table call: a surprise is slower,
- * never a lost mark. Pure: no Electron, no filesystem, no clock.
+ * Scoping is conservative. The answer must be an in-order subsequence of
+ * the paper's ids plus brand-new appends, so a replace, a removal and an
+ * append all take the fast path; a reorder, rename or duplicate falls back
+ * to the old full-table call. A surprise is slower, never a lost mark.
+ * Pure: no Electron, no filesystem, no clock.
  */
 import type { Annotation } from './types'
 
@@ -74,24 +76,69 @@ export function scopedAnswerIsSame(
   return true
 }
 
-/** The contract a scoped mutator must keep to be spliced back in place:
- *  the original ids stay in their original order in the answer's prefix,
- *  and anything after that prefix is an append. A mutator that drops,
- *  reorders or renames rows does not qualify. */
+/**
+ * The contract a scoped mutator must keep to be spliced back in place.
+ *
+ * The answer's leading entries are an in-order subsequence of `before` by
+ * id, so a row may be replaced or removed; entries after that prefix are
+ * appends carrying brand-new ids. A mutator that reorders, renames or
+ * duplicates rows does not qualify and is answered with the old whole-table
+ * call instead. Deleting one highlight is exactly a one-row removal, and
+ * sending it through the whole table just because the answer got shorter
+ * would walk every mark in the library for one gesture.
+ */
+export interface ScopedAnswerPlan {
+  /** Positions in the scoped `before` (file order) that survived. */
+  positions: number[]
+  /** Index in `after` where the appended rows begin. */
+  appendFrom: number
+}
+
+export function scopedAnswerPlan(
+  before: readonly Annotation[],
+  after: readonly unknown[]
+): ScopedAnswerPlan | null {
+  const beforeIds = new Set<string>()
+  for (const b of before) {
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') return null
+    beforeIds.add(b.id)
+  }
+  // Duplicate ids in the chain head's rows are already a damaged index.
+  if (beforeIds.size !== before.length) return null
+  const positions: number[] = []
+  let cursor = 0
+  let appendFrom = after.length
+  for (let i = 0; i < after.length; i++) {
+    const a = after[i] as Annotation | undefined
+    if (!a || typeof a !== 'object' || typeof a.id !== 'string') return null
+    let at = cursor
+    while (at < before.length && before[at]!.id !== a.id) at++
+    if (at === before.length) {
+      // Everything left must be an append. An id that already belongs to
+      // `before` here means a reorder or a duplicate, not a new row.
+      for (let k = i; k < after.length; k++) {
+        const x = after[k] as Annotation | undefined
+        if (!x || typeof x !== 'object' || beforeIds.has(x.id as string)) return null
+      }
+      appendFrom = i
+      break
+    }
+    positions.push(at)
+    cursor = at + 1
+  }
+  return { positions, appendFrom }
+}
+
 export function scopedAnswerKeepsRows(
   before: readonly Annotation[],
   after: readonly unknown[]
 ): boolean {
-  if (after.length < before.length) return false
-  for (let i = 0; i < before.length; i++) {
-    const b = after[i] as Annotation | undefined
-    if (!b || typeof b !== 'object' || b.id !== before[i]!.id) return false
-  }
-  return true
+  return scopedAnswerPlan(before, after) !== null
 }
 
-/** Put a scoped answer back. Existing rows are replaced at their file
- *  positions; appended rows go to the table's end, matching the old rule. */
+/** Put a scoped answer back. Surviving rows are replaced at their file
+ *  positions, removed ones are skipped, and appended rows go to the table's
+ *  end — the same order the old full-table rules produced. */
 export function restoreScopedAnswer(
   rows: readonly Annotation[],
   index: AnnotationRowIndex,
@@ -99,8 +146,20 @@ export function restoreScopedAnswer(
   after: readonly Annotation[]
 ): Annotation[] {
   const at = positionsIn(index, docId, rows)
-  const out: Annotation[] = rows.slice()
-  for (let i = 0; i < at.length; i++) out[at[i]!] = after[i]!
-  for (let i = at.length; i < after.length; i++) out.push(after[i]!)
+  const plan = scopedAnswerPlan(annotationScopedRows(rows, index, docId), after)
+  // The caller checks the contract first; answering with an untouched copy
+  // keeps this door safe if it is ever reached on its own.
+  if (!plan) return rows.slice()
+  const replaced = new Map<number, Annotation>()
+  for (let i = 0; i < plan.positions.length; i++) {
+    replaced.set(at[plan.positions[i]!]!, after[i]!)
+  }
+  const scopedPositions = new Set(at)
+  const out: Annotation[] = []
+  for (let i = 0; i < rows.length; i++) {
+    if (replaced.has(i)) out.push(replaced.get(i)!)
+    else if (!scopedPositions.has(i)) out.push(rows[i]!)
+  }
+  for (let i = plan.appendFrom; i < after.length; i++) out.push(after[i]!)
   return out
 }

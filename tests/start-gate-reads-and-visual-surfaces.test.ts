@@ -116,7 +116,7 @@ describe('one bounded door for the annotation table', () => {
 
   it('every call site in App uses the door and the module uses the neutral ceiling', () => {
     const app = read('src/App.tsx')
-    expect((app.match(/readAnnotationTable\(\)/g) ?? []).length).toBe(5)
+    expect((app.match(/readAnnotationTable\(\)/g) ?? []).length).toBe(4)
     expect(app).not.toContain('window.api.loadAnnotations()')
     expect(app).toContain("import { readAnnotationTable } from './lib/annotationRead'")
     const mod = read('src/lib/annotationRead.ts')

@@ -2304,6 +2304,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   路径与「重试」按钮；错误刻意不带 ASCII `timeout`，本地通道失联不该让人去查网络。
   `RefsView` 的批量条另加原生 `<progress className="refs-progress">`，
   给「读到哪了」一个不用读文字的确定性反馈。
+- **删除标注只带意图过 IPC，链头也认得「少了一行」的答案**：`NotesView`
+  的 `onDelete` 交整行而不是 id，`App.deleteAnnotation(mark)` 不再为确认
+  文案和写回各读一次整表，也不再 `writeAnnotationTable(next)`；它发
+  `editAnnotations({ kind: 'remove', docId, id })` 到 `annotations:edit`，
+  主进程在 `queueAnnotationsTransform` 链头施加，只答本篇行与被删行。
+  `answer.removed.remoteId` 来自链头的新行，确认框开着时启动同步挂上的云端
+  id 不会漏删；`replaceScopedRows()` 把本篇行合回窗格列表，`refreshAnns()`
+  让导出菜单的副本跟着变更信号走。`shared/annotationScope.ts` 的
+  `scopedAnswerPlan()` 把 scoped 契约放宽成「按 id 有序子序列 + 全新追加」，
+  因此删除不再退回整表 mutator 调用；重排、改名、重复 id 仍退回旧路径。
+- **派生量跟着自己的输入走，不跟着击键和进度 tick 走**：`emptyState` 只依赖
+  `ftIndexEmpty` 这个布尔，建索引每 300 毫秒的新 `ftStat` 不再重建空态 JSX
+  与两张 memo 列表；`useExport` 的 `noteIds` / `annDocIds`、`usePdfFind` 的
+  `findPageCount`、`DupesView` 的 `goneKeys` 都从各自的源数据 memo 出来；
+  `src/lib/trashHay.ts` 用 `WeakMap<Doc, string>` 把回收站每行的折叠串按行
+  身份缓存，查询网格与旧内联规则逐值对照。两个 `<select>`（引文样式、
+  批量加入文件夹）补上与 `title` 同源的 `aria-label`。
 
 ### 8.10 通用
 

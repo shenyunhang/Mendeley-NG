@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FIND_QUERY_DEBOUNCE_MS } from '../timing'
 import { MIN_FIND_QUERY_LENGTH, normaliseQuery } from '../searchScope'
 import type * as pdfjs from 'pdfjs-dist'
@@ -326,12 +326,19 @@ export function usePdfFind(o: {
   // exposed so the smoke run can assert on a hit count without screenshotting.
   // The page count is the one that says the whole file was walked: a mark on
   // the page being read is what a single-page scan would leave too.
+  /** F3 walks the caret, not the answer. Counting distinct pages on every
+   *  next-hit press used to re-map and re-Set every hit in a long paper just
+   *  to rewrite a dataset value that had not changed. */
+  const findPageCount = useMemo(
+    () => new Set(findHits.map((h) => h.page)).size,
+    [findHits]
+  )
   useEffect(() => {
     const d = document.documentElement.dataset
     d.findHits = String(findHits.length)
-    d.findPages = String(new Set(findHits.map((h) => h.page)).size)
+    d.findPages = String(findPageCount)
     d.findPage = findHits.length ? String(findHits[findAt]?.page ?? '') : ''
-  }, [findHits, findAt])
+  }, [findHits, findAt, findPageCount])
 
   return {
     findOpen,

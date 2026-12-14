@@ -26,7 +26,7 @@ interface Props {
   onClose: () => void
   /** Select the document and open its reader at the page. */
   onOpen: (d: Doc, page: number) => void
-  onDelete: (id: string) => void
+  onDelete: (a: Annotation) => void
   /** A delete rewrites the whole annotation table, so a second press while
    *  one is in flight would resurrect the row the first one removed. */
   deleting: boolean
@@ -301,7 +301,7 @@ function NotesView({
                       aria-busy={deleting}
                       onClick={(e) => {
                         e.stopPropagation()
-                        onDelete(a.id)
+                        onDelete(a)
                       }}
                     >
                       {tr('删除')}

@@ -5998,7 +5998,9 @@ export async function runSmoke() {
       'all product catches go through a named door',
       // The reader's delete path now reports a lost cloud delete as well as
       // the undo path's one, so the same named door is used eight times.
-      swallowed.length === 0 && ignores.length === 11 && reports.length === 8,
+      // A timed-out local annotation edit re-reads the table on its failure
+      // path; that optional read is the twelfth named ignore.
+      swallowed.length === 0 && ignores.length === 12 && reports.length === 8,
       { swallowed: swallowed.length, ignores, reports }
     )
 
