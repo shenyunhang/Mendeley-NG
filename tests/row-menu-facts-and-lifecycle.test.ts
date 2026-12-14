@@ -160,7 +160,7 @@ describe('one colour, one type scale, one set of static toolbar sizes', () => {
 
   it('the copy press has a name and cannot double fire', () => {
     const notes = read('src/components/NotesView.tsx')
-    expect(notes).toContain("aria-label={tr('复制这条标注的文本')}")
+    expect(notes).toContain('aria-label={labels.copyHint}')
     expect(notes).toContain('disabled={copying}')
     expect(notes).toContain('aria-busy={copying}')
     expect(notes).toContain('if (copying) return')

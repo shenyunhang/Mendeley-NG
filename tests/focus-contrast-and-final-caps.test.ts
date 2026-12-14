@@ -290,7 +290,8 @@ describe('focus goes back where the shortcut list promises', () => {
     const app = read('src/App.tsx')
     const at = app.indexOf("(e.key === 'f' || e.key === 'F')")
     expect(at).toBeGreaterThan(-1)
-    expect(app.slice(at, at + 160)).toContain('searchRef.current?.focus()')
+    expect(app.slice(at, at + 480)).toContain('modalOwnsKeys(document)')
+    expect(app.slice(at, at + 480)).toContain('searchRef.current?.focus()')
   })
 })
 

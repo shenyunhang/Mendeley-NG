@@ -1,12 +1,11 @@
 import { memo, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from 'react'
 import type { Folder, SavedSearch } from '../../shared/types'
-import { FILTER_LABEL, type ListFilter } from '../lib/filters'
+import { savedSearchTips } from '../lib/savedSearchTip'
 import { buildTree, isSelfOrDescendant } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
 import { useI18n } from '../lib/i18nContext'
-import type { Translator } from '../lib/i18n'
 import {
   firstPage,
   nextPage,
@@ -15,16 +14,6 @@ import {
   shownLimit,
   type ResultPage
 } from '../lib/resultPaging'
-
-/** The tooltip names the same conditions as the name, the count and the
- *  restored filters: the saved filters, not the old starred flag. Filter
- *  names are interface words; the saved query is the reader's own text. */
-function searchTip(s: SavedSearch, t: Translator): string {
-  const keys = s.filters?.length ? s.filters : s.starred ? ['star'] : []
-  return [s.query, ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
-    .filter(Boolean)
-    .join(' · ')
-}
 
 interface Props {
   folders: Folder[]
@@ -141,6 +130,11 @@ export default memo(function FolderTree({
     return (saved ?? []).filter((s) => !q || queryMatches(normaliseQuery(s.name), q, true))
   }, [saved, filter])
 
+  // A saved search's tooltip names its restored filters in the interface
+  // language. That answer changes when a saved search or the language does,
+  // not when the window repaints, so the visible rows only look theirs up.
+  const savedTips = useMemo(() => savedSearchTips(visibleSaved, t), [visibleSaved, t])
+
   // Both windows reset during render when their answer changes, the same
   // rule the other catalogue-sized panes use: an effect would draw the old
   // full-sized window once before clearing it.
@@ -199,6 +193,15 @@ export default memo(function FolderTree({
     // A rename field and the row's own action buttons own their keys.  Taking
     // Space from the field would make a folder name impossible to type.
     if (e.target !== e.currentTarget) return
+    // Holding Enter or Space used to click the row once per key repeat. Each
+    // click selected a folder, rebuilt the filtered library and painted the
+    // whole window. Arrow repeats stay live on purpose: holding an arrow to
+    // walk the tree is the point of that shortcut.
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       e.stopPropagation()
@@ -415,7 +418,7 @@ export default memo(function FolderTree({
                 aria-setsize={rows.length + visibleSaved.length + 1}
                 tabIndex={rovingId === `s:${s.id}` ? 0 : -1}
                 onKeyDown={onTreeKey}
-                title={searchTip(s, t)}
+                title={savedTips.get(s.id) ?? ''}
                 onClick={() => onSelectSearch?.(s)}
               >
                 <span className="name"><span aria-hidden="true">🔍</span> {s.name}</span>

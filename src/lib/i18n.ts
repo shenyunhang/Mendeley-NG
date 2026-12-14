@@ -119,6 +119,7 @@ const EN: Record<string, string> = {
   '撤销': 'Undo',
   '撤销中…': 'Undoing…',
   '撤销：{label}': 'Undo: {label}',
+  '撤销：{label}  (Ctrl+Z)': 'Undo: {label}  (Ctrl+Z)',
   '切到深色主题': 'Switch to dark theme',
   '切到浅色主题': 'Switch to light theme',
   '跟随系统主题': 'Follow system theme',

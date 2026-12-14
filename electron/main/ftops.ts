@@ -6,6 +6,7 @@ import {
   ftStatus,
   ftVoid,
   initFullText,
+  localPdfTotal,
   setFullTextPages
 } from './fulltext'
 import { dataDir, loadConfig, loadLibrarySnapshot } from './store'
@@ -98,8 +99,14 @@ export function indexAddedMany(docs: Doc[]) {
   // whole metadata table and re-parsed that PDF with pdf.js.
   void ftAdd(docs, docs.map((d) => d.id))
     .then((n) => {
-      if (n > 0) getWin()?.webContents.send('ft:progress', ftStatus(ftDocs()))
-      if (n > 0 && wasVoid && ftDocs().filter((d) => d.localPdf).length > 1) startBuild()
+      if (n <= 0) return
+      // One read of the snapshot for both answers. `ftStatus` and
+      // `localPdfTotal` share a cache keyed by this very array, so the count
+      // is not a second whole-library walk either; `startBuild` still asks
+      // for its own list because it begins a new, long-running build.
+      const current = ftDocs()
+      getWin()?.webContents.send('ft:progress', ftStatus(current))
+      if (wasVoid && localPdfTotal(current) > 1) startBuild()
     })
     .catch((e) => console.error('[ft] index-added failed', String(e)))
 }

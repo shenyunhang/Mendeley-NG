@@ -234,7 +234,12 @@ export default memo(function Toolbar(p: Props) {
         ? t('撤销中…')
         : p.undoLabel ? t('撤销：{label}', { label: p.undoLabel }) : t('撤销'),
       disabled: !p.undoLabel || p.undoing,
-      title: t('撤销上一次批量操作  (Ctrl+Z)'),
+      // The label names the batch this press would reverse. A long one is
+      // clipped in the menu, so the tooltip has to carry the same sentence
+      // or the reader cannot tell what is about to be undone.
+      title: p.undoLabel
+        ? t('撤销：{label}  (Ctrl+Z)', { label: p.undoLabel })
+        : t('撤销上一次批量操作  (Ctrl+Z)'),
       run: () => p.onUndo()
     },
     { sep: true },
@@ -632,6 +637,10 @@ export default memo(function Toolbar(p: Props) {
         className={p.view.kind === 'fulltext' ? 'primary' : ''}
         disabled={statusPending}
         aria-busy={statusPending || undefined}
+        // Colour alone cannot say that this is a mode the window is in. The
+        // button changes where search looks, what Ctrl+F means and what Esc
+        // leaves, so its pressed state belongs in the accessibility tree too.
+        aria-pressed={p.view.kind === 'fulltext'}
         onClick={async () => {
           if (statusPending) return
           const next = p.view.kind !== 'fulltext'

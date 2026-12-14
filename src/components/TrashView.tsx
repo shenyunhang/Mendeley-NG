@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { createTrashHayCache } from '../lib/trashHay'
+import { createTrashHintCache } from '../lib/trashRowLabels'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -58,6 +59,9 @@ export default function TrashView({
   // list catches up through the deferred value.
   const deferredQuery = useDeferredValue(q)
   const hay = useMemo(() => createTrashHayCache(), [])
+  // The hover sentence is another property of the row and the language, so
+  // it is cached per row like the hay instead of interpolated on each paint.
+  const hints = useMemo(() => createTrashHintCache(), [])
 
   const rows = useMemo(
     () => hay.rows(docs, deferredQuery),
@@ -118,12 +122,7 @@ export default function TrashView({
       </div>
       <div className="folders trash-list">
         {rows.slice(0, limit).map((d) => {
-          const openHint = t(
-            d.localPdf
-              ? '{title}　点一下打开 PDF'
-              : '{title}　没有本地文件，点一下看详情',
-            { title: d.title ?? '' }
-          )
+          const openHint = hints.hintFor(d, t)
           return (
             <div
               key={d.id}

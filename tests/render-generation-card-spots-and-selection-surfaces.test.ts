@@ -271,7 +271,8 @@ describe('the interface word is shown, copied and filtered in one language', () 
 
   it('copy and filter use the same translated label as the row', () => {
     const notes = read('src/components/NotesView.tsx')
-    expect(notes).toContain('title={shownAnnotationLabel(a, tr)}')
+    expect(notes).toContain('title={labels.text}')
+    expect(notes).toContain('noteRowLabels(doc, page, a, tr, shownAnnotationLabel)')
     expect(notes).toContain('`${shownAnnotationLabel(r.a, tr)}\\t${r.doc?.title ?? \'\'}\\tp${r.page}`')
     expect(notes).toContain('[sorted, deferredQuery, tr]')
     // the haystack moved with the filter rule into the pure module

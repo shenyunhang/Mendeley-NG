@@ -35,7 +35,7 @@ describe('every clipped string still has a way to be read', () => {
     ['src/components/FullTextView.tsx', 'className="pane-head-stat" title={indexStat}'],
     ['src/components/RefsView.tsx', 'className="ft-snip" title={h.snippet}'],
     ['src/components/FullTextView.tsx', 'title={skipTitle}'],
-    ['src/components/NotesView.tsx', 'className="notes-text" title={shownAnnotationLabel(a, tr)}'],
+    ['src/components/NotesView.tsx', 'className="notes-text" title={labels.text}'],
     ['src/components/RowMenu.tsx', 'className="row-menu-head" title={head}'],
     ['src/components/AddByIdView.tsx', 'className="t" title={c.title}'],
     ['src/components/AddByIdView.tsx', 'className="t" title={f.query}'],

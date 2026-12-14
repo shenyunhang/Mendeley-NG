@@ -470,9 +470,9 @@ export default memo(function DetailsPanel({
         </div>
         <div className="field-row">
           <div className="field field--grow">
-            <label>citation key</label>
+            <label>{t('引用键')}</label>
             <input
-              aria-label="citation key"
+              aria-label={t('引用键')}
               value={form.citation_key}
               onChange={(e) => setForm({ ...form, citation_key: e.target.value })}
             />

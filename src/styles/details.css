@@ -100,6 +100,12 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* Hover says "this is a link"; a press needs its own answer, like the PDF
+   link and every menu item already have. */
+.source-link:active {
+  background: var(--btn-active);
+  border-color: var(--border-active);
+}
 .source-link-kind {
   flex: 0 0 auto;
   white-space: nowrap;

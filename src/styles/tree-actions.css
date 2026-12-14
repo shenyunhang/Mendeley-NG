@@ -77,6 +77,12 @@ button.danger:hover:not(:disabled) {
   color: var(--fg-dim);
   font-size: var(--fs-sm);
   white-space: nowrap;
+  /* Authors, year and source are joined into this one string. A long journal
+     name used to keep its automatic minimum width, squeeze the title to zero
+     and paint over 恢复 / 彻底删除, with no tooltip on the hidden text. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* The open press is a native button, so the row itself is no longer an ARIA
    button hiding its own 恢复 / 彻底删除 children. Strip the chrome button

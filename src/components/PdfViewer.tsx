@@ -61,6 +61,7 @@ import { usePdfRefs } from '../lib/hooks/usePdfRefs'
 import { usePdfAnnotations } from '../lib/hooks/usePdfAnnotations'
 import { useCiteCard } from '../lib/hooks/useCiteCard'
 import { createDocumentScope } from '../lib/documentScope'
+import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { useI18n } from '../lib/i18nContext'
@@ -1089,6 +1090,7 @@ export default memo(function PdfViewer({
     findHits,
     findAt,
     findBusy,
+    findPending,
     findInput,
     closeFind,
     gotoHit
@@ -2035,11 +2037,11 @@ export default memo(function PdfViewer({
             ↓
           </button>
           <span className="find-count" role="status">
-            {findBusy
+            {findBusy || findPending
               ? t('查找中…')
               : findHits.length
                 ? t('第 {at} 个匹配 · 共 {total} 个', { at: findAt + 1, total: findHits.length })
-                : findQ.trim().length >= 2
+                : findQ.trim().length >= MIN_FIND_QUERY_LENGTH
                   ? t('无匹配')
                   : ''}
           </span>
@@ -2069,7 +2071,9 @@ export default memo(function PdfViewer({
                     type="button"
                     key={i}
                     className="ol-row"
-                    style={{ paddingLeft: 6 + r.depth * 12 }}
+                    // The folder tree's own indent: 8px / 16px steps that
+                    // follow the UI font instead of two hardcoded numbers.
+                    style={{ paddingLeft: `calc(var(--tree-indent) + ${r.depth} * var(--tree-step))` }}
                     title={r.node.title}
                     onClick={() => goTo(r.node)}
                   >

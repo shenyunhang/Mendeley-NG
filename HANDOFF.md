@@ -2511,6 +2511,33 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   里 `.paper-tab-label`、`.cite-box select`、`.ft-hit`、`.drop-root` 单独一组
   `min-height: 44px`，不进 `min-width: 44px` 那组——前两者要靠可收缩宽度保留
   省略号，后两者是整行与占位区。鼠标窗口的矩形不变。
+- **行内一句话只算一次**：`src/lib/savedSearchTip.ts` 的 `savedSearchTips()` 让
+  `FolderTree` 的可见保存搜索按 id 查一张表；`src/lib/columnHeadLabels.ts` 的
+  `columnHeadLabelTable(defs, t)` 把列头重复四次的 `t(c.label || '此列')` 收成一次；
+  `src/lib/noteRowLabels.ts` 的 `noteRowLabels()` 让标注行的 `aria-label` / `title` /
+  可见文本 / 复制名共用一次回答；`src/lib/trashRowLabels.ts` 的
+  `createTrashHintCache()` 按 `Doc` 身份 + 翻译器把回收站悬停句缓存成弱表。四个规则
+  都与被替掉的内联表达式逐值对照，且都挂在「自己的输入」上而不是每次 render
+  （`tests/one-answer-per-row-honest-keys-and-modal-boundaries.test.ts`）。弱表在
+  换语言时按翻译器身份失效，别改成只按 `Doc` 缓存，否则英文界面会留中文句子。
+- **模态对话框也是快捷键边界**：`src/lib/keyboardScope.ts` 的 `modalOwnsKeys()` 读
+  `[role="dialog"][aria-modal="true"]`，App 的 Ctrl+F 分支先让位，否则改名 / 确认 /
+  批量框会把插入符让给遮罩后面的库搜索框；Esc 与 `FolderTree` 的 Enter/Space 各加
+  `e.repeat` 门，方向键连发仍保留。非模态卡片故意不拦，它们不独占插入符。
+- **防抖窗口不是「无匹配」**：`usePdfFind` 的 `findPending` 由
+  `answer?.question !== key` 回答，250ms 内显示「查找中…」而不是先闪一句错的
+  「无匹配」；`PdfViewer` 的短词门改用 `MIN_FIND_QUERY_LENGTH` 而非 `>= 2` 字面量。
+  `Toolbar` 的「全文」是模式按钮，补 `aria-pressed`，`撤销：{label}  (Ctrl+Z)` 让被
+  省略号截断的撤销项在 tooltip 里说出它要撤销哪一批；详情表单的 `citation key`
+  走已有的 `引用键` 词典键。
+- **一次索引增量只读一份库**：`ftops.ts` 的 `indexAddedMany` 把 `ftDocs()` 的答案存成
+  `current`，`ftStatus(current)` 与 `localPdfTotal(current)` 共用同一份带缓存的数组
+  （`startBuild` 仍自己取一次，因为它是另一段长时间构建）。旧写法在同一个 `.then`
+  里两次 `ftDocs()` 并额外 `filter(...).length` 走一遍全表。
+- **被裁掉的文字不能盖住操作**：`.trash-row .n` 补 `min-width: 0` + ellipsis，
+  `.menu-item` 补 `overflow: hidden` + `text-overflow: ellipsis`；PDF 目录缩进改走
+  `--tree-indent` / `--tree-step` 与文件夹树同一套随字号缩放的步长，星标列的
+  `paddingLeft: 6` 对齐到 8px 网格，`.source-link:active` 补上按压回执。
 
 ### 8.10 通用
 

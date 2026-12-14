@@ -70,7 +70,7 @@ describe('the details form is usable without a mouse or a screen', () => {
       expect(src).toContain(`aria-label={t('${label}')}`)
     }
     expect(src).toContain('aria-label="DOI"')
-    expect(src).toContain('aria-label="citation key"')
+    expect(src).toContain("aria-label={t('引用键')}")
   })
 
   it('a candidate row can be applied from the keyboard', () => {

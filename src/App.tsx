@@ -93,7 +93,7 @@ import {
   type OpenPaper
 } from './lib/openPapers'
 import { paperForDoubleClick } from './lib/doubleClickRead'
-import { isClaimedFocus, isTreeRowFocus } from './lib/keyboardScope'
+import { isClaimedFocus, isTreeRowFocus, modalOwnsKeys } from './lib/keyboardScope'
 import {
   ALL_HAVE_PDF_MESSAGE_VISIBLE_MS,
   ANNOTATION_REFRESH_DEBOUNCE_MS,
@@ -1028,6 +1028,14 @@ export default function App() {
       // mouse, which is most jarring exactly where the key is most likely to
       // be pressed — while something is covering the window.
       if (e.key === 'Escape') {
+        // Holding Esc is one press to a reader, not twenty: without this the
+        // repeats would close the sheet, then the card under it, then defer
+        // the update prompt, leave the view and drop the selection, all in
+        // the space of one long press. Arrow repeats stay live elsewhere.
+        if (e.repeat) {
+          e.preventDefault()
+          return
+        }
         // One press closes one layer, in the order owned by overlayStack.
         // The sheet and the cards claim the key here; anything still open
         // after that belongs to the app, not to a floating layer.
@@ -1160,6 +1168,10 @@ export default function App() {
       // find already answers both cases, and the shortcut help promises one
       // key, so the library search must not silently ignore half of them.
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        // A modal dialog owns the caret. Focus the search box behind its veil
+        // and the words meant for a rename or a confirm value go into the
+        // library filter instead, out of sight.
+        if (modalOwnsKeys(document)) return
         e.preventDefault()
         searchRef.current?.focus()
         searchRef.current?.select()

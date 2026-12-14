@@ -181,6 +181,11 @@ html.custom-title-bar .toolbar {
   width: 100%;
   text-align: left;
   white-space: nowrap;
+  /* The undo item carries a whole sentence about the batch it reverses.
+     Without clipping it widens a fixed-width card or disappears behind a
+     horizontal scrollbar; the item's tooltip now carries the same sentence. */
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: none;
   border: 0;
   border-radius: var(--radius-sm);

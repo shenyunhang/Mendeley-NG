@@ -1,6 +1,7 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
+import { noteRowLabels } from '../lib/noteRowLabels'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
@@ -230,7 +231,11 @@ function NotesView({
                   <span className="notes-count">{g.rows.length}</span>
                   <span className="notes-title">{g.doc?.title ?? tr('(已不在库中)')}</span>
                 </div>
-                {g.rows.slice(0, shownRows).map(({ a, doc, page }) => (
+                {g.rows.slice(0, shownRows).map(({ a, doc, page }) => {
+                  // One call for the three sentences this row repeats as an
+                  // accessible name, a tooltip and visible text.
+                  const labels = noteRowLabels(doc, page, a, tr, shownAnnotationLabel)
+                  return (
                   <div
                     key={a.id}
                     data-id={doc?.id ?? ''}
@@ -245,16 +250,8 @@ function NotesView({
                     <button
                       type="button"
                       className="notes-row-open"
-                      aria-label={
-                        doc
-                          ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
-                          : tr('这篇已不在库中')
-                      }
-                      title={
-                        doc
-                          ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
-                          : tr('这篇已不在库中')
-                      }
+                      aria-label={labels.openHint}
+                      title={labels.openHint}
                       onClick={(e) => {
                         e.stopPropagation()
                         if (doc) onOpen(doc, page)
@@ -262,15 +259,15 @@ function NotesView({
                     >
                       <span className="ann-dot" style={{ background: a.color }} />
                       <span className="pg">p{page}</span>
-                      <span className="notes-text" title={shownAnnotationLabel(a, tr)}>
-                        {shownAnnotationLabel(a, tr)}
+                      <span className="notes-text" title={labels.text}>
+                        {labels.text}
                       </span>
                       <span className="grow" />
                     </button>
                     <button
                       className="notes-act"
-                      title={tr('复制这条标注的文本')}
-                      aria-label={tr('复制这条标注的文本')}
+                      title={labels.copyHint}
+                      aria-label={labels.copyHint}
                       disabled={copying}
                       aria-busy={copying}
                       onClick={(e) => {
@@ -315,7 +312,8 @@ function NotesView({
                       {tr('删除')}
                     </button>
                   </div>
-                ))}
+                  )
+                })}
                 {g.rows.length > RESULT_PAGE_SIZE && (
                   <button
                     className="ft-more"

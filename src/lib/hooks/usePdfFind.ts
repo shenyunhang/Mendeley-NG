@@ -63,6 +63,11 @@ export function usePdfFind(o: {
   const key = normaliseQuery(findQ)
   const findHits = answerHits(answer, key) ?? NO_HITS
   const findBusy = answerBusy(answer, key)
+  /** The 250ms debounce is a pending question, not an empty answer. Until
+   *  the scan starts, `answer` still belongs to the previous word, so neither
+   *  busy nor "no matches" is honest; showing the latter made every typed
+   *  character flash a wrong result before the spinner appeared. */
+  const findPending = key.length >= MIN_FIND_QUERY_LENGTH && answer?.question !== key
 
   /** Built once, like `useUndo`'s stack: a scan is started from an effect and
    *  outlives it, so the controller must not close over a stale render. */
@@ -349,6 +354,7 @@ export function usePdfFind(o: {
     findAt,
     setFindAt,
     findBusy,
+    findPending,
     findInput,
     closeFind,
     gotoHit,

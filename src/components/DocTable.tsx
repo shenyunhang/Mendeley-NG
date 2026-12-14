@@ -16,6 +16,7 @@ import { isListBlank } from '../lib/listBlank'
 import { useDragX } from '../lib/useDragX'
 import { useI18n } from '../lib/i18nContext'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
+import { columnHeadLabelTable } from '../lib/columnHeadLabels'
 import { selectionScrollTarget } from '../lib/virtualSelection'
 
 interface Props {
@@ -131,6 +132,9 @@ export default memo(function DocTable({
     [cols]
   )
   const COLS = useMemo(() => gridTemplate(cols, colWidths), [cols, colWidths])
+  // The header's four sentences depend on the column definitions and the
+  // interface language, not on the rows or the App-level progress ticks.
+  const headLabels = useMemo(() => columnHeadLabelTable(defs, t), [defs, t])
 
   // What a width drag starts from.  A column's default is a fraction, not a
   // number of pixels, so the width has to be measured off the header rather
@@ -242,7 +246,9 @@ export default memo(function DocTable({
         ref={headRef}
         style={{ gridTemplateColumns: COLS }}
       >
-        {defs.map((c) => (
+        {defs.map((c) => {
+          const labels = headLabels.get(c.key)
+          return (
           <div
             key={c.key}
             data-col={c.key}
@@ -276,27 +282,18 @@ export default memo(function DocTable({
               boxShadow: sort.key === c.sort ? 'inset 0 -2px 0 var(--accent)' : 'none',
               cursor: c.sort ? 'pointer' : 'default'
             }}
-            title={
-              (c.sort
-                ? t('按{label}排序　·　', { label: t(c.label || '此列') })
-                : '') +
-              t('左右拖动可以把「{label}」挪到别的位置', {
-                label: t(c.label || '此列')
-              })
-            }
+            title={labels?.title ?? ''}
           >
             <span className="col-head-label">
-              {t(c.label)}
+              {labels?.label ?? t(c.label)}
               {c.sort && sort.key === c.sort ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
             </span>
             <span
               className={'col-grip' + (dragKey === c.key ? ' on' : '')}
-              title={t('拖动改变「{label}」的宽度，双击复位', {
-                label: t(c.label || '此列')
-              })}
+              title={labels?.gripTitle ?? ''}
               role="separator"
               aria-orientation="vertical"
-              aria-label={t('{label} 列宽', { label: t(c.label || '此列') })}
+              aria-label={labels?.gripLabel ?? ''}
               aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home Enter"
               aria-valuemin={c.min ?? MIN_PX}
               aria-valuemax={MAX_PX}
@@ -338,7 +335,8 @@ export default memo(function DocTable({
               }}
             />
           </div>
-        ))}
+          )
+        })}
         {/* where the column would land.  Drawn on the header rather than on a
             cell, because a gap after the last column has no cell to draw on. */}
         {moveKey && dropAt != null && <div className="col-drop" style={{ left: dropX }} />}
@@ -448,7 +446,7 @@ export default memo(function DocTable({
                       // name, so the two can never describe different actions.
                       const label = t(d.starred ? '取消星标' : '加星标')
                       return (
-                        <div key={c.key} {...cellRole} style={{ paddingLeft: 6 }}>
+                        <div key={c.key} {...cellRole} style={{ paddingLeft: 8 }}>
                           <button
                             type="button"
                             className="star"

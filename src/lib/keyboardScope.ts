@@ -50,3 +50,19 @@ export function isClaimedFocus(target: unknown): boolean {
   if (element.isContentEditable) return true
   return typeof element.closest === 'function' && !!element.closest(CLAIMING_ROLES)
 }
+
+/**
+ * Whether a modal dialog is open. `aria-modal="true"` already tells assistive
+ * technology that the rest of the window is unavailable, so the window's own
+ * shortcut handler has to honour the same boundary: Ctrl+F used to move the
+ * caret out of a rename / confirm / batch box and into the library search
+ * behind the veil, where the next words typed were silently lost to the
+ * dialog. Non-modal cards deliberately do not claim the key.
+ *
+ * Structural, so this pure rule typechecks in the node project without a DOM
+ * lib and can be checked with a fake document.
+ */
+export function modalOwnsKeys(doc: { querySelector?: (selector: string) => unknown } | null): boolean {
+  return typeof doc?.querySelector === 'function' &&
+    !!doc.querySelector('[role="dialog"][aria-modal="true"]')
+}
