@@ -175,6 +175,12 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
               // menu's owned children rather than breaking its contract.
               <div key={it.label} className="menu-note" role="presentation" title={it.title}>
                 {it.label}
+                {/* The note only reaches the eye and a mouse tooltip. Give
+                    the same explanation to the accessibility tree instead of
+                    leaving a counted line with no sayable context. */}
+                {it.title && it.title !== it.label && (
+                  <span className="sr-only"> · {it.title}</span>
+                )}
               </div>
             ) : (
               <button

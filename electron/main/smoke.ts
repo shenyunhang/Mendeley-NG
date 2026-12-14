@@ -6004,8 +6004,10 @@ export async function runSmoke() {
       // A timed-out local annotation edit re-reads the table on its failure
       // path; that optional read is the twelfth named ignore. The three
       // best-effort index status reads (scope, empty state, panel retry)
-      // have a named catch of their own, so the count is fifteen.
-      swallowed.length === 0 && ignores.length === 15 && reports.length === 7,
+      // have a named catch of their own. Building and clearing the index
+      // answer a confirmation first, so their two async chains need the same
+      // named best-effort catch: the count is seventeen.
+      swallowed.length === 0 && ignores.length === 17 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 

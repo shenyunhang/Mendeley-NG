@@ -560,6 +560,17 @@
     min-height: 44px;
     min-width: 44px;
   }
+  /* Four controls that also declare the 26px floor but cannot take the
+     min-width half of the rule: the tab label and the citation style select
+     must stay shrinkable to keep their ellipsis, the hit row is a whole
+     result line and the tree's drop root is a spacer. Height alone is the
+     fingertip surface they were missing. */
+  .paper-tab-label,
+  .cite-box select,
+  .ft-hit,
+  .drop-root {
+    min-height: 44px;
+  }
   .pdf-bar,
   .ann-box {
     overscroll-behavior-x: contain;

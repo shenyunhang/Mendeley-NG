@@ -4,6 +4,7 @@ import { FILTER_LABEL, type ListFilter } from '../lib/filters'
 import { buildTree, isSelfOrDescendant } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
 import { queryMatches } from '../lib/searchMatch'
+import { rovingTreeId } from '../lib/treeRoving'
 import { useI18n } from '../lib/i18nContext'
 import type { Translator } from '../lib/i18n'
 import {
@@ -172,13 +173,14 @@ export default memo(function FolderTree({
   // One tab stop for the whole tree: the selected row owns it.  Arrow keys
   // move between visible rows and Enter/Space select.  These keys stop here so
   // the library's own global arrows and Enter do not also move the document
-  // list while the tree has focus.
-  const rovingId =
-    activeSearch && saved?.some((s) => s.id === activeSearch)
-      ? `s:${activeSearch}`
-      : selected && shownRows.some((r) => r.folder.id === selected)
-        ? `f:${selected}`
-        : 'all'
+  // list while the tree has focus. Both memberships are built once per their
+  // own input, not on every keystroke of the column's filter box.
+  const savedIds = useMemo(() => new Set((saved ?? []).map((s) => s.id)), [saved])
+  const shownFolderIds = useMemo(
+    () => new Set(rows.slice(0, limit).map((r) => r.folder.id)),
+    [rows, limit]
+  )
+  const rovingId = rovingTreeId(activeSearch, selected, savedIds, shownFolderIds)
 
   const setFolderCollapsed = (id: string, collapsedState: boolean) => {
     setCollapsed((s) => {

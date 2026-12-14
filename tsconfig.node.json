@@ -138,6 +138,7 @@
     "src/lib/timing.ts",
     "src/lib/trashHay.ts",
     "src/lib/tree.ts",
+    "src/lib/treeRoving.ts",
     "src/lib/updatePromptFocus.ts",
     "src/lib/updateText.ts",
     "src/lib/textClamp.ts",

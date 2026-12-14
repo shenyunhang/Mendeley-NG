@@ -128,7 +128,10 @@ describe('the folder column draws a window too', () => {
   it('the roving tab stop and the rename request only see drawn rows', () => {
     const src = tree()
     expect(src).toContain('shownRows.some((r) => r.folder.id === f.id)')
-    expect(src).toContain('shownRows.some((r) => r.folder.id === selected)')
+    // The tab stop now asks a pure rule with the drawn rows' id set, built
+    // from the same `rows.slice(0, limit)` the rename box checks.
+    expect(src).toContain('new Set(rows.slice(0, limit).map((r) => r.folder.id))')
+    expect(src).toContain('rovingTreeId(activeSearch, selected, savedIds, shownFolderIds)')
     expect(src).not.toContain('rows.some((r) => r.folder.id === f.id)')
   })
 

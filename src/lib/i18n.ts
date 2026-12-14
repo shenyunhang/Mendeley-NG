@@ -217,6 +217,7 @@ const EN: Record<string, string> = {
   '重复': 'Duplicate',
   '(无标题)': '(Untitled)',
   '没有解析出条目': 'No entries found',
+  '返回列表重新选文件': 'Back to the list to choose another file',
   '按标识符添加': 'Add by identifier',
   '添加选中项': 'Add selected',
   '添加中…': 'Adding…',
@@ -596,6 +597,7 @@ const EN: Record<string, string> = {
   '打开全部标注失败': 'Could not open the annotation list',
   '读取标注失败': 'Could not read the annotations',
   '删除标注失败': 'Could not delete the highlight',
+  '修改高亮颜色失败': 'Could not change the highlight colour',
   '打开回收站失败': 'Could not open the trash',
   // Export menu when a filter leaves nothing on screen.
   '当前筛选结果为空，没有书目可以导出': 'The current filter has no records to export',

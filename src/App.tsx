@@ -1557,7 +1557,11 @@ export default function App() {
    *  selection must not erase which paper the tab bar brings back, so the
    *  last id that actually belonged to a tab is kept separately. */
   const activePaperId = useRef('')
-  if (openPapers.some((p) => p.id === selId)) activePaperId.current = selId ?? ''
+  // Tabs are persisted and have no upper bound, so the whole array used to be
+  // walked on every render of the window — each keystroke of the search box,
+  // each progress tick of a sync. One identity set follows the list itself.
+  const openPaperIds = useMemo(() => new Set(openPapers.map((p) => p.id)), [openPapers])
+  if (openPaperIds.has(selId ?? '')) activePaperId.current = selId ?? ''
 
   /** Only ids and the on-screen tab are written. The debounce keeps clicking
    *  through a result list from rewriting config.json once per row, and the
@@ -3862,7 +3866,7 @@ export default function App() {
           if (!go) return
         }
         live.buildIndex(rebuild)
-      })()
+      })().catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))
     },
     onFtClear: () => {
       void (async () => {
@@ -3874,7 +3878,7 @@ export default function App() {
         })
         if (!go) return
         live.clearIndex()
-      })()
+      })().catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))
     },
     onFtCancel: () => paneLive.current.cancelIndex(),
     onFtOpenSettings: () => {

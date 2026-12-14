@@ -1974,14 +1974,18 @@ export default memo(function PdfViewer({
               className="swatch"
               style={{ background: c }}
               data-selected={selected.color === c ? 'true' : undefined}
-              onClick={() => recolor(selected.id, c)}
+              onClick={() => void recolor(selected.id, c).catch((e) =>
+                setMsg(friendlyError(e, t('修改高亮颜色失败'), t))
+              )}
               title={c}
               aria-label={t('把高亮改成 {color}', { color: c })}
               aria-pressed={selected.color === c}
             />
           ))}
           <span className="grow" />
-          <button className="danger" onClick={() => remove(selected.id)}>
+          <button className="danger" onClick={() => void remove(selected.id).catch((e) =>
+            setMsg(friendlyError(e, t('删除标注失败'), t))
+          )}>
             {t('删除')}
           </button>
           <input

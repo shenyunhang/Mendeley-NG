@@ -20,6 +20,10 @@ export function sameJsonValue(a: unknown, b: unknown, maxDepth = 4): boolean {
   return equal(a, b, maxDepth)
 }
 
+/** Hoisted so the object branch allocates nothing at all, not even a helper. */
+const hasOwnProperty = (o: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(o, key)
+
 function equal(a: unknown, b: unknown, depth: number): boolean {
   if (a === b) return true
   if (depth <= 0 || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false
@@ -32,12 +36,21 @@ function equal(a: unknown, b: unknown, depth: number): boolean {
   }
   const left = a as Record<string, unknown>
   const right = b as Record<string, unknown>
-  const keys = (o: Record<string, unknown>) => Object.keys(o).filter((k) => o[k] !== undefined)
-  const leftKeys = keys(left)
-  const rightKeys = keys(right)
-  if (leftKeys.length !== rightKeys.length) return false
-  for (const key of leftKeys) {
-    if (!Object.prototype.hasOwnProperty.call(right, key)) return false
+  // A whole-table write gate calls this once per row, and a row's rects and
+  // pos arrays call it once per box. Filtering each side's key list on both
+  // objects allocated two temporary arrays per object — thousands of
+  // short-lived arrays for a table that was deliberately compared without
+  // allocating the JSON string. Counting and walking own keys in place keeps
+  // the same answer for the same shapes with no intermediate list.
+  const hasOwn = hasOwnProperty
+  let leftCount = 0
+  for (const key in left) if (hasOwn(left, key) && left[key] !== undefined) leftCount++
+  let rightCount = 0
+  for (const key in right) if (hasOwn(right, key) && right[key] !== undefined) rightCount++
+  if (leftCount !== rightCount) return false
+  for (const key in left) {
+    if (!hasOwn(left, key) || left[key] === undefined) continue
+    if (!hasOwn(right, key)) return false
     if (!equal(left[key], right[key], depth - 1)) return false
   }
   return true

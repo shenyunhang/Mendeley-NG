@@ -178,7 +178,9 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onMenuKey}
     >
-      {head && <div className="row-menu-head" title={head}>{head}</div>}
+      {/* A menu owns menuitems and separators; the title steps out of the
+          owned-children contract, same as the toolbar dropdown's note. */}
+      {head && <div className="row-menu-head" title={head} role="presentation">{head}</div>}
       {items.map((it, i) =>
         it.sep ? (
           <div key={'s' + i} className="row-menu-sep" role="separator" />

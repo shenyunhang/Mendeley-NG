@@ -131,6 +131,13 @@
   outline: 2px solid var(--paper-ring);
   outline-offset: 1px;
 }
+/* The same receipt for a mouse or touch press. This control is a div with
+   role="button", so the generic `button:active` wash never reached it; the
+   ring uses the paper-facing colour that stays above 3:1 on white. */
+.ann-hit:active {
+  outline: 2px solid var(--paper-ring);
+  outline-offset: 1px;
+}
 .pdf-body {
   display: flex;
   flex: 1;

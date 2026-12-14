@@ -2494,6 +2494,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   （与稳定排序同答案）；`src/lib/hitGroups.ts` 的 `hasNearHit()` /
   `annotateNearGroups()` 在两张结果面板的 `groups` memo 里一次附上 `near`，
   JSX 只读那个布尔，分组对象本身的 `{ id, hs, d }` 形状不变。
+- **值比较写门不分配键数组，唯一的 tab stop 由两张成员表回答**：
+  `shared/jsonValue.ts` 的 `equal()` 对象分支改成原地计数与遍历 own keys
+  （`for...in` + `hasOwnProperty`），与旧的 `Object.keys(o).filter()` 两条规则
+  在形状网格 × 深度上逐值对照；整表写门每行、每个 rects / pos box 都不再造两个
+  短命数组。`src/lib/treeRoving.ts` 的 `rovingTreeId()` 收掉 `FolderTree` 内联的
+  两次 some 判定，`savedIds` 与 `shownFolderIds` 各按自己的输入 memo 一次；
+  `App.tsx` 的 `openPaperIds` 也按 `openPapers` memo，不再每次 render 全扫标签
+  （`tests/allocation-free-write-gate-roving-tree-and-last-press-surfaces.test.ts`）。
+- **最后几个无归属动作与无反馈按压**：全文面板 `onFtBuild` / `onFtClear` 的两处
+  async IIFE 与 `PdfViewer` 的改色 / 删除高亮回调都接上具名失败通道，原文不进界面；
+  `.ann-hit` 补与 `:focus-visible` 同色的 `:active` 环，因为它是 `role="button"` 的
+  div，全局 `button:active` 到不了它；工具条计数说明行进 `sr-only`，右键菜单标题
+  加 `role="presentation"`，导入预览的空态补一个「返回列表重新选文件」按钮。
+- **触控清单的第四条规则只给高度**：`first-run.css` 的 `@media (pointer: coarse)`
+  里 `.paper-tab-label`、`.cite-box select`、`.ft-hit`、`.drop-root` 单独一组
+  `min-height: 44px`，不进 `min-width: 44px` 那组——前两者要靠可收缩宽度保留
+  省略号，后两者是整行与占位区。鼠标窗口的矩形不变。
 
 ### 8.10 通用
 

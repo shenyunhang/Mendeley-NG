@@ -219,7 +219,16 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
             {importedSet.has(i) && <span className="badge">{t('已导入')}</span>}
           </div>
         ))}
-        {!entries.length && <div className="empty">{t('没有解析出条目')}</div>}
+        {!entries.length && (
+          <div className="empty">
+            {t('没有解析出条目')}
+            {/* An empty preview still has to offer a way out. Every other
+                empty pane in the window names the next step as a button. */}
+            <button className="ft-empty-action" onClick={onClose}>
+              {t('返回列表重新选文件')}
+            </button>
+          </div>
+        )}
         {more && (
           <div className="ft-more-pager">
             <button className="ft-empty-action" onClick={() => setPage(more)}>
