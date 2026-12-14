@@ -290,7 +290,7 @@ describe('the write chain reuses one private parse across a quiet start-up pass'
     expect(src).toContain('let annHeadCache:')
     expect(src).toContain('const stamp = await fileStampAsync(annFile())')
     expect(src).toContain('const raw = await readTableJsonAsync(annFile())')
-    expect(src).toContain('assertAnnotationRaw(annHeadCache.raw)')
+    expect(src).toContain('} else assertAnnotationRaw(cached.raw)')
     expect(src).toContain('const { rows: current, index } = await annotationChainHead()')
     expect(src).toContain('const { raw } = await annotationChainHead()')
     expect((src.match(/annHeadCache = null/g) ?? [])).toHaveLength(3)

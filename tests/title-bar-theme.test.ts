@@ -103,7 +103,7 @@ describe('the custom chrome stays wired end to end', () => {
   it('a theme write refreshes the window background', () => {
     const src = read('electron/main/ipc/library.ts')
     expect(src).toContain('applyWindowChrome')
-    expect(src).toContain('if (patch.theme) applyWindowChrome(patch.theme)')
+    expect(src).toContain('if (changed.includes(\'theme\') && patch.theme) applyWindowChrome(patch.theme)')
   })
 
   it('the default English menu is replaced by a hidden Chinese role menu', () => {

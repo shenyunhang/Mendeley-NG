@@ -2424,6 +2424,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   重渲染；卡片仍可聚焦，方向键起点不变。冒烟相应地把 300ms 固定 sleep 换成
   对 `inWindow` 的 `until`，无文件行的菜单在卡片被滚动关掉时于同一行重问，
   最后一个断言的 detail 改成自己那次读的结果。
+- **同值设置不是一次写盘**：`shared/configWriteGate.ts` 的 `configWriteNeeded()`
+  用 `sameJsonValue` 的限深值比较回答「磁盘上这份是不是已经等于要写的形状」，
+  `saveConfig()` 在信任守卫之后、tmp/rename 之前据此返回，连 `configCache` 也不丢；
+  文件不存在仍创建，顶层不是对象的坏文件仍照旧抛错。`changedConfigKeys()` 只比
+  patch 里的键，`config:set` 用它决定要不要 `setFullTextPages` / `applyWindowChrome`，
+  别退回「patch 里有这个键就算改动」。`shared/fontStep.ts` 的 `nextFontSize()`
+  在夹到边界时答 `null`，`useConfig.bumpFont` 直接返回，按住字号快捷键不再每个
+  自动重复都发一次 `config:set`。`tests/noop-config-writes-lazy-chain-index-and-bounded-paste.test.ts`
+  用真 config.json 的 `writeFileSync` / `renameSync` 次数守住这条门。
+- **标注链头的按篇索引只在按篇写时建**：`store.ts` 的 `annHeadCache.index` 可空，
+  `annotationChainHead()` 交出的 `index()` 绑定到那一份私有 head，首次 scoped 写才
+  `annotationRowIndex(head.rows)` 并回填；`rememberAnnotationChainWrite()` 回填时把
+  索引置 `null`。`annotations:save` 与不带 docId 的整表 transform 因此不再为一次
+  全库快照分配几千格的 Map，而紧接着的 scoped 写仍按文件位置回答。别把索引改回
+  「解析时无条件建」或让闭包去读模块级当前缓存，后者会拿另一份解析的位置。
+- **粘贴框有上限、有说明，也有键盘直达**：`MAX_ID_PASTE_TEXT`（256 KiB，约五十批
+  普通 DOI）与 `src/lib/queryBatches.ts` 的 `pasteAtCap()` 一起给 `AddByIdView` 的
+  textarea 加 `maxLength` 和到顶时的整句提示，不做静默截断；Ctrl/⌘+Enter 走与
+  「查询」同一个 `resolve()`，`e.repeat` 与 `busy` 挡住连发，快捷键表与中英词典
+  同步列名。`.cand-row .n` 用 `flex: 0 1 auto` + `min-width: 0` + ellipsis，
+  `candidateMetaLine()` 让可见文本与 `title` 同源，长期刊名不再把标题和徽章挤出卡片。
 
 ### 8.10 通用
 

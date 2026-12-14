@@ -14,6 +14,7 @@ type ShortcutRow = [key: string, label: string]
 
 export const SHORTCUTS: readonly ShortcutRow[] = [
   ['Ctrl / ⌘ + F', '聚焦搜索框；阅读时在 PDF 里查找'],
+  ['Ctrl / ⌘ + Enter', '在按标识符添加里查询'],
   ['Ctrl / ⌘ + A', '全选当前列表'],
   ['Ctrl / ⌘ + Z', '撤销上一步'],
   ['Ctrl / ⌘ + Shift + C', '复制格式化引文'],

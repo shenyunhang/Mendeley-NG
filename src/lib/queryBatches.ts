@@ -21,3 +21,15 @@ export function splitQueryBatch(queries: string[], max: number): QueryBatch {
   if (!Number.isFinite(max) || max < 1) return { batch: [], rest: queries.slice() }
   return { batch: queries.slice(0, max), rest: queries.slice(max) }
 }
+
+/**
+ * Has the paste box stopped taking text?
+ *
+ * `maxLength` is the cheap guard, but a browser truncates silently: the
+ * reader sees a list that ends in the middle of a DOI and no reason for it.
+ * The pane needs the same fact as a visible, whole sentence of advice. The
+ * cap is injected so the rule can be checked without mounting a textarea.
+ */
+export function pasteAtCap(text: string, cap: number): boolean {
+  return Number.isFinite(cap) && cap > 0 && text.length >= cap
+}

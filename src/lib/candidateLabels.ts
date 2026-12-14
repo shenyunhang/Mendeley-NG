@@ -1,5 +1,6 @@
 import { DOC_TYPE_LABELS } from './doctypes'
 import type { Translator } from './i18n'
+import type { MetaCandidate } from '../../shared/types'
 
 /**
  * The catalogue's internal vocabulary is not a label.
@@ -38,4 +39,18 @@ export function candidateTypeLabel(type: string | null | undefined, t: Translato
 
 export function candidateScoreLabel(score: number, t: Translator): string {
   return t('匹配度 {n}', { n: score.toFixed(2) })
+}
+
+/**
+ * The author, year and source line next to a candidate title.
+ *
+ * It is one string because the row now gives it the same `title` as its
+ * visible text: a long journal name gets ellipsis in the narrow pane, and a
+ * reader who needs the whole source can hover instead of widening columns.
+ * Keeping the rule here also keeps the label and the tooltip from drifting.
+ */
+export function candidateMetaLine(c: Pick<MetaCandidate, 'patch'>): string {
+  return (c.patch.authors?.[0]?.last_name ?? '')
+    + (c.patch.year ? ` ${c.patch.year}` : '')
+    + (c.patch.source ? ` · ${c.patch.source}` : '')
 }

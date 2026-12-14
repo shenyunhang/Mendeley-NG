@@ -5,6 +5,7 @@ import { loadConfig, readLibraryForUpdate, saveConfig } from '../store'
 import { setFullTextPages } from '../fulltext'
 import { applyWindowChrome, status } from '../window'
 import { safeConfigPatch } from '../../../shared/pathPolicy'
+import { changedConfigKeys } from '../../../shared/configWriteGate'
 import type { AppConfig } from '../../../shared/types'
 
 export function registerLibraryIpc(demoMode: boolean) {
@@ -58,14 +59,22 @@ export function registerLibraryIpc(demoMode: boolean) {
     const patch = safeConfigPatch(c)
     const cur = loadConfig()
     const next = { ...cur, ...patch }
+    // Which keys actually moved is one bounded comparison of the patch, not
+    // of the whole config. `saveConfig` answers the disk half of the same
+    // question with the file it has to read anyway; a patch that replays the
+    // current value therefore costs neither a rename nor these two side
+    // effects, and the answer handed back is still the config on disk.
+    const changed = changedConfigKeys(cur as unknown as Record<string, unknown>, patch)
     saveConfig(next)
     // The full-text page budget lives in the index, not just in the config: it
     // has to take effect the moment it is written, or the index on disk keeps
     // describing a corpus nobody is asking about any more.
-    if (typeof patch.ftPages === 'number') setFullTextPages(patch.ftPages)
+    if (changed.includes('ftPages') && typeof patch.ftPages === 'number') {
+      setFullTextPages(patch.ftPages)
+    }
     // A theme write also recolours the pre-render window background; the
     // in-page window buttons follow the CSS palette on their own.
-    if (patch.theme) applyWindowChrome(patch.theme)
+    if (changed.includes('theme') && patch.theme) applyWindowChrome(patch.theme)
     // This is exactly the object that was just written. Reading the file
     // again here cost a third synchronous parse on every theme switch, font
     // step, column drag and settled search, and could only hand back the

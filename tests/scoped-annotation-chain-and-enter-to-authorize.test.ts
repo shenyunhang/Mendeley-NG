@@ -294,8 +294,12 @@ describe('the scoped door, the guide form and the narrow guide layout are wired'
     expect(marks).toContain('}, edit.docId)')
     const store = read('electron/main/store.ts')
     expect(store).toContain('scopeDocId?: string')
-    expect(store).toContain('const index = annotationRowIndex(rows)')
-    expect(store).toContain('annHeadCache = { stamp, raw, rows, index }')
+    // The head's by-document index is built only when a scoped write asks
+    // for it; a whole-table snapshot must not pay for the map.
+    expect(store).toContain('if (head.index === null) head.index = annotationRowIndex(head.rows)')
+    expect(store).toContain('index: AnnotationRowIndex | null')
+    expect(store).toContain('const rowIndex = index()')
+    expect(store).toContain('cached = { stamp, raw, rows: annotationRowsFromRaw(raw), index: null }')
     expect(store).toContain('scopedAnswerKeepsRows(before, scoped)')
     expect(read('shared/annotationScope.ts')).toContain('export function restoreScopedAnswer(')
   })

@@ -76,6 +76,15 @@ export const MAX_CLOUD_ID_LENGTH = 200
 export const MAX_FILE_HASH_LENGTH = 512
 /** A pasted DOI or arXiv id, not a prose query. */
 export const MAX_IDENTIFIER_LENGTH = MAX_SEARCH_QUERY
+/** Fifty batches' worth of ordinary DOIs (200 lookups per batch, ~30 chars
+ *  each). The "add by identifier" box takes a migration-sized paste and
+ *  keeps the unprocessed tail in view, but the textarea still needs a
+ *  ceiling: without one, a whole reference file stays in React state,
+ *  `split(/\n/)` builds tens of thousands of strings on the next press and
+ *  every batch re-joins the remainder into a multi-megabyte value. This is
+ *  the renderer's own input cap; each individual query is bounded by
+ *  MAX_IDENTIFIER_LENGTH at the IPC door. */
+export const MAX_ID_PASTE_TEXT = 256 * 1024
 /** The two values copied out of the registration page. Both are short tokens;
  *  the guide's inputs use the same cap so a whole pasted web page cannot be
  *  sent to the authorization window. */

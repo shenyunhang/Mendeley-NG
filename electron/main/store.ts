@@ -9,6 +9,7 @@ import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue
 import { annotationTableChanged } from '../../shared/annotationWriteDraft'
 import { syncAnswerChanged } from '../../shared/syncWriteChanged'
 import { tableEntryChanged } from '../../shared/tableEntryChanged'
+import { configWriteNeeded } from '../../shared/configWriteGate'
 import {
   annotationRowIndex,
   annotationScopedRows,
@@ -193,6 +194,11 @@ export function saveConfig(c: Config) {
   if (raw !== undefined && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
     throw new Error('config.json 格式不正确，原设置未被替换。')
   }
+  // A replay of the setting already on disk is not a write. Skipping here,
+  // after the trust guard and after the one read this door already needed,
+  // also keeps `configCache`: the old path dropped it on every no-op write
+  // and made the next reader parse the file it had just left untouched.
+  if (!configWriteNeeded(raw, c)) return
   const tmp = cfgFile() + '.tmp'
   fs.writeFileSync(tmp, JSON.stringify(c, null, 2), 'utf-8')
   fs.renameSync(tmp, cfgFile())
@@ -1041,27 +1047,41 @@ let annHeadCache: {
   stamp: string | null
   raw: unknown
   rows: Annotation[]
-  index: AnnotationRowIndex
+  /** Built on the first scoped write for this head, not on every parse.
+   *  A whole-table transform (`annotations:save` and any writer without a
+   *  docId) never asks for it, so a renderer snapshot or a hand edit no
+   *  longer allocates a map of every mark in the library just to throw it
+   *  away at the end of the transform. */
+  index: AnnotationRowIndex | null
 } | null = null
 
 interface AnnotationChainHead {
   raw: unknown
   rows: Annotation[]
-  index: AnnotationRowIndex
+  /** The index of these exact rows, built once and reused by the rest of
+   *  this write. Bound to the head object so a cache refill in another
+   *  queued job cannot hand back positions from a different parse. */
+  index: () => AnnotationRowIndex
 }
 
 async function annotationChainHead(): Promise<AnnotationChainHead> {
   const stamp = await fileStampAsync(annFile())
-  if (annHeadCache?.stamp === stamp) {
-    assertAnnotationRaw(annHeadCache.raw)
-    return { raw: annHeadCache.raw, rows: annHeadCache.rows, index: annHeadCache.index }
+  let cached = annHeadCache
+  if (cached?.stamp !== stamp) {
+    const raw = await readTableJsonAsync(annFile())
+    assertAnnotationRaw(raw)
+    cached = { stamp, raw, rows: annotationRowsFromRaw(raw), index: null }
+    annHeadCache = cached
+  } else assertAnnotationRaw(cached.raw)
+  const head = cached
+  return {
+    raw: head.raw,
+    rows: head.rows,
+    index: () => {
+      if (head.index === null) head.index = annotationRowIndex(head.rows)
+      return head.index
+    }
   }
-  const raw = await readTableJsonAsync(annFile())
-  assertAnnotationRaw(raw)
-  const rows = annotationRowsFromRaw(raw)
-  const index = annotationRowIndex(rows)
-  annHeadCache = { stamp, raw, rows, index }
-  return { raw, rows, index }
 }
 
 /**
@@ -1093,7 +1113,7 @@ async function rememberAnnotationChainWrite(rows: Annotation[]): Promise<void> {
   }
   const stamp = await fileStampAsync(annFile())
   if (stamp === null) return
-  annHeadCache = { stamp, raw: rows, rows, index: annotationRowIndex(rows) }
+  annHeadCache = { stamp, raw: rows, rows, index: null }
 }
 
 /**
@@ -1156,14 +1176,15 @@ export async function queueAnnotationsTransform(
       // just a missing position. A mutator whose answer reorders, renames or
       // duplicates ids is answered with the old whole-table call instead of
       // splicing a guess into the file.
-      const before = annotationScopedRows(current, index, scopeDocId)
+      const rowIndex = index()
+      const before = annotationScopedRows(current, rowIndex, scopeDocId)
       const scoped = await mutator(before)
       if (!Array.isArray(scoped)) throw new Error('标注列表格式不正确，原文件未被替换。')
       if (scopedAnswerIsSame(before, scoped)) {
         next = current
         scopedChanged = false
       } else if (scopedAnswerKeepsRows(before, scoped)) {
-        next = restoreScopedAnswer(current, index, scopeDocId, scoped)
+        next = restoreScopedAnswer(current, rowIndex, scopeDocId, scoped)
         scopedChanged = scopedAnswerChanged(before, scoped)
       } else next = await mutator(current)
     }

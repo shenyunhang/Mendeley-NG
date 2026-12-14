@@ -6222,7 +6222,11 @@ export async function runSmoke() {
       'src/components/PdfViewer.tsx',
       'src/lib/columns.ts',
       'src/lib/hooks/useConfig.ts',
-      'electron/main/fulltext.ts'
+      'electron/main/fulltext.ts',
+      // The font stepper's clamp moved into the shared `nextFontSize` rule:
+      // the hook now asks it for "no step" at the boundary so a held key does
+      // not replay the same setting write. The clamp itself is unchanged.
+      'shared/fontStep.ts'
     ]
     const joined = clampFiles
       .map((f) => {

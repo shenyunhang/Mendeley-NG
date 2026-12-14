@@ -773,6 +773,10 @@ const EN: Record<string, string> = {
   '复制列表失败': 'Could not copy the list',
   '复制失败': 'Could not copy',
   // ---- add by identifier: progress, limits and retries ----
+  '也可以按 Ctrl/⌘+Enter 查询': 'Ctrl/⌘+Enter also looks them up',
+  '在按标识符添加里查询': 'Look up the identifiers in the paste box',
+  '粘贴的内容太长了，输入框只收下了前面一部分；分几次粘贴就行。':
+    'That paste was too long; the box kept only the first part. Paste it in a few batches.',
   '一次最多查 {n} 条，请分批粘贴': 'Look up at most {n} at a time; paste them in batches',
   '这批查完了，还剩 {n} 条留在输入框里。先添加选中项，再点「查询」继续。':
     'This batch is done; {n} still in the box. Add the selected entries, then press Look up again.',

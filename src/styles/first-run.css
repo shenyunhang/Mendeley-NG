@@ -249,7 +249,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A journal name can be longer than the pane. `flex: 0 1 auto` plus
+   `min-width: 0` lets the secondary line give way to the title and the
+   badges instead of nowrap pushing them out of the card; the ellipsis and
+   the row's own `title` keep the whole source reachable. */
 .cand-row .n {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--fg-dim);
   font-size: var(--fs-sm);
   white-space: nowrap;

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { alreadyHave, buildCandidateIndex } from '../lib/candidateDuplicates'
-import { candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels'
+import { candidateMetaLine, candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels'
 import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { replacePickedForQuery } from '../lib/retryPicks'
-import { splitQueryBatch } from '../lib/queryBatches'
+import { pasteAtCap, splitQueryBatch } from '../lib/queryBatches'
+import { MAX_ID_PASTE_TEXT } from '../../shared/ipcInputCaps'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 
@@ -71,6 +72,10 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
    *  expensive rows in the list to recover from. */
   const [retrying, setRetrying] = useState<number | null>(null)
   const stopRef = useRef(false)
+  /** A paste that reached the box's ceiling must say so in words. `maxLength`
+   *  itself truncates without a word, and a list silently cut in half is the
+   *  kind of boundary case that makes a reader think the catalogue lost it. */
+  const atCap = pasteAtCap(text, MAX_ID_PASTE_TEXT)
   /** Closing the pane used to leave up to two hundred identifier lookups in
    *  flight: the loops only checked the stop button, and every answer still
    *  called setState on a pane that was no longer on screen. Both the stop
@@ -288,6 +293,16 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
         <textarea
           value={text}
           onChange={(e) => { setText(e.target.value); setRemaining(0) }}
+          // The box is the whole path here: paste, then one press. Ctrl/⌘+Enter
+          // runs the same lookup as the button without walking to the toolbar,
+          // and a held key cannot open a second run of the same batch.
+          onKeyDown={(e) => {
+            if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter' || e.repeat) return
+            if (busy || !text.trim()) return
+            e.preventDefault()
+            void resolve()
+          }}
+          maxLength={MAX_ID_PASTE_TEXT}
           rows={3}
           // The instruction and two examples live in the placeholder, which
           // disappears on the first keystroke. A real accessible name keeps
@@ -303,11 +318,16 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
             className="primary"
             disabled={busy || !text.trim()}
             onClick={resolve}
+            title={t('也可以按 Ctrl/⌘+Enter 查询')}
             aria-busy={progress?.phase === 'resolve' || undefined}
           >
             {progress?.phase === 'resolve' ? t('查询中…') : t('查询')}
           </button>
-          {remaining > 0 ? (
+          {atCap ? (
+            <span className="cand-hint" role="status">
+              {t('粘贴的内容太长了，输入框只收下了前面一部分；分几次粘贴就行。')}
+            </span>
+          ) : remaining > 0 ? (
             <span className="pane-head-stat" role="status">
               {t('还剩 {n} 条没查', { n: remaining })}
             </span>
@@ -350,6 +370,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
             {f.cands.map((c, ci) => {
               const k = key(qi, ci)
               const dup = alreadyHave(c, index)
+              const meta = candidateMetaLine(c)
               return (
                 <label
                   key={ci}
@@ -362,11 +383,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
                     onChange={() => toggle(k)}
                   />
                   <span className="t" title={c.title}>{c.title}</span>
-                  <span className="n">
-                    {c.patch.authors?.[0]?.last_name ?? ''}
-                    {c.patch.year ? ` ${c.patch.year}` : ''}
-                    {c.patch.source ? ` · ${c.patch.source}` : ''}
-                  </span>
+                  <span className="n" title={meta}>{meta}</span>
                   <span className="badge" title={c.from}>{candidateSourceLabel(c.from, t)}</span>
                   {c.patch.type && <span className="badge">{candidateTypeLabel(c.patch.type, t)}</span>}
                   {dup && <span className="badge">{t('已在库中')}</span>}

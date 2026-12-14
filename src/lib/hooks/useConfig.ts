@@ -1,5 +1,5 @@
-import { clampToRange } from '../../../shared/clamp'
-import { MAX_FONT_SIZE, MIN_FONT_SIZE, restoredFontSize } from '../../../shared/fontSize'
+import { restoredFontSize } from '../../../shared/fontSize'
+import { nextFontSize } from '../../../shared/fontStep'
 import { writeConfig } from '../configWrite'
 import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
 import { IPC_STATUS_TIMEOUT_MS } from '../timing'
@@ -260,7 +260,11 @@ export function useConfig() {
   }, [theme, systemTheme])
 
   const bumpFont = useCallback((d: number) => {
-    const next = clampToRange(fontRef.current + d, MIN_FONT_SIZE, MAX_FONT_SIZE)
+    // A held Ctrl+= at the largest size used to answer every auto-repeat with
+    // a render and a config write for the size already on screen. `null` is
+    // the rule's way of saying there is no step to take here.
+    const next = nextFontSize(fontRef.current, d)
+    if (next === null) return
     fontRef.current = next
     setFontSize(next)
     void writeConfig({ fontSize: next })
