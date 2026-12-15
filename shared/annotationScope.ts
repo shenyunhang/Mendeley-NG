@@ -172,6 +172,53 @@ export function scopedAnswerChanged(
   return false
 }
 
+/**
+ * Did the whole-table fallback actually change anything?
+ *
+ * A scoped mutator whose answer reorders, renames or duplicates ids is
+ * answered by calling the mutator again with the whole table. That answer
+ * then went through `annotationTableChanged`, which value-compares every
+ * highlight in the library: a second full walk on top of the one the
+ * mutator just did, for one paper's surprise.
+ *
+ * The mutators that reach this door are pure and spread rows they do not
+ * intend to change, so rows outside the paper keep their identity. When
+ * that holds, only the paper's own positions can differ by value and the
+ * answer is the same as the whole-table guard's without visiting the
+ * other papers' rects and boxes. A mutator that rebuilt an outside row,
+ * or an index that does not describe the paper, answers `null` and the
+ * caller takes the old guard — slower, never wrong.
+ *
+ * Pure: no Electron, no filesystem, no clock.
+ */
+export function scopedFallbackChanged(
+  before: readonly Annotation[],
+  after: readonly Annotation[],
+  index: AnnotationRowIndex,
+  docId: string
+): boolean | null {
+  if (before === after) return false
+  // The whole-table guard answers "changed" on a different length without
+  // looking at any row, so this branch is exactly as safe.
+  if (before.length !== after.length) return true
+  // `annotationRowIndex` collects positions in ascending file order, so one
+  // cursor answers "is this paper's row" without a Set per write. A stale
+  // index with a position behind the cursor is still safe: the row is simply
+  // treated as unowned, and a rebuilt row there declines the fast answer.
+  const at = positionsIn(index, docId, before)
+  let cursor = 0
+  for (let i = 0; i < before.length; i++) {
+    while (cursor < at.length && at[cursor]! < i) cursor++
+    if (at[cursor] === i) {
+      cursor++
+      if (!sameJsonValue(before[i], after[i], MAX_SCOPED_COMPARE_DEPTH)) return true
+    } else if (before[i] !== after[i]) {
+      return null
+    }
+  }
+  return false
+}
+
 /** Put a scoped answer back. Surviving rows are replaced at their file
  *  positions, removed ones are skipped, and appended rows go to the table's
  *  end — the same order the old full-table rules produced. */

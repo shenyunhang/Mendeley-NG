@@ -83,7 +83,10 @@ describe('the annotation, trash, duplicate and import panes draw a window', () =
   it('the duplicate window resets when groups are dismissed or brought back', () => {
     expect(dupes()).toContain('pagingKey(showIgnored, open.length, put.length)')
     expect(dupes()).toContain('const listedGroups = useMemo(')
-    expect(dupes()).toContain("t('再显示 {n} 组…'")
+    // The pager sentence is answered once per distinct number by the
+    // pane's count table; it is no longer interpolated inside the JSX.
+    expect(dupes()).toContain("from '../lib/dupeRowLabels'")
+    expect(dupes()).toContain('counts.more(remainingCount(page, key, listedGroups.length))')
   })
 
   it('the identifier results reset on a new answer, not on a checkbox press', () => {

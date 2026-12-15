@@ -2539,6 +2539,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `--tree-indent` / `--tree-step` 与文件夹树同一套随字号缩放的步长，星标列的
   `paddingLeft: 6` 对齐到 8px 网格，`.source-link:active` 补上按压回执。
 
+- **查重窗格的三类句子各按自己的输入答一次**：`src/lib/dupeRowLabels.ts` 的
+  `dupeStaticLabels(t)` 收掉 20 句固定文案（含三种重复原因的徽章），`dupeCountLines(t)`
+  把五条带 `{n}` 的句子按数字缓存，`createDupeRowLabelCache(labels, t)` 按 `Doc` 身份 +
+  翻译器把悬停句、题名兜底与有无 PDF 后缀缓存成弱表，悬停句复用
+  `trashRowLabels.ts` 的 `trashOpenHint`，查重行与回收站行因此不会再描述两种动作。
+  旧写法在四十组 × 每组两三条的窗口里把每句话都在 JSX 里插值一遍，一次全文状态推送
+  就要付几百次词典查表。空状态的两句仍留在 JSX 里，因为可访问性判据按原文点名它们。
+- **作用域回退不再走第二遍全表**：`shared/annotationScope.ts` 的
+  `scopedFallbackChanged()` 用链头的行位置回答变化与否；跳出的整表 mutator 是纯的，
+  本篇之外的行按引用透传，所以只需按值比较本篇的几行。重建了外部行、索引过期或
+  找不到本篇时答 `null`，`store.ts` 仍交回 `annotationTableChanged` 的旧门，慢但不会
+  漏写；`Array.isArray(next)` 的格式门留在窄规则之前。形状网格与旧门逐值对照。
+- **打开论文的标题行在触屏上也是 44px**：`.ft-title` 与 `.ft-hit` 同为
+  `role=button`、点击开卷的两个结果行，一起进 coarse 的「只给高度」组，不套
+  `min-width: 44px`，否则 `.ft-name` / `.ft-meta` 的省略号会被顶开；鼠标窗口矩形不变。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

@@ -15,6 +15,7 @@ import {
   annotationScopedRows,
   restoreScopedAnswer,
   scopedAnswerChanged,
+  scopedFallbackChanged,
   scopedAnswerIsSame,
   scopedAnswerKeepsRows,
   type AnnotationRowIndex
@@ -1164,7 +1165,8 @@ export async function queueAnnotationsTransform(
     let next: Annotation[]
     /** The scoped branch knows exactly which positions its answer touched,
      *  so it can answer "changed" without walking every other paper's
-     *  highlights. A whole-table fallback still takes the old guard. */
+     *  highlights. The whole-table fallback can use the same positions;
+     *  `null` from either door still means the old guard decides. */
     let scopedChanged: boolean | null = null
     if (scopeDocId === undefined) {
       next = await mutator(current)
@@ -1186,7 +1188,16 @@ export async function queueAnnotationsTransform(
       } else if (scopedAnswerKeepsRows(before, scoped)) {
         next = restoreScopedAnswer(current, rowIndex, scopeDocId, scoped)
         scopedChanged = scopedAnswerChanged(before, scoped)
-      } else next = await mutator(current)
+      } else {
+        // The mutator's whole-table answer is pure: rows outside this paper
+        // are spread by reference. Ask the narrow rule first so a one-paper
+        // surprise does not value-compare every highlight in the library a
+        // second time. `null` keeps the whole-table guard below.
+        next = await mutator(current)
+        if (Array.isArray(next)) {
+          scopedChanged = scopedFallbackChanged(current, next, rowIndex, scopeDocId)
+        }
+      }
     }
     if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
     changed = scopedChanged === null

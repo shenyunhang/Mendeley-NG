@@ -12,6 +12,11 @@ import {
   shownLimit,
   type ResultPage
 } from '../lib/resultPaging'
+import {
+  createDupeRowLabelCache,
+  dupeCountLines,
+  dupeStaticLabels
+} from '../lib/dupeRowLabels'
 
 interface Props {
   groups: DupeGroup[]
@@ -36,15 +41,6 @@ interface Props {
    *  heading with the same title have nothing else to tell them apart, so
    *  the one being looked at has to say so. */
   openId?: string | null
-}
-
-/** Reasons are dictionary keys, not pretranslated labels: the translator is
- *  only available inside the component, and a language switch must not leave
- *  the badge from behind. */
-const REASON_KEY: Record<DupeGroup['reason'], string> = {
-  doi: '同一 DOI',
-  arxiv: '同一 arXiv id',
-  title: '标题相同'
 }
 
 /**
@@ -117,27 +113,33 @@ export default function DupesView({
   // Both sentences clip to an ellipsis in a narrow pane. The tooltip carries
   // the whole sentence, including the part that says where the other copies
   // go and why a title-only match may be two different files.
-  const headStat = t('{n} 组 · 合并会保留最完整的一条，其余移入回收站', { n: open.length })
-  const titleOnlyWarn = t('仅标题相同，可能是不同文件（如多份 rebuttal）')
+  // Fixed phrases, count sentences and the per-row open hint each follow
+  // their own input instead of being rebuilt for every group and entry on
+  // every App render.
+  const labels = useMemo(() => dupeStaticLabels(t), [t])
+  const counts = useMemo(() => dupeCountLines(t), [t])
+  const rowLabels = useMemo(() => createDupeRowLabelCache(labels, t), [labels, t])
+  const headStat = counts.head(open.length)
+  const titleOnlyWarn = labels.titleOnlyWarn
 
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
-        <span>{t('查重')}</span>
+        <span>{labels.paneTitle}</span>
         <span className="grow" />
         <span className="pane-head-stat" title={headStat}>{headStat}</span>
         {put.length > 0 && (
           <button
             className={'pane-head-btn' + (showIgnored ? ' primary' : '')}
-            title={t('被标为「不是重复」的那些组。列出来，就能改回去。')}
+            title={labels.dismissedHint}
             aria-pressed={showIgnored}
             onClick={() => setShowIgnored((v) => !v)}
           >
-            {t('不是重复 {n} 组', { n: put.length })}
+            {counts.dismissed(put.length)}
           </button>
         )}
         <button className="pane-head-btn" onClick={onClose}>
-          {t('返回库')}
+          {labels.back}
         </button>
       </div>
       {mergeError && (
@@ -148,7 +150,7 @@ export default function DupesView({
           <span>{mergeError.text}</span>
           <span className="grow" />
           <button className="mini-btn" onClick={() => setMergeError(null)}>
-            {t('忽略')}
+            {labels.errorIgnore}
           </button>
         </div>
       )}
@@ -162,22 +164,18 @@ export default function DupesView({
           return (
             <div key={g.key} className={'dupe-group' + (gone ? ' dupe-gone' : '')}>
               <div className="dupe-head">
-                <span className="badge">{t(REASON_KEY[g.reason])}</span>
-                <span className="pane-head-stat">{t('{n} 条', { n: g.docs.length })}</span>
+                <span className="badge">{labels.reasons[g.reason]}</span>
+                <span className="pane-head-stat">{counts.rows(g.docs.length)}</span>
                 {g.reason === 'title' && (
                   <span className="pane-warn" title={titleOnlyWarn}>{titleOnlyWarn}</span>
                 )}
                 <span className="grow" />
                 <button
                   className="pane-head-btn"
-                  title={t(
-                    gone
-                      ? '撤销：这一组以后还会报'
-                      : '这两条不是同一篇，以后别再报了（可以撤销）'
-                  )}
+                  title={gone ? labels.undoIgnoreHint : labels.ignoreHint}
                   onClick={() => (gone ? onRestore(idsOf(g)) : onIgnore(idsOf(g)))}
                 >
-                  {t(gone ? '撤销「不是重复」' : '不是重复')}
+                  {gone ? labels.undoIgnoreLabel : labels.ignoreLabel}
                 </button>
                 <button
                   className="primary pane-head-btn"
@@ -203,80 +201,73 @@ export default function DupesView({
                     }
                   }}
                 >
-                  {t(busy === g.key ? '合并中…' : '合并')}
+                  {busy === g.key ? labels.mergeBusy : labels.merge}
                 </button>
               </div>
-              {g.docs.map((d) => (
-                <div
-                  key={d.id}
-                  // data-id for the same reason the catalogue rows carry it:
-                  // which paper a row is cannot be asked by position, and a
-                  // check that names one has to be able to name it
-                  data-id={d.id}
-                  className={
-                    'trash-row'
-                    + (d.id === keeper.id ? ' keeper' : '')
-                    + (d.id === openId ? ' open' : '')
-                  }
-                  title={t(
-                    d.localPdf
-                      ? '{title}　点一下打开 PDF'
-                      : '{title}　没有本地文件，点一下看详情',
-                    { title: d.title ?? '' }
-                  )}
-                  // An ARIA button makes its children presentational: 设为保留
-                  // could not be reached by a screen reader at all. Following
-                  // the bin rows, the open press is a native button that owns
-                  // Enter/Space and the focus ring, while the whole row still
-                  // answers a mouse click.
-                  onClick={() => onOpen(d)}
-                >
-                  <button
-                    type="button"
-                    className="trash-row-open"
-                    aria-label={t(
-                      d.localPdf
-                        ? '{title}　点一下打开 PDF'
-                        : '{title}　没有本地文件，点一下看详情',
-                      { title: d.title ?? '' }
-                    )}
-                    aria-current={d.id === openId ? 'true' : undefined}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onOpen(d)
-                    }}
+              {g.docs.map((d) => {
+                const row = rowLabels.row(d)
+                return (
+                  <div
+                    key={d.id}
+                    // data-id for the same reason the catalogue rows carry it:
+                    // which paper a row is cannot be asked by position, and a
+                    // check that names one has to be able to name it
+                    data-id={d.id}
+                    className={
+                      'trash-row'
+                      + (d.id === keeper.id ? ' keeper' : '')
+                      + (d.id === openId ? ' open' : '')
+                    }
+                    title={row.hint}
+                    // An ARIA button makes its children presentational: 设为保留
+                    // could not be reached by a screen reader at all. Following
+                    // the bin rows, the open press is a native button that owns
+                    // Enter/Space and the focus ring, while the whole row still
+                    // answers a mouse click.
+                    onClick={() => onOpen(d)}
                   >
-                    <span className="t">
-                      {d.title || t('(无标题)')}
-                      {d.localPdf ? '' : ' ·'}
-                    </span>
-                    <span className="n">
-                      {d.authors?.[0]?.last_name ?? ''}
-                      {d.year ? ` ${d.year}` : ''}
-                      {d.source ? ` · ${d.source}` : ''}
-                      {t(d.localPdf ? ' · 有PDF' : ' · 无PDF')}
-                    </span>
-                  </button>
-                  {d.id === keeper.id ? (
-                    <span className="badge">{t('保留')}</span>
-                  ) : (
                     <button
-                      className="pane-head-btn"
-                      // the row opens the paper, so this one has to say it is
-                      // not the row: pressing 设为保留 and having the pane
-                      // jump to another paper is the sort of surprise that
-                      // makes people stop pressing buttons in a list they
-                      // are using to decide something
+                      type="button"
+                      className="trash-row-open"
+                      aria-label={row.hint}
+                      aria-current={d.id === openId ? 'true' : undefined}
                       onClick={(e) => {
                         e.stopPropagation()
-                        setKeep({ ...keep, [g.key]: d.id })
+                        onOpen(d)
                       }}
                     >
-                      {t('设为保留')}
+                      <span className="t">
+                        {row.title}
+                        {d.localPdf ? '' : ' ·'}
+                      </span>
+                      <span className="n">
+                        {d.authors?.[0]?.last_name ?? ''}
+                        {d.year ? ` ${d.year}` : ''}
+                        {d.source ? ` · ${d.source}` : ''}
+                        {row.pdfTag}
+                      </span>
                     </button>
-                  )}
-                </div>
-              ))}
+                    {d.id === keeper.id ? (
+                      <span className="badge">{labels.keeper}</span>
+                    ) : (
+                      <button
+                        className="pane-head-btn"
+                        // the row opens the paper, so this one has to say it is
+                        // not the row: pressing 设为保留 and having the pane
+                        // jump to another paper is the sort of surprise that
+                        // makes people stop pressing buttons in a list they
+                        // are using to decide something
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setKeep({ ...keep, [g.key]: d.id })
+                        }}
+                      >
+                        {labels.setKeeper}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )
         })}
@@ -284,7 +275,7 @@ export default function DupesView({
           <div className="empty">
             <p>{put.length && !showIgnored
               ? t('这些组都被标为「不是重复」了。')
-              : t('没有发现重复')}</p>
+              : labels.noDuplicates}</p>
             {put.length > 0 && !showIgnored && (
               <button className="ft-empty-action" onClick={() => setShowIgnored(true)}>
                 {t('看看被放下的 {n} 组', { n: put.length })}
@@ -295,7 +286,7 @@ export default function DupesView({
         {more && (
           <div className="ft-more-pager">
             <button className="ft-empty-action" onClick={() => setPage(more)}>
-              {t('再显示 {n} 组…', { n: remainingCount(page, key, listedGroups.length) })}
+              {counts.more(remainingCount(page, key, listedGroups.length))}
             </button>
           </div>
         )}

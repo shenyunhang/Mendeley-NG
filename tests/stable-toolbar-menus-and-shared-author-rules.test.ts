@@ -237,7 +237,11 @@ describe('the annotation write door no longer buys purity with a deep copy', () 
     expect(store).toContain('const rowIndex = index()')
     expect(store).toContain('const before = annotationScopedRows(current, rowIndex, scopeDocId)')
     expect(store).toContain('restoreScopedAnswer(current, rowIndex, scopeDocId, scoped)')
-    expect(store).toContain('else next = await mutator(current)')
+    // A surprising answer still gets the whole-table call, but the narrow
+    // write guard now answers "changed" from the same row positions.
+    expect(store).toContain('} else {')
+    expect(store).toContain('next = await mutator(current)')
+    expect(store).toContain('scopedFallbackChanged(current, next, rowIndex, scopeDocId)')
     // `cloneAnnotation` stays for the synchronous read door: those rows
     // really are the shared cache's rows.
     expect(store).toContain('function cloneAnnotation(a: Annotation): Annotation')

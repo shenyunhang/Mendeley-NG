@@ -245,7 +245,10 @@ describe('faults outside a handler get a local, actionable surface', () => {
     expect(src).toContain("console.warn('[mendeley-ng] merge:', failureDetail(e))")
     expect(src).toContain('text: describeActionFailure(e, t)')
     expect(src).toContain('<div className="refs-error" role="alert" title={mergeError.detail}>')
-    expect(src).toContain("{t('忽略')}")
+    // The error bar's dismiss label comes from the pane's one fixed
+    // sentence table now, so a merge fault does not pay a dictionary
+    // lookup on every render of the duplicate browser.
+    expect(src).toContain('{labels.errorIgnore}')
   })
 
   it('the two measuring loops log a rejection and re-check cancellation', () => {
