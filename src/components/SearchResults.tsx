@@ -9,6 +9,8 @@ import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
 import { isActivationKey } from '../lib/keyboardScope'
 import { createSelectionFollower } from '../lib/virtualSelection'
+import type { Translator } from '../lib/i18n'
+import { dragIdsForRow, resultCardStyle, selectionClassNames } from '../lib/listRowFacts'
 
 interface Props {
   docs: Doc[]
@@ -47,6 +49,151 @@ function Runs({ parts }: { parts: Part[] }) {
     </>
   )
 }
+
+interface CardProps {
+  d: Doc
+  /** The cached match for this one card. Its identity survives a selection
+   *  change, so marking the title and the two snippets is not repeated. */
+  m: DocMatch
+  index: number
+  size: number
+  start: number
+  setSize: number
+  selected: boolean
+  picked: boolean
+  near: boolean
+  /** The whole multi-selection, needed only when a drag starts on one of
+   *  its rows. The original array, not a Set: the drag payload is that array
+   *  itself, while membership is already answered by `picked`. */
+  multi: string[]
+  t: Translator
+  onSelect: (d: Doc, index: number, mod: { shift: boolean; add: boolean }) => void
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
+}
+
+/**
+ * One result card has its own render boundary.
+ *
+ * The pane is memoised too, but a memoised pane still redraws every card it
+ * maps over whenever one of its own inputs changes. Arrow keys change the
+ * selected id, the deferred-query badge changes `searching`, a font-size
+ * shortcut changes `fontSize`, a language switch changes the translator:
+ * each of those used to rebuild about thirty cards, their titles, up to two
+ * field snippets and five tooltips.
+ * Now the pane answers those two booleans once per card and only the cards
+ * whose answer changed render.
+ *
+ * The props are primitives, the cached match, the document and the stable
+ * delegates from App. The style object is built here, inside the boundary:
+ * building it in the parent's map would hand every card a new object.
+ */
+const ResultCard = memo(function ResultCard({
+  d, m, index, size, start, setSize, selected, picked, near, multi, t,
+  onSelect, onContextMenu
+}: CardProps) {
+  return (
+    <div
+      // which paper a card is cannot be read from where it sits:
+      // the list is virtual, so the third card on screen is the
+      // third of the matches and not the third of the library.  The
+      // table rows carry it for the same reason, and a search is
+      // exactly the case where a check needs to name one paper.
+      data-id={d.id}
+      // Searching is the most common way to reach a paper, so the same
+      // double click that reads a table row reads a result card. The
+      // window-level handler owns the gesture.
+      {...READ_ON_DOUBLE_CLICK_PROPS}
+      className={selectionClassNames('res-row', selected, picked)}
+      role="option"
+      // The selected / multi-selected answer is otherwise only a
+      // background colour and an inset rule, neither of which is
+      // in the accessibility tree. It also decides which ids a
+      // drag carries, so the state has to be nameable. `aria-selected`
+      // is the option's own state; `aria-pressed` described a toggle
+      // that did not exist.
+      aria-selected={selected || picked}
+      // Only the visible window is in the DOM, so the option has
+      // to say its own place and the size of the whole list;
+      // otherwise a screen reader announces twenty papers as the
+      // entire answer to the search.
+      aria-posinset={index + 1}
+      aria-setsize={setSize}
+      aria-haspopup="menu"
+      aria-keyshortcuts="Shift+F10 ContextMenu"
+      tabIndex={0}
+      draggable
+      onDragStart={(e) => {
+        // the gesture means the selection, not the card it started
+        // on, so a card that is part of it travels with the rest
+        const ids = dragIdsForRow(d.id, picked, multi)
+        e.dataTransfer.setData('text/doc-ids', JSON.stringify(ids))
+        e.dataTransfer.setData('text/doc-id', d.id)
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
+      onClick={(e) =>
+        onSelect(d, index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
+      }
+      onKeyDown={(e) => {
+        // The result card has its own row menu: announce it and
+        // give the keyboard the same way in as the table row.
+        if (isContextMenuKey(e)) {
+          e.preventDefault()
+          e.stopPropagation()
+          if (!picked) onSelect(d, index, { shift: false, add: false })
+          onContextMenu?.(d, rowMenuAnchorFor(e.currentTarget))
+          return
+        }
+        // A held Enter/Space is one press, not a stream of
+        // selections; the window's global keys already have this
+        // guard, a focused option has to answer it for itself.
+        if (!isActivationKey(e)) return
+        e.preventDefault()
+        onSelect(d, index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
+      }}
+      onContextMenu={(e) => {
+        if (!picked) onSelect(d, index, { shift: false, add: false })
+        onContextMenu?.(d, e)
+      }}
+      style={resultCardStyle(size, start)}
+    >
+      <div className="res-head">
+        <span className="res-title" title={partsToPlainText(m.title)}>
+          <Runs parts={m.title} />
+        </span>
+        {near ? (
+          <span className="res-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
+            {t('相近')}
+          </span>
+        ) : null}
+        {m.year ? <span className="res-year">{m.year}</span> : null}
+      </div>
+      {m.authors.length ? (
+        <div
+          className="res-authors"
+          title={
+            partsToPlainText(m.authors) + (m.source ? ` · ${m.source}` : '')
+          }
+        >
+          <Runs parts={m.authors} />
+          {m.source ? <span className="res-src"> · {m.source}</span> : null}
+        </div>
+      ) : null}
+      {/* only the fields the query is in, and at most two of them:
+          a card that grows to fit every match stops being scannable,
+          and the rest are one click away in the details pane */}
+      {m.fields.slice(0, 2).map((f) => (
+        <div
+          className="res-field"
+          key={f.label}
+          title={`${f.label} ${partsToPlainText(f.parts)}`}
+        >
+          <span className="res-label">{f.label}</span>
+          <Runs parts={f.parts} />
+        </div>
+      ))}
+    </div>
+  )
+})
 
 /**
  * The library as search results rather than as a table.
@@ -176,119 +323,27 @@ export default memo(function SearchResults({
         <div role="presentation" style={{ height: v.getTotalSize(), position: 'relative' }}>
           {v.getVirtualItems().map((vi) => {
             const d = docs[vi.index]
-            const m = matchAt(vi.index)
-            const picked = multiSet.has(d.id)
             return (
-              <div
+              <ResultCard
                 key={d.id}
-                // which paper a card is cannot be read from where it sits:
-                // the list is virtual, so the third card on screen is the
-                // third of the matches and not the third of the library.  The
-                // table rows carry it for the same reason, and a search is
-                // exactly the case where a check needs to name one paper.
-                data-id={d.id}
-                // Searching is the most common way to reach a paper, so the
-                // same double click that reads a table row reads a result
-                // card. The window-level handler owns the gesture.
-                {...READ_ON_DOUBLE_CLICK_PROPS}
-                className={
-                  'res-row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
-                }
-                role="option"
-                // The selected / multi-selected answer is otherwise only a
-                // background colour and an inset rule, neither of which is
-                // in the accessibility tree. It also decides which ids a
-                // drag carries, so the state has to be nameable. `aria-selected`
-                // is the option's own state; `aria-pressed` described a toggle
-                // that did not exist.
-                aria-selected={selectedId === d.id || picked}
-                // Only the visible window is in the DOM, so the option has
-                // to say its own place and the size of the whole list;
-                // otherwise a screen reader announces twenty papers as the
-                // entire answer to the search.
-                aria-posinset={vi.index + 1}
-                aria-setsize={docs.length}
-                aria-haspopup="menu"
-                aria-keyshortcuts="Shift+F10 ContextMenu"
-                tabIndex={0}
-                draggable
-                onDragStart={(e) => {
-                  // the gesture means the selection, not the card it started
-                  // on, so a card that is part of it travels with the rest
-                  const ids = picked && multi.length > 1 ? multi : [d.id]
-                  e.dataTransfer.setData('text/doc-ids', JSON.stringify(ids))
-                  e.dataTransfer.setData('text/doc-id', d.id)
-                  e.dataTransfer.effectAllowed = 'copy'
-                }}
-                onClick={(e) =>
-                  onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
-                }
-                onKeyDown={(e) => {
-                  // The result card has its own row menu: announce it and
-                  // give the keyboard the same way in as the table row.
-                  if (isContextMenuKey(e)) {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    if (!multiSet.has(d.id)) onSelect(d, vi.index, { shift: false, add: false })
-                    onContextMenu?.(d, rowMenuAnchorFor(e.currentTarget))
-                    return
-                  }
-                  // A held Enter/Space is one press, not a stream of
-                  // selections; the window's global keys already have this
-                  // guard, a focused option has to answer it for itself.
-                  if (!isActivationKey(e)) return
-                  e.preventDefault()
-                  onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
-                }}
-                onContextMenu={(e) => {
-                  if (!multiSet.has(d.id)) onSelect(d, vi.index, { shift: false, add: false })
-                  onContextMenu?.(d, e)
-                }}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: vi.size,
-                  transform: `translateY(${vi.start}px)`
-                }}
-              >
-                <div className="res-head">
-                  <span className="res-title" title={partsToPlainText(m.title)}>
-                    <Runs parts={m.title} />
-                  </span>
-                  {nearTerms?.has(d.id) ? (
-                    <span className="res-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
-                      {t('相近')}
-                    </span>
-                  ) : null}
-                  {m.year ? <span className="res-year">{m.year}</span> : null}
-                </div>
-                {m.authors.length ? (
-                  <div
-                    className="res-authors"
-                    title={
-                      partsToPlainText(m.authors) + (m.source ? ` · ${m.source}` : '')
-                    }
-                  >
-                    <Runs parts={m.authors} />
-                    {m.source ? <span className="res-src"> · {m.source}</span> : null}
-                  </div>
-                ) : null}
-                {/* only the fields the query is in, and at most two of them:
-                    a card that grows to fit every match stops being scannable,
-                    and the rest are one click away in the details pane */}
-                {m.fields.slice(0, 2).map((f) => (
-                  <div
-                    className="res-field"
-                    key={f.label}
-                    title={`${f.label} ${partsToPlainText(f.parts)}`}
-                  >
-                    <span className="res-label">{f.label}</span>
-                    <Runs parts={f.parts} />
-                  </div>
-                ))}
-              </div>
+                d={d}
+                // The cache outlives the render that filled it, so a
+                // selection change hands the same match back to a card.
+                m={matchAt(vi.index)}
+                index={vi.index}
+                size={vi.size}
+                start={vi.start}
+                setSize={docs.length}
+                // Two booleans instead of the whole selection state: an
+                // arrow key now changes exactly two cards.
+                selected={selectedId === d.id}
+                picked={multiSet.has(d.id)}
+                near={nearTerms?.has(d.id) ?? false}
+                multi={multi}
+                t={t}
+                onSelect={onSelect}
+                onContextMenu={onContextMenu}
+              />
             )
           })}
         </div>

@@ -94,6 +94,7 @@
     "src/lib/libraryOrder.ts",
     "src/lib/listBlank.ts",
     "src/lib/listText.ts",
+    "src/lib/listRowFacts.ts",
     "src/lib/localLookupTimeout.ts",
     "src/lib/match.ts",
     "src/lib/menuNav.ts",

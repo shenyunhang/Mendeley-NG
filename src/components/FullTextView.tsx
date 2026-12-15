@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { type Doc, type FtHit, type FtStatus } from '../../shared/types'
 import { shownSkipCount } from '../../shared/skipSample'
 import { budgetWords, fullTextStatusLines } from '../lib/fullTextStatusLines'
@@ -8,7 +8,7 @@ import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
 import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
-import { hitPercent, hitRowLabels } from '../lib/hitRowLabels'
+import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
 import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'
 import { useI18n } from '../lib/i18nContext'
@@ -55,6 +55,115 @@ interface Props {
    *  to find it, which is the part they were already failing at. */
   onOpenSettings: () => void
 }
+
+interface FullTextRowProps {
+  id: string
+  list: FtHit[]
+  d: Doc | undefined
+  near: boolean
+  query: string
+  labels: HitRowLabels
+  /** The set of papers whose extra snippets are unfolded. Its identity is
+   *  stable until one is actually unfolded, so a status push does not reach
+   *  a row through this prop. */
+  openIds: ReadonlySet<string>
+  onOpen: (d: Doc, page: number) => void
+  onBuild: (rebuild: boolean) => void
+  /** Stable for one query; the row does not need its own state updater. */
+  onExpand: (id: string) => void
+}
+
+/**
+ * One paper's title and its visible snippets have their own render boundary.
+ *
+ * The index publishes a fresh status every 300ms while it is building, and
+ * `FullTextView` is memoised but still owns that status: each push used to
+ * redraw up to forty papers with four snippet rows each, re-running the
+ * marking rule inside every `HitSnippet` element even though `HitSnippet`
+ * itself is memoised. With a boundary that receives the group's own array,
+ * the fixed labels and a stable delegate, a progress tick now only paints
+ * the head and the batch bar.
+ */
+const FullTextRow = memo(function FullTextRow({
+  id, list, d, near, query, labels, openIds, onOpen, onBuild, onExpand
+}: FullTextRowProps) {
+  const shownHits = shownHitCount(openIds, id, list)
+  return (
+    <div data-id={id} className="ft-row">
+      <div
+        className={'ft-title' + (d ? '' : ' is-gone')}
+        role={d ? 'button' : undefined}
+        tabIndex={d ? 0 : undefined}
+        onClick={d ? () => onOpen(d, list[0].page) : undefined}
+        onKeyDown={d ? (e) => {
+          if (!isActivationKey(e)) return
+          e.preventDefault()
+          onOpen(d, list[0].page)
+        } : undefined}
+        title={paperTitleLine(d)}
+        aria-disabled={d ? undefined : true}
+      >
+        <span className="ft-name">{d?.title || labels.untitled}</span>
+        <span className="ft-meta">
+          {d?.year ? ` ${d.year}` : ''}
+          {d?.source ? ` · ${d.source}` : ''}
+        </span>
+        {near ? (
+          <span className="ft-near" title={labels.nearTitle}>
+            {labels.near}
+          </span>
+        ) : null}
+        {!d ? (
+          <>
+            <span className="ft-gone" title={labels.goneTitle}>
+              {labels.gone}
+            </span>
+            <button className="mini-btn" onClick={() => onBuild(true)}>
+              {labels.rebuild}
+            </button>
+          </>
+        ) : null}
+      </div>
+      {list.slice(0, shownHits).map((h, i) => (
+        <div
+          key={i}
+          className={'ft-hit' + (d ? '' : ' is-gone')}
+          role={d ? 'button' : undefined}
+          tabIndex={d ? 0 : undefined}
+          onClick={d ? () => onOpen(d, h.page) : undefined}
+          onKeyDown={d ? (e) => {
+            if (!isActivationKey(e)) return
+            e.preventDefault()
+            onOpen(d, h.page)
+          } : undefined}
+          title={d ? labels.openPage : labels.gone}
+          aria-disabled={d ? undefined : true}
+        >
+          <span className="pg">p{h.page}</span>
+          <span className="ft-snip" title={h.snippet}>
+            <HitSnippet
+              text={h.snippet}
+              query={query}
+              near={h.near}
+              terms={h.terms}
+              matchOffset={h.matchOffset}
+              matchLength={h.matchLength}
+            />
+          </span>
+        </div>
+      ))}
+      {list.length > shownHits && (
+        <button
+          className="ft-more"
+          aria-expanded={openIds.has(id)}
+          onClick={() => onExpand(id)}
+        >
+          {labels.moreHits(list.length - shownHits)}
+        </button>
+      )}
+    </div>
+  )
+})
 
 /**
  * Full-text results.  It replaces the document list rather than filtering it,
@@ -116,6 +225,16 @@ export default memo(function FullTextView({
     key: query, ids: new Set()
   }))
   const openIds = expanded.key === query ? expanded.ids : NO_IDS
+  // One stable delegate for the whole window. An inline arrow in the map
+  // would hand every row a new function on every status push and undo the
+  // row boundary; the query is the only thing the updater needs to know.
+  const onExpand = useCallback((id: string) => {
+    setExpanded((prev) => {
+      const ids = new Set(prev.key === query ? prev.ids : [])
+      ids.add(id)
+      return { key: query, ids }
+    })
+  }, [query])
 
   const building = status?.building
   const pct = hitPercent(status?.done, status?.total)
@@ -390,90 +509,21 @@ export default memo(function FullTextView({
             </div>
           ) : (
             <>
-              {groups.slice(0, limit).map(({ id, hs: list, d, near }) => {
-                const shownHits = shownHitCount(openIds, id, list)
-                return (
-                  <div key={id} data-id={id} className="ft-row">
-                    <div
-                      className={'ft-title' + (d ? '' : ' is-gone')}
-                      role={d ? 'button' : undefined}
-                      tabIndex={d ? 0 : undefined}
-                      onClick={d ? () => onOpen(d, list[0].page) : undefined}
-                      onKeyDown={d ? (e) => {
-                        if (!isActivationKey(e)) return
-                        e.preventDefault()
-                        onOpen(d, list[0].page)
-                      } : undefined}
-                      title={paperTitleLine(d)}
-                      aria-disabled={d ? undefined : true}
-                    >
-                      <span className="ft-name">{d?.title || labels.untitled}</span>
-                      <span className="ft-meta">
-                        {d?.year ? ` ${d.year}` : ''}
-                        {d?.source ? ` · ${d.source}` : ''}
-                      </span>
-                      {near ? (
-                        <span className="ft-near" title={labels.nearTitle}>
-                          {labels.near}
-                        </span>
-                      ) : null}
-                      {!d ? (
-                        <>
-                          <span className="ft-gone" title={labels.goneTitle}>
-                            {labels.gone}
-                          </span>
-                          <button className="mini-btn" onClick={() => onBuild(true)}>
-                            {labels.rebuild}
-                          </button>
-                        </>
-                      ) : null}
-                    </div>
-                    {list.slice(0, shownHits).map((h, i) => (
-                      <div
-                        key={i}
-                        className={'ft-hit' + (d ? '' : ' is-gone')}
-                        role={d ? 'button' : undefined}
-                        tabIndex={d ? 0 : undefined}
-                        onClick={d ? () => onOpen(d, h.page) : undefined}
-                        onKeyDown={d ? (e) => {
-                          if (!isActivationKey(e)) return
-                          e.preventDefault()
-                          onOpen(d, h.page)
-                        } : undefined}
-                        title={d ? labels.openPage : labels.gone}
-                        aria-disabled={d ? undefined : true}
-                      >
-                        <span className="pg">p{h.page}</span>
-                        <span className="ft-snip" title={h.snippet}>
-                          <HitSnippet
-                            text={h.snippet}
-                            query={query}
-                            near={h.near}
-                            terms={h.terms}
-                            matchOffset={h.matchOffset}
-                            matchLength={h.matchLength}
-                          />
-                        </span>
-                      </div>
-                    ))}
-                    {list.length > shownHits && (
-                      <button
-                        className="ft-more"
-                        aria-expanded={openIds.has(id)}
-                        onClick={() =>
-                          setExpanded((prev) => {
-                            const ids = new Set(prev.key === query ? prev.ids : [])
-                            ids.add(id)
-                            return { key: query, ids }
-                          })
-                        }
-                      >
-                        {labels.moreHits(list.length - shownHits)}
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
+              {groups.slice(0, limit).map(({ id, hs: list, d, near }) => (
+                <FullTextRow
+                  key={id}
+                  id={id}
+                  list={list}
+                  d={d}
+                  near={near}
+                  query={query}
+                  labels={labels}
+                  openIds={openIds}
+                  onOpen={onOpen}
+                  onBuild={onBuild}
+                  onExpand={onExpand}
+                />
+              ))}
               {more && (
                 <div className="ft-more-pager">
                   <button className="ft-empty-action" onClick={() => setPage(more)}>

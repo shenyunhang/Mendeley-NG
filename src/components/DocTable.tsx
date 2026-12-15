@@ -18,6 +18,8 @@ import { useI18n } from '../lib/i18nContext'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
 import { columnHeadLabelTable } from '../lib/columnHeadLabels'
 import { selectionScrollTarget } from '../lib/virtualSelection'
+import type { Translator } from '../lib/i18n'
+import { dragIdsForRow, selectionClassNames } from '../lib/listRowFacts'
 
 interface Props {
   docs: Doc[]
@@ -67,6 +69,183 @@ interface Props {
    */
   empty?: React.ReactNode
 }
+
+interface RowProps {
+  d: Doc
+  defs: ColumnDef[]
+  /** The grid template string the header was drawn with. */
+  COLS: string
+  index: number
+  size: number
+  start: number
+  selected: boolean
+  picked: boolean
+  multi: string[]
+  t: Translator
+  onSelect: (d: Doc, index: number, mod: { shift: boolean; add: boolean }) => void
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
+  onToggleStar: (d: Doc) => void
+}
+
+/**
+ * One catalogue row has its own render boundary.
+ *
+ * `DocTable` is memoised, but every App-level render that changes one of its
+ * inputs still mapped the whole visible window: each row ran `c.text` for
+ * every column and rebuilt a gridcell tree. Arrow-key selection is exactly
+ * such a render: it changes only `selectedId`, so just two rows differ. A
+ * cloud sync replaces `docs` and legitimately reaches every row. The parent
+ * now answers `selected` and `picked` per row and passes primitives, so React
+ * skips the rest; the style object is built inside the boundary for the same
+ * reason.
+ */
+const DocRow = memo(function DocRow({
+  d, defs, COLS, index, size, start, selected, picked, multi, t,
+  onSelect, onContextMenu, onToggleStar
+}: RowProps) {
+  return (
+    <div
+      className={selectionClassNames('row doc-row', selected, picked)}
+      // The window's global keyboard handler owns row navigation;
+      // this row is only made focusable and announced as a row.
+      // No Enter/Space action is added here on purpose, so the
+      // two never fight over the same key. The right-click menu
+      // is announced by aria-haspopup (see RowMenu).
+      role="row"
+      aria-rowindex={index + 2}
+      aria-selected={selected || picked}
+      tabIndex={0}
+      aria-haspopup="menu"
+      aria-keyshortcuts="Shift+F10 ContextMenu"
+      // A double click on a row asks to read this paper in the
+      // whole window; the window-level handler owns the gesture.
+      {...READ_ON_DOUBLE_CLICK_PROPS}
+      // which document this row is.  The row is only ever reachable
+      // by index in the DOM, and a virtualised list means the index
+      // means nothing: what is on screen is a window over five
+      // thousand rows, so anything that wants to check a row
+      // against the document it came from has to be told which one.
+      data-id={d.id}
+      draggable
+      onDragStart={(e) => {
+        // What travels is the selection, not this row: dragging one
+        // of ten selected papers and getting one paper in the
+        // folder is the sort of thing that makes the whole gesture
+        // look broken.  A row that is not part of the selection
+        // travels on its own.
+        const ids = dragIdsForRow(d.id, picked, multi)
+        e.dataTransfer.setData('text/doc-ids', JSON.stringify(ids))
+        // kept so that a drop target written for one document
+        // still works
+        e.dataTransfer.setData('text/doc-id', d.id)
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
+      onClick={(e) =>
+        onSelect(d, index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
+      }
+      onContextMenu={(e) => {
+        // a right click on an unselected row is a request to act on
+        // that row, so it selects first: otherwise the menu would
+        // describe one document while the pane showed another
+        if (!picked) {
+          onSelect(d, index, { shift: false, add: false })
+        }
+        onContextMenu?.(d, e)
+      }}
+      onKeyDown={(e) => {
+        // `aria-haspopup="menu"` is a promise. Chromium does not
+        // synthesise `onContextMenu` from the context-menu key or
+        // Shift+F10, so without this branch a keyboard reader
+        // could never reach the copy / star / folder / delete
+        // actions the row advertises. The row's focus is also
+        // what RowMenu remembers as its opener.
+        if (!isContextMenuKey(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (!picked) {
+          onSelect(d, index, { shift: false, add: false })
+        }
+        onContextMenu?.(d, rowMenuAnchorFor(e.currentTarget))
+      }}
+      // Only the three values the virtualiser owns stay inline;
+      // the static chrome is .doc-row, so the type scale comes
+      // from --fs-base like the header and the rest of the app.
+      style={{
+        height: size,
+        transform: `translateY(${start}px)`,
+        gridTemplateColumns: COLS
+      }}
+    >
+      {defs.map((c, ci) => {
+        const text = c.text(d, t)
+        const cellRole = { role: 'gridcell' as const, 'aria-colindex': ci + 1 }
+        if (c.kind === 'star') {
+          // One label for the visible tooltip and the accessible
+          // name, so the two can never describe different actions.
+          const label = t(d.starred ? '取消星标' : '加星标')
+          return (
+            <div key={c.key} {...cellRole} style={{ paddingLeft: 8 }}>
+              <button
+                type="button"
+                className="star"
+                style={{ color: d.starred ? 'var(--star-on)' : 'var(--star-off)' }}
+                title={label}
+                aria-label={label}
+                aria-pressed={!!d.starred}
+                onClick={(e) => {
+                  // without this the click also selects the row,
+                  // and a star toggle is not a request to open it
+                  e.stopPropagation()
+                  onToggleStar(d)
+                }}
+              >
+                {d.starred ? '★' : '☆'}
+              </button>
+            </div>
+          )
+        }
+        if (c.kind === 'pdf') {
+          // Three answers, not two.  "There is a PDF somewhere"
+          // and "there is a PDF on this machine" are different
+          // things to somebody about to read one, and the old dot
+          // painted both the same green — the reader had to open
+          // the row to find out which it was.
+          return (
+            <div key={c.key} {...cellRole} style={{ paddingLeft: 8 }}>
+              <span
+                className={
+                  'pdf-dot' + (d.localPdf ? '' : d.file_attached ? ' cloud' : ' no-pdf')
+                }
+                role="img"
+                aria-label={text}
+                title={text}
+              />
+            </div>
+          )
+        }
+        return (
+          <div
+            key={c.key}
+            {...cellRole}
+            style={{
+              padding: '0 8px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              // unread stands out the way an unread mail does
+              fontWeight:
+                c.key === 'title' && d.read === false ? 600 : undefined,
+              color: c.key === 'citation_key' ? 'var(--fg-dim)' : undefined
+            }}
+            title={text}
+          >
+            {text}
+          </div>
+        )
+      })}
+    </div>
+  )
+})
 
 export default memo(function DocTable({
   docs,
@@ -361,151 +540,25 @@ export default memo(function DocTable({
           <div role="rowgroup" style={{ height: v.getTotalSize(), position: 'relative' }}>
             {v.getVirtualItems().map((vi) => {
               const d = docs[vi.index]
-              const picked = multiSet.has(d.id)
               return (
-                <div
+                <DocRow
                   key={d.id}
-                  className={
-                    'row doc-row' + (selectedId === d.id ? ' sel' : '') + (picked ? ' multi' : '')
-                  }
-                  // The window's global keyboard handler owns row navigation;
-                  // this row is only made focusable and announced as a row.
-                  // No Enter/Space action is added here on purpose, so the
-                  // two never fight over the same key. The right-click menu
-                  // is announced by aria-haspopup (see RowMenu).
-                  role="row"
-                  aria-rowindex={vi.index + 2}
-                  aria-selected={selectedId === d.id || picked}
-                  tabIndex={0}
-                  aria-haspopup="menu"
-                  aria-keyshortcuts="Shift+F10 ContextMenu"
-                  // A double click on a row asks to read this paper in the
-                  // whole window; the window-level handler owns the gesture.
-                  {...READ_ON_DOUBLE_CLICK_PROPS}
-                  // which document this row is.  The row is only ever reachable
-                  // by index in the DOM, and a virtualised list means the index
-                  // means nothing: what is on screen is a window over five
-                  // thousand rows, so anything that wants to check a row
-                  // against the document it came from has to be told which one.
-                  data-id={d.id}
-                  draggable
-                  onDragStart={(e) => {
-                    // What travels is the selection, not this row: dragging one
-                    // of ten selected papers and getting one paper in the
-                    // folder is the sort of thing that makes the whole gesture
-                    // look broken.  A row that is not part of the selection
-                    // travels on its own.
-                    const ids = picked && multi.length > 1 ? multi : [d.id]
-                    e.dataTransfer.setData('text/doc-ids', JSON.stringify(ids))
-                    // kept so that a drop target written for one document
-                    // still works
-                    e.dataTransfer.setData('text/doc-id', d.id)
-                    e.dataTransfer.effectAllowed = 'copy'
-                  }}
-                  onClick={(e) =>
-                    onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
-                  }
-                  onContextMenu={(e) => {
-                    // a right click on an unselected row is a request to act on
-                    // that row, so it selects first: otherwise the menu would
-                    // describe one document while the pane showed another
-                    if (!multiSet.has(d.id)) {
-                      onSelect(d, vi.index, { shift: false, add: false })
-                    }
-                    onContextMenu?.(d, e)
-                  }}
-                  onKeyDown={(e) => {
-                    // `aria-haspopup="menu"` is a promise. Chromium does not
-                    // synthesise `onContextMenu` from the context-menu key or
-                    // Shift+F10, so without this branch a keyboard reader
-                    // could never reach the copy / star / folder / delete
-                    // actions the row advertises. The row's focus is also
-                    // what RowMenu remembers as its opener.
-                    if (!isContextMenuKey(e)) return
-                    e.preventDefault()
-                    e.stopPropagation()
-                    if (!multiSet.has(d.id)) {
-                      onSelect(d, vi.index, { shift: false, add: false })
-                    }
-                    onContextMenu?.(d, rowMenuAnchorFor(e.currentTarget))
-                  }}
-                  // Only the three values the virtualiser owns stay inline;
-                  // the static chrome is .doc-row, so the type scale comes
-                  // from --fs-base like the header and the rest of the app.
-                  style={{
-                    height: vi.size,
-                    transform: `translateY(${vi.start}px)`,
-                    gridTemplateColumns: COLS
-                  }}
-                >
-                  {defs.map((c, ci) => {
-                    const text = c.text(d, t)
-                    const cellRole = { role: 'gridcell' as const, 'aria-colindex': ci + 1 }
-                    if (c.kind === 'star') {
-                      // One label for the visible tooltip and the accessible
-                      // name, so the two can never describe different actions.
-                      const label = t(d.starred ? '取消星标' : '加星标')
-                      return (
-                        <div key={c.key} {...cellRole} style={{ paddingLeft: 8 }}>
-                          <button
-                            type="button"
-                            className="star"
-                            style={{ color: d.starred ? 'var(--star-on)' : 'var(--star-off)' }}
-                            title={label}
-                            aria-label={label}
-                            aria-pressed={!!d.starred}
-                            onClick={(e) => {
-                              // without this the click also selects the row,
-                              // and a star toggle is not a request to open it
-                              e.stopPropagation()
-                              onToggleStar(d)
-                            }}
-                          >
-                            {d.starred ? '★' : '☆'}
-                          </button>
-                        </div>
-                      )
-                    }
-                    if (c.kind === 'pdf') {
-                      // Three answers, not two.  "There is a PDF somewhere"
-                      // and "there is a PDF on this machine" are different
-                      // things to somebody about to read one, and the old dot
-                      // painted both the same green — the reader had to open
-                      // the row to find out which it was.
-                      return (
-                        <div key={c.key} {...cellRole} style={{ paddingLeft: 8 }}>
-                          <span
-                            className={
-                              'pdf-dot' + (d.localPdf ? '' : d.file_attached ? ' cloud' : ' no-pdf')
-                            }
-                            role="img"
-                            aria-label={text}
-                            title={text}
-                          />
-                        </div>
-                      )
-                    }
-                    return (
-                      <div
-                        key={c.key}
-                        {...cellRole}
-                        style={{
-                          padding: '0 8px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          // unread stands out the way an unread mail does
-                          fontWeight:
-                            c.key === 'title' && d.read === false ? 600 : undefined,
-                          color: c.key === 'citation_key' ? 'var(--fg-dim)' : undefined
-                        }}
-                        title={text}
-                      >
-                        {text}
-                      </div>
-                    )
-                  })}
-                </div>
+                  d={d}
+                  defs={defs}
+                  COLS={COLS}
+                  index={vi.index}
+                  size={vi.size}
+                  start={vi.start}
+                  // Two booleans instead of the whole selection state:
+                  // an arrow key now changes exactly two rows.
+                  selected={selectedId === d.id}
+                  picked={multiSet.has(d.id)}
+                  multi={multi}
+                  t={t}
+                  onSelect={onSelect}
+                  onContextMenu={onContextMenu}
+                  onToggleStar={onToggleStar}
+                />
               )
             })}
           </div>

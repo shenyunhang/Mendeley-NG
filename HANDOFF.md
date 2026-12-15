@@ -2576,6 +2576,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `DetailsPanel` 的 `role=button` 候选行，进 coarse 的「只给高度」组；它靠
   `min-width: 0` + ellipsis 容纳长期刊名，不能套 `min-width: 44px`，鼠标窗口矩形不变。
 
+- **四个窗口化列表各有一道行边界**：`SearchResults.tsx` 的 `ResultCard`、
+  `DocTable.tsx` 的 `DocRow`、`FullTextView.tsx` 的 `FullTextRow`、
+  `RefsView.tsx` 的 `RefsRow` 都是同文件内的 `memo` 组件。pane 自己被 `memo` 包住挡不住 App 级的进度推送：方向键换选中行、
+  星标、索引每 300ms 一次 `ft:progress` 仍会让 pane 重新 `map` 整个可见窗口，
+  每行重跑 `c.text`、`partsToPlainText`、若干 tooltip 与一整棵元素树。现在父层
+  只回答每行的 `selected` / `picked` 两个布尔值与虚拟器的三个原始数，style 对象
+  在边界内构造，结果卡片的匹配从跨渲染存活的 `matchAt` 缓存里取；全文行拿到
+  自己的 group 数组、`labels`、`openIds` 与只依赖 `query` 的 `useCallback` 展开委托。
+  四份行 JSX 仍留原文件，源码串护栏只改了四处由 prop 改名引起的旧形状。
+- **一行的类名与拖拽载荷只有一条规则**：`src/lib/listRowFacts.ts` 的
+  `selectionClassNames`、`dragIdsForRow`、`resultCardStyle` 收掉表格与结果卡各自
+  逐字相同的内联表达式。拖拽携带的是整个多选数组本身而不是副本，选中一篇不算
+  多选；两处答案漂移会先表现为「拖进文件夹的论文少了几篇」，很难定位。
+- **触屏的目录行装得下自己的 44px 星标**：`first-run.css` 的 coarse 块把
+  `--row-h` 从 `2rem` 提到 `2.94rem`（默认 `--ui-fs: 15px` 下约 44px，且仍随
+  字号快捷键缩放）。DOM 行高与虚拟器的探针读的是同一个令牌，所以加高令牌即同时
+  加高两者；此前 44px 的 `button.star` 被固定 30px 的网格行裁掉。鼠标指针下
+  窗口矩形不变。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

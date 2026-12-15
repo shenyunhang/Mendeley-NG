@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import {
   firstPage,
@@ -11,7 +11,7 @@ import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
 import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
-import { hitPercent, hitRowLabels } from '../lib/hitRowLabels'
+import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
 import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
@@ -41,6 +41,110 @@ interface Props {
   onClose: () => void
   onOpen: (d: Doc, page: number) => void
 }
+
+interface RefsRowProps {
+  id: string
+  hs: RefHit[]
+  d: Doc | undefined
+  near: boolean
+  query: string
+  labels: HitRowLabels
+  openIds: ReadonlySet<string>
+  onOpen: (d: Doc, page: number) => void
+  onBuild: () => void
+  onExpand: (id: string) => void
+}
+
+/** The references row is the fourth windowed row with its own render
+ *  boundary. A build pushes progress into this pane while up to forty papers
+ *  and their snippets are on screen; the two hit panels deliberately share
+ *  their CSS and their paging rule, so they share this cost rule too. */
+const RefsRow = memo(function RefsRow({
+  id, hs, d, near, query, labels, openIds, onOpen, onBuild, onExpand
+}: RefsRowProps) {
+  const shownHits = shownHitCount(openIds, id, hs)
+  return (
+    // Double clicking a hit reads the paper it belongs to, at the
+    // page the single click already opened.
+    <div data-id={id} className="ft-row" {...READ_ON_DOUBLE_CLICK_PROPS}>
+      <div
+        className={'ft-title' + (d ? '' : ' is-gone')}
+        role={d ? 'button' : undefined}
+        tabIndex={d ? 0 : undefined}
+        onClick={d ? () => onOpen(d, hs[0]!.page) : undefined}
+        onKeyDown={d ? (e) => {
+          if (!isActivationKey(e)) return
+          e.preventDefault()
+          onOpen(d, hs[0]!.page)
+        } : undefined}
+        title={paperTitleLine(d)}
+        aria-disabled={d ? undefined : true}
+      >
+        <span className="ft-name">{d?.title || labels.untitled}</span>
+        <span className="ft-meta">
+          {d?.year ? ` ${d.year}` : ''}
+          {d?.source ? ` · ${d.source}` : ''}
+        </span>
+        {near ? (
+          <span className="ft-near" title={labels.nearTitle}>
+            {labels.near}
+          </span>
+        ) : null}
+        {!d ? (
+          <>
+            <span className="ft-gone" title={labels.goneTitle}>
+              {labels.gone}
+            </span>
+            <button className="mini-btn" onClick={onBuild}>
+              {labels.rebuild}
+            </button>
+          </>
+        ) : null}
+      </div>
+      {hs.slice(0, shownHits).map((h, i) => (
+        <div
+          key={i}
+          className={'ft-hit' + (d ? '' : ' is-gone')}
+          role={d ? 'button' : undefined}
+          tabIndex={d ? 0 : undefined}
+          onClick={d ? () => onOpen(d, h.page) : undefined}
+          onKeyDown={d ? (e) => {
+            if (!isActivationKey(e)) return
+            e.preventDefault()
+            onOpen(d, h.page)
+          } : undefined}
+          title={d ? labels.openPage : labels.gone}
+          aria-disabled={d ? undefined : true}
+        >
+          <span className="pg">p{h.page}</span>
+          <span className="ft-snip" title={h.snippet}>
+            <HitSnippet
+              text={h.snippet}
+              query={query}
+              near={h.near}
+              terms={h.terms}
+              matchOffset={h.matchOffset}
+              matchLength={h.matchLength}
+            />
+          </span>
+        </div>
+      ))}
+      {hs.length > shownHits && (
+        // Hover styling on a plain div promised a press that never
+        // came. This is the same one-press expander as the full-text
+        // panel, so the rest of a paper's hits are reachable here
+        // too.
+        <button
+          className="ft-more"
+          aria-expanded={openIds.has(id)}
+          onClick={() => onExpand(id)}
+        >
+          {labels.moreHits(hs.length - shownHits)}
+        </button>
+      )}
+    </div>
+  )
+})
 
 /**
  * References results. Like the full-text panel this replaces the document
@@ -88,6 +192,16 @@ export default memo(function RefsView({
     key: query, ids: new Set()
   }))
   const openIds = expanded.key === query ? expanded.ids : NO_IDS
+  // Same stable delegate as the full-text pane; the row boundary is worth
+  // nothing if an inline arrow in the map hands out a new function on every
+  // progress push.
+  const onExpand = useCallback((id: string) => {
+    setExpanded((prev) => {
+      const ids = new Set(prev.key === query ? prev.ids : [])
+      ids.add(id)
+      return { key: query, ids }
+    })
+  }, [query])
 
   const pct = hitPercent(progress?.done, progress?.total)
   // The two result panels share these sentences and the key gesture. Up to
@@ -240,96 +354,21 @@ export default memo(function RefsView({
             </div>
           ) : (
             <>
-              {groups.slice(0, limit).map(({ id, hs, d, near }) => {
-                const shownHits = shownHitCount(openIds, id, hs)
-                return (
-                  // Double clicking a hit reads the paper it belongs to, at the
-                  // page the single click already opened.
-                  <div key={id} data-id={id} className="ft-row" {...READ_ON_DOUBLE_CLICK_PROPS}>
-                    <div
-                      className={'ft-title' + (d ? '' : ' is-gone')}
-                      role={d ? 'button' : undefined}
-                      tabIndex={d ? 0 : undefined}
-                      onClick={d ? () => onOpen(d, hs[0]!.page) : undefined}
-                      onKeyDown={d ? (e) => {
-                        if (!isActivationKey(e)) return
-                        e.preventDefault()
-                        onOpen(d, hs[0]!.page)
-                      } : undefined}
-                      title={paperTitleLine(d)}
-                      aria-disabled={d ? undefined : true}
-                    >
-                      <span className="ft-name">{d?.title || labels.untitled}</span>
-                      <span className="ft-meta">
-                        {d?.year ? ` ${d.year}` : ''}
-                        {d?.source ? ` · ${d.source}` : ''}
-                      </span>
-                      {near ? (
-                        <span className="ft-near" title={labels.nearTitle}>
-                          {labels.near}
-                        </span>
-                      ) : null}
-                      {!d ? (
-                        <>
-                          <span className="ft-gone" title={labels.goneTitle}>
-                            {labels.gone}
-                          </span>
-                          <button className="mini-btn" onClick={onBuild}>
-                            {labels.rebuild}
-                          </button>
-                        </>
-                      ) : null}
-                    </div>
-                    {hs.slice(0, shownHits).map((h, i) => (
-                      <div
-                        key={i}
-                        className={'ft-hit' + (d ? '' : ' is-gone')}
-                        role={d ? 'button' : undefined}
-                        tabIndex={d ? 0 : undefined}
-                        onClick={d ? () => onOpen(d, h.page) : undefined}
-                        onKeyDown={d ? (e) => {
-                          if (!isActivationKey(e)) return
-                          e.preventDefault()
-                          onOpen(d, h.page)
-                        } : undefined}
-                        title={d ? labels.openPage : labels.gone}
-                        aria-disabled={d ? undefined : true}
-                      >
-                        <span className="pg">p{h.page}</span>
-                        <span className="ft-snip" title={h.snippet}>
-                          <HitSnippet
-                            text={h.snippet}
-                            query={query}
-                            near={h.near}
-                            terms={h.terms}
-                            matchOffset={h.matchOffset}
-                            matchLength={h.matchLength}
-                          />
-                        </span>
-                      </div>
-                    ))}
-                    {hs.length > shownHits && (
-                      // Hover styling on a plain div promised a press that never
-                      // came. This is the same one-press expander as the full-text
-                      // panel, so the rest of a paper's hits are reachable here
-                      // too.
-                      <button
-                        className="ft-more"
-                        aria-expanded={openIds.has(id)}
-                        onClick={() =>
-                          setExpanded((prev) => {
-                            const ids = new Set(prev.key === query ? prev.ids : [])
-                            ids.add(id)
-                            return { key: query, ids }
-                          })
-                        }
-                      >
-                        {labels.moreHits(hs.length - shownHits)}
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
+              {groups.slice(0, limit).map(({ id, hs, d, near }) => (
+                <RefsRow
+                  key={id}
+                  id={id}
+                  hs={hs}
+                  d={d}
+                  near={near}
+                  query={query}
+                  labels={labels}
+                  openIds={openIds}
+                  onOpen={onOpen}
+                  onBuild={onBuild}
+                  onExpand={onExpand}
+                />
+              ))}
               {more && (
                 <div className="ft-more-pager">
                   <button className="ft-empty-action" onClick={() => setPage(more)}>

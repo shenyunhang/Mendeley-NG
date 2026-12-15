@@ -287,9 +287,9 @@ describe('search results are a selection list, not toggle buttons', () => {
     expect(src()).toContain('role="option"')
     expect(src()).not.toContain('role="button"')
     expect(src()).not.toContain('aria-pressed=')
-    expect(src()).toContain('aria-selected={selectedId === d.id || picked}')
-    expect(src()).toContain('aria-posinset={vi.index + 1}')
-    expect(src()).toContain('aria-setsize={docs.length}')
+    expect(src()).toContain('aria-selected={selected || picked}')
+    expect(src()).toContain('aria-posinset={index + 1}')
+    expect(src()).toContain('aria-setsize={setSize}')
   })
 
   it('the label has an English answer and the keyboard contract is intact', () => {

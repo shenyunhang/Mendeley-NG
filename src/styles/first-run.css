@@ -528,6 +528,14 @@
    26px precision from a fingertip for exactly the actions a reader reaches
    for most often. */
 @media (pointer: coarse) {
+  /* The 44px star button cannot fit inside a 30px catalogue row. Both the
+     DOM row and the virtualiser's measured height come from --row-h, so the
+     token has to grow with the touch targets rather than the button being
+     clipped by a fixed-height grid cell. 2.94rem is 44px at the default
+     --ui-fs of 15px and still scales with the font-size shortcut. */
+  :root {
+    --row-h: 2.94rem;
+  }
   .pdf-bar button,
   .pdf-bar input,
   .ann-box button,
