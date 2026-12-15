@@ -25,6 +25,7 @@
     "src/lib/allDocumentFields.ts",
     "src/lib/annotationMerge.ts",
     "src/lib/annotationNote.ts",
+    "src/lib/annotationPages.ts",
     "src/lib/annotationRead.ts",
     "src/lib/annotationWrite.ts",
     "src/lib/annotationSyncSkips.ts",

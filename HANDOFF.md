@@ -3326,6 +3326,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   拆这块时必须保留 live ref，否则每次索引进度推送、方向键与字号切换都会
   重画整个查重窗格和四十组行。两份以 `onMerge={async (g, keeper) => {`
   为锚点的源码串护栏已改成以 `mergeDupesLive.current` 为锚点。
+- **一条标注属于哪几页只有一个答案**：`src/lib/annotationPages.ts` 的
+  `annotationPages(a)` 同时服务 `PdfViewer` 的覆盖层索引与标注页尺寸集合。
+  旧索引用 `pos` 且以 `page` 兜底，尺寸集合只走 `pos`，所以纯本地的旧高亮
+  会被画在一页从未量过高度的纸上，连续列换论文时那块墨迹就消失。现在
+  重复位置收敛、非正整数页码丢弃（原来只是永远取不到的 `undefined` 键），
+  两处 memo 的依赖与形状不变。改这条规则要同时改两处调用与逐值对照测试。
+- **标注窗格的行边界与一次性句子**：`NotesView` 的行收进同文件的
+  `memo(NoteRowView)`，`noteRowLabels.ts` 的 `createNoteRowLabelCache()` 按
+  `NoteRow` 对象身份 + 翻译器 + 注入的标签规则缓存三句话（弱表随过滤结果
+  一起回收）。剪贴板门、具名天花板、闪现与卸载检查留在窗格的
+  `copyRow` 稳定委托里，行只交原始值与稳定 delegate。此前筛选框按一次键、
+  「已复制」闪现一次、每 300ms 一次索引进度都会重画整窗几十行。
+- **没有答案的筛选和没有播报的复制都不算完成**：`NotesView` 空态在有条件
+  时给「清空这些条件」按钮，一次清空 `q` 与 `onlyNotes`；复制成功那句
+  「已复制」另有 `sr-only` 的 `role="status"` 播报，因为按钮自身改文案时
+  读屏不会重读已经离开的元素。两者都复用既有词典键与 `.ft-empty-action`
+  / `.sr-only` 样式，没有新增视觉令牌。
 
 ---
 

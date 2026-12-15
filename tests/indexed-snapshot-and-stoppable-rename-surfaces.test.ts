@@ -70,7 +70,7 @@ describe('scrolling no longer walks the annotation table', () => {
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('const annotationPageNumbers = useMemo(')
     const memo = viewer.slice(viewer.indexOf('const annotationPageNumbers = useMemo(')).slice(0, 400)
-    expect(memo).toContain('for (const a of anns) for (const p of a.pos || []) need.add(p.page)')
+    expect(memo).toContain('for (const a of anns) for (const n of annotationPages(a)) need.add(n)')
     expect(memo).toContain('}, [anns])')
     const effect = viewer.slice(
       viewer.indexOf('const need = new Set<number>([page])'),

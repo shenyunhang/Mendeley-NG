@@ -12,6 +12,7 @@
  * are passed in, no React, no DOM, no clock.
  */
 import type { Annotation, Doc } from '../../shared/types'
+import type { NoteRow } from './notesRows'
 import type { Translator } from './i18n'
 
 export interface NoteRowLabels {
@@ -67,5 +68,39 @@ export function noteRowStaticLabels(tr: Translator): NoteRowStaticLabels {
     deleteHint: tr('删除这条标注'),
     copyLabel: tr('复制'),
     deleteLabel: tr('删除')
+  }
+}
+
+type LabelFor = (a: Annotation, tr: Translator) => string
+
+export interface NoteRowLabelCache {
+  /** The three sentences of one row, once per row and per interface language. */
+  labelsFor(row: NoteRow, tr: Translator, labelFor: LabelFor): NoteRowLabels
+}
+
+/**
+ * A row of the notes pane now has its own `memo` boundary, so its words must
+ * not be rebuilt by the parent on every keystroke, copy flash or page press.
+ * `sortedNoteRows` / `filterNoteRows` hand back stable `NoteRow` objects, and
+ * the grouping memo keeps those objects, so the row's identity is the cache
+ * key. A weak table means a filtered-out row's three strings go away with it
+ * rather than accumulating for every filter the reader has ever typed.
+ *
+ * The translator and the injected label rule are both part of the hit test:
+ * switching the interface language has to re-answer every row, while a
+ * keystroke does not answer any of them. `labelFor` stays injected so the
+ * component's own `shownAnnotationLabel` remains the only rule for what a
+ * highlight prints, and the reader's writing is never a dictionary key.
+ */
+export function createNoteRowLabelCache(): NoteRowLabelCache {
+  const cache = new WeakMap<NoteRow, { tr: Translator; labelFor: LabelFor; labels: NoteRowLabels }>()
+  return {
+    labelsFor(row, tr, labelFor) {
+      const hit = cache.get(row)
+      if (hit && hit.tr === tr && hit.labelFor === labelFor) return hit.labels
+      const labels = noteRowLabels(row.doc, row.page, row.a, tr, labelFor)
+      cache.set(row, { tr, labelFor, labels })
+      return labels
+    }
   }
 }

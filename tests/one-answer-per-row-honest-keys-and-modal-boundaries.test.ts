@@ -221,8 +221,9 @@ describe('one answer for the three sentences an annotation row repeats', () => {
 
   it('the pane asks once per row and the fallback rule is unchanged', () => {
     const notes = read('src/components/NotesView.tsx')
-    expect(notes).toContain("import { noteRowLabels, noteRowStaticLabels } from '../lib/noteRowLabels'")
-    expect(notes).toContain('noteRowLabels(doc, page, a, tr, shownAnnotationLabel)')
+    expect(notes).toContain("createNoteRowLabelCache,")
+    expect(notes).toContain('labelCache.labelsFor(r, tr, shownAnnotationLabel)')
+    expect(notes).toContain('const NoteRowView = memo(function NoteRowView(')
     expect(notes).toContain('aria-label={labels.openHint}')
     expect(notes).toContain('title={labels.openHint}')
     expect(notes).toContain('{labels.text}')

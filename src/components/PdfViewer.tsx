@@ -49,6 +49,7 @@ import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../l
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
 import { pageInWindow } from '../lib/pageWindow'
 import { pageNumbers } from '../lib/pageNumbers'
+import { annotationPages } from '../lib/annotationPages'
 import {
   columnFitCandidates,
   fitScaleFor,
@@ -686,7 +687,7 @@ export default memo(function PdfViewer({
    *  the answer it measures is unchanged. */
   const annotationPageNumbers = useMemo(() => {
     const need = new Set<number>()
-    for (const a of anns) for (const p of a.pos || []) need.add(p.page)
+    for (const a of anns) for (const n of annotationPages(a)) need.add(n)
     return [...need].sort((x, y) => x - y)
   }, [anns])
 
@@ -1292,8 +1293,7 @@ export default memo(function PdfViewer({
     const m = new Map<number, Annotation[]>()
     for (const a of anns) {
       // The same rule as annsOn: a positioned mark can span several pages.
-      const pages = a.pos?.length ? new Set(a.pos.map((p) => p.page)) : new Set([a.page])
-      for (const n of pages) {
+      for (const n of annotationPages(a)) {
         const arr = m.get(n) ?? []
         arr.push(a)
         m.set(n, arr)

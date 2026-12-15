@@ -1,7 +1,12 @@
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
-import { noteRowLabels, noteRowStaticLabels } from '../lib/noteRowLabels'
+import {
+  createNoteRowLabelCache,
+  noteRowStaticLabels,
+  type NoteRowLabels,
+  type NoteRowStaticLabels
+} from '../lib/noteRowLabels'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
@@ -64,6 +69,98 @@ export function shownAnnotationLabel(a: Annotation, tr: (s: string) => string): 
   return l.key ? tr(l.key) : l.text
 }
 
+interface NoteRowProps {
+  row: NoteRow
+  /** The three sentences of this row, answered once by the pane's weak cache. */
+  labels: NoteRowLabels
+  staticLabels: NoteRowStaticLabels
+  copying: boolean
+  deleting: boolean
+  onOpen: (d: Doc, page: number) => void
+  onDelete: (a: Annotation) => void
+  /** The pane owns the gate, the ceiling and the flash, so the row only has
+   *  to say which mark was pressed. */
+  onCopyRow: (a: Annotation, d: Doc | undefined) => void
+}
+
+/** One highlight in the cross-document list.
+ *
+ *  Every keystroke in the pane's filter, every copy flash, every "show more"
+ *  press and every 300 ms progress ping elsewhere in App used to rebuild all
+ *  of these composite rows: two accessible names, two tooltips, a colour dot,
+ *  a page badge and three inline handlers per row. The pane's delegates and
+ *  its answer arrays are stable, so a `memo` boundary here reduces those
+ *  renders to the one row whose own props actually changed. */
+const NoteRowView = memo(function NoteRowView({
+  row,
+  labels,
+  staticLabels,
+  copying,
+  deleting,
+  onOpen,
+  onDelete,
+  onCopyRow
+}: NoteRowProps) {
+  const { a, doc, page } = row
+  return (
+    <div
+      data-id={doc?.id ?? ''}
+      className="notes-row"
+      // An ARIA button makes its children presentational, so
+      // 复制 and 删除 could not be reached by a screen reader.
+      // The open press is a native button now: it owns
+      // Enter/Space and the focus ring, while the whole row
+      // still answers a mouse click.
+      onClick={() => doc && onOpen(doc, page)}
+    >
+      <button
+        type="button"
+        className="notes-row-open"
+        aria-label={labels.openHint}
+        title={labels.openHint}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (doc) onOpen(doc, page)
+        }}
+      >
+        <span className="ann-dot" style={{ background: a.color }} />
+        <span className="pg">p{page}</span>
+        <span className="notes-text" title={labels.text}>
+          {labels.text}
+        </span>
+        <span className="grow" />
+      </button>
+      <button
+        className="notes-act"
+        title={labels.copyHint}
+        aria-label={labels.copyHint}
+        disabled={copying}
+        aria-busy={copying}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (copying) return
+          onCopyRow(a, doc)
+        }}
+      >
+        {staticLabels.copyLabel}
+      </button>
+      <button
+        className="notes-act danger"
+        title={staticLabels.deleteHint}
+        aria-label={staticLabels.deleteHint}
+        disabled={deleting}
+        aria-busy={deleting}
+        onClick={(e) => {
+          e.stopPropagation()
+          onDelete(a)
+        }}
+      >
+        {staticLabels.deleteLabel}
+      </button>
+    </div>
+  )
+})
+
 /**
  * Every annotation in the library, across documents.
  *
@@ -116,6 +213,9 @@ function NotesView({
    *  instead of six unrelated lines. */
   /** Words that are fixed by the language, not by any row on the screen. */
   const staticLabels = useMemo(() => noteRowStaticLabels(tr), [tr])
+  /** Row objects survive a keystroke until the deferred answer changes, so
+   *  their three sentences are answered once and kept by identity. */
+  const labelCache = useMemo(() => createNoteRowLabelCache(), [])
   const groups = useMemo(() => {
     const m = new Map<string, { doc: Doc | undefined; rows: NoteRow[] }>()
     for (const r of rows) {
@@ -146,6 +246,39 @@ function NotesView({
     ids: new Set<string>()
   }))
   const rowIds = expandedRows.key === key ? expandedRows.ids : NO_IDS
+
+  /** The clipboard gate, its ceiling and the flash are pane-wide. Keeping
+   *  them here means the row boundary never has to hold a live ref or an
+   *  async body, and leaving the pane mid-write still releases nothing on an
+   *  unmounted tree. */
+  const copyRow = useCallback((a: Annotation, doc: Doc | undefined) => {
+    setCopying(true)
+    void runAcknowledgedAction(
+      // `copying` disables every row's button, not just
+      // this one. A clipboard channel that never answered
+      // used to leave the whole pane disabled with no
+      // failure line and no way to ask again.
+      () => raceWithTimeout(
+        onCopy(a, doc),
+        IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      ),
+      '复制失败',
+      tr,
+      onErr
+    ).then((ok) => {
+      if (!aliveRef.current) return
+      if (ok) flashCopied(tr('已复制'), 1800)
+    }).finally(() => {
+      // A failure must release the pane-wide gate too.
+      if (aliveRef.current) setCopying(false)
+    })
+  }, [onCopy, tr, onErr, flashCopied])
+
+  const clearFilters = useCallback(() => {
+    setQ('')
+    setOnlyNotes(false)
+  }, [])
 
   return (
     <div className="pane pane-mid">
@@ -216,11 +349,22 @@ function NotesView({
         >
           {copied ?? tr('复制列表')}
         </button>
+        {/* The button's own label changes to 「已复制」 for 1.8 s, but a
+            screen reader is not told about a label change on the element it
+            already left. One quiet live region says the same sentence. */}
+        <span className="sr-only" role="status" aria-live="polite">{copied ?? ''}</span>
       </div>
       <div className="notes-list">
         {!rows.length ? (
-          <div className="empty">
+          <div className="empty" role="status">
             {anns.length ? tr('没有匹配的标注') : tr('还没有任何标注。在阅读器里选中文字即可高亮。')}
+            {/* A filter with no answer is a dead end unless it names the way
+                out. Both controls are cleared by the same press. */}
+            {anns.length && (deferredQuery || onlyNotes) ? (
+              <button className="ft-empty-action" onClick={clearFilters}>
+                {tr('清空这些条件')}
+              </button>
+            ) : null}
           </div>
         ) : (
           groups.slice(0, limit).map((g, i) => {
@@ -233,87 +377,22 @@ function NotesView({
                   <span className="notes-count">{g.rows.length}</span>
                   <span className="notes-title">{g.doc?.title ?? staticLabels.missing}</span>
                 </div>
-                {g.rows.slice(0, shownRows).map(({ a, doc, page }) => {
+                {g.rows.slice(0, shownRows).map((r) => {
                   // One call for the three sentences this row repeats as an
                   // accessible name, a tooltip and visible text.
-                  const labels = noteRowLabels(doc, page, a, tr, shownAnnotationLabel)
+                  const labels = labelCache.labelsFor(r, tr, shownAnnotationLabel)
                   return (
-                  <div
-                    key={a.id}
-                    data-id={doc?.id ?? ''}
-                    className="notes-row"
-                    // An ARIA button makes its children presentational, so
-                    // 复制 and 删除 could not be reached by a screen reader.
-                    // The open press is a native button now: it owns
-                    // Enter/Space and the focus ring, while the whole row
-                    // still answers a mouse click.
-                    onClick={() => doc && onOpen(doc, page)}
-                  >
-                    <button
-                      type="button"
-                      className="notes-row-open"
-                      aria-label={labels.openHint}
-                      title={labels.openHint}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        if (doc) onOpen(doc, page)
-                      }}
-                    >
-                      <span className="ann-dot" style={{ background: a.color }} />
-                      <span className="pg">p{page}</span>
-                      <span className="notes-text" title={labels.text}>
-                        {labels.text}
-                      </span>
-                      <span className="grow" />
-                    </button>
-                    <button
-                      className="notes-act"
-                      title={labels.copyHint}
-                      aria-label={labels.copyHint}
-                      disabled={copying}
-                      aria-busy={copying}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        if (copying) return
-                        setCopying(true)
-                        void runAcknowledgedAction(
-                          // `copying` disables every row's button, not just
-                          // this one. A clipboard channel that never answered
-                          // used to leave the whole pane disabled with no
-                          // failure line and no way to ask again.
-                          () => raceWithTimeout(
-                            onCopy(a, doc),
-                            IPC_STATUS_TIMEOUT_MS,
-                            () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
-                          ),
-                          '复制失败',
-                          tr,
-                          onErr
-                        ).then((ok) => {
-                          if (!aliveRef.current) return
-                          if (ok) flashCopied(tr('已复制'), 1800)
-                        }).finally(() => {
-                          // A failure must release the pane-wide gate too.
-                          if (aliveRef.current) setCopying(false)
-                        })
-                      }}
-                    >
-                      {staticLabels.copyLabel}
-                    </button>
-                    <button
-                      className="notes-act danger"
-                      title={staticLabels.deleteHint}
-                      aria-label={staticLabels.deleteHint}
-                      disabled={deleting}
-                      aria-busy={deleting}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onDelete(a)
-                      }}
-                    >
-                      {staticLabels.deleteLabel}
-                    </button>
-                  </div>
+                    <NoteRowView
+                      key={r.a.id}
+                      row={r}
+                      labels={labels}
+                      staticLabels={staticLabels}
+                      copying={copying}
+                      deleting={deleting}
+                      onOpen={onOpen}
+                      onDelete={onDelete}
+                      onCopyRow={copyRow}
+                    />
                   )
                 })}
                 {g.rows.length > RESULT_PAGE_SIZE && (
