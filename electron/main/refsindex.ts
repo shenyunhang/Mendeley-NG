@@ -14,10 +14,9 @@ import { bumpForEntrySet, cachedCount, type VersionedCount } from '../../shared/
 import {
   MAX_NEAR_WORDS,
   fullTextQueryWords,
-  nearSpans,
-  spanBounds,
-  wordSpans
+  spanBounds
 } from '../../src/lib/searchMatch'
+import { nearSpansInWindows } from '../../src/lib/nearWindowRules'
 import type { Doc, RefHit } from '../../shared/types'
 import { pdfFontOptions } from './pdfFonts'
 import { dataDir, loadLibrarySnapshot } from './store'
@@ -705,33 +704,7 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
   // catalogue has to reject them since it anchors on the whole corpus.
   const anchors = wanted.filter((w) => w.length >= 2)
   if (!anchors.length) return hits
-  const WINDOW_BEFORE = 160
-  const WINDOW_AFTER = 200
-  const MAX_WINDOWS_PER_DOC = 12
-  const nearIn = (hay: string) => {
-    const tried = new Set<number>()
-    for (const a of anchors) {
-      let from = 0
-      let used = 0
-      for (;;) {
-        const i = hay.indexOf(a, from)
-        if (i < 0 || used >= MAX_WINDOWS_PER_DOC) break
-        used++
-        from = i + Math.max(1, a.length)
-        const windowFrom = Math.max(0, i - WINDOW_BEFORE)
-        if (tried.has(windowFrom)) continue
-        tried.add(windowFrom)
-        const windowTo = Math.min(hay.length, i + WINDOW_AFTER)
-        const spans = wordSpans(hay.slice(windowFrom, windowTo)).map((s) => ({
-          ...s,
-          at: s.at + windowFrom
-        }))
-        const near = nearSpans(spans, needle)
-        if (near?.length) return near
-      }
-    }
-    return null
-  }
+  const nearIn = (hay: string) => nearSpansInWindows(hay, anchors, needle)
   let nearScanned = 0
   for (const docId of sortedDocIds(c)) {
     if (++nearScanned % CHUNK_DOCS === 0) yield

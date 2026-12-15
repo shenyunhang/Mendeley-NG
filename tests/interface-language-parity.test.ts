@@ -326,11 +326,13 @@ describe('main-process reads do not pay for writes', () => {
 
   it('the reference near fallback cuts windows instead of tokenising whole bibliographies', () => {
     const src = read('electron/main/refsindex.ts')
-    const block = src.slice(src.indexOf('const nearIn = (hay: string)'))
-    expect(block).toContain('hay.slice(windowFrom, windowTo)')
-    expect(block).toContain('at: s.at + windowFrom')
-    expect(block).toContain('MAX_WINDOWS_PER_DOC')
+    const rule = read('src/lib/nearWindowRules.ts')
+    expect(src).toContain('const nearIn = (hay: string) => nearSpansInWindows(hay, anchors, needle)')
+    expect(rule).toContain('text.slice(windowFrom, windowTo)')
+    expect(rule).toContain('at: s.at + windowFrom')
+    expect(rule).toContain('MAX_NEAR_WINDOWS_PER_DOC')
     expect(src).not.toContain('nearSpans(wordSpans(hay), needle)')
+    expect(read('electron/main/fulltext.ts')).toContain('nearSpansInWindows(piece, anchors, needle)')
   })
 
   it('the full-text entry order is cached and invalidated on a write', () => {

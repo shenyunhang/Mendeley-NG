@@ -1,4 +1,4 @@
-import { FULL_TEXT_ALL_PAGES, type FtStatus } from '../../shared/types'
+import { DEFAULT_FT_PAGES, FULL_TEXT_ALL_PAGES, type FtStatus } from '../../shared/types'
 import { isFullTextAllPages } from '../../shared/fullTextPages'
 import type { Translator } from './i18n'
 
@@ -56,7 +56,7 @@ export function fullTextBudgetReason(
   return everyPage
     ? t('默认读完整篇 PDF，正文、参考文献和附录都在搜索范围内。')
     : t('当前只取每篇的{budget}：标题、作者、摘要和引言开头，正文后面的部分还读不到。要搜整篇，去「设置 ▸ 全文检索」把「每篇索引页数」填「全部」。', {
-      budget: budgetWords(status?.pages ?? 3, t)
+      budget: budgetWords(status?.pages ?? DEFAULT_FT_PAGES, t)
     })
 }
 

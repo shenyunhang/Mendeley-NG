@@ -8,6 +8,8 @@ import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
 import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
+import { hitPercent, hitRowLabels } from '../lib/hitRowLabels'
+import { isActivationKey } from '../lib/keyboardScope'
 import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'
 import { useI18n } from '../lib/i18nContext'
 import {
@@ -116,10 +118,11 @@ export default memo(function FullTextView({
   const openIds = expanded.key === query ? expanded.ids : NO_IDS
 
   const building = status?.building
-  const pct =
-    status && status.total
-      ? Math.round((status.done / status.total) * 100)
-      : 0
+  const pct = hitPercent(status?.done, status?.total)
+  // The two result panels share these sentences and the key gesture. Up to
+  // forty papers and four snippets each are painted per page, so answering
+  // them once per language keeps a query keystroke out of the dictionary.
+  const labels = useMemo(() => hitRowLabels(t), [t])
 
   /**
    * Which papers did not make it, and why.  "5237 / 5245" on its own cannot
@@ -397,32 +400,30 @@ export default memo(function FullTextView({
                       tabIndex={d ? 0 : undefined}
                       onClick={d ? () => onOpen(d, list[0].page) : undefined}
                       onKeyDown={d ? (e) => {
-                        if (e.target !== e.currentTarget) return
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          onOpen(d, list[0].page)
-                        }
+                        if (!isActivationKey(e)) return
+                        e.preventDefault()
+                        onOpen(d, list[0].page)
                       } : undefined}
                       title={paperTitleLine(d)}
                       aria-disabled={d ? undefined : true}
                     >
-                      <span className="ft-name">{d?.title || t('(无标题)')}</span>
+                      <span className="ft-name">{d?.title || labels.untitled}</span>
                       <span className="ft-meta">
                         {d?.year ? ` ${d.year}` : ''}
                         {d?.source ? ` · ${d.source}` : ''}
                       </span>
                       {near ? (
-                        <span className="ft-near" title={t('没有完全匹配的结果，这是按词形相近找到的')}>
-                          {t('相近')}
+                        <span className="ft-near" title={labels.nearTitle}>
+                          {labels.near}
                         </span>
                       ) : null}
                       {!d ? (
                         <>
-                          <span className="ft-gone" title={t('索引里还有这篇，库里已经没有；重建索引能清掉这些旧结果')}>
-                            {t('这篇已不在库中')}
+                          <span className="ft-gone" title={labels.goneTitle}>
+                            {labels.gone}
                           </span>
                           <button className="mini-btn" onClick={() => onBuild(true)}>
-                            {t('重建索引')}
+                            {labels.rebuild}
                           </button>
                         </>
                       ) : null}
@@ -435,13 +436,11 @@ export default memo(function FullTextView({
                         tabIndex={d ? 0 : undefined}
                         onClick={d ? () => onOpen(d, h.page) : undefined}
                         onKeyDown={d ? (e) => {
-                          if (e.target !== e.currentTarget) return
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            onOpen(d, h.page)
-                          }
+                          if (!isActivationKey(e)) return
+                          e.preventDefault()
+                          onOpen(d, h.page)
                         } : undefined}
-                        title={d ? t('打开这一页') : t('这篇已不在库中')}
+                        title={d ? labels.openPage : labels.gone}
                         aria-disabled={d ? undefined : true}
                       >
                         <span className="pg">p{h.page}</span>
@@ -469,7 +468,7 @@ export default memo(function FullTextView({
                           })
                         }
                       >
-                        {t('还有 {n} 处…', { n: list.length - shownHits })}
+                        {labels.moreHits(list.length - shownHits)}
                       </button>
                     )}
                   </div>
@@ -478,7 +477,7 @@ export default memo(function FullTextView({
               {more && (
                 <div className="ft-more-pager">
                   <button className="ft-empty-action" onClick={() => setPage(more)}>
-                    {t('再显示 {n} 篇…', { n: remainingCount(page, query, groups.length) })}
+                    {labels.morePapers(remainingCount(page, query, groups.length))}
                   </button>
                 </div>
               )}

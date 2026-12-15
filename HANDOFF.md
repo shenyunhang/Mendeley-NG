@@ -3196,6 +3196,37 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   把新规则与旧内联表达式逐值对照（双语、计数翻译器、形状网格），
   另更新 5 组被改写的源码串判据。
 
+- **清空索引时后台追加也要停**：`ftClear()` 在一次大批量导入的 `ftAdd`
+  期间到达时只置 `cancelled` 与 `deferred = 'clear'`，而追加循环既不查
+  `cancelled` 也不在 `finally` 复位它：`ftCancel()` 只看 `building`，进度条
+  也不把追加算作 building，于是「删除索引」看起来毫无反应，剩余每篇 PDF
+  仍被 stat、pdf.js 抽取并写进马上要被截断的语料。`ftAdd` 现在在批次边界
+  `if (cancelled) break`，`ftCancel()` 改看 `building || busy`，复位放在
+  `applyDeferred()` 之后、最后一次写盘之后，别把 `deferred` 的答复一起丢掉
+  （`tests/one-label-table-per-card-and-shared-index-windows.test.ts` 的接线护栏）。
+- **两个批处理共用一张「哪些 PDF 要读」的答案**：`shared/indexBatchRules.ts`
+  的 `pickIndexBatch()` 把 `stat → 缺席 → 同一文件 → 待读` 收成一条规则，
+  `ftBuild` 与 `ftAdd` 各只保留自己的记账（进度、跳过样本、检查点），
+  `strictPath` 是追加独有的重命名判定，仍走 `sameIndexedFile`。改动窗口或
+  缓存判定必须改这一处，而不是只改一个索引。
+- **两个索引的近匹配窗口也是一条规则**：`src/lib/nearWindowRules.ts` 的
+  `nearSpansInWindows()` 收掉 `fulltext.ts` 与 `refsindex.ts` 逐字相同的
+  `nearIn` 闭包与三个常量；锚点仍由调用方按各自的边界挑选（全语料拒绝
+  两字锚点，参考文献缓存靠每篇窗口上限封顶），别把这两条差异合并。
+- **浮层卡与命中目录的句子按自己的输入只答一次**：`src/lib/pickerLabels.ts`
+  的三张表挂 `[t]` / `[counts, t]` / `[sort, t]`，`src/lib/hitRowLabels.ts`
+  与 `noteRowLabels.ts` 的 `noteRowStaticLabels()` 分别服务两张命中面板与
+  标注行；带 `{n}` 的两句按数字缓存。工具条每次搜索按键重渲染浮层卡，
+  旧写法为此付近百次词典查表，命中面板一页付约两百次。
+  `src/lib/keyboardScope.ts` 的 `isActivationKey()` 同时给六个
+  Enter/Space 处理器补上 `e.repeat` 门与子元素判定。
+- **触控清单补进搜索范围下拉**：`.search-wrap > .scope-select` 与
+  `.cite-box select` 同组只给 `min-height: 44px`，不套 `min-width`，
+  否则 84px 的下拉会顶开搜索框的 flex 行。批量条「移入回收站」补一句
+  可恢复且会先确认的 `title`，`fullTextStatusLines.ts` 的休眠字面量
+  `?? 3` 改回 `DEFAULT_FT_PAGES`，`TrashedDocPanel` 复用 `detailsForm.ts`
+  的作者行与 DOI 规则，`ImportView` 的头部统计句是 `title` 与文本同源。
+
 ---
 
 ## 9. 当前的取舍与边界

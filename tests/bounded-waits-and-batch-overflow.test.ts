@@ -224,7 +224,7 @@ describe('stale index hits and narrow action rows tell the truth', () => {
       expect(source).toContain("className={'ft-hit' + (d ? '' : ' is-gone')}")
       expect(source).toContain("role={d ? 'button' : undefined}")
       expect(source).toContain("aria-disabled={d ? undefined : true}")
-      expect(source).toContain("t('这篇已不在库中')")
+      expect(source).toContain('title={d ? labels.openPage : labels.gone}')
     }
     expect(fulltext()).toContain('onClick={() => onBuild(true)}')
     expect(refs()).toContain('onClick={onBuild}')

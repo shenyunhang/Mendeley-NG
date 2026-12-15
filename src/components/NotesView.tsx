@@ -1,7 +1,7 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
-import { noteRowLabels } from '../lib/noteRowLabels'
+import { noteRowLabels, noteRowStaticLabels } from '../lib/noteRowLabels'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
@@ -114,6 +114,8 @@ function NotesView({
 
   /** Grouped by document, so a paper with six highlights reads as one block
    *  instead of six unrelated lines. */
+  /** Words that are fixed by the language, not by any row on the screen. */
+  const staticLabels = useMemo(() => noteRowStaticLabels(tr), [tr])
   const groups = useMemo(() => {
     const m = new Map<string, { doc: Doc | undefined; rows: NoteRow[] }>()
     for (const r of rows) {
@@ -227,9 +229,9 @@ function NotesView({
             const shownRows = open ? g.rows.length : Math.min(RESULT_PAGE_SIZE, g.rows.length)
             return (
               <div key={groupId} className="notes-group">
-                <div className="notes-doc" title={g.doc?.title ?? tr('(已不在库中)')}>
+                <div className="notes-doc" title={g.doc?.title ?? staticLabels.missing}>
                   <span className="notes-count">{g.rows.length}</span>
-                  <span className="notes-title">{g.doc?.title ?? tr('(已不在库中)')}</span>
+                  <span className="notes-title">{g.doc?.title ?? staticLabels.missing}</span>
                 </div>
                 {g.rows.slice(0, shownRows).map(({ a, doc, page }) => {
                   // One call for the three sentences this row repeats as an
@@ -296,12 +298,12 @@ function NotesView({
                         })
                       }}
                     >
-                      {tr('复制')}
+                      {staticLabels.copyLabel}
                     </button>
                     <button
                       className="notes-act danger"
-                      title={tr('删除这条标注')}
-                      aria-label={tr('删除这条标注')}
+                      title={staticLabels.deleteHint}
+                      aria-label={staticLabels.deleteHint}
                       disabled={deleting}
                       aria-busy={deleting}
                       onClick={(e) => {
@@ -309,7 +311,7 @@ function NotesView({
                         onDelete(a)
                       }}
                     >
-                      {tr('删除')}
+                      {staticLabels.deleteLabel}
                     </button>
                   </div>
                   )

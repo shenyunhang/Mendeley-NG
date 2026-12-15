@@ -73,7 +73,7 @@ describe('the full-text panel draws only that window', () => {
     expect(view).toContain('groups.slice(0, limit)')
     expect(view).toContain('nextPage(page, query, groups.length)')
     expect(view).toContain('setPage(more)')
-    expect(view).toContain("t('再显示 {n} 篇…'")
+    expect(view).toContain('labels.morePapers(remainingCount(page, query, groups.length))')
     expect(view).toContain('shownLimit(page, query, groups.length)')
   })
 

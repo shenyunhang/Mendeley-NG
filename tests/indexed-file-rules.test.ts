@@ -206,8 +206,14 @@ describe('the two indexes no longer keep a private copy', () => {
       expect(src).not.toContain(oldRefs)
       expect(src).not.toContain(oldStamp)
       expect(src).toContain('snippetAroundWithOffset(')
-      expect(src).toContain('sameIndexedFile(')
       expect(src).toContain('progressAllowed(')
     }
+    // `sameIndexedFile` now has one caller: the shared batch filter answers
+    // it for both indexes' stat checks. `refsindex.ts` keeps its own stamp
+    // comparison for the per-paper cache it owns.
+    expect(full).toContain('pickIndexBatch(')
+    expect(full).not.toContain('sameIndexedFile(')
+    expect(refs).toContain('sameIndexedFile(')
+    expect(read('shared/indexBatchRules.ts')).toContain('sameIndexedFile(')
   })
 })

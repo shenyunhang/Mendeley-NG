@@ -1,10 +1,6 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
-import {
-  SORT_KEYS,
-  SORT_LABEL,
-  SORT_DIR_TEXT,
-  type SortKey
-} from '../lib/columns'
+import { useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import type { SortKey } from '../lib/columns'
+import { sortMenuLabels } from '../lib/pickerLabels'
 import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { useI18n } from '../lib/i18nContext'
@@ -36,6 +32,10 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
   usePopoverFocus(anchor, card)
+  // The card is re-rendered on every search keystroke while it is open, but
+  // its seven labels, seven tooltips and written direction can only change
+  // with the language or with the sort itself.
+  const labels = useMemo(() => sortMenuLabels(sort, t), [sort, t])
   /** Escape answers this card, not two layers at once, and gives the focus
    *  back to the button that opened it rather than dropping it on the body. */
   const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -51,16 +51,16 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
       className="col-picker filter-menu"
       ref={card}
       role="dialog"
-      aria-label={t('排序')}
+      aria-label={labels.title}
       tabIndex={-1}
       style={spot ?? undefined}
       onMouseLeave={onClose}
       onKeyDown={onCardKey}
     >
       <div className="col-picker-head">
-        <b id="sort-card-title">{t('排序')}</b>
+        <b id="sort-card-title">{labels.title}</b>
         <span className="grow" />
-        <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
+        <button className="mini" title={labels.close} aria-label={labels.close} onClick={onClose}>
           ✕
         </button>
       </div>
@@ -68,29 +68,23 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
           active sort; the arrows are decoration, while the written direction
           already sits in the active button's accessible name. */}
       <div className="col-list" role="group" aria-labelledby="sort-card-title">
-        {SORT_KEYS.map((k) => {
+        {[...labels.rows].map(([k, row]) => {
           const mine = sort.key === k
-          const [up, down] = SORT_DIR_TEXT[k]
-          const dirText = t(sort.dir === 1 ? up : down)
           return (
             <div className="col-row" key={k}>
               <button
                 className="sort-pick"
                 data-sort={k}
                 aria-pressed={mine}
-                title={
-                  mine
-                    ? t('{dir}　·　点一下反过来', { dir: dirText })
-                    : t('按{label}排', { label: t(SORT_LABEL[k]) })
-                }
+                title={row.title}
                 onClick={() => onPick(k)}
               >
                 <span className="sort-arrow" aria-hidden="true">
                   {mine ? (sort.dir === 1 ? '▲' : '▼') : ''}
                 </span>
-                {t(SORT_LABEL[k])}
+                {row.label}
                 <span className="grow" />
-                {mine && <span className="sort-dir">{dirText}</span>}
+                {mine && <span className="sort-dir">{labels.dirText}</span>}
               </button>
             </div>
           )

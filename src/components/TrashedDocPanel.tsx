@@ -1,7 +1,9 @@
+import { useMemo } from 'react'
 import type { Doc } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { candidateTypeLabel } from '../lib/candidateLabels'
+import { detailsAuthorsText, detailsDoi } from '../lib/detailsForm'
 
 interface Props {
   doc: Doc
@@ -24,17 +26,16 @@ interface Props {
  *  available: look at the file, or put the paper back. */
 export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, onOpenPdf, onErr }: Props) {
   const t = useI18n()
-  const authors = (doc.authors ?? [])
-    .map((a) => [a.last_name, a.first_name].filter(Boolean).join(', '))
-    .filter(Boolean)
-    .join('; ')
-  const doi = doc.identifiers?.doi ?? doc.doi ?? ''
+  // The details form already answers these two strings. A second copy here
+  // would be two chances to disagree about what an author line or a DOI is.
+  const authors = detailsAuthorsText(doc)
+  const doi = detailsDoi(doc)
   const arxiv = doc.identifiers?.arxiv ?? ''
-  const bits = [
+  const bits = useMemo(() => [
     doc.year != null ? String(doc.year) : '',
     doc.source ?? '',
     candidateTypeLabel(doc.type, t)
-  ].filter(Boolean)
+  ].filter(Boolean), [doc.year, doc.source, doc.type, t])
 
   return (
     <>

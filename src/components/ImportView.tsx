@@ -69,6 +69,11 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
   const [imported, setImported] = useState<number[]>([])
   const pickedSet = useMemo(() => new Set(picked), [picked])
   const importedSet = useMemo(() => new Set(imported), [imported])
+  /** The head line is also its own tooltip. Building and interpolating it
+   *  twice on every progress tick was two dictionary passes for one string. */
+  const headStat = useMemo(() => t('{total} 条 · 已选 {picked} 条 · 跳过 {skipped} 条重复', {
+    total: entries.length, picked: picked.length, skipped: skip.size
+  }), [entries.length, picked.length, skip.size, t])
 
   const key = pagingKey(entries.length)
   const [page, setPage] = useState(() => firstPage(key))
@@ -147,13 +152,9 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
       <div className="pane-head">
         <span>{t('导入')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={t('{total} 条 · 已选 {picked} 条 · 跳过 {skipped} 条重复', {
-          total: entries.length, picked: picked.length, skipped: skip.size
-        })}>
-          {t('{total} 条 · 已选 {picked} 条 · 跳过 {skipped} 条重复', {
-            total: entries.length, picked: picked.length, skipped: skip.size
-          })}
-        </span>
+        {/* The tooltip is the whole line, so visible text and title are the
+            same answer; a progress tick used to interpolate it twice. */}
+        <span className="pane-head-stat" title={headStat}>{headStat}</span>
         {busy && (
           <button
             className="mini-btn"

@@ -1,5 +1,6 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import type { ListFilter } from '../lib/filters'
+import { FILTER_ITEMS, filterMenuLabels } from '../lib/pickerLabels'
 import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { useI18n } from '../lib/i18nContext'
@@ -17,14 +18,6 @@ interface Props {
   onClear: () => void
   onClose: () => void
 }
-
-const ITEMS: { key: ListFilter; label: string; title: string }[] = [
-  { key: 'star', label: '星标', title: '只看打了星的' },
-  { key: 'unread', label: '未读', title: '只看还没标为已读的' },
-  { key: 'nopdf', label: '没有本地 PDF', title: '本地没有 PDF 的，无论云端有没有' },
-  { key: 'cloud', label: '云端有本地没有', title: 'Mendeley 上有附件，本地还没下载' },
-  { key: 'unfiled', label: '未归入文件夹', title: '不属于任何文件夹的' }
-]
 
 /**
  * The conditions that narrow the list.  Kept as a floating card rather than a
@@ -47,6 +40,14 @@ export default function FilterMenu({
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
   usePopoverFocus(anchor, card)
+  // Nothing in these sentences changes on a search keystroke. The five
+  // counts are the only input that can, and the card's `counts` object is
+  // rebuilt with the whole search answer every time: keying the memo on the
+  // numbers themselves keeps a new object with the same answers free.
+  const labels = useMemo(
+    () => filterMenuLabels(counts, t),
+    [counts.star, counts.unread, counts.nopdf, counts.cloud, counts.unfiled, t]
+  )
   /** Escape answers this card, not two layers at once, and gives the focus
    *  back to the button that opened it rather than dropping it on the body. */
   const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -62,43 +63,40 @@ export default function FilterMenu({
       className="col-picker filter-menu"
       ref={card}
       role="dialog"
-      aria-label={t('筛选')}
+      aria-label={labels.title}
       tabIndex={-1}
       style={spot ?? undefined}
       onMouseLeave={onClose}
       onKeyDown={onCardKey}
     >
       <div className="col-picker-head">
-        <b>{t('筛选')}</b>
+        <b>{labels.title}</b>
         <span className="grow" />
-        <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
+        <button className="mini" title={labels.close} aria-label={labels.close} onClick={onClose}>
           ✕
         </button>
       </div>
       <div className="col-list">
-        {ITEMS.map((it) => {
+        {FILTER_ITEMS.map((it) => {
           // The number decides whether the card is worth opening. A screen
           // reader used to hear only 「星标, checkbox」; describing the
           // checkbox with the count as a whole sentence gives it the same
           // decision without changing the visible number the smoke run reads.
           const countId = `filter-count-${it.key}`
+          const row = labels.items.get(it.key)!
           return (
             <div className="col-row" key={it.key}>
-              <label title={t(it.title)}>
+              <label title={row.title}>
                 <input
                   type="checkbox"
                   aria-describedby={countId}
                   checked={on.includes(it.key)}
                   onChange={() => onToggle(it.key)}
                 />
-                {t(it.label)}
+                {row.label}
               </label>
               <span className="grow" />
-              <span
-                className="dim-text"
-                id={countId}
-                aria-label={t('{n} 篇', { n: counts[it.key] })}
-              >
+              <span className="dim-text" id={countId} aria-label={row.count}>
                 {counts[it.key]}
               </span>
             </div>
@@ -107,7 +105,7 @@ export default function FilterMenu({
       </div>
       <div className="col-picker-foot">
         <button className="mini" disabled={!on.length} onClick={onClear}>
-          {t('全部清除')}
+          {labels.clear}
         </button>
       </div>
     </div>

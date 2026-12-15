@@ -66,3 +66,27 @@ export function modalOwnsKeys(doc: { querySelector?: (selector: string) => unkno
   return typeof doc?.querySelector === 'function' &&
     !!doc.querySelector('[role="dialog"][aria-modal="true"]')
 }
+
+/** Structural, so this pure rule works for React keyboard events without
+ *  the node project having to know about React or the DOM. */
+export interface ActivationKeyEvent {
+  key: string
+  repeat: boolean
+  target: unknown
+  currentTarget: unknown
+}
+
+/**
+ * A single Enter/Space press on the row itself, not on a child control.
+ *
+ * The window's global handler guards its own navigation keys against key
+ * repeat, but a focused row has to do that for itself: these are divs with
+ * `role="button"` / `role="option"`, so a held key used to keep opening the
+ * same paper or switching the same pane. Children answer their own keys,
+ * hence the target check. The caller still owns preventDefault.
+ */
+export function isActivationKey(e: ActivationKeyEvent): boolean {
+  return e.target === e.currentTarget &&
+    !e.repeat &&
+    (e.key === 'Enter' || e.key === ' ')
+}

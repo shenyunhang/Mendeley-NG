@@ -176,7 +176,7 @@ describe('the last column says why it cannot be switched off', () => {
     const picker = read('src/components/ColumnPicker.tsx')
     expect(picker).toContain('const lastOne = on && cols.length === 1')
     expect(picker).toContain('disabled={lastOne}')
-    expect(picker).toContain("title={lastOne ? t('至少保留一列') : undefined}")
+    expect(picker).toContain('title={lastOne ? labels.lastOne : undefined}')
     expect(picker).toContain('if (cols.length === 1) return')
     const css = read('src/styles/overlays.css')
     expect(css).toContain('.col-row label:has(input:disabled)')

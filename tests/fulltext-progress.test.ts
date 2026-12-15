@@ -234,7 +234,11 @@ it('建索引前的文件检查也走异步门', () => {
   const src = fs.readFileSync(path.join(process.cwd(), 'electron/main/fulltext.ts'), 'utf8')
   expect(src).not.toContain('fs.statSync(d.localPdf')
   expect((src.match(/await fsp\.stat\(d\.localPdf as string\)/g) ?? [])).toHaveLength(2)
-  expect((src.match(/for \(const \{ d, st \} of stats\)/g) ?? [])).toHaveLength(2)
+  // The two loops no longer own their filter: both hand the stats to the
+  // shared rule, which answers the work, the disappeared files and the
+  // already-indexed ones in one pass.
+  expect((src.match(/pickIndexBatch\(/g) ?? [])).toHaveLength(2)
+  expect(src).not.toContain('for (const { d, st } of stats)')
 })
 
 it('正文语料的打开、写入、截断与关闭都不再占用主线程', () => {

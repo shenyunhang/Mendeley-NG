@@ -312,6 +312,7 @@ const EN: Record<string, string> = {
   '选择目录': 'Choose folder',
   '改字段…': 'Edit fields…',
   '移入回收站': 'Move to trash',
+  '移入回收站后仍可在回收站里恢复，会先问一下': 'Papers stay recoverable in the trash. You will be asked to confirm first.',
   '下载 PDF': 'Download PDF',
   '无标题': 'Untitled',
   '未设置 PDF 目录': 'No PDF folder set',

@@ -4521,7 +4521,11 @@ export default function App() {
                   {translator('移出「{name}」', { name: currentFolder.name })}
                 </button>
               )}
-              <button className="danger" onClick={batchTrash}>
+              <button
+                className="danger"
+                onClick={batchTrash}
+                title={translator('移入回收站后仍可在回收站里恢复，会先问一下')}
+              >
                 {translator('移入回收站')}
               </button>
               <MenuButton

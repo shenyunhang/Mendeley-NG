@@ -148,7 +148,7 @@ export function tokensNear(a: string, b: string): boolean {
   return true
 }
 
-interface WordSpan {
+export interface WordSpan {
   /** Lower-cased word, for comparison only. */
   word: string
   /** Offset of the word in the original, unmodified text. */

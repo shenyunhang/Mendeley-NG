@@ -40,7 +40,7 @@ describe('both hit lists draw a window, and the expander is a real press', () =>
     expect(refs).toContain("from '../lib/resultPaging'")
     expect(refs).toContain('groups.slice(0, limit)')
     expect(refs).toContain('shownLimit(page, query, groups.length)')
-    expect(refs).toContain("t('再显示 {n} 篇…'")
+    expect(refs).toContain('labels.morePapers(remainingCount(page, query, groups.length))')
     expect(refs).toContain('setPage(more)')
     expect(refs).not.toContain('groups.map(')
   })

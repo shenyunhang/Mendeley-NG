@@ -43,3 +43,29 @@ export function noteRowLabels(
     copyHint: tr('复制这条标注的文本')
   }
 }
+
+export interface NoteRowStaticLabels {
+  /** The group header when its paper is no longer in the library. */
+  missing: string
+  /** The delete button's visible word, tooltip and accessible name. */
+  deleteHint: string
+  copyLabel: string
+  deleteLabel: string
+}
+
+/**
+ * The words a row repeats that do not depend on the row at all.
+ *
+ * A windowed notes pane can show dozens of groups and rows; asking the
+ * dictionary for 「删除这条标注」 twice per row and 「(已不在库中)」 twice per
+ * group on every render is string work whose answer is fixed by the language.
+ * One memo over the translator serves the whole pane.
+ */
+export function noteRowStaticLabels(tr: Translator): NoteRowStaticLabels {
+  return {
+    missing: tr('(已不在库中)'),
+    deleteHint: tr('删除这条标注'),
+    copyLabel: tr('复制'),
+    deleteLabel: tr('删除')
+  }
+}

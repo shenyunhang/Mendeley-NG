@@ -1,6 +1,7 @@
 import { useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { COLUMNS, DEFAULT_COLS, type ColKey } from '../lib/columns'
 import { columnPickerIndex, savedViewTitles } from '../lib/columnPickerFacts'
+import { columnPickerLabels } from '../lib/pickerLabels'
 import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { useI18n } from '../lib/i18nContext'
@@ -44,6 +45,9 @@ export default function ColumnPicker({
   // per column row and once per view row.
   const colIndex = useMemo(() => columnPickerIndex(cols), [cols])
   const viewTitles = useMemo(() => savedViewTitles(views, t), [views, t])
+  // Every static sentence in this card is a function of the language alone.
+  // A search keystroke re-renders the card but cannot change any of them.
+  const labels = useMemo(() => columnPickerLabels(t), [t])
   const toggle = (k: ColKey) => {
     // the last column cannot be switched off: a table with no columns is not
     // a view of anything
@@ -78,16 +82,16 @@ export default function ColumnPicker({
       className="col-picker"
       ref={card}
       role="dialog"
-      aria-label={t('列')}
+      aria-label={labels.title}
       tabIndex={-1}
       style={spot ?? undefined}
       onMouseLeave={onClose}
       onKeyDown={onCardKey}
     >
       <div className="col-picker-head">
-        <b>{t('列')}</b>
+        <b>{labels.title}</b>
         <span className="grow" />
-        <button className="mini" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
+        <button className="mini" title={labels.close} aria-label={labels.close} onClick={onClose}>
           ✕
         </button>
       </div>
@@ -102,21 +106,21 @@ export default function ColumnPicker({
           const lastOne = on && cols.length === 1
           return (
             <div key={c.key} className="col-row">
-              <label title={lastOne ? t('至少保留一列') : undefined}>
+              <label title={lastOne ? labels.lastOne : undefined}>
                 <input
                   type="checkbox"
                   checked={on}
                   disabled={lastOne}
-                  title={lastOne ? t('至少保留一列') : undefined}
+                  title={lastOne ? labels.lastOne : undefined}
                   onChange={() => toggle(c.key)}
                 />
-                <span>{t(c.label || 'PDF')}</span>
+                <span>{labels.columns.get(c.key)}</span>
               </label>
               <span className="col-move">
                 <button
                   className="mini"
                   disabled={!on || i <= 0}
-                  title={t('上移')} aria-label={t('上移')}
+                  title={labels.up} aria-label={labels.up}
                   onClick={() => move(i, -1)}
                 >
                   ↑
@@ -124,7 +128,7 @@ export default function ColumnPicker({
                 <button
                   className="mini"
                   disabled={!on || i < 0 || i >= cols.length - 1}
-                  title={t('下移')} aria-label={t('下移')}
+                  title={labels.down} aria-label={labels.down}
                   onClick={() => move(i, 1)}
                 >
                   ↓
@@ -136,16 +140,16 @@ export default function ColumnPicker({
       </div>
 
       <div className="col-picker-foot">
-        <button onClick={onSaveView}>{t('保存为视图…')}</button>
+        <button onClick={onSaveView}>{labels.saveView}</button>
         <span className="grow" />
-        <button onClick={() => onChange([...DEFAULT_COLS])} title={t('回到默认那几列')}>
-          {t('恢复默认')}
+        <button onClick={() => onChange([...DEFAULT_COLS])} title={labels.resetHint}>
+          {labels.restoreDefault}
         </button>
       </div>
 
       {!!views.length && (
         <div className="col-views">
-          <div className="group-head">{t('视图')}</div>
+          <div className="group-head">{labels.views}</div>
           {views.map((v) => (
             <div
               key={v.id}
@@ -171,7 +175,7 @@ export default function ColumnPicker({
               <span className="acts">
                 <button
                   className="mini"
-                  title={t('删除这个视图')} aria-label={t('删除这个视图')}
+                  title={labels.deleteView} aria-label={labels.deleteView}
                   onClick={(e) => {
                     e.stopPropagation()
                     onDeleteView(v.id)

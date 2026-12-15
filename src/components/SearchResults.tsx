@@ -7,6 +7,7 @@ import { normaliseQuery } from '../lib/searchScope'
 import { useI18n } from '../lib/i18nContext'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
+import { isActivationKey } from '../lib/keyboardScope'
 import { createSelectionFollower } from '../lib/virtualSelection'
 
 interface Props {
@@ -232,7 +233,10 @@ export default memo(function SearchResults({
                     onContextMenu?.(d, rowMenuAnchorFor(e.currentTarget))
                     return
                   }
-                  if (e.key !== 'Enter' && e.key !== ' ') return
+                  // A held Enter/Space is one press, not a stream of
+                  // selections; the window's global keys already have this
+                  // guard, a focused option has to answer it for itself.
+                  if (!isActivationKey(e)) return
                   e.preventDefault()
                   onSelect(d, vi.index, { shift: e.shiftKey, add: e.ctrlKey || e.metaKey })
                 }}

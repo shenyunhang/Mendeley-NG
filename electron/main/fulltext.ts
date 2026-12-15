@@ -26,17 +26,17 @@ import {
   MAX_NEAR_WORDS,
   SHORT_WORD_LENGTH,
   fullTextQueryWords,
-  nearSpans,
   spanBounds,
-  wordBoundaryMatch,
-  wordSpans
+  wordBoundaryMatch
 } from '../../src/lib/searchMatch'
+import { nearSpansInWindows } from '../../src/lib/nearWindowRules'
 import { docsWithAllWords, type WordOccurrence } from '../../shared/wordCoverage'
 import { pageTextFromRuns } from '../../src/lib/pdfTextRuns'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
-import { progressAllowed, sameIndexedFile, snippetAroundWithOffset } from '../../shared/indexedFileRules'
+import { progressAllowed, snippetAroundWithOffset } from '../../shared/indexedFileRules'
+import { pickIndexBatch } from '../../shared/indexBatchRules'
 import {
   docAt,
   endOf,
@@ -195,8 +195,9 @@ let busy = false
  *  detached the in-flight run from the object it was writing.  They are
  *  applied after that run has saved its own table, never in the middle of it. */
 let deferred: 'clear' | 'budget' | null = null
-/** Set by `ftCancel`.  The build loop checks it between batches, which is
- *  often enough: a batch is one PDF per lane, not the whole library. */
+/** Set by `ftCancel` and by a deferred clear. Both batch loops check it
+ *  between batches, which is often enough: a batch is one PDF per lane,
+ *  not the whole library. */
 let cancelled = false
 let progress: { done: number; total: number; current: string } = {
   done: 0,
@@ -786,9 +787,11 @@ async function extract(file: string, n: number): Promise<Got> {
   }
 }
 
-/** Stop the run in progress.  Whatever has been indexed stays indexed. */
+/** Stop the run in progress.  Whatever has been indexed stays indexed.
+ *  An append is a run too: `busy` covers it even though the progress bar
+ *  only calls a build "building". */
 export function ftCancel() {
-  if (building) cancelled = true
+  if (building || busy) cancelled = true
 }
 
 /**
@@ -905,29 +908,23 @@ export async function ftBuild(
       // the filesystem once per PDF with a synchronous syscall put a disk
       // round trip on the main process for every paper in the queue; one
       // Promise.all keeps the same order without that stall.
-      const todo: { d: Doc; st: fs.Stats }[] = []
       const stats = await Promise.all(
         batch.map(async (d) => ({
           d,
           st: await fsp.stat(d.localPdf as string).catch(() => null)
         }))
       )
-      for (const { d, st } of stats) {
-        if (!st) {
-          progress.done++
-          // A file that is not there counts as unread, and has to be said:
-          // if every path in the library is stale the run finishes having
-          // read nothing, and "还没有索引" is the last thing that should
-          // greet somebody who just watched it finish.
-          recordSkipSample(skips, { name: path.basename(d.localPdf ?? ''), why: '文件不在原处' }, MAX_SKIPPED)
-          continue
-        }
-        const prev = fresh.entries[d.id]
-        if (sameIndexedFile(prev, Math.floor(st.mtimeMs), st.size)) {
-          progress.done++
-          continue
-        }
-        todo.push({ d, st })
+      // The build and the append share the cheap checks; only their
+      // bookkeeping differs. Keeping the rule out of both loops means a new
+      // kind of "already indexed" cannot make the two indexes disagree.
+      const { todo, missing, unchanged } = pickIndexBatch(stats, fresh.entries, false)
+      progress.done += missing.length + unchanged.length
+      for (const d of missing) {
+        // A file that is not there counts as unread, and has to be said:
+        // if every path in the library is stale the run finishes having
+        // read nothing, and "还没有索引" is the last thing that should
+        // greet somebody who just watched it finish.
+        recordSkipSample(skips, { name: path.basename(d.localPdf ?? ''), why: '文件不在原处' }, MAX_SKIPPED)
       }
       ping(path.basename(todo[0]?.d.localPdf ?? ''))
       const got = await Promise.all(
@@ -1098,23 +1095,21 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
     // writes contiguous offsets and the entry table stays monotonic.
     const width = lanes()
     for (let i = 0; i < want.length; i += width) {
-      const todo: { d: Doc; st: fs.Stats }[] = []
+      // A clear or a stop that arrived while a large import was appending
+      // used to be ignored until every remaining PDF had been stat'd,
+      // opened by pdf.js and written into a corpus that `applyDeferred()`
+      // then truncated. The button looked dead and the disk burned for
+      // minutes; the loop now yields its answer at the next batch boundary.
+      if (cancelled) break
       const stats = await Promise.all(
         want.slice(i, i + width).map(async (d) => ({
           d,
           st: await fsp.stat(d.localPdf as string).catch(() => null)
         }))
       )
-      for (const { d, st } of stats) {
-        if (!st) continue
-        const prev = m.entries[d.id]
-        // An append needs the stricter rule: a renamed or re-attached paper is
-        // a different file even when its moment and size happen to agree.
-        if (sameIndexedFile(prev, Math.floor(st.mtimeMs), st.size, d.localPdf as string)) {
-          continue
-        }
-        todo.push({ d, st })
-      }
+      // An append needs the stricter rule: a renamed or re-attached paper is
+      // a different file even when its moment and size happen to agree.
+      const { todo } = pickIndexBatch(stats, m.entries, true)
       const got = await Promise.all(
         todo.map((t) => extract(t.d.localPdf as string, budget))
       )
@@ -1145,7 +1140,11 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
     // as it was before the paper arrived.
     if (added) invalidateCorpus()
     await saveMeta(m)
+    // `deferred`, not `cancelled`, is what applyDeferred reads. Reset the
+    // stop flag after the run's last write so an append that was interrupted
+    // cannot leave the next build thinking it was cancelled before it began.
     clearedWhileAdding = await applyDeferred()
+    cancelled = false
     busy = false
   }
   // Whatever turned up while this run held the file gets its turn now.  It is
@@ -1266,33 +1265,7 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
     // corpus, so look at a neighbourhood of each occurrence instead. More
     // than one occurrence matters: a model name like "qwen" can appear in a
     // table on page one and again in the title phrase on page two.
-    const WINDOW_BEFORE = 160
-    const WINDOW_AFTER = 200
-    const MAX_WINDOWS_PER_DOC = 12
-    const nearIn = (piece: string) => {
-      const tried = new Set<number>()
-      for (const a of anchors) {
-        let from = 0
-        let used = 0
-        for (;;) {
-          const i = piece.indexOf(a, from)
-          if (i < 0 || used >= MAX_WINDOWS_PER_DOC) break
-          used++
-          from = i + Math.max(1, a.length)
-          const windowFrom = Math.max(0, i - WINDOW_BEFORE)
-          if (tried.has(windowFrom)) continue
-          tried.add(windowFrom)
-          const windowTo = Math.min(piece.length, i + WINDOW_AFTER)
-          const spans = wordSpans(piece.slice(windowFrom, windowTo)).map((s) => ({
-            ...s,
-            at: s.at + windowFrom
-          }))
-          const near = nearSpans(spans, needle)
-          if (near?.length) return near
-        }
-      }
-      return null
-    }
+    const nearIn = (piece: string) => nearSpansInWindows(piece, anchors, needle)
     let scanned = 0
     for (const [id, e] of sorted) {
       if (++scanned % CHUNK_DOCS === 0) yield
