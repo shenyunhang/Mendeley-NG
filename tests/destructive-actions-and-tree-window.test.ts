@@ -155,7 +155,10 @@ describe('the folder column draws a window too', () => {
 
 describe('the four nameless controls now have names', () => {
   it('each input and select is named in the interface language', () => {
-    expect(read('src/components/ImportView.tsx')).toContain("aria-label={t('导入「{title}」'")
+    // The import row's name comes from the weak label cache instead of an
+    // interpolation on every progress ping; the sentence is unchanged.
+    expect(read('src/components/ImportView.tsx')).toContain('aria-label={entryLabel}')
+    expect(read('src/lib/importRowLabels.ts')).toContain("t('导入「{title}」'")
     expect(tree()).toContain('aria-label={rowLabels.renameLabel}')
     const batch = read('src/components/BatchEdit.tsx')
     expect((batch.match(/aria-label=\{t\('字段'\)\}/g) ?? [])).toHaveLength(1)

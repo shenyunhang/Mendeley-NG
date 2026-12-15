@@ -2595,6 +2595,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   加高两者；此前 44px 的 `button.star` 被固定 30px 的网格行裁掉。鼠标指针下
   窗口矩形不变。
 
+- **最后三个窗口也各自有一道边界**：`AddByIdView`、`ImportView`、`TrashView`
+  以前既没被 `memo` 包住，又从 App 拿一堆内联箭头，所以每次索引进度推送、
+  方向键换选中行、字号或语言切换都会把整块 pane 连同可见窗口重画一遍。
+  `paneLive` 补进 `setLib` 与回收站的三条动作，`panes` 补进八条固定 delegate；
+  `appendCreated()` 把两个目录 pane 逐字相同的「把云端真落地的文献追加进库」
+  收成一条模块级规则，内联箭头不再有存在的理由。改 delegate 时别退回内联箭头，
+  那会让 `memo` 又变成一层空壳；`paneLive.current` 每轮赋新值，delegate 只读它。
+- **两份行内固定词表与两道行边界**：`src/lib/importRowLabels.ts` 的
+  `importRowLabels(t)`、`importEntryLabel`、`createImportEntryLabelCache()` 与
+  `importEntryMetaLine(e)` 收掉导入预览每行的 `(无标题)` / `重复` / `已导入`、
+  插值出来的勾选框名字和作者年份来源行；`src/lib/trashRowLabels.ts` 补
+  `trashRowStaticLabels(t)` 与 `trashRowMetaLine(d, labels)`，让回收站一行的
+  七个固定词与 PDF 标签只有一条规则。`ImportView` 的 `ImportRow` 和
+  `TrashView` 的 `TrashRow` 都是同文件内的 `memo`，父层只回答一次勾选、导入、
+  重复、打开、恢复这几个布尔或原始值；`TrashView` 最长的头部统计句同时是
+  tooltip 和可见文本，收进 `useMemo(() => t(...), [rows.length, docs.length, t])`。
+  旧内联表达式在两种语言与形状网格上逐值对照过，翻译器身份变化会让弱缓存失效。
+- **没查过标识符时结果窗不空着**：`.folders` 里补一条说明与「回到输入框」按钮，
+  `pasteRef` 直接聚焦粘贴框；两句文案都进 `i18n.ts` 词典，英文界面不说中文。
+  `.dupe-group .trash-row-open` 进 coarse 的「只给高度」组：查重窗格的行打开按钮
+  此前被 `.trash-list .trash-row button` 的 44px 规则漏掉，也不能套
+  `min-width: 44px`，否则标题与 `.n` 的省略号会被顶开。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

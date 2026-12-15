@@ -268,9 +268,9 @@ describe('the recycle-bin hover sentence is a property of its row', () => {
 
   it('the pane owns one weak cache and reads it per visible row', () => {
     const view = read('src/components/TrashView.tsx')
-    expect(view).toContain("import { createTrashHintCache } from '../lib/trashRowLabels'")
+    expect(view).toContain("from '../lib/trashRowLabels'")
     expect(view).toContain('createTrashHintCache(), []')
-    expect(view).toContain('hints.hintFor(d, t)')
+    expect(view).toContain('openHint={hints.hintFor(d, t)}')
     expect(view).not.toContain('点一下打开 PDF')
   })
 })

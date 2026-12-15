@@ -568,22 +568,23 @@
     min-height: 44px;
     min-width: 44px;
   }
-  /* Seven controls where height alone is the answer: five declare the 26px
-     floor but cannot take the min-width half of the rule, the paper title
-     is the other half of the same result row as .ft-hit, and the catalogue
-     row is a whole checkbox surface whose text must stay ellipsisable. The
-     tab label, the citation style select and the search scope select must
-     stay shrinkable to keep their ellipsis and their place in the flex row;
-     the title and the hit row are role=button surfaces that open the paper
-     on press, so on a touch screen they need the same 44px height as the
-     buttons beside them, while a min-width would break their ellipsis. */
+  /* Eight controls where height alone is the answer: seven declare the 26px
+     floor but cannot take the min-width half of the rule, and the duplicate
+     group's open button is the eighth, left out of the bin's button rule by
+     its different parent. The tab label, the citation style select and the
+     search scope select must stay shrinkable to keep their ellipsis and
+     their place in the flex row; the title and the hit row are role=button
+     surfaces that open the paper on press, so on a touch screen they need
+     the same 44px height as the buttons beside them. A min-width here would
+     break the ellipsis on .cand-row and .dupe-group .trash-row-open. */
   .paper-tab-label,
   .cite-box select,
   .search-wrap > .scope-select,
   .ft-title,
   .ft-hit,
   .drop-root,
-  .cand-row {
+  .cand-row,
+  .dupe-group .trash-row-open {
     min-height: 44px;
   }
   .pdf-bar,

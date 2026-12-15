@@ -6,11 +6,13 @@ import {
 } from '../shared/importFileRules'
 import { parseAny, type Entry } from './lib/import'
 import { ignoreFailure, reportFailure, setFailureSink, FAILURE } from '../shared/failures'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type Dispatch, type SetStateAction } from 'react'
 import { DocumentNotes } from './lib/documentNotes'
 import type {
   Annotation,
   Doc,
+  Library,
   FtStatus,
   RefHit,
   SavedSearch,
@@ -202,6 +204,17 @@ const NOTES_UNSAVED = '文献 {id} 的笔记未保存。草稿仍在本窗口，
  *  name or a malformed question used to unmount the entire React tree; these
  *  keep the failure inside the strip that owns it. */
 const [TOOLBAR_SCOPE, STATUS_SCOPE, DIALOG_SCOPE] = CHROME_BOUNDARY_SCOPES
+
+/** One rule for "these documents really landed in the cloud". The identifier
+ *  pane and the import preview used to carry byte-identical inline arrows,
+ *  and an inline arrow is exactly what stops `memo` from holding on a
+ *  progress tick. A module-level rule has one identity for both. */
+function appendCreated(
+  created: Doc[],
+  setLib: Dispatch<SetStateAction<Library | null>>
+): void {
+  if (created.length) setLib((l) => (l ? { ...l, docs: [...l.docs, ...created] } : l))
+}
 
 export default function App() {
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -3841,12 +3854,14 @@ export default function App() {
   const paneLive = useRef({
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
-    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation
+    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation,
+    setLib, restoreTrashed, purgeTrashed, purgeAllTrashed
   })
   paneLive.current = {
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
-    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation
+    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation,
+    setLib, restoreTrashed, purgeTrashed, purgeAllTrashed
   }
   const paneDelegates = useRef<{
     onFtRetry: () => void
@@ -3865,6 +3880,14 @@ export default function App() {
     onNotesOpen: (d: Doc, page: number) => void
     onNotesDelete: (a: Annotation) => void
     onNotesCopy: (a: Annotation, d: Doc | undefined) => Promise<boolean>
+    onAddClose: () => void
+    onAddAdded: (docs: Doc[]) => void
+    onImportClose: () => void
+    onImportImported: (docs: Doc[]) => void
+    onTrashOpen: (d: Doc) => void
+    onTrashRestore: (id: string) => void
+    onTrashPurge: (id: string) => void
+    onTrashPurgeAll: () => void
   } | null>(null)
   const panes = paneDelegates.current ??= {
     onFtRetry: () => paneLive.current.retrySearch(),
@@ -3924,7 +3947,17 @@ export default function App() {
         [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
           .filter(Boolean)
           .join('\n')
-      )
+      ),
+    onAddClose: () => paneLive.current.setView(LIBRARY),
+    onAddAdded: (created: Doc[]) => appendCreated(created, paneLive.current.setLib),
+    onImportClose: () => paneLive.current.setView(LIBRARY),
+    onImportImported: (created: Doc[]) => appendCreated(created, paneLive.current.setLib),
+    // a trashed record is not in `docs`; openPaper holds the record
+    // on its tab so the right pane has something to show later.
+    onTrashOpen: (d: Doc) => paneLive.current.openPaper(d, null),
+    onTrashRestore: (id: string) => void paneLive.current.restoreTrashed(id),
+    onTrashPurge: (id: string) => void paneLive.current.purgeTrashed(id),
+    onTrashPurgeAll: () => void paneLive.current.purgeAllTrashed()
   }
 
   return (
@@ -4214,23 +4247,15 @@ export default function App() {
         {view.kind === 'add' ? (
           <AddByIdView
             docs={docs}
-            onClose={() => setView(LIBRARY)}
-            onAdded={(created) => {
-              if (created.length) {
-                setLib((l) => (l ? { ...l, docs: [...l.docs, ...created] } : l))
-              }
-            }}
+            onClose={panes.onAddClose}
+            onAdded={panes.onAddAdded}
           />
         ) : view.kind === 'import' ? (
           <ImportView
             entries={view.entries}
             docs={docs}
-            onClose={() => setView(LIBRARY)}
-            onImported={(created) => {
-              if (created.length) {
-                setLib((l) => (l ? { ...l, docs: [...l.docs, ...created] } : l))
-              }
-            }}
+            onClose={panes.onImportClose}
+            onImported={panes.onImportImported}
           />
         ) : view.kind === 'fulltext' ? (
           <FullTextView
@@ -4445,16 +4470,12 @@ export default function App() {
           <TrashView
             docs={view.docs}
             onClose={leaveView}
-            onOpen={(d) => {
-              // a trashed record is not in `docs`; openPaper holds the record
-              // on its tab so the right pane has something to show later.
-              openPaper(d, null)
-            }}
+            onOpen={panes.onTrashOpen}
             openId={pinned?.id ?? null}
-            onRestore={(id) => void restoreTrashed(id)}
+            onRestore={panes.onTrashRestore}
             restoringId={restoringId}
-            onPurge={(id) => void purgeTrashed(id)}
-            onPurgeAll={() => void purgeAllTrashed()}
+            onPurge={panes.onTrashPurge}
+            onPurgeAll={panes.onTrashPurgeAll}
           />
         ) : (
         <div className="pane pane-mid">

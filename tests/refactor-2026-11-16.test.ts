@@ -287,7 +287,10 @@ describe('the trash has a one-press empty action', () => {
     expect(app).toContain("title: '清空回收站里的 {n} 条文献？'")
     expect(app).toContain('vars: { n: list.length }')
     expect(app).toContain('gone.add(d.id)')
-    expect(app).toContain('onPurgeAll={() => void purgeAllTrashed()}')
+    // A fixed pane delegate, so the bin can keep its memo boundary on a
+    // progress tick instead of receiving a new arrow every render.
+    expect(app).toContain('onPurgeAll={panes.onTrashPurgeAll}')
+    expect(app).toContain('onTrashPurgeAll: () => void paneLive.current.purgeAllTrashed()')
     expect(view).toContain('onPurgeAll?: () => void')
     expect(view).toContain("t('清空回收站')")
     expect(view).toContain('disabled={!docs.length}')

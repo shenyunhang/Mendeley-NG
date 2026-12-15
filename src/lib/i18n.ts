@@ -1272,6 +1272,11 @@ const EN: Record<string, string> = {
   '导出内容太大，请缩小导出范围后重试。':
     'This export is too large to write in one file. Choose a smaller selection and try again.',
   '参考文献索引状态暂时读不到': 'References index status is unavailable',
+  // An identifier pane that has not been queried yet says what to do next
+  // and offers one press back to the paste box, instead of showing blank space.
+  '还没有查询结果。把 DOI、arXiv id 或标题粘贴到上面，再点「查询」。':
+    'No results yet. Paste a DOI, arXiv id or title above, then press "Search".',
+  '回到输入框': 'Back to the input box',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

@@ -75,8 +75,10 @@ describe('the finished import cannot be imported twice', () => {
     expect(src).toContain('const failedIndexes = tried.filter((_, i) => answers[i] === null)')
     expect(src).toContain('setPicked([...failedIndexes, ...picked.slice(attempted)])')
     expect(src).toContain('setImported((old) => [...old, ...landedIndexes])')
-    expect(src).toContain('disabled={busy || importedSet.has(i)}')
-    expect(src).toContain("t('已导入')")
+    // The row boundary receives the two booleans a press can change.
+    expect(src).toContain('disabled={busy || imported}')
+    expect(src).toContain('imported={importedSet.has(i)}')
+    expect(read('src/lib/importRowLabels.ts')).toContain("t('已导入')")
     expect(src).toContain('} finally {')
     expect(keys.has('已导入')).toBe(true)
   })

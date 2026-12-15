@@ -232,7 +232,10 @@ describe('focus, status marks and selection survive both themes', () => {
 
   it('the import preview names a duplicate without dimming the row', () => {
     const view = read('src/components/ImportView.tsx')
-    expect(view).toContain("className={'trash-row' + (skip.has(i) ? ' dup-row' : '')}")
+    // The row now has its own memo boundary: the parent answers `duplicate`
+    // as a boolean and the row builds the same class name from it.
+    expect(view).toContain("className={'trash-row' + (duplicate ? ' dup-row' : '')}")
+    expect(view).toContain('duplicate={skip.has(i)}')
     expect(view).not.toContain('opacity: 0.45')
     const css = read('src/styles/tree-actions.css')
     const block = css.slice(css.indexOf('.trash-row.dup-row'), css.indexOf('}', css.indexOf('.trash-row.dup-row')) + 1)

@@ -162,7 +162,7 @@ function splitQueries(text: string): string[] {
  * to show `String(e)` and a failed add cleared the whole selection, which
  * made a weak network unrecoverable without pasting everything again.
  */
-export default function AddByIdView({ docs, onClose, onAdded }: Props) {
+export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
   const t = useI18n()
   const [text, setText] = useState('')
   const [found, setFound] = useState<Found[]>([])
@@ -184,6 +184,9 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
    *  expensive rows in the list to recover from. */
   const [retrying, setRetrying] = useState<number | null>(null)
   const stopRef = useRef(false)
+  /** The empty result pane offers one press back to the box, so the next
+   *  identifier can be pasted without hunting for the textarea. */
+  const pasteRef = useRef<HTMLTextAreaElement>(null)
   /** A paste that reached the box's ceiling must say so in words. `maxLength`
    *  itself truncates without a word, and a list silently cut in half is the
    *  kind of boundary case that makes a reader think the catalogue lost it. */
@@ -414,6 +417,7 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
 
       <div className="cand-box">
         <textarea
+          ref={pasteRef}
           value={text}
           onChange={(e) => { setText(e.target.value); setRemaining(0) }}
           // The box is the whole path here: paste, then one press. Ctrl/⌘+Enter
@@ -479,6 +483,14 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
             t={t}
           />
         ))}
+        {!found.length && (
+          <div className="empty">
+            {t('还没有查询结果。把 DOI、arXiv id 或标题粘贴到上面，再点「查询」。')}
+            <button className="ft-empty-action" onClick={() => pasteRef.current?.focus()}>
+              {t('回到输入框')}
+            </button>
+          </div>
+        )}
         {more && (
           <div className="ft-more-pager">
             <button className="ft-empty-action" onClick={() => setPage(more)}>
@@ -489,4 +501,4 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       </div>
     </div>
   )
-}
+})

@@ -1,6 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { entryToBody, type Entry } from '../lib/import'
+import type { Translator } from '../lib/i18n'
+import {
+  createImportEntryLabelCache,
+  importEntryMetaLine,
+  importRowLabels,
+  type ImportEntryLabelCache,
+  type ImportRowLabels
+} from '../lib/importRowLabels'
 import { buildImportDuplicateIndex, isDuplicateIn } from '../lib/importDuplicateIndex'
 import { IMPORT_LANES } from '../lib/budgets'
 import { runStoppableBatch } from '../lib/stoppableBatch'
@@ -18,6 +26,55 @@ interface Props {
   onImported: (docs: Doc[]) => void
 }
 
+interface ImportRowProps {
+  e: Entry
+  i: number
+  checked: boolean
+  busy: boolean
+  imported: boolean
+  duplicate: boolean
+  labels: ImportRowLabels
+  labelFor: ImportEntryLabelCache
+  t: Translator
+  onToggle: (i: number) => void
+}
+
+/** One row of the preview. Every progress ping used to rebuild the whole
+ *  visible window, including its accessible name, three badges, the meta line
+ *  and the checkbox closure. The parent now answers only the two booleans a
+ *  press can change; the fixed words and the entry's own sentence come from
+ *  caches that survive render. */
+const ImportRow = memo(function ImportRow({
+  e, i, checked, busy, imported, duplicate, labels, labelFor, t, onToggle
+}: ImportRowProps) {
+  const entryLabel = labelFor.labelFor(e, t, labels.untitled)
+  const meta = importEntryMetaLine(e)
+  return (
+    <div
+      // A duplicate is already named by a badge on this row. Dimming
+      // the whole row as well pushed the title, author, checkbox and
+      // badge below WCAG AA in both themes for a second, redundant
+      // signal; the left rule says the same thing without touching
+      // any text colour or interactive control.
+      className={'trash-row' + (duplicate ? ' dup-row' : '')}
+      title={e.title}
+    >
+      <input
+        type="checkbox"
+        aria-label={entryLabel}
+        checked={checked}
+        disabled={busy || imported}
+        onChange={() => onToggle(i)}
+      />
+      <span className="t">{e.title || labels.untitled}</span>
+      <span className="n" title={meta}>{meta}</span>
+      {e.type && <span className="badge">{candidateTypeLabel(e.type, t)}</span>}
+      {duplicate && <span className="badge">{labels.duplicate}</span>}
+      {imported && <span className="badge">{labels.imported}</span>}
+    </div>
+  )
+})
+
 /**
  * Import preview.  Nothing is sent until the user confirms, and what is shown
  * is what will be created, including the entries that are skipped as already
@@ -31,7 +88,7 @@ interface Props {
  * window like the other long panes, creation runs on a small bounded pool,
  * and stopping leaves an exact prefix of answers plus the untouched tail.
  */
-export default function ImportView({ entries, docs, onClose, onImported }: Props) {
+export default memo(function ImportView({ entries, docs, onClose, onImported }: Props) {
   const t = useI18n()
   const [busy, setBusy] = useState(false)
   /** An import of thousands of entries takes a while. A counter that moves
@@ -80,8 +137,16 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
   const limit = shownLimit(page, key, entries.length)
   const more = nextPage(page, key, entries.length)
 
-  const toggle = (i: number) =>
-    setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i]))
+  /** Fixed for the pane's lifetime: a progress tick must not hand every row
+   *  a new callback and so punch through its memo boundary. */
+  const toggle = useCallback(
+    (i: number) =>
+      setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i])),
+    []
+  )
+  /** Fixed words and the one sentence that belongs to an entry identity. */
+  const labels = useMemo(() => importRowLabels(t), [t])
+  const labelFor = useMemo(() => createImportEntryLabelCache(), [])
 
   const run = async () => {
     if (busy) return
@@ -192,33 +257,19 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
       )}
       <div className="folders">
         {entries.slice(0, limit).map((e, i) => (
-          <div
+          <ImportRow
             key={i}
-            // A duplicate is already named by a badge on this row. Dimming
-            // the whole row as well pushed the title, author, checkbox and
-            // badge below WCAG AA in both themes for a second, redundant
-            // signal; the left rule says the same thing without touching
-            // any text colour or interactive control.
-            className={'trash-row' + (skip.has(i) ? ' dup-row' : '')}
-            title={e.title}
-          >
-            <input
-              type="checkbox"
-              aria-label={t('导入「{title}」', { title: e.title || t('(无标题)') })}
-              checked={pickedSet.has(i)}
-              disabled={busy || importedSet.has(i)}
-              onChange={() => toggle(i)}
-            />
-            <span className="t">{e.title || t('(无标题)')}</span>
-            <span className="n">
-              {e.authors[0]?.last_name ?? ''}
-              {e.year ? ` ${e.year}` : ''}
-              {e.source ? ` · ${e.source}` : ''}
-            </span>
-            {e.type && <span className="badge">{candidateTypeLabel(e.type, t)}</span>}
-            {skip.has(i) && <span className="badge">{t('重复')}</span>}
-            {importedSet.has(i) && <span className="badge">{t('已导入')}</span>}
-          </div>
+            e={e}
+            i={i}
+            checked={pickedSet.has(i)}
+            busy={busy}
+            imported={importedSet.has(i)}
+            duplicate={skip.has(i)}
+            labels={labels}
+            labelFor={labelFor}
+            t={t}
+            onToggle={toggle}
+          />
         ))}
         {!entries.length && (
           <div className="empty">
@@ -240,4 +291,4 @@ export default function ImportView({ entries, docs, onClose, onImported }: Props
       </div>
     </div>
   )
-}
+})

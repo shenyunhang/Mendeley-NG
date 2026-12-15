@@ -43,3 +43,39 @@ export function createTrashHintCache(): TrashHintCache {
     }
   }
 }
+
+/** Fixed words a bin row repeats: the untitled fallback, its PDF tag, the
+ *  two states of 恢复, and the destructive button's name and warning. A
+ *  filtered window answers two renders per keystroke, so asking the
+ *  dictionary for these on each row of each render was pure overhead. */
+export interface TrashRowLabels {
+  untitled: string
+  pdfTag: string
+  noPdfTag: string
+  restoring: string
+  restore: string
+  purgeHint: string
+  purge: string
+}
+
+export function trashRowStaticLabels(t: Translator): TrashRowLabels {
+  return {
+    untitled: t('(无标题)'),
+    pdfTag: t(' · 有PDF'),
+    noPdfTag: t(' · 无PDF'),
+    restoring: t('恢复中…'),
+    restore: t('恢复'),
+    purgeHint: t('不可恢复，云端记录也会一并删除'),
+    purge: t('彻底删除')
+  }
+}
+
+/** The `.n` line under a title, byte-for-byte the old three fragments:
+ *  the first author's surname, a space and year, then the language's PDF
+ *  tag. A rule in two places would let the tag drift from the badge that
+ *  names the same file. */
+export function trashRowMetaLine(d: Doc, labels: TrashRowLabels): string {
+  return (d.authors?.[0]?.last_name ?? '')
+    + (d.year ? ` ${d.year}` : '')
+    + (d.localPdf ? labels.pdfTag : labels.noPdfTag)
+}

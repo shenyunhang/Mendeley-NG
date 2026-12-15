@@ -1,7 +1,12 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { memo, useDeferredValue, useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { createTrashHayCache } from '../lib/trashHay'
-import { createTrashHintCache } from '../lib/trashRowLabels'
+import {
+  createTrashHintCache,
+  trashRowMetaLine,
+  trashRowStaticLabels,
+  type TrashRowLabels
+} from '../lib/trashRowLabels'
 import { useI18n } from '../lib/i18nContext'
 import {
   firstPage,
@@ -36,12 +41,91 @@ interface Props {
   openId?: string | null
 }
 
+interface TrashRowProps {
+  d: Doc
+  openId?: string | null
+  openHint: string
+  restoringId?: string | null
+  labels: TrashRowLabels
+  onOpen: (d: Doc) => void
+  onRestore: (id: string) => void
+  onPurge?: (id: string) => void
+}
+
+/** One row of the bin. The filter box answers a keystroke on this frame and
+ *  the deferred value repaints the list on the next one; without a boundary
+ *  that repaint re-interpolated the open hint, the untitled fallback, the PDF
+ *  tag and three button sentences for every visible row. The parent now only
+ *  answers which row is open and which is restoring. */
+const TrashRow = memo(function TrashRow({
+  d, openId, openHint, restoringId, labels, onOpen, onRestore, onPurge
+}: TrashRowProps) {
+  const meta = trashRowMetaLine(d, labels)
+  return (
+    <div
+      // which paper a row is cannot be asked by position: the same
+      // class carries the duplicate group's rows too, and a check that
+      // names one has to be able to name it
+      data-id={d.id}
+      className={'trash-row' + (d.id === openId ? ' open' : '')}
+      title={openHint}
+      // The row is a container, not a button. An ARIA button role makes
+      // its children presentational to a screen reader, so 恢复 and
+      // 彻底删除 inside it could not be reached at all. The open press
+      // is a real button now: it owns Enter/Space and the focus ring,
+      // while the whole row still answers a mouse click.
+      onClick={() => onOpen(d)}
+    >
+      <button
+        type="button"
+        className="trash-row-open"
+        aria-label={openHint}
+        aria-current={d.id === openId ? 'true' : undefined}
+        onClick={(e) => {
+          e.stopPropagation()
+          onOpen(d)
+        }}
+      >
+        <span className="t">{d.title || labels.untitled}</span>
+        <span className="n" title={meta}>{meta}</span>
+      </button>
+      <button
+        className="pane-head-btn"
+        disabled={restoringId != null}
+        aria-busy={restoringId === d.id || undefined}
+        // the row opens the paper, so this one has to say it is not
+        // the row: pressing 恢复 and having the right pane jump to a
+        // different paper is the sort of surprise that makes people
+        // stop pressing buttons in a list they are using to decide
+        onClick={(e) => {
+          e.stopPropagation()
+          onRestore(d.id)
+        }}
+      >
+        {restoringId === d.id ? labels.restoring : labels.restore}
+      </button>
+      {onPurge && (
+        <button
+          className="danger pane-head-btn"
+          title={labels.purgeHint}
+          onClick={(e) => {
+            e.stopPropagation()
+            onPurge(d.id)
+          }}
+        >
+          {labels.purge}
+        </button>
+      )}
+    </div>
+  )
+})
+
 /**
  * Trash browser.  Restoring puts the document back in the library but does not
  * reinstate its folder memberships — Mendeley drops those on trash, and saying
  * so beats letting the user wonder where their folders went.
  */
-export default function TrashView({
+export default memo(function TrashView({
   docs,
   onClose,
   onRestore,
@@ -62,6 +146,8 @@ export default function TrashView({
   // The hover sentence is another property of the row and the language, so
   // it is cached per row like the hay instead of interpolated on each paint.
   const hints = useMemo(() => createTrashHintCache(), [])
+  /** The fixed words are a property of the language, not of a row. */
+  const labels = useMemo(() => trashRowStaticLabels(t), [t])
 
   const rows = useMemo(
     () => hay.rows(docs, deferredQuery),
@@ -77,10 +163,10 @@ export default function TrashView({
 
   // This is the longest sentence in the pane head and the first to be cut in
   // a narrow right column; the tooltip keeps its two instructions readable.
-  const headStat = t('{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹', {
+  const headStat = useMemo(() => t('{shown} / {total} 条 · 点一行看 PDF 或详情 · 恢复后需重新归入文件夹', {
     shown: rows.length,
     total: docs.length
-  })
+  }), [rows.length, docs.length, t])
 
   return (
     <div className="pane pane-mid">
@@ -121,71 +207,19 @@ export default function TrashView({
         )}
       </div>
       <div className="folders trash-list">
-        {rows.slice(0, limit).map((d) => {
-          const openHint = hints.hintFor(d, t)
-          return (
-            <div
-              key={d.id}
-              // which paper a row is cannot be asked by position: the same
-              // class carries the duplicate group's rows too, and a check that
-              // names one has to be able to name it
-              data-id={d.id}
-              className={'trash-row' + (d.id === openId ? ' open' : '')}
-              title={openHint}
-              // The row is a container, not a button. An ARIA button role makes
-              // its children presentational to a screen reader, so 恢复 and
-              // 彻底删除 inside it could not be reached at all. The open press
-              // is a real button now: it owns Enter/Space and the focus ring,
-              // while the whole row still answers a mouse click.
-              onClick={() => onOpen(d)}
-            >
-              <button
-                type="button"
-                className="trash-row-open"
-                aria-label={openHint}
-                aria-current={d.id === openId ? 'true' : undefined}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onOpen(d)
-                }}
-              >
-                <span className="t">{d.title || t('(无标题)')}</span>
-                <span className="n">
-                  {d.authors?.[0]?.last_name ?? ''}
-                  {d.year ? ` ${d.year}` : ''}
-                  {t(d.localPdf ? ' · 有PDF' : ' · 无PDF')}
-                </span>
-              </button>
-              <button
-                className="pane-head-btn"
-                disabled={restoringId != null}
-                aria-busy={restoringId === d.id || undefined}
-                // the row opens the paper, so this one has to say it is not
-                // the row: pressing 恢复 and having the right pane jump to a
-                // different paper is the sort of surprise that makes people
-                // stop pressing buttons in a list they are using to decide
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onRestore(d.id)
-                }}
-              >
-                {restoringId === d.id ? t('恢复中…') : t('恢复')}
-              </button>
-              {onPurge && (
-                <button
-                  className="danger pane-head-btn"
-                  title={t('不可恢复，云端记录也会一并删除')}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onPurge(d.id)
-                  }}
-                >
-                  {t('彻底删除')}
-                </button>
-              )}
-            </div>
-          )
-        })}
+        {rows.slice(0, limit).map((d) => (
+          <TrashRow
+            key={d.id}
+            d={d}
+            openId={openId}
+            openHint={hints.hintFor(d, t)}
+            restoringId={restoringId}
+            labels={labels}
+            onOpen={onOpen}
+            onRestore={onRestore}
+            onPurge={onPurge}
+          />
+        ))}
         {!rows.length && (
           <div className="empty">
             {deferredQuery ? t('没有匹配的文献') : t('回收站是空的')}
@@ -201,4 +235,4 @@ export default function TrashView({
       </div>
     </div>
   )
-}
+})
