@@ -110,15 +110,15 @@ function oldHead(c: ColumnDef, t: Translator) {
     label: t(c.label),
     title:
       (c.sort
-        ? t('按{label}排序　·　', { label: t(c.label || '此列') })
+        ? t('按{label}排序　·　', { label: t(c.label || 'PDF') })
         : '') +
       t('左右拖动可以把「{label}」挪到别的位置', {
-        label: t(c.label || '此列')
+        label: t(c.label || 'PDF')
       }),
     gripTitle: t('拖动改变「{label}」的宽度，双击复位', {
-      label: t(c.label || '此列')
+      label: t(c.label || 'PDF')
     }),
-    gripLabel: t('{label} 列宽', { label: t(c.label || '此列') })
+    gripLabel: t('{label} 列宽', { label: t(c.label || 'PDF') })
   }
 }
 

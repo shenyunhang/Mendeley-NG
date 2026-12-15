@@ -1,4 +1,5 @@
 import type { SavedView } from '../../shared/types'
+import { columnFallbackName } from './columnFallbackName'
 import { COL_BY_KEY, type ColKey } from './columns'
 import type { Translator } from './i18n'
 
@@ -31,7 +32,7 @@ export function columnPickerIndex(cols: readonly ColKey[]): Map<ColKey, number> 
 /** The word a saved view's column key is shown as, including the PDF
  *  fallback for a key a config written by hand might still carry. */
 export function savedViewColumnLabel(key: string, t: Translator): string {
-  return t(COL_BY_KEY.get(key as ColKey)?.label || 'PDF')
+  return columnFallbackName(COL_BY_KEY.get(key as ColKey)?.label, t)
 }
 
 /** `${v.name} · 标题 · 作者 · …`, the same string for `title` and for tests.

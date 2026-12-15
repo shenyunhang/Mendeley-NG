@@ -16,6 +16,7 @@
  *
  * Pure: no React, no DOM, no Electron, no clock.
  */
+import { columnFallbackName } from './columnFallbackName'
 import { COLUMNS, SORT_DIR_TEXT, SORT_KEYS, SORT_LABEL, type ColKey, type SortKey } from './columns'
 import type { ListFilter } from './filters'
 import type { Translator } from './i18n'
@@ -48,7 +49,7 @@ export interface ColumnPickerLabels {
 /** Byte-for-byte the strings the column card's old inline expressions made. */
 export function columnPickerLabels(t: Translator): ColumnPickerLabels {
   const columns = new Map<ColKey, string>()
-  for (const c of COLUMNS) columns.set(c.key, t(c.label || 'PDF'))
+  for (const c of COLUMNS) columns.set(c.key, columnFallbackName(c.label, t))
   return {
     columns,
     lastOne: t('至少保留一列'),

@@ -202,7 +202,6 @@ const EN: Record<string, string> = {
   '全部文献': 'All papers',
   '保存的搜索': 'Saved searches',
   '筛选文件夹': 'Filter folders',
-  '此列': 'this column',
   '取消星标': 'Remove star',
   '加星标': 'Add star',
   '相近': 'Near match',

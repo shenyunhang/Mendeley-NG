@@ -2555,6 +2555,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `role=button`、点击开卷的两个结果行，一起进 coarse 的「只给高度」组，不套
   `min-width: 44px`，否则 `.ft-name` / `.ft-meta` 的省略号会被顶开；鼠标窗口矩形不变。
 
+- **标识符结果窗有真正的行边界**：`AddByIdView.tsx` 里的 `CandidateRow` 与
+  `FoundGroup` 都是同文件内的 `memo` 组件，键 `qi:ci` 提到模块级。`resolve` 每完成
+  一个标识符就发一次进度，旧的内联 `map` 在那个节奏上把整个窗口的每一行重问
+  `alreadyHave` / `candidateMetaLine` / 三个徽章翻译并新建五个元素；现在组只收
+  `Found` 对象、索引、勾选集与两个稳定委托，行只收原始值。委托要真的稳定：
+  `toggle` 用 `useCallback` 只依赖 state updater，`retryOne` 的异步体读自己的
+  `found` / `busy` / `retrying` / `index` / `t`，行拿到的是读 `retryLive` 的
+  `useCallback` 空依赖壳；把 `retryOne` 直接挂 `useCallback` 会因这些依赖在每次进度
+  推送换身份而击穿 `memo`。`picked` / `dup` 作为布尔值从组里算好再传，勾选一次只有
+  被勾的那一行重画。行 JSX 与四颗 `mini-btn` 仍留在同一文件，既有源码串护栏不用改形状。
+- **没有标签的那一列只有一个名字**：`src/lib/columnFallbackName.ts` 的
+  `columnFallbackName(label, t)` 与 `COLUMN_FALLBACK_NAME = 'PDF'` 同时供
+  `columnHeadLabels`、`columnPickerFacts`、`pickerLabels` 使用。列头过去答 `此列`、
+  两张列卡答 `PDF`，同一个图标列在 tooltip 里叫「此列」、在卡片里叫 PDF；拖动
+  26px 宽的抓手时 pronoun 也不如列名有用。旧 `此列` 词典键已无引用，一并删掉；
+  `PDF` 不需要词典条目，英文翻译器本来就回退到原文。四句列头句子与旧内联表达式
+  双语逐值对照，只把回退词换成同一个名字。
+- **目录勾选行在触屏上是 44px**：`.cand-row` 既是 `AddByIdView` 的 `<label>` 也是
+  `DetailsPanel` 的 `role=button` 候选行，进 coarse 的「只给高度」组；它靠
+  `min-width: 0` + ellipsis 容纳长期刊名，不能套 `min-width: 44px`，鼠标窗口矩形不变。
+
 ### 8.10 通用
 
 - 新建高亮的默认色是 `pdfgeom.ts` 的 `DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]`：拖选框、

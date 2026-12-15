@@ -61,7 +61,7 @@ describe('the last interface words in the table are translated', () => {
     expect(app).toContain("translator('「{query}」', { query: deferredQuery.trim() })")
     expect(read('src/components/ColumnPicker.tsx')).toContain('savedViewTitles(views, t)')
     expect(read('src/lib/columnPickerFacts.ts'))
-      .toContain("COL_BY_KEY.get(key as ColKey)?.label || 'PDF'")
+      .toContain('columnFallbackName(COL_BY_KEY.get(key as ColKey)?.label, t)')
   })
 })
 

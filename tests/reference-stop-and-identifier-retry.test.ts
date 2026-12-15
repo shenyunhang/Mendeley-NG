@@ -64,7 +64,8 @@ describe('retrying one identifier keeps every other pick', () => {
     // that loop is what made a single checkbox press cost hundreds of
     // thousands of comparisons.
     expect(view).toContain('const pickedSet = useMemo(() => new Set(picked), [picked])')
-    expect(view).toContain('checked={pickedSet.has(k)}')
+    expect(view).toContain('const picked = pickedSet.has(k)')
+    expect(view).toContain('checked={picked}')
     expect(view).not.toContain('checked={picked.includes(k)}')
   })
 })

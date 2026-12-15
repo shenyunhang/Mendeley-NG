@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Doc, MetaCandidate } from '../../shared/types'
-import { alreadyHave, buildCandidateIndex } from '../lib/candidateDuplicates'
+import { alreadyHave, buildCandidateIndex, type CandidateIndex } from '../lib/candidateDuplicates'
 import { candidateMetaLine, candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels'
+import type { Translator } from '../lib/i18n'
 import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
@@ -22,6 +23,117 @@ interface Found {
   cands: MetaCandidate[]
   error?: string
 }
+
+/** The `qi:ci` pickup key names a position in `found`. Module scope so the
+ *  group renders and the two loops answer the same question. */
+const key = (qi: number, ci: number) => `${qi}:${ci}`
+
+interface CandidateRowProps {
+  c: MetaCandidate
+  k: string
+  picked: boolean
+  busy: boolean
+  dup: boolean
+  onToggle: (k: string) => void
+  t: Translator
+}
+
+/**
+ * One catalogue answer. A lookup of two hundred identifiers can bring back
+ * two thousand of these, and the pane reports progress after every single
+ * network round trip. In the old inline `map`, each of those two hundred
+ * renders re-asked `alreadyHave`, rebuilt the author/year/source line,
+ * translated three badges and created five React elements per visible row.
+ * The candidate object is stable once a lookup ends, so `memo` over the
+ * primitive answers lets every untouched row bail out of a progress tick,
+ * a status sentence or a keystroke in the paste box.
+ */
+const CandidateRow = memo(function CandidateRow({
+  c, k, picked, busy, dup, onToggle, t
+}: CandidateRowProps) {
+  const meta = candidateMetaLine(c)
+  return (
+    <label className={dup ? 'cand-row cand-dup' : 'cand-row'}>
+      <input
+        type="checkbox"
+        checked={picked}
+        disabled={busy}
+        onChange={() => onToggle(k)}
+      />
+      <span className="t" title={c.title}>{c.title}</span>
+      <span className="n" title={meta}>{meta}</span>
+      <span className="badge" title={c.from}>{candidateSourceLabel(c.from, t)}</span>
+      {c.patch.type && <span className="badge">{candidateTypeLabel(c.patch.type, t)}</span>}
+      {dup && <span className="badge">{t('已在库中')}</span>}
+    </label>
+  )
+})
+
+interface FoundGroupProps {
+  f: Found
+  qi: number
+  busy: boolean
+  retrying: number | null
+  index: CandidateIndex
+  pickedSet: Set<string>
+  onToggle: (k: string) => void
+  retryOne: (qi: number) => void
+  t: Translator
+}
+
+/** One identifier's answer and its candidates. A progress tick leaves every
+ *  group alone because the `Found` objects, the index and both delegates keep
+ *  their identity. A selection changes `pickedSet`, so the groups recompute
+ *  their own small membership answers, but inside them only the one row whose
+ *  boolean flipped re-renders. */
+const FoundGroup = memo(function FoundGroup({
+  f, qi, busy, retrying, index, pickedSet, onToggle, retryOne, t
+}: FoundGroupProps) {
+  return (
+    <div className="dupe-group">
+      <div className="dupe-head">
+        <span className="t" title={f.query}>{f.query}</span>
+        <span className="grow" />
+        <span className="badge">{t('{n} 条结果', { n: f.cands.length })}</span>
+      </div>
+      {f.error && (
+        <div className="err">
+          <span className="err-text">{f.error}</span>
+          <button
+            className="mini-btn"
+            disabled={busy || retrying !== null}
+            title={t('只重新查这一个标识符，其它结果和勾选都会保留')}
+            onClick={() => void retryOne(qi)}
+          >
+            {t(retrying === qi ? '重试中…' : '重试这一条')}
+          </button>
+        </div>
+      )}
+      {!f.cands.length && !f.error && (
+        <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
+          {t('没查到，试试直接粘贴标题')}
+        </div>
+      )}
+      {f.cands.map((c, ci) => {
+        const k = key(qi, ci)
+        const dup = alreadyHave(c, index)
+        const picked = pickedSet.has(k)
+        return (
+          <CandidateRow
+            key={ci}
+            c={c}
+            k={k}
+            picked={picked}
+            busy={busy}
+            dup={dup}
+            onToggle={onToggle}
+            t={t}
+          />
+        )
+      })}
+    </div>
+  )
+})
 
 /** A pasted list of a few hundred DOIs is a normal thing; a pasted whole
  *  file is a mistake that would otherwise turn into minutes of serial
@@ -108,14 +220,20 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
   // paper for every candidate.
   const index = useMemo(() => buildCandidateIndex(docs), [docs])
 
-  const key = (qi: number, ci: number) => `${qi}:${ci}`
   // Two thousand candidate rows asking `picked.includes(k)` on every render
   // is a linear scan inside a loop: one checkbox press redraws the whole
   // window with a few hundred thousand string comparisons. The membership
   // set is built once per selection change instead.
   const pickedSet = useMemo(() => new Set(picked), [picked])
-  const toggle = (k: string) =>
-    setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))
+  // Both delegates are created once. `toggle` only needs the state updater,
+  // and `retryOne` reads the current answer, busy flag and language from a
+  // live object instead of being rebuilt on every progress tick. Without
+  // that, a new function identity would bust every memoised row.
+  const toggle = useCallback(
+    (k: string) =>
+      setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k])),
+    []
+  )
 
   const resolve = async () => {
     const all = splitQueries(text)
@@ -197,6 +315,11 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
       if (aliveRef.current) setRetrying(null)
     }
   }
+  /** The row-facing delegate never changes identity; the async body above
+   *  still reads the freshest answers through this one live object. */
+  const retryLive = useRef<(qi: number) => void>(() => {})
+  retryLive.current = (qi) => { void retryOne(qi) }
+  const onRetry = useCallback((qi: number) => retryLive.current(qi), [])
 
   const add = async () => {
     stopRef.current = false
@@ -343,54 +466,18 @@ export default function AddByIdView({ docs, onClose, onAdded }: Props) {
 
       <div className="folders">
         {found.slice(0, limit).map((f, qi) => (
-          <div key={qi} className="dupe-group">
-            <div className="dupe-head">
-              <span className="t" title={f.query}>{f.query}</span>
-              <span className="grow" />
-              <span className="badge">{t('{n} 条结果', { n: f.cands.length })}</span>
-            </div>
-            {f.error && (
-              <div className="err">
-                <span className="err-text">{f.error}</span>
-                <button
-                  className="mini-btn"
-                  disabled={busy || retrying !== null}
-                  title={t('只重新查这一个标识符，其它结果和勾选都会保留')}
-                  onClick={() => void retryOne(qi)}
-                >
-                  {t(retrying === qi ? '重试中…' : '重试这一条')}
-                </button>
-              </div>
-            )}
-            {!f.cands.length && !f.error && (
-              <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
-                {t('没查到，试试直接粘贴标题')}
-              </div>
-            )}
-            {f.cands.map((c, ci) => {
-              const k = key(qi, ci)
-              const dup = alreadyHave(c, index)
-              const meta = candidateMetaLine(c)
-              return (
-                <label
-                  key={ci}
-                  className={dup ? 'cand-row cand-dup' : 'cand-row'}
-                >
-                  <input
-                    type="checkbox"
-                    checked={pickedSet.has(k)}
-                    disabled={busy}
-                    onChange={() => toggle(k)}
-                  />
-                  <span className="t" title={c.title}>{c.title}</span>
-                  <span className="n" title={meta}>{meta}</span>
-                  <span className="badge" title={c.from}>{candidateSourceLabel(c.from, t)}</span>
-                  {c.patch.type && <span className="badge">{candidateTypeLabel(c.patch.type, t)}</span>}
-                  {dup && <span className="badge">{t('已在库中')}</span>}
-                </label>
-              )
-            })}
-          </div>
+          <FoundGroup
+            key={qi}
+            f={f}
+            qi={qi}
+            busy={busy}
+            retrying={retrying}
+            index={index}
+            pickedSet={pickedSet}
+            onToggle={toggle}
+            retryOne={onRetry}
+            t={t}
+          />
         ))}
         {more && (
           <div className="ft-more-pager">

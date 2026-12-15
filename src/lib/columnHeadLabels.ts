@@ -11,6 +11,7 @@
  * the answer is computed once per change to either and handed to the header
  * by key. Pure: no React, no DOM, no clock.
  */
+import { columnFallbackName } from './columnFallbackName'
 import type { ColKey, ColumnDef } from './columns'
 import type { Translator } from './i18n'
 
@@ -27,7 +28,7 @@ export interface ColumnHeadLabels {
 
 /** Byte-for-byte the strings the old inline header expressions built. */
 export function columnHeadLabels(c: ColumnDef, t: Translator): ColumnHeadLabels {
-  const name = t(c.label || '此列')
+  const name = columnFallbackName(c.label, t)
   return {
     label: t(c.label),
     title:

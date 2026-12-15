@@ -41,6 +41,7 @@
     "src/lib/citeKey.ts",
     "src/lib/cloudFollowUp.ts",
     "src/lib/columns.ts",
+    "src/lib/columnFallbackName.ts",
     "src/lib/columnHeadLabels.ts",
     "src/lib/columnPickerFacts.ts",
     "src/lib/commandEpoch.ts",

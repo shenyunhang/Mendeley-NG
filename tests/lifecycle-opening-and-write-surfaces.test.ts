@@ -19,7 +19,7 @@ const app = () => read('src/App.tsx')
 describe('closing the identifier pane ends the batch', () => {
   it('the unmount cleanup stops both loops and the close button uses it', () => {
     const view = read('src/components/AddByIdView.tsx')
-    expect(view).toContain("import { useEffect, useMemo, useRef, useState } from 'react'")
+    expect(view).toContain("import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'")
     expect(view).toContain('const aliveRef = useRef(true)')
     expect(view).toContain('useEffect(() => () => {')
     expect(view).toMatch(/aliveRef\.current = false\s+stopRef\.current = true\s+}, \[\]\)/)
@@ -29,7 +29,9 @@ describe('closing the identifier pane ends the batch', () => {
     expect(view).toContain('if (stopRef.current || !aliveRef.current) {')
     expect(view).toContain('if (!aliveRef.current) return')
     // Entries that reached the cloud are handed back even after a close.
-    const addBody = view.slice(view.indexOf('const add = async () =>'), view.indexOf('return ('))
+    // The pane now holds two module-level memoised row components above its
+    // own render, so the last `return (` is the one that ends the pane body.
+    const addBody = view.slice(view.indexOf('const add = async () =>'), view.lastIndexOf('return ('))
     expect(addBody.indexOf('onAdded(created)')).toBeLessThan(
       addBody.indexOf('if (!aliveRef.current) return')
     )
