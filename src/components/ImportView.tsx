@@ -10,7 +10,8 @@ import {
   type ImportRowLabels
 } from '../lib/importRowLabels'
 import { buildImportDuplicateIndex, isDuplicateIn } from '../lib/importDuplicateIndex'
-import { IMPORT_LANES } from '../lib/budgets'
+import { BATCH_PROGRESS_STEPS, IMPORT_LANES } from '../lib/budgets'
+import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps'
 import { runStoppableBatch } from '../lib/stoppableBatch'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
@@ -157,12 +158,17 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
     setProgress(0)
     // One state update per screenful, not one per document: a re-render of
     // the preview for every IPC round trip is another way to stall a batch.
-    const every = Math.max(1, Math.floor(picked.length / 20))
+    const every = progressEvery(picked.length, BATCH_PROGRESS_STEPS)
+    // The pool hands work out in index order but answers in completion order.
+    // Publishing `index + 1` made the counter jump backwards whenever a
+    // later entry answered first, and could leave 「导入中 7/20」 on screen
+    // after all twenty had been written. Count completions instead.
+    let done = 0
     try {
       const { answers, attempted, stopped } = await runStoppableBatch(
         picked,
         IMPORT_LANES,
-        async (i, index) => {
+        async (i) => {
           try {
             // `shouldStop` is only asked before a worker takes the next
             // index, so one cloud call that never answers held the pool,
@@ -180,8 +186,9 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
             console.warn('[mendeley-ng] createDoc:', failureDetail(e))
             return null
           } finally {
-            if (aliveRef.current && (index % every === 0 || index === picked.length - 1)) {
-              setProgress(index + 1)
+            done++
+            if (aliveRef.current && shouldPublishProgress(done, picked.length, every)) {
+              setProgress(done)
             }
           }
         },
@@ -245,6 +252,15 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
           {t('关闭')}
         </button>
       </div>
+      {/* The counter is printed on the disabled primary button, which a
+          screen reader does not watch for text changes. A polite region with
+          the same sentence lets the reader hear the batch moving without
+          adding a second visible number to a crowded pane head. */}
+      {busy && (
+        <span className="sr-only" role="status" aria-live="polite">
+          {t('导入中 {done}/{total}…', { done: progress, total: picked.length })}
+        </span>
+      )}
       {error && <div className="pdf-msg" role="alert">{error}</div>}
       {done && (
         <div className="pdf-msg" role="status">

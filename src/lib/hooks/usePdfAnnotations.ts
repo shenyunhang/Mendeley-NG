@@ -1,4 +1,5 @@
 import { reportFailure, FAILURE } from '../../../shared/failures'
+import { progressEveryCeil, shouldPublishIntermediateProgress } from '../../../shared/progressSteps'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ANNOTATION_SYNC_TIMEOUT_MS, HIGHLIGHT_UNDO_WINDOW_MS, IPC_CLOUD_ACTION_TIMEOUT_MS } from '../timing'
@@ -418,11 +419,11 @@ export function usePdfAnnotations(o: {
         // back: by the time the pool resolves, every upload has already ended
         // and a progress line there would jump from zero to finished at once.
         const total = localOnly.length
-        const progressEvery = Math.max(1, Math.ceil(total / SYNC_PROGRESS_STEPS))
+        const every = progressEveryCeil(total, SYNC_PROGRESS_STEPS)
         let attempted = 0
         const reportStep = () => {
           if (settled) return
-          if (attempted < total && attempted % progressEvery === 0) {
+          if (shouldPublishIntermediateProgress(attempted, total, every)) {
             o.onMsg(statusLine('正在与云端同步… 已处理 {done}/{total} 条', {
               done: attempted,
               total

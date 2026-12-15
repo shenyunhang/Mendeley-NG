@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { pickKeeper, type DupeGroup } from '../lib/dupes'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
@@ -55,7 +55,7 @@ interface Props {
  * dropped but put aside, and can be brought back: a way out that only goes
  * one way is how a small convenience turns into lost work.
  */
-export default function DupesView({
+export default memo(function DupesView({
   groups,
   ignored,
   onIgnore,
@@ -293,4 +293,4 @@ export default function DupesView({
       </div>
     </div>
   )
-}
+})

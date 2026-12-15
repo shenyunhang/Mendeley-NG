@@ -88,7 +88,8 @@ describe('the import preview is the last list to join the shared window', () => 
     expect(source).toContain('runStoppableBatch(')
     expect(source).toContain('IMPORT_LANES,')
     expect(source).toContain('() => stopRef.current')
-    expect(source).toContain('setProgress(index + 1)')
+    expect(source).toContain('setProgress(done)')
+    expect(source).toContain('shouldPublishProgress(done, picked.length, every)')
     expect(read('src/lib/budgets.ts')).toContain('export const IMPORT_LANES = 3')
   })
 

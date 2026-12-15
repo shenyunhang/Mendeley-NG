@@ -16,6 +16,7 @@
  * disk is not mistaken for a lost channel while a lost channel still has a
  * definite end. Pure rule, no Electron and no React.
  */
+import { progressEvery, shouldPublishProgress } from './progressSteps'
 
 /** Both pools use this many workers; the budget below counts waves of it. */
 export const RENAME_CHECK_LANES = 4
@@ -43,17 +44,17 @@ export interface RenameProgress {
   total: number
 }
 
-/** How many results between pushes. At most 64 pushes, and never zero. */
+/** How many results between pushes. At most 64 pushes, and never zero.
+ *  The step and the publication test are the same ones every other bounded
+ *  batch uses; only the 64-step budget belongs to the rename pass, whose
+ *  stat pool is much cheaper per row than a cloud call. */
 export function renameProgressEvery(total: number): number {
-  const n = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0
-  return Math.max(1, Math.floor(n / RENAME_PROGRESS_STEPS))
+  return progressEvery(total, RENAME_PROGRESS_STEPS)
 }
 
 /** The last push always lands, so the bar cannot retire on a stale count. */
 export function shouldReportRenameProgress(done: number, total: number, every: number): boolean {
-  const n = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0
-  const step = Number.isFinite(every) ? Math.max(1, Math.floor(every)) : 1
-  return done >= n || (done > 0 && done % step === 0)
+  return shouldPublishProgress(done, total, every)
 }
 
 /** Ceiling for one `pdf:rename` invoke. `rows` is the number of papers it

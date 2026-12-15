@@ -17,11 +17,12 @@ const read = (p: string): string =>
   fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
 
 const app = () => read('src/App.tsx')
-/** The merge handler ends where the next branch of the view starts. A fixed
- *  character budget went stale every time the trash batch grew a line. */
+/** The merge body is a live delegate now, so it ends where the pane-delegate
+ *  block starts. A fixed character budget went stale every time the trash
+ *  batch grew a line. */
 const mergeBlock = (src: string): string => {
-  const start = src.indexOf('onMerge={async (g, keeper) => {')
-  const end = src.indexOf('        ) : setup ?', start)
+  const start = src.indexOf('mergeDupesLive.current = async (g, keeper) => {')
+  const end = src.indexOf('  /**\n   * The same answer for the two hit panes.', start)
   return end > start ? src.slice(start, end) : src.slice(start, start + 7000)
 }
 const tree = () => read('src/components/FolderTree.tsx')

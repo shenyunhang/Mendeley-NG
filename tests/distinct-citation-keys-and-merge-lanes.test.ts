@@ -152,8 +152,8 @@ describe('the merge trash batch keeps its original order', () => {
 
   it('the bound, the outcome and both partial-state lines are wired in App', () => {
     const app = read('src/App.tsx')
-    const start = app.indexOf('onMerge={async (g, keeper) => {')
-    const end = app.indexOf('        ) : setup ?', start)
+    const start = app.indexOf('mergeDupesLive.current = async (g, keeper) => {')
+    const end = app.indexOf('  /**\n   * The same answer for the two hit panes.', start)
     const block = app.slice(start, end > start ? end : start + 7000)
     expect(start).toBeGreaterThan(0)
     expect(block).toContain('parallelInOrder<Doc, TrashVerdict>(')

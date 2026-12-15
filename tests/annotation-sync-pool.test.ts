@@ -54,9 +54,9 @@ describe('the manual annotation sync', () => {
 
   it('reports at most ten intermediate steps for a long upload', () => {
     expect(hook).toContain('SYNC_PROGRESS_STEPS = 10')
-    expect(hook).toContain('Math.ceil(total / SYNC_PROGRESS_STEPS)')
+    expect(hook).toContain('const every = progressEveryCeil(total, SYNC_PROGRESS_STEPS)')
+    expect(hook).toContain('shouldPublishIntermediateProgress(attempted, total, every)')
     expect(hook).toContain("statusLine('正在与云端同步… 已处理 {done}/{total} 条'")
-    expect(hook).toContain('attempted < total')
     expect(hook).toContain('attempted++')
     expect(hook).toContain('reportStep()')
     expect(hook).toContain('} finally {')

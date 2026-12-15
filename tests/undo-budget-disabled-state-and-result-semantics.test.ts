@@ -168,8 +168,8 @@ describe('one undo step gets the ceiling of the batch it has to invert', () => {
       // the cloud accepted, so the budget describes the real work.
       '}, changed.length)',
       '}, returning.length)',
-      'trashed.length,\n                  patched ? Object.keys(prev).length : 0',
-      'trashed.length,\n                patched ? Object.keys(prev).length : 0'
+      'trashed.length,\n        patched ? Object.keys(prev).length : 0',
+      'trashed.length,\n      patched ? Object.keys(prev).length : 0'
     ]) {
       expect(app, shape).toContain(shape)
     }

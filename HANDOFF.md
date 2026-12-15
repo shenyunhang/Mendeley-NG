@@ -3306,6 +3306,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `?? 3` 改回 `DEFAULT_FT_PAGES`，`TrashedDocPanel` 复用 `detailsForm.ts`
   的作者行与 DOI 规则，`ImportView` 的头部统计句是 `title` 与文本同源。
 
+- **一批工作只有一条「什么时候播报」的规则**：`shared/progressSteps.ts` 的
+  `progressEvery` / `progressEveryCeil` / `shouldPublishProgress` /
+  `shouldPublishIntermediateProgress` 收掉六个批次各自手写的步长与取模。
+  云批次、PDF 导入、下载池、改名 stat/apply 两趟与 BibTeX 导入现在共用
+  截断步长；只有标注同步因「结果句另说」用向上取整与只报中间态的版本。
+  `shared/renamePlan.ts` 保留自己的 64 步预算但改成薄包装，
+  `src/lib/importPdfBatch.ts` 只做 re-export。改节奏要改这一处和各自预算，
+  而不是只改一个循环。
+- **进度数的是完成数，不是刚结束那一项的序号**：`runStoppableBatch` 按序号
+  派工、按完成顺序回答，旧版 `ImportView` 在 `finally` 里 `setProgress(index + 1)`，
+  三泳道下「导入中 8/20」会退回 5/20，甚至二十条都写完仍停在 7/20。
+  现在 `done++` 后由 `shouldPublishProgress` 决定一次发布，停在中途也只报到
+  真正写完的条数。禁用按钮上的计数另有一句 `sr-only` 的 `role="status"` 播报，
+  读屏不会漏掉这个变化；可见文案一个字未动。
+- **查重窗格也有边界**：`DupesView` 改 `memo`，App 侧五个内联箭头收进
+  `panes` 的固定 delegate。合并那一百二十行仍在 App，但经
+  `mergeDupesLive` 这个 live ref 转发，所以 delegate 身份不变而闭包始终最新；
+  拆这块时必须保留 live ref，否则每次索引进度推送、方向键与字号切换都会
+  重画整个查重窗格和四十组行。两份以 `onMerge={async (g, keeper) => {`
+  为锚点的源码串护栏已改成以 `mergeDupesLive.current` 为锚点。
+
 ---
 
 ## 9. 当前的取舍与边界

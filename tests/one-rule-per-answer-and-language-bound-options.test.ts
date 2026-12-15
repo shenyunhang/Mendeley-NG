@@ -211,7 +211,7 @@ describe('restoring a dismissed group uses the pane identity', () => {
   it('App no longer carries its own separator', () => {
     const app = read('src/App.tsx')
     expect(app).toContain("import { withoutIgnoredGroup } from './lib/ignoredGroups'")
-    expect(app).toContain('withoutIgnoredGroup(dupeIgnores, ids)')
+    expect(app).toContain('withoutIgnoredGroup(live.dupeIgnores, ids)')
     expect(app).not.toContain(".sort().join(' ')")
   })
 })

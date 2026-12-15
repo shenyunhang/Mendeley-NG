@@ -68,8 +68,8 @@ describe('whole-library batches stay bounded and linear', () => {
   it('download progress uses the twenty-step ceiling of every cloud batch', () => {
     const src = app()
     expect(src).toContain('BATCH_PROGRESS_STEPS, DOWNLOAD_FLUSH_EVERY')
-    expect(src).toContain('Math.floor(need.length / BATCH_PROGRESS_STEPS)')
-    expect(src).toContain('if (done % progressEvery === 0 || done === need.length)')
+    expect(src).toContain('const every = progressEvery(need.length, BATCH_PROGRESS_STEPS)')
+    expect(src).toContain('if (shouldPublishProgress(done, need.length, every))')
     expect(src).toContain('if (done % DOWNLOAD_FLUSH_EVERY === 0) flush()')
   })
 })

@@ -1,4 +1,5 @@
 import { BATCH_LANES, BATCH_PROGRESS_STEPS } from './budgets'
+import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps'
 import { IpcTimeoutError, raceWithTimeout, type TimeoutClock } from './ipcTimeout'
 import { BATCH_ITEM_TIMEOUT_MS } from './timing'
 import { parallelInOrder } from './parallelInOrder'
@@ -41,7 +42,7 @@ export async function runBatch<T>(
   clock?: TimeoutClock
 ): Promise<{ ok: number; failed: string[]; failedItems: T[] }> {
   if (!items.length) return { ok: 0, failed: [], failedItems: [] }
-  const every = Math.max(1, Math.floor(items.length / BATCH_PROGRESS_STEPS))
+  const every = progressEvery(items.length, BATCH_PROGRESS_STEPS)
   let done = 0
   const results = await parallelInOrder<T, { item: T; failed: boolean }>(
     items,
@@ -60,7 +61,7 @@ export async function runBatch<T>(
         failed = true
       } finally {
         done += 1
-        if (done % every === 0 || done === items.length) onProgress(done, items.length)
+        if (shouldPublishProgress(done, items.length, every)) onProgress(done, items.length)
       }
       return { item, failed }
     }

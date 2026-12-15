@@ -160,6 +160,8 @@ import {
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { parallelInOrder } from './lib/parallelInOrder'
+import { shouldPublishProgress } from '../shared/progressSteps'
+import type { DupeGroup } from './lib/dupes'
 import { MERGE_TRASH_LANES, mergeTrashOutcome, type TrashVerdict } from './lib/mergeTrash'
 import { boundedCloudFollowUp } from './lib/cloudFollowUp'
 import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'
@@ -2785,7 +2787,7 @@ export default function App() {
       // re-renders the whole window once per file. The path flush is already
       // batched; the bar uses the same twenty-step ceiling as every cloud
       // batch, with a final update so it always ends at the true total.
-      const progressEvery = Math.max(1, Math.floor(need.length / BATCH_PROGRESS_STEPS))
+      const every = progressEvery(need.length, BATCH_PROGRESS_STEPS)
       const work = async () => {
         for (;;) {
           const d = queue.shift()
@@ -2809,7 +2811,7 @@ export default function App() {
             failed.push(d.title || translator('(无标题)'))
           }
           done++
-          if (done % progressEvery === 0 || done === need.length) {
+          if (shouldPublishProgress(done, need.length, every)) {
             setDlRun({ done, total: need.length, quiet })
           }
           if (done % DOWNLOAD_FLUSH_EVERY === 0) flush()
@@ -3472,7 +3474,7 @@ export default function App() {
             return { name: f.name, error: e }
           } finally {
             done++
-            if (done % every === 0 || done === accepted.length) {
+            if (shouldPublishProgress(done, accepted.length, every)) {
               setImportRun({ done, total: accepted.length, stopping: importStop.current })
             }
           }
@@ -3842,6 +3844,132 @@ export default function App() {
     }
   ], [saving, translator])
 
+  /** The merge is the one delegate whose body still reads a dozen App
+   *  states and helpers. A live ref keeps that body word for word while
+   *  the pane receives a fixed identity: with an inline arrow, every
+   *  index progress tick, selection change and font-size nudge rebuilt
+   *  the whole duplicate browser and all forty of its group rows. */
+  const mergeDupesLive = useRef<(g: DupeGroup, keeper: Doc) => Promise<void>>(async () => {})
+  mergeDupesLive.current = async (g, keeper) => {
+    const others = g.docs.filter((d) => d.id !== keeper.id)
+    const go = await askConfirm({
+      title: '合并这 {n} 条？',
+      body: '留下的那条是「{title}」，它的空字段会用其余几条补上。\n其余 {others} 条会移入回收站，可以在回收站里恢复。',
+      vars: {
+        n: g.docs.length,
+        title: keeper.title || translator('无标题'),
+        others: others.length
+      },
+      ok: '合并'
+    })
+    if (!go) return
+    // fill only what the keeper is missing, so merging never
+    // overwrites a good field with a worse one
+    const patch = mergeMissingFields(keeper, others)
+    const hadPatch = Object.keys(patch).length > 0
+    // remember what the keeper looked like, so undoing the merge can
+    // put it back rather than only resurrecting the losers
+    const prev: Record<string, unknown> = {}
+    for (const f of Object.keys(patch)) prev[f] = fieldOf(keeper, f)
+    /** Only the steps that really went through are put back.  A
+     *  merge touches two places — the cloud fields of the keeper and
+     *  the trash state of every loser — and it used to abort in
+     *  between with a red line saying nothing had changed, leaving
+     *  a patched keeper and half a group in the trash with no undo
+     *  entry at all. */
+    const trashed: Doc[] = []
+    let patched = false
+    const rollback = () => async () => {
+      if (patched) await revertFields(keeper.id, prev)
+      await restoreDocs(trashed)
+      setView((v) => (v.kind === 'dupes' ? { ...v, groups: [...v.groups, g] } : v))
+    }
+    const failWithUndo = (line: string, reason?: unknown) => {
+      if (reason !== undefined) console.warn('[mendeley-ng] merge:', failureDetail(reason))
+      setErr(line)
+      if (patched || trashed.length) pushUndo(
+        translator('撤销未完成的合并'),
+        rollback(),
+        trashed.length,
+        patched ? Object.keys(prev).length : 0
+      )
+    }
+    let updated: Doc
+    try {
+      // The merge holds 「合并中…」 across one patch and a batch of
+      // trash calls. Each gets the same ceiling as the other
+      // one-press cloud actions, so a lost channel ends in the
+      // existing 「已改动的部分可以撤销」 line instead of a card
+      // that stays busy forever. A few lanes instead of a serial
+      // chain keep a group of k duplicates from waiting k ceilings.
+      updated = hadPatch
+        ? await raceWithTimeout(
+          window.api.patchDoc(keeper.id, patch),
+          IPC_CLOUD_ACTION_TIMEOUT_MS
+        )
+        : keeper
+      patched = hadPatch
+      const verdicts = await parallelInOrder<Doc, TrashVerdict>(
+        others,
+        MERGE_TRASH_LANES,
+        async (o) => {
+          try {
+            return await raceWithTimeout(
+              window.api.trashDoc(o.id),
+              IPC_CLOUD_ACTION_TIMEOUT_MS
+            )
+          } catch (e) {
+            // One lane's timeout must not reject the pool: the
+            // other lanes may already have moved their papers, and
+            // the undo entry needs those rows to be known.
+            return { ok: false, reason: e }
+          }
+        }
+      )
+      const outcome = mergeTrashOutcome(others, verdicts)
+      // Every paper that actually landed, even after a failure.
+      trashed.push(...outcome.trashed)
+      if (outcome.failedVerdict) {
+        const reason = outcome.failedVerdict.reason
+        if (reason !== undefined) {
+          failWithUndo(translator('合并没能完成：{reason}已改动的部分可以撤销。', {
+            reason: friendlyError(reason, translator('合并'), translator)
+          }), reason)
+        } else {
+          failWithUndo(translator('合并没能完成：「{title}」没有被移入回收站。已改动的部分可以撤销。', {
+            title: outcome.failedDoc?.title || translator('无标题')
+          }))
+        }
+        return
+      }
+    } catch (e) {
+      failWithUndo(translator('合并没能完成：{reason}已改动的部分可以撤销。', {
+        reason: friendlyError(e, translator('合并'), translator)
+      }), e)
+      return
+    }
+    const gone = new Set(others.map((o) => o.id))
+    setLib((l) =>
+      l
+        ? {
+            ...l,
+            docs: l.docs
+              .filter((d) => !gone.has(d.id))
+              .map((d) => (d.id === keeper.id ? { ...d, ...updated } : d))
+          }
+        : l
+    )
+    setView((v) =>
+      v.kind === 'dupes' ? { ...v, groups: v.groups.filter((x) => x.key !== g.key) } : v
+    )
+    pushUndo(
+      translator('合并 {n} 条', { n: others.length }),
+      rollback(),
+      trashed.length,
+      patched ? Object.keys(prev).length : 0
+    )
+  }
+
   /**
    * The same answer for the two hit panes. Roughly forty snippets are on
    * screen in each, and every one of them used to be rebuilt by every star,
@@ -3855,13 +3983,15 @@ export default function App() {
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
     retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation,
-    setLib, restoreTrashed, purgeTrashed, purgeAllTrashed
+    setLib, restoreTrashed, purgeTrashed, purgeAllTrashed,
+    dupeIgnores, setDupeIgnores, writeConfig
   })
   paneLive.current = {
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
     retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation,
-    setLib, restoreTrashed, purgeTrashed, purgeAllTrashed
+    setLib, restoreTrashed, purgeTrashed, purgeAllTrashed,
+    dupeIgnores, setDupeIgnores, writeConfig
   }
   const paneDelegates = useRef<{
     onFtRetry: () => void
@@ -3888,6 +4018,11 @@ export default function App() {
     onTrashRestore: (id: string) => void
     onTrashPurge: (id: string) => void
     onTrashPurgeAll: () => void
+    onDupesIgnore: (ids: string[]) => void
+    onDupesRestore: (ids: string[]) => void
+    onDupesClose: () => void
+    onDupesOpen: (d: Doc) => void
+    onDupesMerge: (g: DupeGroup, keeper: Doc) => Promise<void>
   } | null>(null)
   const panes = paneDelegates.current ??= {
     onFtRetry: () => paneLive.current.retrySearch(),
@@ -3957,7 +4092,27 @@ export default function App() {
     onTrashOpen: (d: Doc) => paneLive.current.openPaper(d, null),
     onTrashRestore: (id: string) => void paneLive.current.restoreTrashed(id),
     onTrashPurge: (id: string) => void paneLive.current.purgeTrashed(id),
-    onTrashPurgeAll: () => void paneLive.current.purgeAllTrashed()
+    onTrashPurgeAll: () => void paneLive.current.purgeAllTrashed(),
+    onDupesIgnore: (ids) => {
+      const live = paneLive.current
+      const next = [...live.dupeIgnores, ids]
+      live.setDupeIgnores(next)
+      void live.writeConfig({ dupeIgnores: next })
+    },
+    onDupesRestore: (ids) => {
+      // The pane names a decision by its sorted-id key. Restoring
+      // uses the same key so the two answers cannot drift apart.
+      const live = paneLive.current
+      const next = withoutIgnoredGroup(live.dupeIgnores, ids)
+      live.setDupeIgnores(next)
+      void live.writeConfig({ dupeIgnores: next })
+    },
+    onDupesClose: () => paneLive.current.setView(LIBRARY),
+    // a paper that has no file on disk opens on its details:
+    // which of two entries has the PDF is very often exactly what
+    // the reader came here to find out
+    onDupesOpen: (d) => paneLive.current.openPaper(d, null),
+    onDupesMerge: (g, keeper) => mergeDupesLive.current(g, keeper)
   }
 
   return (
@@ -4290,145 +4445,12 @@ export default function App() {
           <DupesView
             groups={view.groups}
             ignored={dupeIgnores}
-            onIgnore={(ids) => {
-              const next = [...dupeIgnores, ids]
-              setDupeIgnores(next)
-              writeConfig({ dupeIgnores: next })
-            }}
-            onRestore={(ids) => {
-              // The pane names a decision by its sorted-id key. Restoring
-              // uses the same key so the two answers cannot drift apart.
-              const next = withoutIgnoredGroup(dupeIgnores, ids)
-              setDupeIgnores(next)
-              writeConfig({ dupeIgnores: next })
-            }}
-            onClose={() => setView(LIBRARY)}
-            onOpen={(d) => {
-              // a paper that has no file on disk opens on its details:
-              // which of two entries has the PDF is very often exactly what
-              // the reader came here to find out
-              openPaper(d, null)
-            }}
+            onIgnore={panes.onDupesIgnore}
+            onRestore={panes.onDupesRestore}
+            onClose={panes.onDupesClose}
+            onOpen={panes.onDupesOpen}
             openId={selId}
-            onMerge={async (g, keeper) => {
-              const others = g.docs.filter((d) => d.id !== keeper.id)
-              const go = await askConfirm({
-                title: '合并这 {n} 条？',
-                body: '留下的那条是「{title}」，它的空字段会用其余几条补上。\n其余 {others} 条会移入回收站，可以在回收站里恢复。',
-                vars: {
-                  n: g.docs.length,
-                  title: keeper.title || translator('无标题'),
-                  others: others.length
-                },
-                ok: '合并'
-              })
-              if (!go) return
-              // fill only what the keeper is missing, so merging never
-              // overwrites a good field with a worse one
-              const patch = mergeMissingFields(keeper, others)
-              const hadPatch = Object.keys(patch).length > 0
-              // remember what the keeper looked like, so undoing the merge can
-              // put it back rather than only resurrecting the losers
-              const prev: Record<string, unknown> = {}
-              for (const f of Object.keys(patch)) prev[f] = fieldOf(keeper, f)
-              /** Only the steps that really went through are put back.  A
-               *  merge touches two places — the cloud fields of the keeper and
-               *  the trash state of every loser — and it used to abort in
-               *  between with a red line saying nothing had changed, leaving
-               *  a patched keeper and half a group in the trash with no undo
-               *  entry at all. */
-              const trashed: Doc[] = []
-              let patched = false
-              const rollback = () => async () => {
-                if (patched) await revertFields(keeper.id, prev)
-                await restoreDocs(trashed)
-                setView((v) => (v.kind === 'dupes' ? { ...v, groups: [...v.groups, g] } : v))
-              }
-              const failWithUndo = (line: string, reason?: unknown) => {
-                if (reason !== undefined) console.warn('[mendeley-ng] merge:', failureDetail(reason))
-                setErr(line)
-                if (patched || trashed.length) pushUndo(
-                  translator('撤销未完成的合并'),
-                  rollback(),
-                  trashed.length,
-                  patched ? Object.keys(prev).length : 0
-                )
-              }
-              let updated: Doc
-              try {
-                // The merge holds 「合并中…」 across one patch and a batch of
-                // trash calls. Each gets the same ceiling as the other
-                // one-press cloud actions, so a lost channel ends in the
-                // existing 「已改动的部分可以撤销」 line instead of a card
-                // that stays busy forever. A few lanes instead of a serial
-                // chain keep a group of k duplicates from waiting k ceilings.
-                updated = hadPatch
-                  ? await raceWithTimeout(
-                    window.api.patchDoc(keeper.id, patch),
-                    IPC_CLOUD_ACTION_TIMEOUT_MS
-                  )
-                  : keeper
-                patched = hadPatch
-                const verdicts = await parallelInOrder<Doc, TrashVerdict>(
-                  others,
-                  MERGE_TRASH_LANES,
-                  async (o) => {
-                    try {
-                      return await raceWithTimeout(
-                        window.api.trashDoc(o.id),
-                        IPC_CLOUD_ACTION_TIMEOUT_MS
-                      )
-                    } catch (e) {
-                      // One lane's timeout must not reject the pool: the
-                      // other lanes may already have moved their papers, and
-                      // the undo entry needs those rows to be known.
-                      return { ok: false, reason: e }
-                    }
-                  }
-                )
-                const outcome = mergeTrashOutcome(others, verdicts)
-                // Every paper that actually landed, even after a failure.
-                trashed.push(...outcome.trashed)
-                if (outcome.failedVerdict) {
-                  const reason = outcome.failedVerdict.reason
-                  if (reason !== undefined) {
-                    failWithUndo(translator('合并没能完成：{reason}已改动的部分可以撤销。', {
-                      reason: friendlyError(reason, translator('合并'), translator)
-                    }), reason)
-                  } else {
-                    failWithUndo(translator('合并没能完成：「{title}」没有被移入回收站。已改动的部分可以撤销。', {
-                      title: outcome.failedDoc?.title || translator('无标题')
-                    }))
-                  }
-                  return
-                }
-              } catch (e) {
-                failWithUndo(translator('合并没能完成：{reason}已改动的部分可以撤销。', {
-                  reason: friendlyError(e, translator('合并'), translator)
-                }), e)
-                return
-              }
-              const gone = new Set(others.map((o) => o.id))
-              setLib((l) =>
-                l
-                  ? {
-                      ...l,
-                      docs: l.docs
-                        .filter((d) => !gone.has(d.id))
-                        .map((d) => (d.id === keeper.id ? { ...d, ...updated } : d))
-                    }
-                  : l
-              )
-              setView((v) =>
-                v.kind === 'dupes' ? { ...v, groups: v.groups.filter((x) => x.key !== g.key) } : v
-              )
-              pushUndo(
-                translator('合并 {n} 条', { n: others.length }),
-                rollback(),
-                trashed.length,
-                patched ? Object.keys(prev).length : 0
-              )
-            }}
+            onMerge={panes.onDupesMerge}
           />
         ) : setup ? (
           <SetupGuide

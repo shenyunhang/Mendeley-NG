@@ -111,10 +111,7 @@ export function formatFileNames(
   return names.length > shown ? `${head}… +${names.length - shown}` : head
 }
 
-/** A progress ping is a whole-window render. Cap the run at `steps` pings,
- *  with the caller still sending the final one so the bar ends at the true
- *  total. The same ceiling the cloud batches use. */
-export function progressEvery(total: number, steps: number): number {
-  const safeSteps = Math.max(1, Math.floor(steps) || 1)
-  return Math.max(1, Math.floor(Math.max(0, Math.floor(total)) / safeSteps))
-}
+/** A progress ping is a whole-window render. The step and the publication
+ *  test live with the other bounded batches, so the PDF import, the download
+ *  pool, the cloud batch and the rename pass cannot drift apart again. */
+export { progressEvery } from '../../shared/progressSteps'
