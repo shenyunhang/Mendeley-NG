@@ -3,6 +3,10 @@ import type { Rect } from './pdfgeom'
 /**
  * Exact boxes for the occurrences of one query in a painted text layer.
  *
+ * Whether to call this at all is `findLayerMeasure.ts`'s pure answer: the
+ * continuous column mounts several pages, and only the ones with a hit need
+ * the character-level measurement below.
+ *
  * `pdffind` has to work from `getTextContent()` alone: it divides a text run
  * into equal character slots, and `pdftext` stretches the whole run with one
  * `scaleX` so its total width matches the PDF. Both are approximations of the

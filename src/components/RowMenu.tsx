@@ -11,6 +11,7 @@ import {
   ROW_MENU_WIDTH,
   sameMenuSpot
 } from '../lib/rowMenuSpot'
+import { popoverPressCloses } from '../lib/popoverDismiss'
 
 export interface RowMenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -116,10 +117,17 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
   }, [])
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       // A press on another control owns the focus from here on; this is the
-      // one close that must not hand it back to the row.
-      if (!ref.current?.contains(e.target as Node)) close('outside')
+      // one close that must not hand it back to the row. `pointerdown` is the
+      // shape of the question, not `mousedown`: a long press that opens the
+      // context menu, a pen tap and a finger tap outside the card all have to
+      // dismiss it. Chromium only synthesizes compatibility mouse events for
+      // the taps it finishes, so a card left open by a scroll-cancelled touch
+      // used to hang over the table with no way out. The three toolbar cards
+      // and the toolbar dropdown answer the same pure rule.
+      const t = e.target as Node | null
+      if (popoverPressCloses(!!t && !!ref.current?.contains(t), false)) close('outside')
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -131,14 +139,14 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
     const onResize = () => close('resize')
     // capture, so a menu dismissed by a click on a row does not also let that
     // click through and open another one
-    window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('pointerdown', onDown, true)
     window.addEventListener('keydown', onKey, true)
     // a scroll moves the rows out from under the menu, and a menu left behind
     // is worse than one dismissed
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', onResize)
     return () => {
-      window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)

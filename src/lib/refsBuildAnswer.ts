@@ -1,3 +1,5 @@
+import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps'
+
 /**
  * What a references-index run actually answered, without touching React.
  *
@@ -42,4 +44,22 @@ export function refsBuildOutcome(answer: RefsBuildAnswer | null | undefined): Re
  *  scope, late beats must not write state or re-arm the heartbeat. */
 export function refsProgressIsCurrent(active: boolean, scope: string): boolean {
   return active && scope === 'references'
+}
+
+/** How many bar updates a long run is allowed to cost the window. The main
+ *  process throttles its beats to 200 ms, but a build over thousands of PDFs
+ *  still emits thousands of objects; `setRefsProgress(p)` with a fresh object
+ *  re-renders the whole App on every one of them. Every other long run in the
+ *  renderer uses the same step budget, so this one is not a new policy: it is
+ *  the missing sixth caller of `shared/progressSteps.ts`. The last beat always
+ *  lands, so the bar still reaches its final count, and the stall heartbeat is
+ *  deliberately outside this rule -- it must see *every* beat. */
+export const REFS_PROGRESS_STEPS = 20
+
+export function refsProgressShouldRender(
+  done: number,
+  total: number,
+  steps: number = REFS_PROGRESS_STEPS
+): boolean {
+  return shouldPublishProgress(done, total, progressEvery(total, steps))
 }

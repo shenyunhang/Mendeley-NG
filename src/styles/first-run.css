@@ -680,6 +680,22 @@
     min-height: 44px;
     min-width: 44px;
   }
+  /* Ninth pass: the first-run guide is the one screen where a touch user
+     cannot fall back to a mouse, and its four controls never declared the
+     shared 26px floor that the earlier passes collected. The copyable URI
+     is inline inside a sentence, so it becomes an atomic inline-level box
+     to accept a height without breaking the line around it. Its dashed
+     border, monospace face and ellipsis behaviour stay as they are. */
+  .setup-hint button,
+  .setup-actions button,
+  .setup-tech summary {
+    min-height: 44px;
+  }
+  .setup button.copyable {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

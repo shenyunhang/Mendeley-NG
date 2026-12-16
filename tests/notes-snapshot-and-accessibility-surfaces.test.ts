@@ -142,7 +142,11 @@ describe('the last unbounded stop button and late answers', () => {
   })
 
   it('the system theme read and the outline jump both check their generation', () => {
-    expect(read('src/lib/hooks/useConfig.ts')).toContain('if (!dead) setSystemTheme(s)')
+    const config = read('src/lib/hooks/useConfig.ts')
+    expect(config).toContain('const accepted = answer.read(s)')
+    expect(config).toContain('if (accepted) setSystemTheme(accepted)')
+    expect(config).toContain('answer.observe()')
+    expect(config).toContain('answer.dispose()')
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('const docAtStart = currentDocId.current')
     expect(viewer).toContain('if (currentDocId.current !== docAtStart || pdfRef.current !== pdfAtStart) return')

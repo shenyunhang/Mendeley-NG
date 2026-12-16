@@ -60,7 +60,8 @@ describe('the fit buttons re-fit on every press', () => {
     // keeps its size, and a pane-only observer never fires.
     const viewer = src()
     expect(viewer).toContain('for (const box of [scrollRef.current, contRef.current]) if (box) ro.observe(box)')
-    expect(viewer).toMatch(/\}, \[doc\.localPdf, continuous\]\)/)
+    // `err` unmounts the pane, `openRetry` remounts it; the observer follows.
+    expect(viewer).toMatch(/\}, \[doc\.localPdf, continuous, err, openRetry\]\)/)
   })
 
   it('asks for a missing page size instead of giving up on the fit', () => {

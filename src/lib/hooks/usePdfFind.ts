@@ -9,6 +9,7 @@ import { shouldPublishFindHits } from '../findPublish'
 import {
   answerBusy,
   answerHits,
+  answerMatches,
   createFindScan,
   type FindScan,
   type ScanAnswer
@@ -48,6 +49,19 @@ export function usePdfFind(o: {
 }) {
   const { pdf, numPages, pageRef, hitQuery, paneRef } = o
 
+  /** Which open document the answers belong to. Bumped during render, not in
+   *  the doc effect below: the effect runs after a commit, and that commit is
+   *  exactly the one that could draw an old paper's blue boxes on the new one
+   *  when the library search term stayed the same. `hitQuery` re-applies the
+   *  word in the same effect flush, so the old `answer` still matches its
+   *  `question` for as long as the fresh scan is debounced. */
+  const docEpoch = useRef(0)
+  const docKeySeen = useRef(o.docKey)
+  if (docKeySeen.current !== o.docKey) {
+    docKeySeen.current = o.docKey
+    docEpoch.current += 1
+  }
+
   const [findOpen, setFindOpen] = useState(false)
   const [findQ, setFindQ] = useState('')
   const [answer, setAnswer] = useState<ScanAnswer<string, FindHit> | null>(null)
@@ -61,13 +75,14 @@ export function usePdfFind(o: {
   /** The word the answer belongs to. The scan and this key must use the same
    *  one normalisation rule, or an answer would never match its own word. */
   const key = normaliseQuery(findQ)
-  const findHits = answerHits(answer, key) ?? NO_HITS
-  const findBusy = answerBusy(answer, key)
+  const findHits = answerHits(answer, key, docEpoch.current) ?? NO_HITS
+  const findBusy = answerBusy(answer, key, docEpoch.current)
   /** The 250ms debounce is a pending question, not an empty answer. Until
    *  the scan starts, `answer` still belongs to the previous word, so neither
    *  busy nor "no matches" is honest; showing the latter made every typed
    *  character flash a wrong result before the spinner appeared. */
-  const findPending = key.length >= MIN_FIND_QUERY_LENGTH && answer?.question !== key
+  const findPending =
+    key.length >= MIN_FIND_QUERY_LENGTH && !answerMatches(answer, key, docEpoch.current)
 
   /** Built once, like `useUndo`'s stack: a scan is started from an effect and
    *  outlives it, so the controller must not close over a stale render. */
@@ -197,7 +212,7 @@ export function usePdfFind(o: {
         setFindAt(0)
         return
       }
-      const s = scan.current!.start(needle)
+      const s = scan.current!.start(needle, docEpoch.current)
       const all: FindHit[] = []
       let openedBar = false
       for (let n = 1; n <= numPages; n++) {

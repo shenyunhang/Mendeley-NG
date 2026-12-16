@@ -39,6 +39,7 @@ import { raceWithTimeout } from '../lib/ipcTimeout'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import { findLayerRects } from '../lib/pdfFindLayer'
+import { shouldMeasureFindLayer } from '../lib/findLayerMeasure'
 import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
 import { createFrameSchedule } from '../lib/frameSchedule'
 import { dragRectFor } from '../lib/dragRect'
@@ -92,6 +93,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 /** One stable empty answer for the pages of a continuous scroll that carry
  *  no marks, so the memoised reader does not allocate per page. */
 const NO_PAGE_ANNOTATIONS: Annotation[] = []
+/** The same answer for a page whose text layer was never measured. */
+const NO_FIND_RECTS: Rect[] = []
 
 function readerHint(marking: boolean): string {
   return marking
@@ -806,7 +809,12 @@ export default memo(function PdfViewer({
       ro.disconnect()
       frames.dispose()
     }
-  }, [doc.localPdf, continuous])
+    // `err` unmounts the whole pane: without it (and the retry count that
+    // remounts it) the observer kept watching a detached node, and a
+    // successful 重试打开 never re-registered on the new pane. Fit-width and
+    // fit-page then stayed at the old ratio for the rest of the session while
+    // the button still looked active.
+  }, [doc.localPdf, continuous, err, openRetry])
 
   /** One answer per measurement batch, not one per render of the reader.
    *  In continuous mode every page shares one scale, so the candidates are
@@ -1469,8 +1477,15 @@ export default memo(function PdfViewer({
    *  the whole run once; on a proportional font the two disagree by whole
    *  words. Measure the characters that are actually on the page instead. */
   const findMarks = (n: number) => {
-    const exact = findLayerRects(layerOf(n), findQ)
-    return (findHitsByPage.get(n) ?? []).flatMap(({ hit, index }, onPage) =>
+    const onThisPage = findHitsByPage.get(n) ?? []
+    // Measuring the painted layer forces layout and walks every character of
+    // the page. Only pages with a hit use those boxes; the column asks for
+    // marks on every mounted page, so this is the difference between one
+    // measurement per hit page and one per page on each render.
+    const exact = shouldMeasureFindLayer(onThisPage.length, findQ)
+      ? findLayerRects(layerOf(n), findQ)
+      : NO_FIND_RECTS
+    return onThisPage.flatMap(({ hit, index }, onPage) =>
       // `index` is global (the count), `exact` is this page's own list.
       (exact[onPage]?.w ? [exact[onPage]!] : hit.rects).map((r, k) => (
         <div

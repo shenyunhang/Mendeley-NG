@@ -2,6 +2,7 @@ import { restoredFontSize } from '../../../shared/fontSize'
 import { nextFontSize } from '../../../shared/fontStep'
 import { writeConfig } from '../configWrite'
 import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
+import { createThemeAnswer } from '../themeAnswer'
 import { IPC_STATUS_TIMEOUT_MS } from '../timing'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SavedSearch, SavedView } from '../../../shared/types'
@@ -224,20 +225,32 @@ export function useConfig() {
     // appearance (accent included) that a push or matchMedia already set.
     let dead = false
     let off: (() => void) | undefined
+    const answer = createThemeAnswer<SystemTheme>()
     try {
       void window.api.getSystemTheme()
-        .then((s) => { if (!dead) setSystemTheme(s) })
+        .then((s) => {
+          if (dead) return
+          const accepted = answer.read(s)
+          if (accepted) setSystemTheme(accepted)
+        })
         .catch(() => undefined)
-      off = window.api.onSystemTheme((s) => { if (!dead) setSystemTheme(s) })
+      off = window.api.onSystemTheme((s) => {
+        if (dead) return
+        answer.observe()
+        setSystemTheme(s)
+      })
     } catch {
       /* plain browser preview: matchMedia below still follows the OS */
     }
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
-    const onMq = (e: MediaQueryListEvent) =>
+    const onMq = (e: MediaQueryListEvent) => {
+      answer.observe()
       setSystemTheme((s) => ({ ...s, dark: e.matches }))
+    }
     mq?.addEventListener?.('change', onMq)
     return () => {
       dead = true
+      answer.dispose()
       off?.()
       mq?.removeEventListener?.('change', onMq)
     }

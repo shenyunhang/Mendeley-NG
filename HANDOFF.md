@@ -3542,6 +3542,41 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   设置快捷键表补 `Shift + F10 / Menu`，批量栏「复制引文」补 `Ctrl+Shift+C` 提示，
   两处都是把已有行为说出来，不新增按键路径。
 
+- **一次性的系统外观读取不能再盖掉更新的推送**：`src/lib/themeAnswer.ts` 的
+  `createThemeAnswer()` 把答案分成「活订阅」与「一次性读取」两类，`observe()`
+  永久作废读取，`read()` 只在没有活答案时接受，`dispose()` 也封住迟到答案。
+  `useConfig` 原来只有 `dead` 一道卸载门，注释却承诺了不会覆盖更新的外观：
+  `getSystemTheme()` 是 IPC 往返，而 `onSystemTheme` 与 `prefers-color-scheme`
+  能在同一帧先答，随后落地的旧读取会把 `dark` 连 `accent` 一起写回去，
+  窗口在 OS 切主题后自己又跳一次色。
+- **查找答案属于一个词加一篇文献**：`findScan.ts` 的 `ScanAnswer.epoch` /
+  `answerMatches()` 与 `start(question, epoch)` 让 `answerHits` / `answerBusy`
+  多认一代文档；`usePdfFind` 在 render 期按 `docKey` 推 `docEpoch`（不是放在
+  doc effect 里，effect 前的那次提交正是错框画上去的那次）。库检索词在换论文时
+  会被重新应用，词没变，于是 250ms 防抖期间旧论文的蓝框、命中数与光标全落在新 PDF 上。
+  不传 epoch 的调用方与旧测试形状不变，`cancel()` 仍只作废不写空答案。
+- **参考文献建索引的进度也有渲染上限**：`refsBuildAnswer.ts` 的
+  `refsProgressShouldRender` 是 `shared/progressSteps.ts` 缺的第六个调用方，
+  App 的 `onRefsProgress` 只在步长或末次时 `setRefsProgress(p)`；主进程每 200ms
+  一个新对象、几千篇跑几分钟，旧写法为此重画整窗上千次。心跳的
+  `refsBeatRef.current?.()` 必须留在门外，90 秒看门狗要看见每一次 beat。
+- **只有带命中的页才量字形**：`src/lib/findLayerMeasure.ts` 的
+  `shouldMeasureFindLayer` 按页扫描索引与检索词决定是否调 `findLayerRects`；
+  连续列对每个挂载页都要一次 `findMarks`，旧写法为此逐页遍历 `.tx` 字符并用
+  `createRange()` 强制布局，一次状态行推送就付 O(挂载页数 × 页字符数)。
+  规则单独成文件是为了不把 DOM 类型带进 node 项目。
+- **最后一个鼠标形状的窗口出口**：`RowMenu` 的捕获期 `mousedown` 换成
+  `pointerdown`，`MenuButton` 与它共用 `popoverPressCloses`；长按触发的
+  `contextmenu`、笔和被滚动取消的 tap 都不产生兼容鼠标事件，菜单曾因此悬在表上
+  没有出口。`<RowMenu>` 另加 `docId:x:y` 的 key，长按另一行重开时不再沿用
+  上一次捕获的 `opener` 与 active index。冒烟两处关闭驱动改发 `PointerEvent`，
+  另加触屏与鼠标各一条真机判据。
+- **第九批 coarse 触控与失败恢复**：`first-run.css` 给首次运行向导里从没声明
+  26px 基线的四个控件补 44px 高度，`.copyable` 用 `inline-flex` 才能在不撑破
+  句子的前提下接受高度；`PdfViewer` 的 `ResizeObserver` effect 依赖补 `err` /
+  `openRetry`，`err` 会卸载整棵 `.pdf-pane`，「重试打开」成功后观察器原本仍盯着
+  脱离文档的节点，fit-width / fit-page 就此停在旧比例而按钮看着还是激活的。
+
 ---
 
 ## 9. 当前的取舍与边界

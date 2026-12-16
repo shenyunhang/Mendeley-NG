@@ -196,8 +196,12 @@ describe('the hook and its three call sites answer the pointer', () => {
     }
     expect(smoke).not.toContain('new MouseEvent("mousemove"')
     expect(smoke).not.toContain('new MouseEvent("mouseup"')
-    // The two body presses that dismiss overlays are mouse-only by design.
-    expect(smoke.match(/new MouseEvent\("mousedown"/g) ?? []).toHaveLength(2)
+    // The body presses that dismiss overlays are pointer presses now: the row
+    // menu's `mousedown` was the last mouse-shaped window listener, and a
+    // long press that reopens it never produces a compatibility mouse event.
+    expect(smoke).not.toContain('new MouseEvent("mousedown"')
+    expect((smoke.match(/new PointerEvent\("pointerdown",\{bubbles:true,pointerType:/g) ?? []).length)
+      .toBeGreaterThanOrEqual(3)
   })
 })
 

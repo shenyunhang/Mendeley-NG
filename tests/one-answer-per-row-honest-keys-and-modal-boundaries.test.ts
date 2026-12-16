@@ -315,7 +315,8 @@ describe('states are stated, not inferred from colour or a stale answer', () => 
 
   it('the find bar says it is searching during the debounce window', () => {
     const hook = read('src/lib/hooks/usePdfFind.ts')
-    expect(hook).toContain('key.length >= MIN_FIND_QUERY_LENGTH && answer?.question !== key')
+    expect(hook).toContain('!answerMatches(answer, key, docEpoch.current)')
+    expect(hook).toContain('key.length >= MIN_FIND_QUERY_LENGTH')
     expect(hook).toContain('findPending,')
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('findPending,')

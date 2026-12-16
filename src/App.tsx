@@ -159,7 +159,7 @@ import {
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
-import { refsBuildOutcome, refsProgressIsCurrent } from './lib/refsBuildAnswer'
+import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
 import { parallelInOrder } from './lib/parallelInOrder'
 import { shouldPublishProgress } from '../shared/progressSteps'
 import type { DupeGroup } from './lib/dupes'
@@ -654,7 +654,11 @@ export default function App() {
     // whole window every 200 ms with no progress bar on screen, nor re-arm
     // the heartbeat that `finally` already retired.
     if (!refsProgressIsCurrent(refsBuildRef.current, scopeRef.current)) return
-    setRefsProgress(p)
+    // The heartbeat needs every beat; the window does not. A 200 ms push over
+    // a minutes-long build used to re-render the whole App thousands of times
+    // for a percentage no one can read at that speed. The shared step budget
+    // caps the writes while still publishing the last count.
+    if (refsProgressShouldRender(p.done, p.total, BATCH_PROGRESS_STEPS)) setRefsProgress(p)
     refsBeatRef.current?.()
   }), [])
 
@@ -5027,6 +5031,11 @@ export default function App() {
       )}
       {menu && (
         <RowMenu
+          // A long press on another row while the menu is open only moves it:
+          // without this key the card keeps the focus and the active index it
+          // captured when it first mounted, so Escape returned focus to the
+          // old row and Enter could activate a stale item.
+          key={`${menu.docId}:${menu.x}:${menu.y}`}
           x={menu.x}
           y={menu.y}
           head={menuHead}

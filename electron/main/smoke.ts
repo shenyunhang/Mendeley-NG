@@ -7743,12 +7743,47 @@ export async function runSmoke() {
     (mi.items || []).includes('在文件夹中显示') && (mi.items || []).includes('用系统程序打开'),
     mi
   )
+  // A finger has no `mousedown` until Chromium decides the tap finished, and
+  // a long press that opens another menu never produces one. The row menu
+  // answers `pointerdown` in capture now, so both kinds of press have one
+  // way out; the mouse-shaped rule used to leave a card with no exit at all.
+  await w.webContents.executeJavaScript(
+    '(()=>{document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"touch"}));return 1})()'
+  )
+  await new Promise((r) => setTimeout(r, 300))
+  expect(
+    'a touch outside the row menu dismisses it',
+    (await w.webContents.executeJavaScript(
+      '(()=>document.querySelector(".row-menu")?"yes":"no")()'
+    )) === 'no',
+    'pointerdown capture'
+  )
+  // Reopen it so the same press from a mouse is checked on a real card too.
+  await w.webContents.executeJavaScript(
+    '(()=>{const r=[...document.querySelectorAll("div.row")]'
+      + '.filter(e=>e.querySelector(".pdf-dot:not(.no-pdf):not(.cloud)"));'
+      + 'if(!r.length)return 0;const b=r[0].getBoundingClientRect();'
+      + 'r[0].dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,'
+      + 'clientX:Math.round(b.left+40),clientY:Math.round(b.top+8)}));return 1})()'
+  )
+  await until(
+    '(()=>{return document.querySelector(".row-menu")?"yes":"no"})()',
+    (v) => v === 'yes',
+    6000
+  )
   // the two shell actions are only offered where there is a file to hand over:
   // an entry that does nothing on click is worse than no entry at all
   await w.webContents.executeJavaScript(
-    '(()=>{document.body.dispatchEvent(new MouseEvent("mousedown",{bubbles:true}));return 1})()'
+    '(()=>{document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"mouse"}));return 1})()'
   )
   await new Promise((r) => setTimeout(r, 300))
+  expect(
+    'a mouse press outside the row menu dismisses it',
+    (await w.webContents.executeJavaScript(
+      '(()=>document.querySelector(".row-menu")?"yes":"no")()'
+    )) === 'no',
+    'pointerdown capture'
+  )
   // A folder whose papers nearly all have a local file can have its few
   // exceptions several screens down, and the virtual list only renders what
   // is near the viewport. Walk the scroller until one is on screen instead
@@ -7811,7 +7846,7 @@ export async function runSmoke() {
   // close this menu, then reopen it on a row that has a file, because the next
   // check clicks an item in whatever menu happens to be open
   await w.webContents.executeJavaScript(
-    '(()=>{document.body.dispatchEvent(new MouseEvent("mousedown",{bubbles:true}));return 1})()'
+    '(()=>{document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"mouse"}));return 1})()'
   )
   await new Promise((r) => setTimeout(r, 300))
   await w.webContents.executeJavaScript(

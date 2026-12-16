@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usePopSpot } from '../lib/popspot'
 import { menuKeyAction, nextMenuIndex } from '../lib/menuNav'
+import { popoverPressCloses } from '../lib/popoverDismiss'
 
 export interface MenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -89,7 +90,9 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
     // opens its own; the button and the card are both "inside".
     const outside = (e: PointerEvent) => {
       const t = e.target as Node | null
-      if (btn.current?.contains(t) || pop.current?.contains(t)) return
+      const insideCard = !!t && !!pop.current?.contains(t)
+      const insideAnchor = !!t && !!btn.current?.contains(t)
+      if (!popoverPressCloses(insideCard, insideAnchor)) return
       setOpen(false)
       setActive(-1)
     }

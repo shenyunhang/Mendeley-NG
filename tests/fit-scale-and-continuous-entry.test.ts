@@ -364,7 +364,9 @@ describe('the reader wiring', () => {
     expect(src).toContain('new ResizeObserver(() => frames.schedule())')
     expect(src).toContain('frames.dispose()')
     expect(src).toContain('ro.observe(pane)')
-    expect(src).toContain('}, [doc.localPdf, continuous])')
+    // `err` unmounts the pane and `openRetry` remounts it: the observer has
+    // to follow, or a successful 重试打开 leaves fit-width at the old ratio.
+    expect(src).toContain('}, [doc.localPdf, continuous, err, openRetry])')
   })
 
   it('carries the reading position into the column when continuous turns on', () => {
