@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../../shared/types'
 import {
   humanBytes,
@@ -14,6 +14,8 @@ import { isExportTextTooLargeError } from '../../../shared/ipcInputCaps'
 import { shownSkipCount } from '../../../shared/skipSample'
 import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
 import { exportLeaveBudgetMs } from '../exportBudget'
+import { exportAvailability } from '../exportAvailability'
+import { createExportRunLife } from '../exportRunLife'
 import type { Translator } from '../i18n'
 import type { ConfirmRequest } from '../confirmQueue'
 import {
@@ -102,6 +104,14 @@ export function useExport({
    *  unavailable instead of just greying them out. */
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
+  /** One progress subscription for the one long run, retired either when the
+   *  invoke ends or when the tree goes away, whichever comes first. Every
+   *  answer in the chain asks `mayReport()` before writing state. */
+  const runLife = useRef(createExportRunLife())
+  useEffect(() => {
+    runLife.current.revive()
+    return () => runLife.current.dispose()
+  }, [])
   const askSaveText = async (
     name: string, text: string, kind: string, ext: string, title?: string
   ): Promise<{ path?: string; canceled?: boolean; error?: string } | null> => {
@@ -127,9 +137,9 @@ export function useExport({
         window.api.cancelLeaveLibrary(), EXPORT_LEAVE_CANCEL_TIMEOUT_MS
       )
     } catch (e) {
-      setErr(friendlyError(e, t('导出失败'), t))
+      if (runLife.current.mayReport()) setErr(friendlyError(e, t('导出失败'), t))
     } finally {
-      setLeaveStopping(false)
+      if (runLife.current.mayReport()) setLeaveStopping(false)
     }
   }
   /**
@@ -195,21 +205,12 @@ export function useExport({
       setErr(friendlyError(e, t('导出笔记失败'), t))
     }
   }
-  /** Whether there is anything to export, so the item can say so rather than
-   *  writing an empty file.
-   *
-   *  Recomputed on every keystroke, because it depends on `target`.  Most
-   *  libraries have no notes at all, and walking several thousand rows to
-   *  decide whether one menu item is greyed out is not a thing to do once per
-   *  character typed — so the empty case answers without looking at the list.
-   *  The id Set belongs to the notes themselves: `target` changes identity on
-   *  each keystroke, `noteMap` does not.
-   */
+  /** The two id Sets belong to the notes and the highlights themselves.
+   *  `target` changes identity on each keystroke; `noteMap` and `anns` do
+   *  not. See `exportAvailability` for why the two menu items share one
+   *  pass over the list instead of each walking it on their own. */
   const noteIds = useMemo(() => new Set(Object.keys(noteMap)), [noteMap])
-  const canExportNotes = useMemo(() => {
-    if (!noteIds.size) return false
-    return target.some((d) => noteIds.has(d.id))
-  }, [target, noteIds])
+  const annDocIds = useMemo(() => new Set(anns.map((a) => a.docId)), [anns])
 
   /**
    * The highlights, separately from the bibliography and from the notes.
@@ -286,10 +287,12 @@ export function useExport({
     // if it covered the whole library would be the same silent truncation the
     // file picker already learned to answer with a sentence and a next step.
     if (plan.overflow) {
-      setErr(t('一次最多规划 {n} 份 PDF，另外 {m} 份没能算进来，请分几次导出。', {
-        n: withPdf.length - plan.overflow,
-        m: plan.overflow
-      }))
+      if (runLife.current.mayReport()) {
+        setErr(t('一次最多规划 {n} 份 PDF，另外 {m} 份没能算进来，请分几次导出。', {
+          n: withPdf.length - plan.overflow,
+          m: plan.overflow
+        }))
+      }
       return
     }
     let copies: { from: string; to: string }[] = []
@@ -337,9 +340,13 @@ export function useExport({
       files.push({ name: 'annotations.md', text: toAnnotationsMarkdown(target, annsOut, docs, t) })
     }
     const off = window.api.onLeaveProgress((p) => {
+      if (!runLife.current.mayReport()) return
       if (p.phase === 'files') showBatch(t('正在写入导出文件…'))
       else setLeaveRun(p.phase === 'pdf' ? { done: p.done, total: p.total } : null)
     })
+    // A tree that went away between the picker and this line must not start a
+    // copy at all. `install` removes the subscription it was just handed.
+    if (!runLife.current.install(off)) return
     try {
       // The main invoke has to outlive a real export of thousands of PDFs
       // and still end: a lost channel otherwise holds `leaveBusy` for the
@@ -350,6 +357,9 @@ export function useExport({
         window.api.leaveLibrary(dir, files, copies), budgetMs,
         () => unresponsiveIpcError(budgetMs)
       )
+      // The main process keeps copying after this tree is gone; its answer
+      // belongs to the disk, not to a window that cannot show it.
+      if (!runLife.current.mayReport()) return
       if (r.error) {
         clearBatch()
         setErr(friendlyError(r.error, t('导出失败'), t))
@@ -369,9 +379,11 @@ export function useExport({
         flashBatch(line, EXPORT_LIBRARY_MESSAGE_VISIBLE_MS)
       }
     } finally {
-      off()
-      setLeaveRun(null)
-      setLeaveStopping(false)
+      runLife.current.retire(off)
+      if (runLife.current.mayReport()) {
+        setLeaveRun(null)
+        setLeaveStopping(false)
+      }
     }
   }
 
@@ -387,23 +399,25 @@ export function useExport({
     try {
       await leaveLibraryInner()
     } catch (e) {
-      clearBatch()
-      setErr(friendlyError(e, t('导出失败'), t))
+      if (runLife.current.mayReport()) {
+        clearBatch()
+        setErr(friendlyError(e, t('导出失败'), t))
+      }
     } finally {
       leaveBusyRef.current = false
-      setLeaveBusy(false)
+      if (runLife.current.mayReport()) setLeaveBusy(false)
     }
   }
 
-  /** Whether there is anything to export.  Same shape as the notes: this is
-   *  recomputed on every keystroke, so the empty case — most libraries —
-   *  answers without walking the list, and a library that does have marks
-   *  builds their id Set once per change signal rather than once per key. */
-  const annDocIds = useMemo(() => new Set(anns.map((a) => a.docId)), [anns])
-  const canExportAnnotations = useMemo(() => {
-    if (!annDocIds.size) return false
-    return target.some((d) => annDocIds.has(d.id))
-  }, [target, annDocIds])
+  /** Whether the two menu items have anything to carry. One pass with an
+   *  early exit, and no pass at all when both id Sets are empty: most
+   *  libraries have neither notes nor highlights, and the old pair of
+   *  `some` calls walked the whole filtered view twice on every character
+   *  typed in the search box. */
+  const { canExportNotes, canExportAnnotations } = useMemo(
+    () => exportAvailability(target, noteIds, annDocIds),
+    [target, noteIds, annDocIds]
+  )
 
   return {
     exportBib,

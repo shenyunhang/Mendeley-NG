@@ -729,6 +729,20 @@
     min-width: 44px;
     align-self: center;
   }
+  /* Twelfth pass: the two switches that decide whether the app downloads
+     gigabytes unattended were still a 16px native box on a one-line label.
+     The whole sentence is the press surface, so the label takes the 44px
+     height and can wrap when the pane narrows; the box itself takes the
+     WCAG 2.5.8 minimum of 24px, the same size the details pane's flags got
+     in the fifth pass. Its intrinsic width is unchanged for a mouse. */
+  .set-check {
+    min-height: 44px;
+    align-items: center;
+  }
+  .set-check input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 @media (max-width: 620px) {

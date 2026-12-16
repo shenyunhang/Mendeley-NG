@@ -233,8 +233,12 @@ describe('late answers stay in the view they were started from', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('const emptyFolderName = useMemo(')
     expect(app).toMatch(/deferredQuery, folderId,\s+emptyFolderName, filters/)
-    expect(app).toContain('viewRef.current.view() === \'fulltext\' ? answer : null')
-    expect(app).toContain("if (viewRef.current.view() !== 'fulltext') return null")
+    // The view gate moved into the pure publish rule: the answer still
+    // belongs to the pane that started it, and Settings alone opts out.
+    expect(app).toContain('ftStatusReadMayPublish(')
+    expect(app).toContain("viewRef.current.view() === 'fulltext',")
+    expect(app).toContain('!!options?.outsideView')
+    expect(app).toContain("if (!ftStatusReadMayReportFailure(viewRef.current.view() === 'fulltext')) return null")
     expect(app).toContain("if (scopeRef.current !== 'references') return")
     const docsLive = app.indexOf('const docsLive = useRef(docs)')
     expect(docsLive).toBeGreaterThan(-1)

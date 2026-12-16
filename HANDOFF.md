@@ -3646,6 +3646,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   仍写着读者已经看不到的那条引文，还留着会跳去别处的「打开」。判定是「完全出界」
   而不是「部分被裁」：窄窗边缘露出一半的标记仍算在看，卡要照常从它量起。
   `usePopSpot` 的工具条卡不走 `createCardSpotter`，窗口矩形与 hover 出口不变。
+- **迟到的全文状态只有一个发布口**：`src/lib/ftStatusRead.ts` 的
+  `createFtStatusReadEpoch` / `ftStatusReadMayPublish` / `ftStatusReadMayReportFailure`
+  接进 `useFullText` 的 `publishFtStat` 与 App 的 `readFtStatus`。四条门（范围选择器、
+  空态捷径、状态重试、设置页改页数）都在读**开始**时 `claim()`，进度订阅每发布一个
+  真正不同的状态就 `observe()`，卸载 `invalidate()`；旧写法让建索引前发出的慢读取在
+  进度之后落回「没有索引」，且把视图门放在**答案**上，于是从设置页保存新的全文页数
+  （会作废索引）之后的状态刷新被整条吞掉，状态栏仍说索引完好。现在视图门只管
+  全局错误横幅，设置页用 `{ outsideView: true }` 显式豁免；`sameFtStatus` 仍负责
+  同形状的推送去重，两者不互相替代。
+- **导出菜单一次遍历与一条订阅**：`src/lib/exportAvailability.ts` 的
+  `exportAvailability` 把原先两个 `some` 合成一趟带提前退出的遍历，`noteIds` 与
+  `annDocIds` 仍各自按自己的输入做 `useMemo`；筛选视图每敲一个字就换身份，几千行
+  被走两遍只为两个灰掉的菜单项。`src/lib/exportRunLife.ts` 的
+  `createExportRunLife` 收住「带走整个库」唯一的 `onLeaveProgress`：卸载 `dispose()`
+  与 invoke 的 `finally` 里 `retire()` 谁先到都只摘一次监听，`install()` 在树已消失时
+  立刻摘掉刚建好的订阅并挡住后面的复制，长链路里每一处状态写入都先问
+  `mayReport()`；`revive()` 供 StrictMode 二次挂载复用同一个控制器。
+- **第十二批 coarse 触控**：设置页「启动时」「同步时」两个复选框决定软件会不会
+  在无人照看时下载成千上万份 PDF，触屏上却仍是 16px 原生方框加一行高的句子。
+  `.set-check` 给 44px 高度且允许折行，方框按第五批 `.flag-row` 的同一尺度取
+  WCAG 2.5.8 的 24px；鼠标窗口里 `width: auto` 与 `flex: 0 0 auto` 不变。
 
 ---
 

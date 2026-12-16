@@ -62,6 +62,7 @@ import { createHayCache } from './lib/haystacks'
 import { succeededIds, succeededRows } from './lib/batchOutcome'
 import { withoutIgnoredGroup } from './lib/ignoredGroups'
 import { createViewGeneration } from './lib/viewGeneration'
+import { ftStatusReadMayPublish, ftStatusReadMayReportFailure } from './lib/ftStatusRead'
 import FolderTree from './components/FolderTree'
 import TrashView from './components/TrashView'
 import TrashedDocPanel from './components/TrashedDocPanel'
@@ -448,6 +449,7 @@ export default function App() {
     retrySearch,
     ftStat,
     setFtStat,
+    statusReadEpoch,
     build: buildIndex,
     cancel: cancelIndex,
     clear: clearIndex
@@ -519,25 +521,33 @@ export default function App() {
    *  it with no clock and put failures in the console only, so a lost
    *  channel left `ftStat === null`: the panel claimed "还没有索引。" and
    *  offered to clear an index that was in fact perfectly good. One shared
-   *  reader gives all of them a visible, dismissible line and a retry. */
-  const readFtStatus = useCallback(async (): Promise<FtStatus | null> => {
-    // Three entries share this reader, and all of them start it in the same
-    // click that opens the full-text view. A generation taken here would be
-    // the *old* one, so the ownership question is "is the full-text view
-    // still on screen when the answer lands". Leaving for another view must
-    // not put a global error banner there, nor overwrite a freshly read
-    // status with an older one.
+   *  reader gives all of them a visible, dismissible line and a retry.
+   *
+   *  The generation is claimed when the read *starts*, and every real status
+   *  publication observes it, so a slow read cannot overwrite the progress
+   *  of a build that began while it was in flight. The view gate is only for
+   *  the answer of the three pane doors; the Settings refresh opts out of it
+   *  explicitly, because changing the page budget from Settings voids the
+   *  index and the status bar must learn that without opening the pane. */
+  const readFtStatus = useCallback(async (
+    options?: { outsideView?: boolean }
+  ): Promise<FtStatus | null> => {
+    const mine = statusReadEpoch.claim()
     try {
       const answer = await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
-      return viewRef.current.view() === 'fulltext' ? answer : null
+      return ftStatusReadMayPublish(
+        statusReadEpoch.isCurrent(mine),
+        viewRef.current.view() === 'fulltext',
+        !!options?.outsideView
+      ) ? answer : null
     } catch (e) {
       console.warn('[ft] status unavailable', failureDetail(e))
-      if (viewRef.current.view() !== 'fulltext') return null
+      if (!ftStatusReadMayReportFailure(viewRef.current.view() === 'fulltext')) return null
       const tr = translatorRef.current
       setErr(friendlyError(e, tr('索引状态读取失败'), tr))
       return null
     }
-  }, [])
+  }, [statusReadEpoch])
   const buildRefs = useCallback(async () => {
     // Two entries into the scope, or a second press of 建索引, must not start
     // a second build. The main process has its own gate, but without this one
@@ -2402,7 +2412,7 @@ export default function App() {
       await writeConfig({ ftPages: next })
       // A status read failing must not turn an already-saved page budget into
       // an unhandled rejection; keep the last known status in that case.
-      const stat = await readFtStatus()
+      const stat = await readFtStatus({ outsideView: true })
       if (stat) setFtStat(stat)
     })
   }

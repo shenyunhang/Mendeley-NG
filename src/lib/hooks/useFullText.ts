@@ -11,6 +11,7 @@ import {
 } from '../latestSearch'
 import { lookupWithTimeout } from '../localLookupTimeout'
 import { sameFtStatus } from '../ftStatusShape'
+import { createFtStatusReadEpoch } from '../ftStatusRead'
 
 /**
  * Full-text search, as a state of its own.
@@ -52,8 +53,14 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    *  value without being a render dependency of the subscription: it is
    *  written in the same place as the state, never read from a stale render. */
   const ftStatRef = useRef<FtStatus | null>(null)
+  /** A plain `ftStatus()` read is started by four doors outside this hook and
+   *  can answer long after a build's progress has spoken. Every real status
+   *  publication outranks those reads; the hook owns the counter because it
+   *  owns the subscription that is the authority. */
+  const statusReadEpoch = useRef(createFtStatusReadEpoch())
   const publishFtStat = useCallback((s: FtStatus) => {
     if (sameFtStatus(ftStatRef.current, s)) return
+    statusReadEpoch.current.observe()
     ftStatRef.current = s
     setFtStat(s)
   }, [])
@@ -103,6 +110,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     alive.current = true
     return () => {
       alive.current = false
+      statusReadEpoch.current.invalidate()
       search.current?.cancel()
     }
   }, [])
@@ -235,6 +243,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     retrySearch,
     ftStat,
     setFtStat: publishFtStat,
+    statusReadEpoch: statusReadEpoch.current,
     build,
     cancel,
     clear

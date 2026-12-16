@@ -116,7 +116,13 @@ describe('every full-text status entry shares one bounded reader', () => {
     const source = app()
     expect(source).toContain('const readFtStatus = useCallback(')
     expect(source).toContain('raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)')
-    expect(source.match(/await readFtStatus\(\)|void readFtStatus\(\)/g) ?? []).toHaveLength(3)
+    expect(source.match(/await readFtStatus\(\)|void readFtStatus\(\)/g) ?? []).toHaveLength(2)
+    // The Settings refresh opts out of the view gate: it is the fourth door
+    // into the same bounded reader, not a second unbounded read.
+    expect(source).toContain('const stat = await readFtStatus({ outsideView: true })')
+    expect(source).toContain('const mine = statusReadEpoch.claim()')
+    expect(source).toContain('ftStatusReadMayPublish(')
+    expect(source).toContain('ftStatusReadMayReportFailure(')
     // The panel's status retry now goes through the fixed delegate set, so
     // its read is still bounded without a new closure on every keystroke.
     expect(source).toContain('void paneLive.current.readFtStatus().then(')
