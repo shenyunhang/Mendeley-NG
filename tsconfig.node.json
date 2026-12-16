@@ -128,6 +128,7 @@
     "src/lib/rectLines.ts",
     "src/lib/progressWatch.ts",
     "src/lib/queryBatches.ts",
+    "src/lib/readerKeyNavigation.ts",
     "src/lib/refRegistry.ts",
     "src/lib/recentSearches.ts",
     "src/lib/renderGeneration.ts",

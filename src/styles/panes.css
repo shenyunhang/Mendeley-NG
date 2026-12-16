@@ -302,7 +302,7 @@ body.resizing {
 }
 .paper-tab-pin:hover,
 .paper-tab-pin:focus-visible {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .paper-tab-close {
   flex: 0 0 auto;

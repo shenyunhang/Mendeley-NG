@@ -110,5 +110,5 @@ html.custom-title-bar .title-bar-tag {
 html.custom-title-bar .title-bar-tag {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  color: var(--accent);
+  color: var(--accent-text);
 }

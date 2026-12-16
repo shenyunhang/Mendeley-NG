@@ -119,7 +119,7 @@ describe('no press is left without an answer', () => {
     expect(source).not.toContain('void window.api.installUpdate()')
     expect(source).not.toContain('void window.api.deferUpdate()')
     expect(source).not.toContain('void window.api.copyText(list.map')
-    expect(viewer()).toContain("'打开链接失败', t, setErr")
+    expect(viewer()).toContain("'打开链接失败', t, setMsg")
     const title = read('src/components/TitleBar.tsx')
     expect(title).toContain('function windowCommand(')
     expect(title).not.toMatch(/void window\.api\.window(Minimize|Close|ToggleMaximize)\(\)/)

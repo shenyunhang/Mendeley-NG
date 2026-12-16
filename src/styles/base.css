@@ -24,6 +24,13 @@
   --radius-sm: 3px;
   --radius-xs: 2px;
   --radius-pill: 999px;
+  /* Text drawn on an accent wash has a darker answer than the accent used
+     for borders and rings: the wash is a blend of the accent with whatever
+     surface sits behind it. One token keeps every such label on the same
+     contrast floor without changing --accent, which the focus, paper and
+     drag rings are calibrated against. On dark surfaces the accent already
+     clears 4.5:1, so there is nothing to darken there. */
+  --accent-text: var(--accent);
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-ring: color-mix(in srgb, var(--accent) 34%, transparent);
   /* WCAG 1.4.11 wants 3:1 for a focus indicator. The translucent accent
@@ -120,6 +127,11 @@
   --fg: #1c1e21;
   --fg-dim: #586c83;
   --accent: #1d6fb8;
+  /* WCAG 1.4.3 on the light theme: #1d6fb8 is 4.43:1 on the primary wash,
+     4.11:1 on a hovered button and 3.71:1 on a pressed one, all below the
+     4.5:1 floor for this 13px text. #175f9e is 4.70:1 on the darkest of
+     those, and is the same solid blue the paper-facing ring already uses. */
+  --accent-text: #175f9e;
   --brand-from: #5b46d6;
   --brand-to: #128fa8;
   --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -241,7 +253,7 @@ button:disabled {
 button.primary {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* Declared after .primary so a disabled primary command cannot keep the
    accent wash and look like the most important press on the screen. */

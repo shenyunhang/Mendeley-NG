@@ -70,6 +70,7 @@ import { usePdfAnnotations } from '../lib/hooks/usePdfAnnotations'
 import { useCiteCard } from '../lib/hooks/useCiteCard'
 import { createDocumentScope } from '../lib/documentScope'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
+import { panePageForKey } from '../lib/readerKeyNavigation'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { useI18n } from '../lib/i18nContext'
@@ -1095,24 +1096,18 @@ export default memo(function PdfViewer({
    * Paging from the keyboard.  The pane is focusable and claims these keys
    * while it has focus, and it stops them there: the same keys move the
    * table's selection, and one press moving both would be worse than either
-   * on its own.  Arrow keys are left to the browser in continuous mode,
+   * on its own.  In continuous mode the four arrows belong to the browser,
    * where what they do — scroll a little — is what is being asked for.
    *
-   * The page box is an input and keeps its own keys, which is also why the
-   * target is checked rather than the pane being assumed to have focus.
+   * The whole table lives in `panePageForKey`, so the `←` direction promised
+   * by the README cannot be missing from one branch while `→` has one. The
+   * page box is an input and keeps its own keys, which is also why the target
+   * is checked rather than the pane being assumed to have focus.
    */
   const onPaneKey = (e: React.KeyboardEvent) => {
     const t = e.target as HTMLElement | null
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-    let want: number | null = null
-    if (e.key === 'Home') want = 1
-    else if (e.key === 'End') want = numPages || 1
-    else if (e.key === 'PageDown' || e.key === ' ' || e.key === 'ArrowRight') {
-      want = pageRef.current + (e.key === ' ' && e.shiftKey ? -1 : 1)
-    } else if (e.key === 'PageUp') want = pageRef.current - 1
-    else if (!continuous && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      want = pageRef.current + (e.key === 'ArrowDown' ? 1 : -1)
-    }
+    const want = panePageForKey(e, pageRef.current, numPages, continuous)
     if (want == null) return
     e.preventDefault()
     e.stopPropagation()
@@ -1521,9 +1516,15 @@ export default memo(function PdfViewer({
               else if (own) openDocRef.current?.(own.id)
               else if (l.url) {
                 const url = l.url
+                // A link the OS refuses is not a broken PDF. `setErr` owns
+                // the fatal pane that replaces the whole reader with
+                // 「PDF 打开失败」 and a button that re-parses the document;
+                // losing the page, the zoom, the find bar and the annotation
+                // sidebar over one dead URL is a far worse answer than a
+                // dismissible line that says the link did not open.
                 void runAcknowledgedAction(
                   () => window.api.openExternal(url),
-                  '打开链接失败', t, setErr
+                  '打开链接失败', t, setMsg
                 )
               }
             }}
@@ -1795,7 +1796,13 @@ export default memo(function PdfViewer({
   }
 
   return (
-    <div className="pdf-pane" ref={paneRef} tabIndex={0} onKeyDown={onPaneKey}>
+    <div
+      className="pdf-pane"
+      ref={paneRef}
+      tabIndex={0}
+      aria-keyshortcuts="PageUp PageDown Space Shift+Space ArrowLeft ArrowRight ArrowUp ArrowDown Home End"
+      onKeyDown={onPaneKey}
+    >
       <div className="pdf-bar">
         <button
           onClick={() => goPage(page - 1)}

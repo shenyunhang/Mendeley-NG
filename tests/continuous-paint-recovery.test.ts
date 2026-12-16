@@ -36,8 +36,9 @@ describe('a continuous page that fails to draw', () => {
   })
 
   it('does not survive a new document or a new zoom', () => {
-    const docEffect = hook.slice(hook.indexOf('}, [o.docKey])') - 260, hook.indexOf('}, [o.docKey])'))
+    const docEffect = hook.slice(hook.indexOf('}, [o.docKey, pdf])') - 260, hook.indexOf('}, [o.docKey, pdf])'))
     expect(docEffect).toContain('setPaintFailure(null)')
+    expect(docEffect).toContain('forgetPaints()')
     const zoomEffect = hook.slice(hook.indexOf('}, [scale, continuous])') - 2200, hook.indexOf('}, [scale, continuous])'))
     expect(zoomEffect).toContain('forgetPaints()')
     expect(zoomEffect).toContain('setPaintFailure(null)')

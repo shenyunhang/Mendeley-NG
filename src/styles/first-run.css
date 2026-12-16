@@ -91,7 +91,7 @@
 }
 .setup button.copyable:hover:not(:disabled) {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--bg-3);
   box-shadow: none;
 }
@@ -160,12 +160,12 @@
   line-height: 1.75;
 }
 .setup-tech summary:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* The disclosure is a native keyboard target. Its ring comes from the shared
    `summary:focus-visible` rule in base.css; the press also has to answer. */
 .setup-tech summary:active {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .setup-tech[open] summary {
   margin-bottom: 12px;
@@ -589,6 +589,35 @@
   }
   .pdf-bar,
   .ann-box {
+    overscroll-behavior-x: contain;
+  }
+  /* Fifth pass: the controls on the two paths a reader reaches for most —
+     the find row and the details pane — still asked for mouse precision.
+     Source links, the field select and the disclosure get height alone: a
+     min-width would break the ellipsis on a long address and push the 84px
+     scope control out of its row. A native checkbox cannot be stretched to
+     44px without becoming a wall, so its label carries the touch area and
+     the box itself takes the WCAG 2.5.8 minimum of 24px. */
+  .pdf-find button,
+  .meta-actions button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .pdf-find input,
+  .field-select,
+  .source-link,
+  .technical-details > summary,
+  .flag-row label {
+    min-height: 44px;
+  }
+  .flag-row input[type='checkbox'] {
+    width: 24px;
+    height: 24px;
+  }
+  .source-link {
+    align-items: center;
+  }
+  .pdf-find {
     overscroll-behavior-x: contain;
   }
 }

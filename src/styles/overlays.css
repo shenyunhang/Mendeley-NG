@@ -97,7 +97,7 @@
   text-overflow: ellipsis;
 }
 .ft-title:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* A long journal or conference name must not eat the whole row and squeeze
    the paper title to zero width. Both halves truncate, and the full line
@@ -150,7 +150,7 @@
   padding: 0 5px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-xs);
   white-space: nowrap;
 }
@@ -208,7 +208,7 @@
   background: var(--hover);
   border: 0;
   box-shadow: none;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ft-more:active:not(:disabled) {
   background: var(--btn-hover);
@@ -368,7 +368,7 @@
    the other rows do not shift sideways when the sort moves */
 .sort-arrow {
   width: 10px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-sm);
 }
 .sort-dir {
@@ -498,7 +498,7 @@
   padding: 0 4px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-xs);
   font-weight: 400;
 }
@@ -639,13 +639,13 @@ button.star:active:not(:disabled) {
 }
 .ft-title:focus-visible,
 .ft-hit:focus-visible {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ft-hit:active .ft-snip {
   color: var(--fg);
 }
 .ft-title:active {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--btn-hover);
 }
 .col-row:hover,

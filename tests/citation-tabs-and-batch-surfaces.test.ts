@@ -140,8 +140,11 @@ describe('the header and the folder choices do not recompute on every keystroke'
   it('DetailsPanel splits owned and other folders in one memo', () => {
     const panel = read('src/components/DetailsPanel.tsx')
     expect(panel).toContain('const folderChoices = useMemo(')
-    expect(panel).toContain('{folderChoices.owned.map((f) => (')
-    expect(panel).toContain('{folderChoices.other.map((f) => (')
+    expect(panel).toContain('const folderChipNodes = useMemo(')
+    expect(panel).toContain('folderChoices.owned.map((f) => (')
+    expect(panel).toContain('const folderOptionNodes = useMemo(')
+    expect(panel).toContain('folderChoices.other.map((f) => (')
+    expect(panel).toContain('{folderOptionNodes}')
     expect(panel).not.toMatch(/\.sort\(byName\)\s*\.map\(/)
   })
 

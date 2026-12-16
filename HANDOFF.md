@@ -3365,6 +3365,44 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `inset` 阴影与 `--accent-soft`，不占宽度、不改 `9rem / 4rem` 栅格，
   输入框的 `title` 经 `fieldRowTitle` 换成「此字段有未保存的改动」；
   滚动「全部字段」时底部的「保存到云端」不在视野内，行内标记是唯一提示。
+- **阅读窗格的按键只有一张表**：`src/lib/readerKeyNavigation.ts` 的
+  `panePageForKey` 回答「这个键要第几页」，`null` 表示不接管；README 承诺的
+  `←→` 里 `←` 原先没有分支，而 `→` 在连续列还违背「方向键交给浏览器」的注释；
+  现在单页模式两个方向都翻页，连续列四个方向键一律交给浏览器做小幅滚动。
+  `goPage` 负责夹到真实页数，所以规则不夹也不读 repeat（按住 PageDown 连翻是
+  一种读法）。`.pdf-pane` 的 `aria-keyshortcuts` 与 README 用同一份清单。
+- **打不开的外链不是打不开的 PDF**：页内链接的 `runAcknowledgedAction`
+  报给 `setMsg`（可关闭的 `.pdf-msg`），不再报给 `setErr`。`setErr` 换掉的
+  是整棵阅读器，还会把「重试打开」指向重新解析 PDF；一条失效 URL 不该带走
+  页码、缩放、查找与标注侧栏。
+- **连续列的绘制记录跟着 pdf.js proxy 走**：`forgetPaints` 的 effect 依赖
+  `[o.docKey, pdf]`。`docKey` 是文件路径，「重试打开」和两条指向同一份本地
+  PDF 的文献都会换 proxy 而不换路径，旧记录会让新 canvas 一页不画。
+  `drawTextLayer` 失败时 `painted.current.delete(n)` 并把异常交回
+  `repaintVisible` 的失败通道：旧写法已记为画过，「重试绘制」命中幂等门
+  清掉横幅却什么都不重画；记录仍须在 await 之前设，否则同一次文字层读取
+  期间的第二轮 repaint 会在同一个 layer 上画两遍。
+- **详情窗格的三棵元素树与一道文件夹闸门**：`sourceLinkNodes` /
+  `folderChipNodes` / `folderOptionNodes` 各自 `useMemo`，只挂在保存的记录、
+  文件夹表、语言与 `folderBusy` 上；来源链接的 JSX 形状留在 `DetailsPanel.tsx`
+  里，`document-source-links.test.ts` 的源码串判据不变。文件夹归属的 PATCH
+  由 `folderActionLive` live ref 转发 `toggleFolder`，`raceWithTimeout` 给
+  `IPC_CLOUD_ACTION_TIMEOUT_MS` 的天花板，`folderBusy` 门住重复点击并让
+  chips / select 禁用、`aria-busy` 与 `sr-only` 的「正在更新文件夹…」出声；
+  `onToggleFolder` 的类型因此是 `Promise<void>`，改 App 侧接线时别改回 `void`。
+- **浅色主题的文字另有一支色**：`--accent-text` 在暗色等于 `--accent`，
+  浅色是 `#175f9e`；`--accent` 仍归边框、焦点环与纸面环校准用。旧强调色
+  `#1d6fb8` 在 primary 的 `--accent-soft` 上是 4.43:1、hover 4.11:1、
+  active 3.71:1，都低于 13px 文字的 4.5:1；新值在最深的 `#c5dcf2` 上是
+  4.70:1。所有 `color: var(--accent)` 已切到 `--accent-text`，
+  `border-color` 保持原值，动主题时别把两者合并。
+- **触控第五批**：`first-run.css` 的 coarse 块给 `.pdf-find button` /
+  `.meta-actions button` 两个方向 44px，给 `.pdf-find input` /
+  `.field-select` / `.source-link` / `.technical-details > summary` /
+  `.flag-row label` 只给高度；原生复选框本身 24px（WCAG 2.5.8 下限），
+  热区由 label 承担。新规则放在原 `overscroll-behavior-x` 组之后，
+  四组以 `.pdf-bar,\n  .ann-box {` 为终点的源码串切片判据才不会读到
+  `min-width: 44px`。
 
 ---
 

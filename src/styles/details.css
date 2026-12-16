@@ -88,7 +88,7 @@
   padding: 0.1rem 0.35rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-sm);
   transition: background-color var(--t) ease, border-color var(--t) ease;
 }

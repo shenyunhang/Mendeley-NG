@@ -289,7 +289,7 @@ button.danger:hover:not(:disabled) {
   left: 0;
   font-size: 0.75em;
   line-height: 1;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* The label is translated in TSX and set once on :root as --own-label (see
    StatusBar); CSS must not carry a hard-coded Chinese string, and every link
@@ -302,7 +302,7 @@ button.danger:hover:not(:disabled) {
   font-size: 0.75em;
   line-height: 1;
   white-space: nowrap;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .dupe-group {
   border-bottom: 1px solid var(--sep);

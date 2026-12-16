@@ -140,12 +140,18 @@ export function useContinuousPages(o: {
   // full height, so nothing looked broken except that there was no paper on
   // any of them.  Single-page mode never showed it, and only by luck: fitting
   // a new paper moves the scale, which happens to change the key.
+  //
+  // `docKey` is the file path, so it is not the document's identity on its
+  // own: 「重试打开」 and two catalogue rows pointing at the same local PDF
+  // both tear down the canvas column and load a fresh pdf.js proxy while the
+  // path stays put. Watching the proxy too is what makes those recovery and
+  // same-file paths repaint instead of keeping the old paper's paint records.
   useEffect(() => {
     forgetPaints()
     jump.current = null
     setPaintFailure(null)
     setPageWindow(pageWindowFor([], numPagesRef.current, undefined, undefined))
-  }, [o.docKey])
+  }, [o.docKey, pdf])
 
   /** Move the mounted window to where the observer says the reader is. */
   const advanceWindow = useCallback((pages: Iterable<number>) => {
@@ -201,7 +207,19 @@ export function useContinuousPages(o: {
       // return before touching the fresh canvas and show a blank page.
       if (contCanvas.current.get(n) !== canvas) return
       painted.current.set(n, k)
-      await drawTextLayer(pg, viewport, contLayer.current.get(n))
+      try {
+        await drawTextLayer(pg, viewport, contLayer.current.get(n))
+      } catch (e) {
+        // A failed text layer must not count as a painted page. Recording it
+        // and moving on made a failed `getTextContent` raise 「第 N 页没能显示」,
+        // and 「重试绘制」 then hit the idempotence guard above, cleared the
+        // banner as a "success" and never drew the text: the reader could
+        // select nothing on a page that looked fine. Dropping just this
+        // record keeps the guard against two concurrent text-layer draws on
+        // the same layer while the first `getTextContent` is still in flight.
+        painted.current.delete(n)
+        throw e
+      }
     },
     [pdf]
   )

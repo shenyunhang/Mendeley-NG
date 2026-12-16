@@ -35,7 +35,7 @@ interface Props {
   doc: Doc
   folders: Folder[]
   onSaved: (d: Doc) => void
-  onToggleFolder: (folderId: string, has: boolean) => void
+  onToggleFolder: (folderId: string, has: boolean) => Promise<void>
   onTrash?: () => void
   notes: DocumentNotes
   onLoadNotes: () => void
@@ -109,6 +109,10 @@ export default memo(function DetailsPanel({
   /** One flag patch in flight. A controlled checkbox that does not move until
    *  the cloud answers invites a second press and two racing PATCHes. */
   const [flagsBusy, setFlagsBusy] = useState(false)
+  /** One folder-membership patch in flight. A chip that does not move until
+   *  the cloud answers invites a second press and two racing PATCHes, and a
+   *  silent channel used to leave the panel looking like the click was lost. */
+  const [folderBusy, setFolderBusy] = useState(false)
   /** The colour follows the outcome, not the first character of a sentence:
    *  guessing from a Chinese success prefix painted every English one red. */
   const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
@@ -173,6 +177,10 @@ export default memo(function DetailsPanel({
     setCands(null)
     setLooking(false)
     setSaving(false)
+    // The folder PATCH's `finally` only resets on the paper that started it,
+    // so an in-flight answer for the paper being left must not leave this
+    // one's chips and select disabled with no pending write at all.
+    setFolderBusy(false)
     setTags(nextTags)
   }, [doc])
 
@@ -310,6 +318,97 @@ export default memo(function DetailsPanel({
   // Derived from the saved record, not from `form`: an address being typed
   // into the editable link box is not a source until it has been saved.
   const sourceLinks = useMemo(() => documentSourceLinks(doc), [doc])
+
+  /** The folder action reads nine keystroke-driven states and the live scope,
+   *  so a live ref keeps the delegate's identity while the closure it
+   *  forwards to stays current. The two row tables below are memoised on
+   *  their own answers, not on the form. */
+  const folderActionLive = useRef<(fid: string, has: boolean) => Promise<void>>(
+    async () => {}
+  )
+  folderActionLive.current = async (fid, has) => {
+    if (folderBusy) return
+    const id = doc.id
+    const at = scope.current.epoch()
+    setFolderBusy(true)
+    setMsg(null)
+    try {
+      // An Electron invoke has no ceiling of its own. Without this one the
+      // chips stay disabled forever on a lost channel, with no line saying
+      // what stopped and no way to try again.
+      await raceWithTimeout(onToggleFolder(fid, has), IPC_CLOUD_ACTION_TIMEOUT_MS)
+    } catch (e) {
+      if (scope.current.isCurrent(id, at)) {
+        console.warn('[mendeley-ng] change folders:', failureDetail(e))
+        setMsg({ text: friendlyError(e, t('修改文件夹归属失败'), t), kind: 'err' })
+      }
+    } finally {
+      if (scope.current.isCurrent(id, at)) setFolderBusy(false)
+    }
+  }
+  const toggleFolder = useCallback((fid: string, has: boolean) => {
+    void folderActionLive.current(fid, has)
+  }, [])
+
+  /** One element tree per answer that does not follow the form. Typing a
+   *  title used to rebuild every source anchor (and a new `onClick` closure
+   *  for each) and every folder chip and `<option>`, even though all three
+   *  answer only to the saved record, the folder list, the language and the
+   *  one busy flag. */
+  const sourceLinkNodes = useMemo(
+    () =>
+      sourceLinks.length ? (
+        sourceLinks.map((link, index) => (
+          <a
+            key={`${link.origin}-${index}`}
+            className="source-link"
+            href={link.url}
+            title={link.url}
+            onClick={(e) => {
+              e.preventDefault()
+              void runAcknowledgedAction(
+                () => window.api.openExternal(link.url),
+                '打开链接失败',
+                t,
+                onErr
+              )
+            }}
+          >
+            <span className="source-link-kind" title={link.label}>
+              {t(sourceLinkKind(link.origin))}
+            </span>
+            <span className="source-link-url">{link.url}</span>
+          </a>
+        ))
+      ) : (
+        <span className="source-links-empty">{t('暂无来源链接')}</span>
+      ),
+    [sourceLinks, t, onErr]
+  )
+  const folderChipNodes = useMemo(
+    () =>
+      folderChoices.owned.map((f) => (
+        <button
+          key={f.id}
+          className="primary mini-btn"
+          disabled={folderBusy}
+          onClick={() => toggleFolder(f.id, true)}
+          title={t('点击移出')}
+        >
+          {f.name} ×
+        </button>
+      )),
+    [folderChoices, folderBusy, toggleFolder, t]
+  )
+  const folderOptionNodes = useMemo(
+    () =>
+      folderChoices.other.map((f) => (
+        <option key={f.id} value={f.id}>
+          {f.name}
+        </option>
+      )),
+    [folderChoices]
+  )
   const findMeta = async () => {
     const id = doc.id
     setLooking(true)
@@ -563,34 +662,7 @@ export default memo(function DetailsPanel({
               `websites` and the identifiers are not `url`, and they stay
               read-only here: showing a source must never turn an unsaved
               edit into a write to the cloud. */}
-          <div className="source-links">
-            {sourceLinks.length ? (
-              sourceLinks.map((link, index) => (
-                <a
-                  key={`${link.origin}-${index}`}
-                  className="source-link"
-                  href={link.url}
-                  title={link.url}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    void runAcknowledgedAction(
-                      () => window.api.openExternal(link.url),
-                      '打开链接失败',
-                      t,
-                      onErr
-                    )
-                  }}
-                >
-                  <span className="source-link-kind" title={link.label}>
-                    {t(sourceLinkKind(link.origin))}
-                  </span>
-                  <span className="source-link-url">{link.url}</span>
-                </a>
-              ))
-            ) : (
-              <span className="source-links-empty">{t('暂无来源链接')}</span>
-            )}
-          </div>
+          <div className="source-links">{sourceLinkNodes}</div>
         </div>
         <div className="field">
           <label>{t('标签（逗号分隔）')}</label>
@@ -648,35 +720,24 @@ export default memo(function DetailsPanel({
             {flagsBusy ? t('保存中…') : t('标签 / 星标 / 已读都存在云端，跟着账号走')}
           </span>
         </div>
-        <div className="field">
+        <div className="field" aria-busy={folderBusy || undefined}>
           <label>{t('文件夹归属（点击切换，会同步到云端）')}</label>
-          <div className="folder-chips">
-            {folderChoices.owned.map((f) => (
-                <button
-                  key={f.id}
-                  className="primary mini-btn"
-                  onClick={() => onToggleFolder(f.id, true)}
-                  title={t('点击移出')}
-                >
-                  {f.name} ×
-                </button>
-              ))}
-          </div>
+          <div className="folder-chips">{folderChipNodes}</div>
           <select
             className="field-select"
             aria-label={t('文件夹归属（点击切换，会同步到云端）')}
             value=""
+            disabled={folderBusy}
             onChange={(e) => {
-              if (e.target.value) onToggleFolder(e.target.value, false)
+              if (e.target.value) toggleFolder(e.target.value, false)
             }}
           >
             <option value="">{t('＋ 加入文件夹…')}</option>
-            {folderChoices.other.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
+            {folderOptionNodes}
           </select>
+          {folderBusy && (
+            <span className="sr-only" role="status">{t('正在更新文件夹…')}</span>
+          )}
         </div>
 
         {/* A UUID and an absolute path are not part of deciding whether to

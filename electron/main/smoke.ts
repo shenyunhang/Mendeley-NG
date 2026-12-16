@@ -4225,9 +4225,11 @@ export async function runSmoke() {
     )
     expect(
       '异步元数据响应只更新当前文献',
-      // Twelve metadata/save guards plus the one that keeps an in-flight
-      // flags PATCH from releasing the next paper's busy gate.
-      guardCount(panelSrc) === 13 &&
+      // Twelve metadata/save guards, the one that keeps an in-flight flags
+      // PATCH from releasing the next paper's busy gate, and the two that
+      // keep a folder PATCH's failure line and busy reset on the paper that
+      // started it. All three async writers use the same document scope.
+      guardCount(panelSrc) === 15 &&
         (panelSrc.match(/scope\.current\.switchTo\(/g) ?? []).length === 1 &&
         (panelSrc.match(/createDocumentScope\(/g) ?? []).length === 1,
       { guards: guardCount(panelSrc) }
@@ -4237,7 +4239,9 @@ export async function runSmoke() {
       (panelSrc.match(/valueForDocument\(/g) ?? []).length === 1 &&
         panelSrc.includes('setCands({ docId: id, value: list })') &&
         panelSrc.includes('patchDoc(ownerId, c.patch)') &&
-        (panelSrc.match(/const id = doc\.id/g) ?? []).length === 3,
+        // One captured id each for the save, the lookup and the candidate
+        // write, plus the folder PATCH's own scope epoch.
+        (panelSrc.match(/const id = doc\.id/g) ?? []).length === 4,
       {
         valueCalls: (panelSrc.match(/valueForDocument\(/g) ?? []).length,
         capturedIds: (panelSrc.match(/const id = doc\.id/g) ?? []).length
