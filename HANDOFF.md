@@ -3612,6 +3612,40 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   覆盖的 `.cite-pop-head` 里，触屏上仍是 26px 的「打开」。补 44 × 44 与
   `align-self: center`，不撑破 460px 卡片，也不拉动折行参考文献的基线；
   鼠标窗口的尺寸不变。
+- **迟到的绘制与页高不再落到新论文上**：`src/lib/continuousPaintAnswer.ts` 的
+  `mayCommitPaint` 与 `mergeMeasuredSizes` 是同一件事的两次落地。`forgetPaints()`
+  只能取消它认识的 render task，取消不了还在飞的 `pdf.getPage()`；旧论文的那一次
+  醒来会把位图、文本层和 `page:scale:dpr` 的绘制记录写进新论文的 canvas，新论文
+  自己的 repaint 再撞上同一把 key 直接跳过，于是上一篇文章的墨留在整列上，没有
+  横幅也没有可重试的入口。`paintPage` 现在收下 `repaintVisible` 发出去的绘制代，
+  在 `getPage`、`task.promise` 与文本层失败三个出口都问 `mayCommitPaint`（绘制代、
+  是否还活着、canvas 是否仍挂载），失败时的 `painted.delete` 也只在当代执行，免得
+  删掉新论文刚写下的记录。页高是同样的形状：重置 effect 清了 `sizes` 与
+  `measuredRef`，但十六页一批的 `Promise.all` 落地后仍把旧高度写回空表，而前缀和
+  只在 `sizes` 变成空对象的那一次渲染重置，之后只 append，几何再也不会自己纠正。
+  `PdfViewer` 的 `sizeScope` 用 `doc.id:openRetry` 作代际，`sizeOf` 与 `sizeOfBatch`
+  都走 `mergeMeasuredSizes`，接受与否在 updater 内部再读一次代际，因为 React 可能
+  比排队的 promise 更晚才执行它。非有限高度现在被丢掉，是有意的断裂：
+  `extendPageTops` 本来就拒绝它，留在表里只会让 fit 与跳转拿到 NaN。
+- **懒加载页的身份跟着 PDF 代理走**：`src/lib/lazyPageScope.ts` 的
+  `createLazyPageScope` / `sameLazyPageIdentity` / `lazyPageDocKey` 把路径与 pdf.js
+  代理合成一个带代际的不透明 id，`useLazyPdfPages` 在 render 期 `observe()`，复位
+  effect、`ensure` 的 `read` 与 `createLazyPages` 的 `render` 都认它。此前复位只认
+  `docKey`，`PageAnswer.doc` 传进去又被丢掉：「重试打开」与两条指向同一本地 PDF 的
+  目录行都会换代理不换路径，于是 `known` 里旧论文的链接与 `[n]` 标记、没被清掉的
+  参考文献列表和 `isClaimed` 的整页跳过一起留在新 PDF 上。epoch 让 A → B → A 不与
+  从未离开 A 混淆。鼠标窗口、连续列的扫描形状与 `createLazyPages` 的 `invalidate()`
+  卸载清理都不变。
+- **标记滚出窗口的卡片不再贴边**：`src/lib/cardSpot.ts` 的 `anchorInView` 是
+  `createCardSpotter` 的第四个出口，和标记被拆掉走同一条规则：只有 `follow()` 与
+  `resize()` 这类「移动后的读数」才问可见性并 `onGone()`，`measure()` 仍按旧规则
+  从打开它的标记量起。首次读数故意不判视口：一次按下或 hover 就是读者刚刚选中
+  那个标记，同一个 commit 里把卡藏起来会像这次按下没生效，而且被滚动容器裁掉、
+  矩形落在窗口之外的标记也能由程序化事件打开。上一轮让钉住的卡跟着标记重算坐标，但
+  标记还在 DOM 上、只是被手指滚出视口时，`spotFor` 只会把卡夹到窗口边缘，卡上
+  仍写着读者已经看不到的那条引文，还留着会跳去别处的「打开」。判定是「完全出界」
+  而不是「部分被裁」：窄窗边缘露出一半的标记仍算在看，卡要照常从它量起。
+  `usePopSpot` 的工具条卡不走 `createCardSpotter`，窗口矩形与 hover 出口不变。
 
 ---
 

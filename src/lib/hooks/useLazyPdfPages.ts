@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as pdfjs from 'pdfjs-dist'
 import { createLazyPages, type LazyPages } from '../lazyPages'
 import { createPageWalk } from '../pageWalk'
+import { createLazyPageScope } from '../lazyPageScope'
 
 /**
  * One open PDF's per-page values, read lazily and only once per page.
@@ -44,13 +45,26 @@ export function useLazyPdfPages<T>(o: {
   const onResetRef = useRef(o.onReset)
   onResetRef.current = o.onReset
 
+  /** The path alone is not the document's identity: 「重试打开」 and two rows
+   *  pointing at the same file both load a fresh pdf.js proxy without the
+   *  path changing. Observed during render, so every effect and promise in
+   *  this commit sees the new id (see lazyPageScope.ts). */
+  const scope = useRef(createLazyPageScope())
+  scope.current.observe({ key: o.docKey, pdf })
+  const docId = scope.current.docKey()
+
   /** The lazy single-page reads. A read is a promise: clearing `values` on a
    *  document change cannot stop a read for the old PDF from landing a moment
-   *  later, so it needs a generation of its own (see lazyPages.ts). */
+   *  later, so it needs a generation of its own (see lazyPages.ts). The
+   *  answer's `doc` gives the second check: invalidation is what stops the
+   *  write, and the id says which paper the value is about. */
   const lazy = useRef<LazyPages<string, T[]> | null>(null)
   if (lazy.current === null) {
     lazy.current = createLazyPages<string, T[]>(
-      (a) => setValues((prev) => ({ ...prev, [a.page]: a.value })),
+      (a) => {
+        if (a.doc !== scope.current.docKey()) return
+        setValues((prev) => ({ ...prev, [a.page]: a.value }))
+      },
       []
     )
   }
@@ -64,7 +78,7 @@ export function useLazyPdfPages<T>(o: {
     setValues({})
     busy.current.clear()
     onResetRef.current?.()
-  }, [o.docKey])
+  }, [docId])
 
   // Unmount is a document change too. Without this, a page read that settles
   // after the reader closes calls setState on an unmounted component and
@@ -75,9 +89,9 @@ export function useLazyPdfPages<T>(o: {
     (n: number) => {
       if (!pdf || !lastPage || n < 1 || n > lastPage) return
       if (known.current[n] !== undefined || busy.current.has(n)) return
-      lazy.current?.read(o.docKey ?? '', n, (p) => loadRef.current(pdf, p))
+      lazy.current?.read(docId, n, (p) => loadRef.current(pdf, p))
     },
-    [pdf, lastPage, o.docKey]
+    [pdf, lastPage, docId]
   )
 
   useEffect(() => {

@@ -58,6 +58,31 @@ export function spotFor(anchor: Box, card: Box, view: Viewport): Spot {
   return { top: Math.round(top), left: Math.round(left) }
 }
 
+/**
+ * Whether the marker the card hangs off is still in the window at all.
+ *
+ * A finger scrolling the continuous column, dragging the scroll bar, or a
+ * font step that reflows the page can move the marker out of the viewport
+ * without tearing down the page it lives on. `spotFor` only clamps the card
+ * to the window edges, so in that case the card stays pinned at an edge —
+ * showing an entry for a citation the reader can no longer see, with its
+ * "打开" button still tempting a jump to a paper from a passage left behind.
+ * An anchor that has fully left the window is the same answer as a torn-down
+ * anchor: the card is about something that is no longer on screen.
+ *
+ * The test is "fully outside", not "partly clipped". A marker half hidden at
+ * the edge of a narrow pane is still a marker the reader is looking at, and
+ * the card should be placed from it rather than closed under the pointer.
+ */
+export function anchorInView(anchor: Box, view: Viewport): boolean {
+  return (
+    anchor.bottom > 0 &&
+    anchor.top < view.height &&
+    anchor.left + anchor.width > 0 &&
+    anchor.left < view.width
+  )
+}
+
 /** Coordinates, not object identity. `spotFor` allocates a fresh `Spot` for
  *  every reading, so a state setter that takes the object as-is re-renders
  *  the card on every scroll event even while the anchor sits in a fixed bar.
@@ -128,6 +153,17 @@ export function createCardSpotter(
       // marker left with its page, and the card must not stay behind.
       if (fromResize) onGone()
       else render(null)
+      return
+    }
+    // Only a *movement* reading asks about the viewport. The first measure
+    // still places the card from the marker that opened it, even when that
+    // marker's rectangle sits outside the window: a card opened by a press
+    // or a hover is about a marker the reader just acted on, and hiding it
+    // on the same commit would look like the press did nothing. Once the
+    // card is up, a scroll or a layout change that takes the marker fully
+    // out of the window is the same answer as a torn-down anchor.
+    if (fromResize && !anchorInView(r.anchor, r.view)) {
+      onGone()
       return
     }
     if (!r.card) {

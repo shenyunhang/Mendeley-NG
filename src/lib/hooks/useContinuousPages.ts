@@ -25,6 +25,7 @@ import {
   type PendingContinuousJump
 } from '../continuousGenerations'
 import { drawTextLayer } from '../pdftext'
+import { mayCommitPaint } from '../continuousPaintAnswer'
 
 /** How many page sizes are measured before the column gets one update. The
  *  column used to `await` one measurement and one React render per page, so
@@ -179,13 +180,24 @@ export function useContinuousPages(o: {
    * current scale and pixel ratio is left alone.
    */
   const paintPage = useCallback(
-    async (n: number, s: number) => {
+    async (n: number, s: number, g: number) => {
       const canvas = contCanvas.current.get(n)
       if (!pdf || !canvas || contBusy.current.has(n)) return
       const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
       const k = bitmapKey(n, s, dpr)
       if (painted.current.get(n) === k) return
+      /** `getPage` is a promise and cannot be cancelled by `forgetPaints`.
+       *  Every await boundary asks the same question before another byte of
+       *  the old paper reaches a canvas the new one now owns. */
+      const current = () =>
+        mayCommitPaint(
+          g,
+          gens.current.paintAtStart(),
+          alive.current,
+          contCanvas.current.get(n) === canvas
+        )
       const pg = await pdf.getPage(n)
+      if (!current()) return
       const viewport = pg.getViewport({ scale: s })
       const pixels = bitmapPixelSize(viewport, dpr)
       canvas.width = pixels.width
@@ -209,10 +221,12 @@ export function useContinuousPages(o: {
         contBusy.current.delete(n)
         contPending.current.delete(n)
       }
-      // The page may have left the mounted window while pdf.js was drawing.
-      // Its canvas is gone, so recording the paint would make the next visit
-      // return before touching the fresh canvas and show a blank page.
-      if (contCanvas.current.get(n) !== canvas) return
+      // The page may have left the mounted window while pdf.js was drawing,
+      // and the paper may have changed while its `getPage` was in flight.
+      // Either way the canvas is not the one this paint started on, so
+      // recording it would make the next visit return before touching the
+      // fresh canvas and show a blank page or the previous paper's ink.
+      if (!current()) return
       painted.current.set(n, k)
       try {
         await drawTextLayer(pg, viewport, contLayer.current.get(n))
@@ -224,7 +238,8 @@ export function useContinuousPages(o: {
         // select nothing on a page that looked fine. Dropping just this
         // record keeps the guard against two concurrent text-layer draws on
         // the same layer while the first `getTextContent` is still in flight.
-        painted.current.delete(n)
+        // A stale failure must not delete the new paper's paint record.
+        if (current()) painted.current.delete(n)
         throw e
       }
     },
@@ -236,7 +251,7 @@ export function useContinuousPages(o: {
     (s: number) => {
       const g = gens.current.paintAtStart()
       for (const n of [...visible.current].sort((a, b) => a - b)) {
-        paintPage(n, s).then(
+        paintPage(n, s, g).then(
           // A later successful paint is the best dismissal there is, so the
           // banner never asks the reader to retry a page that already drew.
           () => {

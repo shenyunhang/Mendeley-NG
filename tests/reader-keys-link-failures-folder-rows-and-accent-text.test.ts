@@ -133,7 +133,9 @@ describe('a reloaded PDF cannot keep the old column paint records', () => {
     expect(recorded).toBeLessThan(textLayer)
     expect(dropped).toBeGreaterThan(textLayer)
     expect(body.slice(dropped)).toContain('throw e')
-    expect(body).toContain('if (contCanvas.current.get(n) !== canvas) return')
+    expect(body).toContain('if (!current()) return')
+    expect(body).toContain('if (current()) painted.current.delete(n)')
+    expect(body).toContain('mayCommitPaint(')
   })
 
   it('the existing recovery guard follows the new dependency shape', () => {

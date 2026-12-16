@@ -215,6 +215,7 @@ import {
 // resize can be checked by handing it a smaller one, rather than resizing a
 // real window in the middle of a run full of coordinate assertions.
 import {
+  anchorInView,
   createCardSpotter,
   spotFor,
   GAP,
@@ -236,6 +237,11 @@ import {
   markersIn,
   parseRefEntries
 } from '../../src/lib/refly'
+// The continuous column keeps its canvases across papers, and the lazy page
+// reads keep their cache across a reopened file. Both answers are pure, so the
+// late-answer interleavings are checked by resolving them by hand.
+import { mayCommitPaint, mergeMeasuredSizes } from '../../src/lib/continuousPaintAnswer'
+import { createLazyPageScope, sameLazyPageIdentity } from '../../src/lib/lazyPageScope'
 import { ensureClient, sync } from './library'
 import {
   ftAdd,
@@ -3450,6 +3456,111 @@ export async function runSmoke() {
       'a disposed placement never writes again after the card is gone',
       box.writes === beforeDispose.writes && box.closed === beforeDispose.closed,
       { beforeDispose, writes: box.writes, closed: box.closed }
+    )
+  }
+
+  // The canvases and the size table survive a paper change; the answers in
+  // flight do not. The old painter only asked whether the canvas was still
+  // mounted, and `forgetPaints()` cannot cancel a `getPage()` promise. Hand
+  // the new rule the same four shapes and prove the old one really let a
+  // stale paint through before trusting the grid that rejects them.
+  {
+    const oldRule = (canvasStillMounted: boolean) => canvasStillMounted
+    const stale: [number, number, boolean, boolean][] = [
+      [3, 4, true, true], [4, 4, false, true], [3, 4, false, true], [4, 4, true, false]
+    ]
+    expect(
+      'the old canvas-only exit would have let a stale paint through',
+      stale.filter(([, , , mounted]) => oldRule(mounted)).length === 3 &&
+        stale.every(([g, c, alive, mounted]) => !mayCommitPaint(g, c, alive, mounted)) &&
+        mayCommitPaint(4, 4, true, true),
+      { stale }
+    )
+
+    const prev = { 1: { w: 600, h: 800 } }
+    const got = [[2, { w: 600, h: 790 }], [3, null], [1, { w: 600, h: 999 }]] as const
+    const oldLoop = (
+      from: Record<number, { w: number; h: number }>,
+      batch: readonly (readonly [number, { w: number; h: number } | null])[]
+    ) => {
+      let next = from
+      for (const [n, s] of batch) {
+        if (!s || next[n]) continue
+        if (next === from) next = { ...from }
+        next[n] = s
+      }
+      return next
+    }
+    expect(
+      'a stale height batch leaves the table alone and a live one matches the old loop',
+      mergeMeasuredSizes(prev, got, false) === prev &&
+        JSON.stringify(mergeMeasuredSizes(prev, got, true)) === JSON.stringify(oldLoop(prev, got)) &&
+        JSON.stringify(mergeMeasuredSizes(prev, got, true)) ===
+          JSON.stringify({ 1: { w: 600, h: 800 }, 2: { w: 600, h: 790 } }),
+      { accepted: mergeMeasuredSizes(prev, got, true), old: oldLoop(prev, got) }
+    )
+
+    const offscreen: Box = { top: -200, bottom: -180, left: 200, width: 120, height: 20 }
+    const smallView: Viewport = { width: 1000, height: 800 }
+    const inView: Box = { top: 100, bottom: 120, left: 200, width: 120, height: 20 }
+    const card: Box = { top: 0, bottom: 140, left: 0, width: 300, height: 140 }
+    let closed = 0
+    const placed: (Spot | null)[] = []
+    const state: { anchor: Box | null; card: Box | null; view: Viewport } = {
+      anchor: inView, card, view: smallView
+    }
+    const spotter = createCardSpotter(
+      () => ({ anchor: state.anchor, card: state.card, view: state.view }),
+      (s) => placed.push(s),
+      () => { closed += 1 }
+    )
+    spotter.measure()
+    const first = placed.length
+    state.anchor = offscreen
+    spotter.follow()
+    expect(
+      'a marker scrolled out of the window closes the card instead of clamping it',
+      !anchorInView(offscreen, smallView) && anchorInView(inView, smallView) &&
+        spotFor(offscreen, card, smallView).top < 0 &&
+        closed === 1 && placed.length === first,
+      { closed, placed: placed.length, oldSpot: spotFor(offscreen, card, smallView) }
+    )
+    // The compatibility control: a card opened on a marker whose rectangle
+    // lies outside the window is still placed on its first read. Hiding it in
+    // the same commit made the press that opened it look like it did nothing.
+    const early: (Spot | null)[] = []
+    let earlyClosed = 0
+    const earlySpotter = createCardSpotter(
+      () => ({ anchor: offscreen, card, view: smallView }),
+      (s) => early.push(s),
+      () => { earlyClosed += 1 }
+    )
+    earlySpotter.measure()
+    expect(
+      'the first read still places a card whose marker is outside the window',
+      earlyClosed === 0 && JSON.stringify(early.at(-1)) ===
+        JSON.stringify(spotFor(offscreen, card, smallView)),
+      { early, earlyClosed }
+    )
+    earlySpotter.follow()
+    expect('the next movement read closes it', earlyClosed === 1, { earlyClosed })
+
+    const firstPdf = { name: 'first' }
+    const secondPdf = { name: 'second' }
+    const a = { key: 'a.pdf', pdf: firstPdf }
+    const b = { key: 'a.pdf', pdf: secondPdf }
+    const scope = createLazyPageScope()
+    scope.observe(a)
+    const firstId = scope.docKey()
+    scope.observe({ ...a })
+    const sameId = scope.docKey()
+    scope.observe(b)
+    const secondId = scope.docKey()
+    expect(
+      'a reopened file gets a new lazy-page id while an unchanged proxy does not',
+      !sameLazyPageIdentity(a, b) && sameLazyPageIdentity(a, { ...a }) &&
+        firstId === sameId && firstId !== secondId,
+      { firstId, sameId, secondId }
     )
   }
 

@@ -77,6 +77,7 @@ import {
 } from '../lib/citeTap'
 import { citeCardCopyText } from '../lib/citeCardText'
 import { createDocumentScope } from '../lib/documentScope'
+import { mergeMeasuredSizes } from '../lib/continuousPaintAnswer'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { panePageForKey } from '../lib/readerKeyNavigation'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
@@ -406,6 +407,14 @@ export default memo(function PdfViewer({
    *  see the new paper immediately. */
   const downloadScope = useRef(createDocumentScope(doc.id))
   downloadScope.current.switchTo(doc.id)
+  /** The same epoch rule for page heights. A batch of sixteen `getPage`
+   *  calls cannot be cancelled by the reset effect, and `openRetry` rebuilds
+   *  the pdf.js proxy without changing `doc.id`; both would otherwise write
+   *  the paper being left into an empty `sizes` table that the prefix sum
+   *  will never reset again. `switchTo` runs during render so effects and
+   *  promises in this commit see the new epoch immediately. */
+  const sizeScope = useRef(createDocumentScope(''))
+  sizeScope.current.switchTo(`${doc.id}:${openRetry}`)
 
   /** A page already asked for, even if React has not committed its size yet.
    *  The batch loop awaits its own `setSizes`, and a microtask can overtake
@@ -428,10 +437,13 @@ export default memo(function PdfViewer({
     async (n: number): Promise<Size | null> => {
       const hit = sizesRef.current[n]
       if (hit) return hit
+      const at = sizeScope.current.epoch()
       const s = await measurePage(n)
-      if (s) {
+      if (s && sizeScope.current.epoch() === at) {
         measuredRef.current.add(n)
-        setSizes((prev) => (prev[n] ? prev : { ...prev, [n]: s }))
+        setSizes((prev) =>
+          mergeMeasuredSizes(prev, [[n, s] as const], sizeScope.current.epoch() === at)
+        )
       }
       return s
     },
@@ -446,6 +458,7 @@ export default memo(function PdfViewer({
       const missing = pages.filter((n) => !measuredRef.current.has(n))
       if (!missing.length) return
       for (const n of missing) measuredRef.current.add(n)
+      const at = sizeScope.current.epoch()
       const got = await Promise.all(
         missing.map(async (n) => {
           try {
@@ -457,15 +470,11 @@ export default memo(function PdfViewer({
           }
         })
       )
-      setSizes((prev) => {
-        let next = prev
-        for (const [n, s] of got) {
-          if (!s || next[n]) continue
-          if (next === prev) next = { ...prev }
-          next[n] = s
-        }
-        return next
-      })
+      // The updater may run later than the promise that queued it, so the
+      // epoch is read again inside it rather than carried in from above.
+      setSizes((prev) =>
+        mergeMeasuredSizes(prev, got, sizeScope.current.epoch() === at)
+      )
     },
     [measurePage]
   )
