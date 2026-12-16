@@ -3431,6 +3431,31 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   本地文件的实际路径：放进设置里的 PDF 目录、按「作者 - 年份 - 标题.pdf」命名，
   再在设置里重选一次目录，由 `pdf:reattach` 按标题匹配。要真做成「挂到这条上」
   得先有把文件上传到既有 document id 的云端接口，不是改一句提示的事。
+- **没有悬停的指针也能读引文卡**：`src/lib/citeTap.ts` 的 `createCiteTapController`
+  与 `citeTapDecision` / `citeHoverTakesOver` / `citeTapBlocksJump` / `citeHotspotKey`
+  把触点按下归成 `pin` / `replace` / `dismiss`，锚点是 `页码:标记:矩形` 的字符串而不是
+  随时会被拆掉的 DOM 元素。旧链路里 Chromium 会把一次点击补成 `mouseenter` 加 `click`：
+  卡片亮 260ms 就消失，读者还被送到参考文献页。现在第一次按下钉住卡片并挡住补发的
+  click，第二次按下同一标记收起卡片并放行跳转，另一个标记换掉卡片，真正的鼠标悬停
+  接管并清掉钉住状态。`closeCite` 是唯一的出口，钉住时 `dropCite` 不动 260ms 计时器；
+  `cite` 变空的 effect 与只在钉住期安装的 `pointerdown` 捕获监听各自负责清钉，
+  所以换页、翻文献、卸载都不会留下监听或孤立的关闭按钮。热点的三个 delegate 走
+  `citeLive` ref 转发，`citeLayers` 的 memo 依赖与逐页缓存形状都不变。冒烟的
+  `TOUCH_CITE` 只派发按下与兼容 `mouseover`，随后用 `PINNED` 轮询 `.cite-close`：
+  `pointerdown` 是默认优先级的并发更新，在派发它的同一段 JavaScript 里读 DOM
+  只会看到上一次悬停留下的卡片，不是钉住没有生效。
+- **卡片上的「复制」只有一个答案**：`src/lib/citeCardText.ts` 的 `citeCardCopyText`
+  把可复制的条目写成 `[序号] 正文`，一个标记对应多条就一行一条，pdf.js 文本层里的
+  折行空白压成单空格，读不出序号或正文的条目直接丢掉。按钮走既有的
+  `window.api.copyText` 与 `runAcknowledgedAction`，成功用 `setMsg` 报「已复制」，
+  失败报「复制失败」；`clipboard:write` 的长度门仍在主进程。卡片自己的两颗按钮共用
+  `.cite-open` 的 26px 基准与字号，coarse 下两维都长到 44px，关闭按钮只在钉住时出现。
+- **三份计时器时钟收成一条**：`shared/clocks.ts` 的 `TimeoutClock` 与
+  `realTimeoutClock` 是 `raceWithTimeout`、`createFlashMessage` 和
+  `createProgressWatch` 共用的时钟；`ipcTimeout.ts` 仍以原名 re-export 类型，
+  `flash.ts` 的 `FlashClock` 是别名，注入假时钟的十几份测试与 `REFS_BUILD_STALL_MS`
+  的心跳行为都不变。唯一随平台变的一句是 `clearTimeout` 的 `ReturnType` 转换：
+  web 工程下是 number，node 工程下是 `NodeJS.Timeout`，两者对规则都是不透明句柄。
 
 ---
 

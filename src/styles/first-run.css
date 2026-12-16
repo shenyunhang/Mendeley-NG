@@ -446,6 +446,27 @@
   padding: 4px 8px;
   font-size: var(--fs-sm);
 }
+/* The card's own commands sit above the entries rather than in another
+   column: a long reference is already a wide line, and a third flex item
+   would squeeze the text that the card exists to show. They share the
+   26px floor and the type scale with 打开, so the three buttons on one
+   card read as one set. */
+.cite-pop-head {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.cite-pop-head button {
+  flex: none;
+  min-height: 26px;
+  padding: 4px 8px;
+  font-size: var(--fs-sm);
+}
+.cite-close {
+  width: 26px;
+  line-height: 1;
+}
 /* ---- shared polish ---- */
 /* Same solid ring as every other button; the accent-ring token is a soft
    halo, not a focus indicator. This rule comes after [data-selected] on
@@ -619,6 +640,15 @@
   }
   .pdf-find {
     overscroll-behavior-x: contain;
+  }
+  /* Sixth pass: the two commands a finger reaches on the citation card.
+     Both dimensions, because they are labels on a floating sheet and a
+     26px × is not a 44px target. The card's max-width and horizontal
+     scroll behaviour are unchanged: two 44px buttons plus 6px of gap
+     still fit the narrowest card. */
+  .cite-pop-head button {
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 

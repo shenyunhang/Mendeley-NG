@@ -1,4 +1,5 @@
-import { unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
+import { unresponsiveIpcError } from './ipcTimeout'
+import { realTimeoutClock, type TimeoutClock } from '../../shared/clocks'
 
 /**
  * A heartbeat for a long local run whose invoke has no ceiling of its own.
@@ -25,11 +26,6 @@ import { unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
  */
 export const REFS_BUILD_STALL_MS = 90_000
 
-const realClock: TimeoutClock = {
-  set: (fn, ms) => setTimeout(fn, ms),
-  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
-}
-
 export interface ProgressWatch {
   /** Progress arrived: start the stall budget over. */
   beat(): void
@@ -44,7 +40,7 @@ export interface ProgressWatch {
 
 export function createProgressWatch(
   stallMs: number = REFS_BUILD_STALL_MS,
-  clock: TimeoutClock = realClock
+  clock: TimeoutClock = realTimeoutClock
 ): ProgressWatch {
   const ms = Number.isFinite(stallMs) && stallMs > 0 ? stallMs : REFS_BUILD_STALL_MS
   let handle: unknown = null

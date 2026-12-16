@@ -1,3 +1,5 @@
+import { realTimeoutClock, type TimeoutClock } from '../../shared/clocks'
+
 /**
  * One short-lived thing at a time, and only one pending request to clear it.
  *
@@ -23,17 +25,11 @@
  *
  * The clock is injectable so this can be checked without sleeping. A test
  * hands in a clock whose timers it advances by hand; the renderer uses the
- * real one. Nothing here knows about React or the DOM.
+ * shared real one from `shared/clocks.ts`. Nothing here knows about React
+ * or the DOM.
  */
-export interface FlashClock {
-  set: (fn: () => void, ms: number) => unknown
-  clear: (handle: unknown) => void
-}
-
-const realClock: FlashClock = {
-  set: (fn, ms) => setTimeout(fn, ms),
-  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
-}
+/** Kept under its old name because the message callers name this shape. */
+export type FlashClock = TimeoutClock
 
 export interface FlashMessage<T = string> {
   /** Show a value that clears itself after `ms`. */
@@ -59,7 +55,7 @@ export interface FlashMessage<T = string> {
 
 export function createFlashMessage<T = string>(
   render: (value: T | null) => void,
-  clock: FlashClock = realClock
+  clock: FlashClock = realTimeoutClock
 ): FlashMessage<T> {
   let pending: unknown = null
   const cancel = () => {

@@ -7313,6 +7313,58 @@ export async function runSmoke() {
       second: many > 1 ? second?.slice(0, 60) ?? null : 'only one marker on the page'
     }
 
+    // A finger has no hover. Chromium turns a tap into a compatibility
+    // mouseover and a click, so a mouse-only card flickers up for its reach
+    // delay and the reader is sent to the list instead. Dispatch the press
+    // Chromium would deliver and its compatibility mouseover, then let React
+    // commit on its own turn the way a real tap does; reading the DOM inside
+    // the same JavaScript task would only see the card from the hover above.
+    const TOUCH_CITE =
+      '(()=>{const cur=Number((document.querySelector(".pdf-bar input")||{}).value||0);'
+      + 'const host=document.querySelector(\'[data-page="\'+cur+\'"]\')||document.querySelector(".pdf-scroll");'
+      + 'const h=host?[...host.querySelectorAll(".cite-hot")]:[];if(!h.length)return JSON.stringify({n:0});'
+      + 'h[0].dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,cancelable:true,pointerType:"touch",pointerId:7}));'
+      + 'h[0].dispatchEvent(new MouseEvent("mouseover",{bubbles:true,cancelable:true}));'
+      + 'return JSON.stringify({n:h.length,from:cur})})()'
+    const PINNED =
+      '(()=>{const p=document.querySelector(".cite-pop");if(!p)return JSON.stringify({open:false});'
+      + 'return JSON.stringify({open:true,close:!!p.querySelector(".cite-close"),'
+      + 'copy:!!p.querySelector(".cite-copy"),'
+      + 'page:Number((document.querySelector(".pdf-bar input")||{}).value||0)})})()'
+    const touchStart = JSON.parse(await w.webContents.executeJavaScript(TOUCH_CITE))
+    let touchCite: { open: boolean; close?: boolean; copy?: boolean; page?: number } = { open: false }
+    for (let i = 0; i < 12; i++) {
+      touchCite = JSON.parse(await w.webContents.executeJavaScript(PINNED))
+      if (touchCite.close) break
+      await new Promise((r) => setTimeout(r, 120))
+    }
+    // The click Chromium synthesises after the press is the one that used to
+    // throw the reader to the reference list. Give it its own turn and read
+    // the page after it, so a jump that only landed in a passive effect is
+    // still caught.
+    await w.webContents.executeJavaScript(
+      '(()=>{const cur=Number((document.querySelector(".pdf-bar input")||{}).value||0);'
+      + 'const host=document.querySelector(\'[data-page="\'+cur+\'"]\')||document.querySelector(".pdf-scroll");'
+      + 'const h=host?[...host.querySelectorAll(".cite-hot")]:[];if(h.length)h[0].click();return 1})()'
+    )
+    await new Promise((r) => setTimeout(r, 300))
+    const afterClick = JSON.parse(await w.webContents.executeJavaScript(PINNED))
+    log('a citation under a finger', { ...touchStart, ...afterClick })
+    expect(
+      'a touch press pins the citation card instead of turning to the list',
+      touchStart.n >= 1 && touchCite.open && !!touchCite.close && !!touchCite.copy &&
+        afterClick.open && !!afterClick.close && afterClick.page === touchStart.from,
+      { ...touchStart, ...afterClick }
+    )
+    const CLOSE_CITE =
+      '(()=>{const x=document.querySelector(".cite-close");if(x)x.click();return 1})()'
+    await w.webContents.executeJavaScript(CLOSE_CITE)
+    await new Promise((r) => setTimeout(r, 200))
+    const closed = Number(await w.webContents.executeJavaScript(
+      'document.querySelector(".cite-pop")?0:1'
+    ))
+    expect('the pinned card has its own close button', closed === 1, { closed })
+
     // While highlighting is on the whole layer stands down: a drag across the
     // page is a highlight, and a card opening under it would take the drag.
     const marking = await (async () => {

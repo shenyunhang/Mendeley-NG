@@ -68,6 +68,12 @@ import { usePdfLinks } from '../lib/hooks/usePdfLinks'
 import { usePdfRefs } from '../lib/hooks/usePdfRefs'
 import { usePdfAnnotations } from '../lib/hooks/usePdfAnnotations'
 import { useCiteCard } from '../lib/hooks/useCiteCard'
+import {
+  citeHotspotKey,
+  createCiteTapController,
+  type CiteTapController
+} from '../lib/citeTap'
+import { citeCardCopyText } from '../lib/citeCardText'
 import { createDocumentScope } from '../lib/documentScope'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { panePageForKey } from '../lib/readerKeyNavigation'
@@ -1613,10 +1619,62 @@ export default memo(function PdfViewer({
     spot: citeSpot,
     cardRef: citeCard,
     show: showCard,
-    drop: dropCite,
-    keep: keepCite,
-    close: closeCite
+    drop: dropCard,
+    keep: keepCard,
+    close: clearCard
   } = useCiteCard({ page, docId: doc.id })
+
+  /** A finger has no hover. The controller owns which marker's card a touch
+   *  left on screen; the boolean only tells the card whether to show its
+   *  close button. Neither joins the page layers' memo dependencies: the
+   *  handlers reach the current render through `citeLive` below. */
+  const citeTapRef = useRef<CiteTapController | null>(null)
+  if (citeTapRef.current === null) citeTapRef.current = createCiteTapController()
+  const citeTap = citeTapRef.current
+  const [citePinned, setCitePinned] = useState(false)
+
+  /** One exit for the card: the close button, Escape, a page turn, an outside
+   *  tap and a second press on the same marker all leave no pin and no
+   *  pending hide. */
+  const closeCite = () => {
+    citeTap.clear()
+    setCitePinned(false)
+    clearCard()
+  }
+  /** A pinned card has no hover exit: `mouseleave` from the compatibility
+   *  events a tap synthesises must not start the 260ms reach timer. */
+  const dropCite = () => {
+    if (citeTap.pinned() !== null) return
+    dropCard()
+  }
+  const keepCite = () => keepCard()
+  const closeCiteRef = useRef(closeCite)
+  closeCiteRef.current = closeCite
+
+  // The hook closes its own card when the page or the paper changes. That
+  // path must clear the pin too, or the outside-tap listener and the close
+  // button state would outlive the card they belong to.
+  useEffect(() => {
+    if (cite) return
+    citeTap.clear()
+    setCitePinned(false)
+  }, [cite, citeTap])
+
+  // Installed only while a touch card is up, and removed on the way out. A
+  // press on the card or on any marker is not "outside": the card's own
+  // buttons and the second-press rule handle those.
+  useEffect(() => {
+    if (!citePinned) return
+    const onOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null
+      if (!target) return
+      if (citeCard.current?.contains(target)) return
+      if (target instanceof Element && target.closest('.cite-hot')) return
+      closeCiteRef.current()
+    }
+    document.addEventListener('pointerdown', onOutside, true)
+    return () => document.removeEventListener('pointerdown', onOutside, true)
+  }, [citePinned, citeCard])
 
   const showCite = (m: CiteMark, el: HTMLElement) => {
     const ents = entriesRef.current
@@ -1632,6 +1690,60 @@ export default memo(function PdfViewer({
     if (!items.length) return
     showCard(items, el)
   }
+
+  /** The card's 复制 button answers through the window's one clipboard
+   *  channel and the reader's closeable status line, so a refused write says
+   *  so instead of claiming 已复制. */
+  const copyCiteItems = async (items: { n: number; text: string }[]) => {
+    const text = citeCardCopyText(items)
+    if (!text) return
+    const ok = await runAcknowledgedAction(
+      () => window.api.copyText(text),
+      '复制失败', t, setMsg
+    )
+    if (ok) setMsg(t('已复制'))
+  }
+
+  /** The page layers are memoised, so the delegates they capture are stable
+   *  wrappers over this ref. A tap decision, a hover and the click echo all
+   *  read the current controller, message line and translator. */
+  const citeLive = useRef<{
+    down: (e: React.PointerEvent, key: string, m: CiteMark) => void
+    enter: (m: CiteMark, el: HTMLElement, key: string) => void
+    blocksJump: (key: string) => boolean
+  }>({ down: () => {}, enter: () => {}, blocksJump: () => false })
+  citeLive.current = {
+    down(e, key, m) {
+      const decision = citeTap.tap(e.pointerType, key)
+      if (decision === 'mouse') return
+      // A press on a marker is not a press on the page: while the tool is off
+      // it must not begin a text selection or a highlight gesture.
+      e.stopPropagation()
+      if (decision === 'dismiss') {
+        closeCite()
+        return
+      }
+      setCitePinned(true)
+      showCite(m, e.currentTarget as HTMLElement)
+    },
+    enter(m, el, key) {
+      citeTap.hover(undefined, key)
+      setCitePinned(citeTap.pinned() !== null)
+      showCite(m, el)
+    },
+    blocksJump(key) {
+      return citeTap.blocksJump(key)
+    }
+  }
+  const onCiteDown = useCallback(
+    (e: React.PointerEvent, key: string, m: CiteMark) => citeLive.current.down(e, key, m),
+    []
+  )
+  const onCiteEnter = useCallback(
+    (m: CiteMark, el: HTMLElement, key: string) => citeLive.current.enter(m, el, key),
+    []
+  )
+  const onCiteBlocksJump = useCallback((key: string) => citeLive.current.blocksJump(key), [])
 
   // Built once per page, for the same reason the links are: a column holding
   // every marker in a fifty-page paper is not to be rebuilt on a keystroke.
@@ -1662,54 +1774,59 @@ export default memo(function PdfViewer({
         // a citation pointing at 1 and 3
         !ents || !m.nums.every((x) => ents.has(x))
           ? []
-          : m.rects.map((r, j) => (
-              <div
-                key={`c-${i}-${j}`}
-                className="cite-hot"
-                // While highlighting is on the layer has no pointer events
-                // and leaves the tab order, so advertising a button here
-                // put a dozen unactivatable entries in the reader's button
-                // list. The role comes back with the layer.
-                role={marking ? undefined : 'button'}
-                aria-hidden={marking || undefined}
-                tabIndex={marking ? -1 : 0}
-                aria-label={t('引文 [{nums}]', { nums: m.nums.join(', ') })}
-                style={{
-                  position: 'absolute',
-                  left: `${r.x * 100}%`,
-                  top: `${r.y * 100}%`,
-                  width: `${r.w * 100}%`,
-                  height: `${r.h * 100}%`,
-                  // the layer stands down while highlighting is on, exactly
-                  // as the links do: a drag across the page must not stop on
-                  // a card on its way
-                  pointerEvents: marking ? 'none' : 'auto'
-                }}
-                onMouseEnter={(e) => showCite(m, e.currentTarget)}
-                onMouseLeave={dropCite}
-                onFocus={(e) => showCite(m, e.currentTarget)}
-                onBlur={dropCite}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    // One Escape closes only the citation card. Without
-                    // stopPropagation the window-level handler sees the same
-                    // key and throws the reader back to the list as well.
-                    e.preventDefault()
-                    e.stopPropagation()
-                    closeCite()
-                  } else if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    // and pressing one turns to the list, which is where the
-                    // entry is written out in full
+          : m.rects.map((r, j) => {
+              const key = citeHotspotKey(n, i, j)
+              return (
+                <div
+                  key={`c-${i}-${j}`}
+                  className="cite-hot"
+                  // While highlighting is on the layer has no pointer events
+                  // and leaves the tab order, so advertising a button here
+                  // put a dozen unactivatable entries in the reader's button
+                  // list. The role comes back with the layer.
+                  role={marking ? undefined : 'button'}
+                  aria-hidden={marking || undefined}
+                  tabIndex={marking ? -1 : 0}
+                  aria-label={t('引文 [{nums}]', { nums: m.nums.join(', ') })}
+                  style={{
+                    position: 'absolute',
+                    left: `${r.x * 100}%`,
+                    top: `${r.y * 100}%`,
+                    width: `${r.w * 100}%`,
+                    height: `${r.h * 100}%`,
+                    // the layer stands down while highlighting is on, exactly
+                    // as the links do: a drag across the page must not stop on
+                    // a card on its way
+                    pointerEvents: marking ? 'none' : 'auto'
+                  }}
+                  onPointerDown={(e) => onCiteDown(e, key, m)}
+                  onMouseEnter={(e) => onCiteEnter(m, e.currentTarget, key)}
+                  onMouseLeave={dropCite}
+                  onFocus={(e) => showCite(m, e.currentTarget)}
+                  onBlur={dropCite}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      // One Escape closes only the citation card. Without
+                      // stopPropagation the window-level handler sees the same
+                      // key and throws the reader back to the list as well.
+                      e.preventDefault()
+                      e.stopPropagation()
+                      closeCite()
+                    } else if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      // and pressing one turns to the list, which is where the
+                      // entry is written out in full
+                      if (refPage) revealRef.current(refPage)
+                    }
+                  }}
+                  onClick={() => {
+                    if (onCiteBlocksJump(key)) return
                     if (refPage) revealRef.current(refPage)
-                  }
-                }}
-                onClick={() => {
-                  if (refPage) revealRef.current(refPage)
-                }}
-              />
-            ))
+                  }}
+                />
+              )
+            })
       )
     }
     citeBuilt.current = { marks, entries: ents, marking, out }
@@ -2331,6 +2448,31 @@ export default memo(function PdfViewer({
             }
           }}
         >
+          {/* A card a finger left on screen has no hover exit, so it gets its
+              own close button. 复制 is on every card: pasting one entry into
+              a draft is what the card is for, and a mouse reader should not
+              have to open the paper to do it. */}
+          <div className="cite-pop-head">
+            <button
+              type="button"
+              className="cite-copy"
+              title={t('复制引文')}
+              onClick={() => void copyCiteItems(cite.items)}
+            >
+              {t('复制引文')}
+            </button>
+            {citePinned && (
+              <button
+                type="button"
+                className="cite-close"
+                title={t('关闭引文预览')}
+                aria-label={t('关闭引文预览')}
+                onClick={closeCite}
+              >
+                ×
+              </button>
+            )}
+          </div>
           {cite.items.map((it, i) => (
             <div key={i} className="cite-row">
               <span className="cite-no">[{it.n}]</span>

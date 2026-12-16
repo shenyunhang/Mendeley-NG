@@ -1,3 +1,7 @@
+import { realTimeoutClock, type TimeoutClock } from '../../shared/clocks'
+
+export type { TimeoutClock } from '../../shared/clocks'
+
 /**
  * A ceiling on an IPC answer that has no ceiling of its own.
  *
@@ -42,21 +46,11 @@ export function unresponsiveIpcError(ms: number): Error {
   return new Error(`IPC 未在 ${ms} ms 内答复`)
 }
 
-export interface TimeoutClock {
-  set: (fn: () => void, ms: number) => unknown
-  clear: (handle: unknown) => void
-}
-
-const realClock: TimeoutClock = {
-  set: (fn, ms) => setTimeout(fn, ms),
-  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
-}
-
 export async function raceWithTimeout<T>(
   work: Promise<T>,
   ms: number,
   makeError: () => Error = () => new IpcTimeoutError(ms),
-  clock: TimeoutClock = realClock
+  clock: TimeoutClock = realTimeoutClock
 ): Promise<T> {
   let timer: unknown = null
   const ceiling = new Promise<never>((_resolve, reject) => {

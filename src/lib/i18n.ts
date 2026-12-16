@@ -1176,6 +1176,7 @@ const EN: Record<string, string> = {
   '复制 Redirect URL': 'Copy the Redirect URL',
   '引文 [{nums}]': 'Citation [{nums}]',
   '引文预览': 'Citation preview',
+  '关闭引文预览': 'Close citation preview',
   '文件夹栏宽度': 'Folder pane width',
   '阅读栏宽度': 'Reader pane width',
   '把高亮改成 {color}': 'Change the highlight to {color}',
