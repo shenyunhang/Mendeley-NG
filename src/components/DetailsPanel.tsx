@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DocumentNotes } from '../lib/documentNotes'
 import type { Doc, Folder, MetaCandidate } from '../../shared/types'
 import { shortDate } from '../../shared/shortDate'
@@ -9,6 +9,7 @@ import {
 } from '../lib/documentScope'
 import { byName } from '../lib/tree'
 import { useI18n } from '../lib/i18nContext'
+import type { Translator } from '../lib/i18n'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
@@ -21,6 +22,14 @@ import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabel
 import { documentSourceLinks, sourceLinkKind } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldIndex, documentFieldsToPatch } from '../lib/allDocumentFields'
 import { detailsFormBaseline, detailsFormDirty } from '../lib/detailsForm'
+import {
+  candidateRowLabel,
+  candidateRowMeta,
+  fieldInitialValue,
+  fieldRowTitle,
+  fieldRowValue
+} from '../lib/detailsRowFacts'
+import { isActivationKey } from '../lib/keyboardScope'
 
 interface Props {
   doc: Doc
@@ -180,8 +189,7 @@ export default memo(function DetailsPanel({
     for (const [name, next] of Object.entries(fieldEdits)) {
       const f = fieldIndex.byName.get(name)
       if (!f || !f.editable) continue
-      const initial = f.raw == null || f.raw === '' ? '' : f.value
-      if (next !== initial) dirtyFieldEdits[name] = next
+      if (next !== fieldInitialValue(f)) dirtyFieldEdits[name] = next
     }
     return {
       dirtyFieldEdits,
@@ -349,6 +357,19 @@ export default memo(function DetailsPanel({
     }
   }
 
+  /** Stable delegates for the two windowed rows. `applyCandidate` reads the
+   *  form, the scope epoch and the document id, so a live ref keeps the
+   *  delegate's identity while the closure it forwards to stays current. */
+  const applyLive = useRef(applyCandidate)
+  applyLive.current = applyCandidate
+  const applyCandidateRow = useCallback(
+    (c: MetaCandidate, ownerId: string) => applyLive.current(c, ownerId),
+    []
+  )
+  const setFieldEdit = useCallback((name: string, value: string) => {
+    setFieldEdits((prev) => ({ ...prev, [name]: value }))
+  }, [])
+
   return (
     <>
       {visibleCands.length > 0 && (
@@ -361,31 +382,14 @@ export default memo(function DetailsPanel({
             </button>
           </div>
           {visibleCands.map((c, i) => (
-            <div
+            <CandidateRow
               key={i}
-              className="cand-row"
-              role="button"
-              tabIndex={0}
-              aria-disabled={saving}
-              aria-label={saving ? t('保存中…') : t('用候选元数据补全：{title}', { title: c.title })}
-              onClick={() => applyCandidate(c, candOwnerId)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  applyCandidate(c, candOwnerId)
-                }
-              }}
-            >
-              <span className="t" title={c.title}>
-                {c.title}
-              </span>
-              <span className="n">
-                {c.patch.year ?? '—'}
-                {c.patch.source ? ` · ${c.patch.source}` : ''}
-              </span>
-              <span className="badge">{candidateSourceLabel(c.from, t)}</span>
-              <span className="badge">{candidateScoreLabel(c.score, t)}</span>
-            </div>
+              c={c}
+              saving={saving}
+              ownerId={candOwnerId}
+              t={t}
+              onApply={applyCandidateRow}
+            />
           ))}
         </div>
       )}
@@ -745,31 +749,14 @@ export default memo(function DetailsPanel({
         {fieldsOpen ? (
           <div className="all-fields-list">
             {allFields.map((f, i) => (
-              <div className="all-fields-row" key={`${f.name}-${i}`}>
-                <span className="all-fields-name" title={f.name}>
-                  {f.name}
-                </span>
-                {f.editable ? (
-                  <input
-                    className="all-fields-input"
-                    value={fieldEdits[f.name] ?? (f.raw == null || f.raw === '' ? '' : f.value)}
-                    onChange={(e) =>
-                      setFieldEdits({ ...fieldEdits, [f.name]: e.target.value })
-                    }
-                    // The visible field name is a sibling span, so associate
-                    // it by name rather than leaving a bare internal key.
-                    aria-label={t('{name} 字段', { name: f.name })}
-                    title={f.name}
-                  />
-                ) : (
-                  <span
-                    className="all-fields-value"
-                    title={t('由上方表单、专用控件或云端管理，不在这里编辑')}
-                  >
-                    {f.value}
-                  </span>
-                )}
-              </div>
+              <AllFieldsRow
+                key={`${f.name}-${i}`}
+                f={f}
+                value={fieldRowValue(f, fieldEdits, f.name)}
+                edited={dirtyFieldEdits[f.name] !== undefined}
+                t={t}
+                onEdit={setFieldEdit}
+              />
             ))}
           </div>
         ) : null}
@@ -807,5 +794,96 @@ export default memo(function DetailsPanel({
         </button>
       </div>
     </>
+  )
+})
+
+/** One row of the metadata candidate list. The pane owns nine keystroke
+ *  driven states, so even with `memo` on the pane a single character typed
+ *  into any form field used to rebuild every candidate row, its two badges,
+ *  its name and its tooltip. The row now answers only its own candidate,
+ *  the one busy flag and the interface language. */
+interface CandidateRowProps {
+  c: MetaCandidate
+  saving: boolean
+  ownerId: string
+  t: Translator
+  onApply: (c: MetaCandidate, ownerId: string) => void
+}
+
+const CandidateRow = memo(function CandidateRow({
+  c,
+  saving,
+  ownerId,
+  t,
+  onApply
+}: CandidateRowProps) {
+  const label = candidateRowLabel(saving, t, c.title)
+  return (
+    <div
+      className="cand-row"
+      role="button"
+      tabIndex={0}
+      aria-disabled={saving}
+      aria-label={label}
+      onClick={() => onApply(c, ownerId)}
+      onKeyDown={(e) => {
+        if (isActivationKey(e)) {
+          e.preventDefault()
+          onApply(c, ownerId)
+        }
+      }}
+    >
+      <span className="t" title={c.title}>
+        {c.title}
+      </span>
+      <span className="n">{candidateRowMeta(c.patch)}</span>
+      <span className="badge">{candidateSourceLabel(c.from, t)}</span>
+      <span className="badge">{candidateScoreLabel(c.score, t)}</span>
+    </div>
+  )
+})
+
+/** One row of 「全部字段」. The value and the "unsaved" marker are primitives
+ *  derived once by the pane, so typing in one input can no longer redraw the
+ *  other dozens, their labels and their tooltips. */
+interface AllFieldsRowProps {
+  f: ReturnType<typeof allDocumentFields>[number]
+  value: string
+  edited: boolean
+  t: Translator
+  onEdit: (name: string, value: string) => void
+}
+
+const AllFieldsRow = memo(function AllFieldsRow({
+  f,
+  value,
+  edited,
+  t,
+  onEdit
+}: AllFieldsRowProps) {
+  return (
+    <div className="all-fields-row" data-edited={edited || undefined}>
+      <span className="all-fields-name" title={f.name}>
+        {f.name}
+      </span>
+      {f.editable ? (
+        <input
+          className="all-fields-input"
+          value={value}
+          onChange={(e) => onEdit(f.name, e.target.value)}
+          // The visible field name is a sibling span, so associate
+          // it by name rather than leaving a bare internal key.
+          aria-label={t('{name} 字段', { name: f.name })}
+          title={fieldRowTitle(edited, f.name, t('此字段有未保存的改动'))}
+        />
+      ) : (
+        <span
+          className="all-fields-value"
+          title={t('由上方表单、专用控件或云端管理，不在这里编辑')}
+        >
+          {f.value}
+        </span>
+      )}
+    </div>
   )
 })

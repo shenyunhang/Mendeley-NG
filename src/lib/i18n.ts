@@ -1277,6 +1277,10 @@ const EN: Record<string, string> = {
   '还没有查询结果。把 DOI、arXiv id 或标题粘贴到上面，再点「查询」。':
     'No results yet. Paste a DOI, arXiv id or title above, then press "Search".',
   '回到输入框': 'Back to the input box',
+  // A row of 全部字段 with an edit in flight says so in its tooltip and
+  // carries a small marker, so 保存到云端 is not the only hint that the
+  // value on screen differs from the saved record.
+  '此字段有未保存的改动': 'This field has unsaved changes',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

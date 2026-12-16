@@ -119,7 +119,7 @@ describe('a role that answers the key claims it from the window', () => {
     const viewer = read('src/components/PdfViewer.tsx')
     const block = viewer.slice(viewer.indexOf('className="ann-hit"'), viewer.indexOf('className="ann-hit"') + 700)
     expect(block).toContain('e.stopPropagation()')
-    expect(block).toContain('setSel(a.id)')
+    expect(block).toContain('onSelect(id)')
   })
 })
 

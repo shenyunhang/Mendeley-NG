@@ -11822,7 +11822,11 @@ export async function runSmoke() {
         'every selection path is covered by derivation, not by scattered resets',
         viewerSrc.includes('noteForSelection(selected, noteDraft)') &&
           (viewerSrc.match(/setNote\(/g) ?? []).length === 0 &&
-          selCalls >= 3,
+          // The overlay's two press paths now share one stable delegate
+          // instead of each calling setSel themselves, so two direct calls
+          // are the honest floor for the remaining selection paths.
+          viewerSrc.includes('const selectAnnotation = useCallback(') &&
+          selCalls >= 2,
         { selCalls }
       )
     }

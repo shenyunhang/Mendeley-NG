@@ -182,6 +182,14 @@
   padding: 0.15rem 0.45rem;
   border-top: 1px solid var(--row-line);
 }
+/* A row with an edit in flight points at itself: the save button at the
+   bottom of the form is off-screen while the box is being scrolled. Inset
+   shadow and accent wash add no width, so the 9rem / 4rem grid and the
+   ellipsis on the label track are untouched. */
+.all-fields-row[data-edited='true'] {
+  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--accent-soft);
+}
 .all-fields-name {
   min-width: 0;
   overflow: hidden;

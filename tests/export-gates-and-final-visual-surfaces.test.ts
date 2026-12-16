@@ -286,9 +286,10 @@ describe('the remaining fades do not discount interactive state', () => {
       expect(highlightWash(bad)).toContain(DEFAULT_HIGHLIGHT_COLOR)
       if (bad) expect(highlightWash(bad)).not.toContain(bad)
     }
-    const viewer = read('src/components/PdfViewer.tsx')
-    expect(viewer).toContain('background: highlightWash(a.color)')
-    expect(viewer).not.toContain('opacity: 0.32')
+    const overlay = read('src/lib/annotationOverlay.ts')
+    expect(overlay).toContain('background: highlightWash(color)')
+    expect(read('src/components/PdfViewer.tsx')).toContain('overlayHitStyle(rect, color, selected)')
+    expect(read('src/components/PdfViewer.tsx')).not.toContain('opacity: 0.32')
   })
 
   it('the one narrow result row and the import button carry their state', () => {

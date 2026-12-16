@@ -1,0 +1,86 @@
+import { highlightWash, type Rect } from './pdfgeom'
+
+/**
+ * One highlight rectangle, shared by the single page and the continuous
+ * column.
+ *
+ * The reader builds these from two different shapes: local marks carry a
+ * `rects` array whose objects survive a zoom, cloud marks carry absolute
+ * PDF points that `rectsFor` converts into *new* objects on every render.
+ * A plain `memo` therefore protects the first kind and not the second,
+ * which is the one a synced library actually shows. This module owns the
+ * value comparison so both kinds get the same boundary: numbers, not object
+ * identity, decide whether a mark needs to be drawn again.
+ *
+ * It also owns the two answers a mark gives twice over. `title` and
+ * `aria-label` used to each run `a.note || t('高亮')`, and both map sites
+ * built the same key and the same four percentage strings by hand. Nothing
+ * here touches React, Electron or the DOM.
+ */
+
+/** The primitives one overlay row needs. `onSelect` is a stable delegate. */
+export interface OverlayHitFacts {
+  id: string
+  rect: Rect
+  note?: string
+  color: string
+  selected: boolean
+  highlightLabel: string
+  onSelect: (id: string) => void
+}
+
+export interface OverlayBounds {
+  left: string
+  top: string
+  width: string
+  height: string
+}
+
+/** One sentence for both the tooltip and the accessibility tree. */
+export function overlayHitLabel(note: string | undefined, highlightLabel: string): string {
+  return note || highlightLabel
+}
+
+/** 0..1 coordinates, from the top left, as CSS percentages. */
+export function overlayHitBounds(rect: Rect): OverlayBounds {
+  return {
+    left: `${rect.x * 100}%`,
+    top: `${rect.y * 100}%`,
+    width: `${rect.w * 100}%`,
+    height: `${rect.h * 100}%`
+  }
+}
+
+/** The selected ring is a token, not a colour, so it follows the theme. */
+export function overlayHitStyle(rect: Rect, color: string, selected: boolean) {
+  return {
+    position: 'absolute' as const,
+    ...overlayHitBounds(rect),
+    background: highlightWash(color),
+    cursor: 'pointer' as const,
+    mixBlendMode: 'multiply' as const,
+    boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined
+  }
+}
+
+/** Both page renderers list the rectangles of one annotation in order. */
+export function overlayHitKey(id: string, index: number): string {
+  return `${id}-${index}`
+}
+
+function sameRect(a: Rect, b: Rect): boolean {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+}
+
+/** `memo` comparator: the delegate is stable, the rect is compared by value. */
+export function sameOverlayHit(a: OverlayHitFacts, b: OverlayHitFacts): boolean {
+  return a === b || (
+    a.id === b.id &&
+    a.selected === b.selected &&
+    a.note === b.note &&
+    a.color === b.color &&
+    a.highlightLabel === b.highlightLabel &&
+    a.onSelect === b.onSelect &&
+    sameRect(a.rect, b.rect)
+  )
+}

@@ -105,7 +105,8 @@ describe('a destructive delete cannot overlap itself or fail silently', () => {
 describe('a candidate write and the main save share one gate', () => {
   it('a second row cannot patch the same document twice', () => {
     expect(details()).toContain('if (saving || !scope.current.isCurrent(ownerId, at)) return')
-    expect(details()).toContain("aria-label={saving ? t('保存中…')")
+    expect(details()).toContain('candidateRowLabel(saving, t, c.title)')
+    expect(details()).toContain('onApply={applyCandidateRow}')
     expect(read('src/styles/first-run.css')).toContain(".cand-row[aria-disabled='true']")
   })
 })

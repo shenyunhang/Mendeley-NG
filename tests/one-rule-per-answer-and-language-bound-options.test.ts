@@ -372,7 +372,7 @@ describe('a press says it is busy in the accessibility tree too', () => {
     expect((panel.match(/aria-busy=\{saving\}/g) ?? [])).toHaveLength(1)
     const row = panel.slice(panel.indexOf('className="cand-row"')).slice(0, 800)
     expect(row).toContain('aria-disabled={saving}')
-    expect(row).toContain("aria-label={saving ? t('保存中…')")
+    expect(row).toContain('aria-label={label}')
   })
 })
 

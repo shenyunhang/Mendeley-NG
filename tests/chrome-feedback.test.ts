@@ -69,13 +69,17 @@ describe('status lines are announced and do not pretend to be buttons', () => {
 describe('the last pointer-only controls answer the keyboard', () => {
   it('a highlight on the page is a named, focusable button', () => {
     const src = read('src/components/PdfViewer.tsx')
-    const block = src.slice(src.indexOf('const overlay = ('), src.indexOf('const rubberBand = ('))
+    const block = src.slice(
+      src.indexOf('const OverlayHit = memo('),
+      src.indexOf('/** The reader owns a pdf.js document')
+    )
     expect(block).toContain('className="ann-hit"')
     expect(block).toContain('role="button"')
     expect(block).toContain('tabIndex={0}')
-    expect(block).toContain('aria-pressed={sel === a.id}')
-    expect(block).toContain("e.key === 'Enter' || e.key === ' '")
-    expect(block).toContain('setSel(a.id)')
+    expect(block).toContain('aria-pressed={selected}')
+    expect(block).toContain('isActivationKey(e)')
+    expect(block).toContain('onSelect(id)')
+    expect(block).toContain('}, sameOverlayHit)')
     expect(read('src/styles/pdf.css')).toContain('.ann-hit:focus-visible {')
   })
 

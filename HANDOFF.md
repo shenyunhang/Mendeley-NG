@@ -3343,6 +3343,28 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   「已复制」另有 `sr-only` 的 `role="status"` 播报，因为按钮自身改文案时
   读屏不会重读已经离开的元素。两者都复用既有词典键与 `.ft-empty-action`
   / `.sr-only` 样式，没有新增视觉令牌。
+- **一处高亮与详情窗格的两张行表终于各有一道边界**：
+  `src/lib/annotationOverlay.ts` 的 `overlayHitLabel` / `overlayHitBounds` /
+  `overlayHitStyle` / `overlayHitKey` / `sameOverlayHit` 服务
+  `PdfViewer` 同文件内的 `memo(OverlayHit, sameOverlayHit)`，单页与连续列
+  两处 map 共用 `overlayHit(a, r, i)`。云端标注的 `pos` 每次 render 都被
+  `rectsFor` 换成全新的 Rect 对象，所以普通 `memo` 只护得住本地标注，
+  必须按四个数字逐值比较；`title` 与 `aria-label` 也不再各查一次「高亮」。
+  `setSel` 关着当前文献 id，故 `selectAnnotation` 由 `setSelLive` live ref
+  转发，delegate 身份不变而闭包最新。按键改走 `isActivationKey`，长按不再
+  反复选中同一块墨迹。
+- **详情窗格的行由一个字段和一个候选回答**：`src/lib/detailsRowFacts.ts`
+  的 `fieldInitialValue` 同时服务 dirty 检查与输入框的 `value`（旧写法两次
+  内联 `raw == null || raw === ''`，漂移会让保存按钮为看不见的改动亮起），
+  `candidateRowMeta` 收掉年份与来源两段 JSX，`candidateRowLabel` 收掉
+  `aria-label` 里的条件句。`memo(CandidateRow)` / `memo(AllFieldsRow)` 只收
+  原始值、布尔值与稳定 delegate；`applyCandidate` 经 `applyLive` 转发，
+  `setFieldEdit` 用函数式更新，不在箭头里捕 `fieldEdits`。此前面板虽有
+  `memo`，自己九个按键驱动状态仍会在每敲一个字时重画几十行字段与候选。
+- **未保存的那一行会自己说话**：`.all-fields-row[data-edited='true']` 用
+  `inset` 阴影与 `--accent-soft`，不占宽度、不改 `9rem / 4rem` 栅格，
+  输入框的 `title` 经 `fieldRowTitle` 换成「此字段有未保存的改动」；
+  滚动「全部字段」时底部的「保存到云端」不在视野内，行内标记是唯一提示。
 
 ---
 

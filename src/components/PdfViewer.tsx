@@ -23,7 +23,6 @@ import {
   bitmapKey,
   clampScale,
   flattenOutline,
-  highlightWash,
   type FindHit,
   type OutlineNode,
   type OutlineRow,
@@ -50,6 +49,14 @@ import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuo
 import { pageInWindow } from '../lib/pageWindow'
 import { pageNumbers } from '../lib/pageNumbers'
 import { annotationPages } from '../lib/annotationPages'
+import {
+  overlayHitKey,
+  overlayHitLabel,
+  overlayHitStyle,
+  sameOverlayHit,
+  type OverlayHitFacts
+} from '../lib/annotationOverlay'
+import { isActivationKey } from '../lib/keyboardScope'
 import {
   columnFitCandidates,
   fitScaleFor,
@@ -84,6 +91,45 @@ function readerHint(marking: boolean): string {
     ? '拖选即高亮 · 本页 {n} 条'
     : '拖选即选中文字，可以复制 · 本页 {n} 条标注'
 }
+
+/** One highlight rectangle, shared by the single page and the continuous
+ *  column. `rectsFor` builds fresh rect objects for cloud positions on every
+ *  render, so the comparator answers by value: a scroll, a zoom, a note
+ *  draft keystroke or a selection change no longer rebuilds every mark on
+ *  the page. The delegate is a stable live-ref wrapper. */
+const OverlayHit = memo(function OverlayHit({
+  id,
+  rect,
+  note,
+  color,
+  selected,
+  highlightLabel,
+  onSelect
+}: OverlayHitFacts) {
+  const label = overlayHitLabel(note, highlightLabel)
+  return (
+    <div
+      className="ann-hit"
+      title={label}
+      role="button"
+      tabIndex={0}
+      aria-label={label}
+      aria-pressed={selected}
+      onClick={() => onSelect(id)}
+      onKeyDown={(e) => {
+        if (isActivationKey(e)) {
+          e.preventDefault()
+          // The reader pane answers Space as "next page" on any key it sees
+          // bubbling up from a div. Selecting a highlight must not also turn
+          // the page out from under the note box that just opened.
+          e.stopPropagation()
+          onSelect(id)
+        }
+      }}
+      style={overlayHitStyle(rect, color, selected)}
+    />
+  )
+}, sameOverlayHit)
 
 /** The reader owns a pdf.js document, a canvas per visible page, a find
  *  index and three overlay layers. App re-renders for a search keystroke, a
@@ -1306,38 +1352,24 @@ export default memo(function PdfViewer({
   // with the count as a placeholder.
   const hint = t(readerHint(marking), { n: pageAnns.length })
 
-  /** One highlight rectangle, shared by the single page and the column. */
-  const overlay = (a: Annotation, r: Rect, key: string) => (
-    <div
-      key={key}
-      className="ann-hit"
-      title={a.note || t('高亮')}
-      role="button"
-      tabIndex={0}
-      aria-label={a.note || t('高亮')}
-      aria-pressed={sel === a.id}
-      onClick={() => setSel(a.id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          // The reader pane answers Space as "next page" on any key it sees
-          // bubbling up from a div. Selecting a highlight must not also turn
-          // the page out from under the note box that just opened.
-          e.stopPropagation()
-          setSel(a.id)
-        }
-      }}
-      style={{
-        position: 'absolute',
-        left: `${r.x * 100}%`,
-        top: `${r.y * 100}%`,
-        width: `${r.w * 100}%`,
-        height: `${r.h * 100}%`,
-        background: highlightWash(a.color),
-        cursor: 'pointer',
-        mixBlendMode: 'multiply',
-        boxShadow: sel === a.id ? '0 0 0 1px var(--accent)' : undefined
-      }}
+  /** One translated word for every highlight on the page, and one stable
+   *  delegate for every row. `setSel` closes over the current document id,
+   *  so a live ref keeps the delegate's identity while the answer stays
+   *  scoped to the paper now on screen. */
+  const highlightLabel = t('高亮')
+  const setSelLive = useRef(setSel)
+  setSelLive.current = setSel
+  const selectAnnotation = useCallback((id: string) => setSelLive.current(id), [])
+  const overlayHit = (a: Annotation, r: Rect, index: number) => (
+    <OverlayHit
+      key={overlayHitKey(a.id, index)}
+      id={a.id}
+      rect={r}
+      note={a.note}
+      color={a.color}
+      selected={sel === a.id}
+      highlightLabel={highlightLabel}
+      onSelect={selectAnnotation}
     />
   )
 
@@ -2144,7 +2176,7 @@ export default memo(function PdfViewer({
             >
               <canvas ref={canvasRef} style={{ display: 'block' }} />
               {pageAnns.map((a) =>
-                rectsFor(a, page).map((r, i) => overlay(a, r, `${a.id}-${i}`))
+                rectsFor(a, page).map((r, i) => overlayHit(a, r, i))
               )}
               {findMarks(page)}
               {drag && rubberBand(drag)}
@@ -2193,7 +2225,7 @@ export default memo(function PdfViewer({
                           style={{ display: 'block' }}
                         />
                         {(annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map((a) =>
-                          rectsFor(a, n).map((r, i) => overlay(a, r, `${a.id}-${i}`))
+                          rectsFor(a, n).map((r, i) => overlayHit(a, r, i))
                         )}
                         {findMarks(n)}
                         {drag && dragPage.current === n && rubberBand(drag)}
