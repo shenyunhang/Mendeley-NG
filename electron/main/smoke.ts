@@ -1660,6 +1660,45 @@ export async function runSmoke() {
   // press would go nowhere
   expect('and the box keeps the focus', xGone.focused === true, xGone)
 
+  // A pasted paragraph used to go to a main-process door that refuses any
+  // query past 500 characters and answers with an empty list, which looks
+  // exactly like "this word is not in your library". Drive a 520-character
+  // value through the native setter (the same way the word above was typed)
+  // and check the box itself now owns the ceiling and says why.
+  await w.webContents.executeJavaScript(
+    '(()=>{const i=document.querySelector(".toolbar input");'
+    + 'const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;'
+    + 'set.call(i,"z".repeat(520));i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()'
+  )
+  await new Promise((r) => setTimeout(r, 500))
+  const atCap = JSON.parse(
+    await w.webContents.executeJavaScript(
+      'JSON.stringify({cap:document.querySelector(".toolbar input").maxLength,'
+      + 'len:document.querySelector(".toolbar input").value.length,'
+      + 'hint:document.querySelectorAll(".search-cap-hint").length,'
+      + 'described:document.querySelector(".toolbar input").getAttribute("aria-describedby")})'
+    )
+  )
+  log('search box at its ceiling', atCap)
+  expect(
+    'an oversized paste is clipped and explained in the box',
+    atCap.cap === 500 && atCap.len === 500 && atCap.hint === 1 &&
+      atCap.described === 'search-cap-hint',
+    atCap
+  )
+  await w.webContents.executeJavaScript(
+    '(()=>{const b=document.querySelector(".search-clear");if(!b)return 0;b.click();return 1})()'
+  )
+  await new Promise((r) => setTimeout(r, 400))
+  const capCleared = JSON.parse(
+    await w.webContents.executeJavaScript(
+      'JSON.stringify({hint:document.querySelectorAll(".search-cap-hint").length,'
+      + 'rows:document.querySelectorAll("div.row").length})'
+    )
+  )
+  expect('clearing the capped word retires the hint and the table',
+    capCleared.hint === 0 && capCleared.rows > 0, capCleared)
+
   // shift-click selection, checked without any of the batch actions that
   // would write to the library
   log(

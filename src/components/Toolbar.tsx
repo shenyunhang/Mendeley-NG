@@ -1,5 +1,7 @@
 import { memo, useMemo, useRef, useState, type RefObject } from 'react'
 import type { PickedImportPdf } from '../../shared/importFileRules'
+import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import {
   PROJECT_URL,
   type Doc,
@@ -169,6 +171,14 @@ export default memo(function Toolbar(p: Props) {
   const citeOptions = useMemo(() => citeStyleOptions(t), [t])
   const scopeChoices = useMemo(() => scopeOptions(t), [t])
   const searchTitle = useMemo(() => searchBoxTitle(t), [t])
+  /** The main process refuses a query past MAX_SEARCH_QUERY and answers with
+   *  an empty result, which reads exactly like "this word is not in your
+   *  library". Keep the box inside that ceiling and say what happened to the
+   *  rest of a pasted paragraph. One dictionary lookup per language change. */
+  const capMessage = useMemo(
+    () => inputCapMessage(t, t('搜索词'), MAX_SEARCH_QUERY),
+    [t]
+  )
   const filterBtn = useRef<HTMLButtonElement>(null)
   const sortBtn = useRef<HTMLButtonElement>(null)
   const colsBtn = useRef<HTMLButtonElement>(null)
@@ -184,6 +194,7 @@ export default memo(function Toolbar(p: Props) {
   const toggleGeneration = useRef(0)
 
   const searching = p.view.kind === 'fulltext' ? p.ftQuery : p.query
+  const atCap = atInputCap(searching, MAX_SEARCH_QUERY)
   // In full-text mode the × is offered with an empty box too: what is being
   // left is the mode, and the way out of it used to be finding the same
   // toggle that got in.
@@ -617,10 +628,33 @@ export default memo(function Toolbar(p: Props) {
           }
           title={searchTitle}
           value={p.view.kind === 'fulltext' ? p.ftQuery : p.query}
-          onChange={(e) => (p.view.kind === 'fulltext' ? p.onFtQuery : p.onQuery)(e.target.value)}
+          // The DOM cap stops ordinary typing and pasting; the pure rule is
+          // the second line for a restored query or an IME value that arrives
+          // whole. Both feed the same setter, so no extra state is needed.
+          maxLength={MAX_SEARCH_QUERY}
+          aria-describedby={atCap ? 'search-cap-hint' : undefined}
+          onChange={(e) => {
+            const setQuery = p.view.kind === 'fulltext' ? p.onFtQuery : p.onQuery
+            setQuery(clipInputText(e.target.value, MAX_SEARCH_QUERY).text)
+          }}
           // .has-clear makes room for the ×, so a long term does not run
           // underneath it; the state belongs in a class, not an inline style
         />
+        {atCap && (
+          // An inline chip, not a card hanging below the bar: .toolbar has
+          // overflow-x: auto, which also clips overflow-y, so an absolutely
+          // positioned descendant would be cut off by the scrolling row.
+          // The chip takes its own width and the input gives way to it.
+          <span
+            id="search-cap-hint"
+            className="cap-hint search-cap-hint"
+            role="status"
+            title={capMessage}
+          >
+            {t('已达上限')}
+            <span className="sr-only">{capMessage}</span>
+          </span>
+        )}
         {showClear && (
           <button
             className="search-clear"

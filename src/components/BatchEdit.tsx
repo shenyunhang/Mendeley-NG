@@ -6,6 +6,8 @@ import { useVeilArm } from '../lib/hooks/useVeilArm'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { createActionDeadline } from '../lib/actionDeadline'
 import { BATCH_APPLY_TIMEOUT_MS } from '../lib/timing'
+import { MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
+import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 
 export type BatchOp = 'tag-add' | 'tag-del' | 'type' | 'starred' | 'read'
 
@@ -123,6 +125,10 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   }, [onClose])
 
   const def = OPS.find((o) => o.key === op)!
+  // A typed value becomes a string in a cloud PATCH body. The door refuses
+  // anything past MAX_CLOUD_BODY_STRING; a box that lets it through turns a
+  // whole-library edit into a silent rejection after the dialog closed.
+  const atCap = atInputCap(val, MAX_CLOUD_BODY_STRING)
   const picked = def.options ? def.options.some((o) => o.value === val) : val.trim().length > 0
   const ready = !busy && picked
 
@@ -190,7 +196,8 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
               value={val}
               aria-label={t('值')}
               placeholder={def.placeholder ? t(def.placeholder) : undefined}
-              onChange={(e) => setVal(e.target.value)}
+              maxLength={MAX_CLOUD_BODY_STRING}
+              onChange={(e) => setVal(clipInputText(e.target.value, MAX_CLOUD_BODY_STRING).text)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void run()
               }}
@@ -198,6 +205,11 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
           )}
         </div>
         <div className="be-hint">{t(def.hint)}</div>
+        {atCap && (
+          <div className="cap-hint be-cap-hint" role="status">
+            {inputCapMessage(t, t('这段内容'), MAX_CLOUD_BODY_STRING)}
+          </div>
+        )}
         {error && (
           <div className="be-error" role="alert">
             <span>{error}</span>

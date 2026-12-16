@@ -219,7 +219,7 @@ describe('the two drag handles are reachable by a finger', () => {
   it('coarse pointers get a 44px answer area without moving the layout boxes', () => {
     const css = read('src/styles/first-run.css')
     const block = css.slice(css.indexOf('@media (pointer: coarse)'))
-    const added = block.slice(block.indexOf('/* Seventh pass'))
+    const added = block.slice(block.indexOf('/* Seventh pass'), block.indexOf('/* Eighth pass'))
     expect(added).toContain('.splitter::after {')
     expect(added).toContain('inset: 0 -19px;')
     expect(added).toContain('.col-grip::after {')

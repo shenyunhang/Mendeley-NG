@@ -657,6 +657,7 @@ const EN: Record<string, string> = {
   '跳到列表首尾': 'Jump to the first or last paper',
   '打开选中的文献': 'Open the selected paper',
   '重命名选中的文件夹': 'Rename the selected folder',
+  '打开选中行的操作菜单': 'Open the actions menu for the selected row',
   '关闭当前面板或回到列表': 'Close the top panel or return to the list',
   '双击一条文献': 'Double-click a paper',
   '打开阅读视图': 'Open the reading view',
@@ -1285,6 +1286,14 @@ const EN: Record<string, string> = {
   // carries a small marker, so 保存到云端 is not the only hint that the
   // value on screen differs from the saved record.
   '此字段有未保存的改动': 'This field has unsaved changes',
+  // The renderer half of the IPC input ceilings.
+  '搜索词': 'Search term',
+  '这段内容': 'This text',
+  '已达上限': 'At the limit',
+  '{what}最多 {n} 个字符，超出的部分已省略':
+    '{what} is limited to {n} characters; the rest was left out',
+  '高亮保存失败': 'Could not save the highlight',
+  '导入 PDF 失败': 'Could not import the PDFs',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

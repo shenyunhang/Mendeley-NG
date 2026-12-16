@@ -3510,6 +3510,37 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   继续重画整窗。主进程回答 `skipped: ['已有一次索引在跑']` 时不再当成一次
   完成的构建去读状态并清条，而是给一条「上一次索引还在收尾」的可重试状态行，
   词典里另有对应英文。
+- **输入框与主进程上限只有一个答案**：`src/lib/inputCeiling.ts` 的
+  `usableInputCap` / `clipInputText` / `atInputCap` / `inputCapMessage` 是渲染侧
+  共用规则，接进 `Toolbar` 搜索框、`DetailsPanel` 的摘要与笔记、`BatchEdit` 的值。
+  上限本身仍留在 `shared/ipcInputCaps.ts`：全文查询过 500 字时四个主进程通道返回
+  空结果，界面看起来与「库里没有这个词」完全一样；笔记与 PATCH 字段超过
+  `MAX_NOTE_TEXT` 时在保存时被拒，只留一句「笔记未保存，重试」。现在
+  `maxLength` 挡住普通输入，纯规则挡住 IME / 恢复的配置值 / 程序化赋值，达到上限
+  时输入框下方出现一句当前语言的上限说明并带 `role="status"`；工具条里是一个
+  `已达上限` 小徽标加 `title` 与 `sr-only` 的整句，因为 `.toolbar` 的
+  `overflow-x: auto` 会连带裁掉 `overflow-y`，挂在行下方的卡片会被剪掉；徽标
+  `flex: 0 0 auto`，由 `min-width: 0` 的输入框让出宽度，行高不变。
+- **划选高亮失败不再留下橡皮筋**：`PdfViewer.onUp` 的两个 `commitHighlight` 都要先
+  问 pdf.js 页尺寸，失败时旧写法从 async handler 里抛出未处理拒绝，且清理语句在
+  await 之后，`dragStart` / `dragBox` / `dragNext` / `setDrag` 全都不执行，下一次
+  手势被残留的指针 id 拒绝。现在提交段包在 `try/catch/finally` 里，失败只写一句
+  经分类的「高亮保存失败」状态行、原文只进 console，选区保留供重试，finally 无条件
+  清理手势状态。`importPdfFiles` 的池尾同样补 catch，逐文件失败仍由原本的
+  `summarizeImportAnswers` 逐名说明，不重复原始错误串。
+- **全文状态只有一个发布口**：`src/lib/ftStatusShape.ts` 的 `sameFtStatus` 按界面真正
+  读的字段比较，`skipped` 按数组逐项比、可选字段按屏幕上的空值归一；`useFullText`
+  的 `publishFtStat` 用 ref 记住当前值，进度订阅、三个命令回答与启动期轮询都走它，
+  返回的 `setFtStat` 也是它。构建循环每 300ms、`indexAddedMany`、`ftStatus()` 轮询
+  各自新建对象与 `skipped` 数组，旧写法每次都让整窗重画；空闲库换个视图也不再为
+  同一句话重画。`commandEpoch` 仍负责迟到命令答案，两者不互相代替。
+- **第八批 coarse 触控与列头对比度**：`.update-prompt-acts button` 在
+  `@media (pointer: coarse)` 里升到 44 × 44，卡片在窄窗本来就换行，几何不变；
+  `.menu-note` 补 `overflow: hidden` + `text-overflow: ellipsis`，与 `.menu-item`
+  同规则；`DocTable` 排序列头文字从 `--accent` 改 `--accent-text`，浅色 wells 上
+  对比度由 3.707~4.435 提到 4.703~5.626，underline 的 `boxShadow` 仍是 `--accent`。
+  设置快捷键表补 `Shift + F10 / Menu`，批量栏「复制引文」补 `Ctrl+Shift+C` 提示，
+  两处都是把已有行为说出来，不新增按键路径。
 
 ---
 

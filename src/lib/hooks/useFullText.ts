@@ -10,6 +10,7 @@ import {
   type SearchAnswer
 } from '../latestSearch'
 import { lookupWithTimeout } from '../localLookupTimeout'
+import { sameFtStatus } from '../ftStatusShape'
 
 /**
  * Full-text search, as a state of its own.
@@ -46,6 +47,16 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    */
   const [answer, setAnswer] = useState<SearchAnswer<string, FtHit[]> | null>(null)
   const [ftStat, setFtStat] = useState<FtStatus | null>(null)
+  /** Every status source goes through one publisher, so a poll that repeats
+   *  the answer already on screen cannot repaint App. The ref is the current
+   *  value without being a render dependency of the subscription: it is
+   *  written in the same place as the state, never read from a stale render. */
+  const ftStatRef = useRef<FtStatus | null>(null)
+  const publishFtStat = useCallback((s: FtStatus) => {
+    if (sameFtStatus(ftStatRef.current, s)) return
+    ftStatRef.current = s
+    setFtStat(s)
+  }, [])
 
   /**
    * Bumped whenever the corpus finishes changing, so that a search which came
@@ -106,7 +117,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     // paper, and a search is not wanted a thousand times over.
     return window.api.onFtProgress((s) => {
       commandEpoch.current.observe()
-      setFtStat(s)
+      publishFtStat(s)
       if (wasBuilding.current && !s.building) setFtEpoch((e) => e + 1)
       wasBuilding.current = !!s.building
     })
@@ -125,7 +136,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     const mine = commandEpoch.current.send()
     boundedIndexCommand(window.api.ftBuild(rebuild)).then((s) => {
       if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
-      setFtStat(s)
+      publishFtStat(s)
       wasBuilding.current = !!s.building
       // ftBuild answers with the status the run *starts* with.  When that
       // answer is already idle (a build that was refused, or one too short to
@@ -145,7 +156,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     const mine = commandEpoch.current.send()
     boundedIndexCommand(window.api.ftCancel()).then((s) => {
       if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
-      setFtStat(s)
+      publishFtStat(s)
       wasBuilding.current = false
       setFtEpoch((e) => e + 1)
     }).catch((e: unknown) => {
@@ -165,7 +176,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // Only the status is old news once progress has spoken; blanking the
       // hits is this command's own job and must still happen, or a clear
       // that reported progress would leave hits into a deleted index up.
-      if (commandEpoch.current.isCurrent(mine)) setFtStat(s)
+      if (commandEpoch.current.isCurrent(mine)) publishFtStat(s)
       search.current?.cancel()
       setAnswer(null)
       // answer === null means "still searching" to the view; without a new
@@ -223,7 +234,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     ftError,
     retrySearch,
     ftStat,
-    setFtStat,
+    setFtStat: publishFtStat,
     build,
     cancel,
     clear

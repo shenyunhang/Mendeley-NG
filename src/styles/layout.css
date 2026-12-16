@@ -221,7 +221,34 @@ html.custom-title-bar .toolbar {
   font-size: var(--fs-sm);
   color: var(--fg-dim);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: default;
+}
+/* The sentence that explains an input ceiling. In the toolbar it is an
+   inline chip: .toolbar scrolls sideways (overflow-x: auto), which clips
+   overflow-y too, so a card hanging below the row would be cut off. The
+   chip takes its own width and the input, which has min-width: 0, gives way.
+   Under a field it is an ordinary line. Both use role="status" so the
+   announcement arrives even when the reader is not looking at the box. */
+.cap-hint {
+  color: var(--fg-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.search-cap-hint {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  /* the × is absolutely positioned at right: 3px inside this same wrap;
+     leave its 24px answer area empty so the chip never sits underneath it */
+  margin-right: 26px;
+  padding: 3px 6px;
+  border: 1px solid var(--border-active);
+  border-radius: var(--radius-sm);
+  background: var(--bg-3);
+  white-space: nowrap;
 }
 .toolbar .grow {
   flex: 1;

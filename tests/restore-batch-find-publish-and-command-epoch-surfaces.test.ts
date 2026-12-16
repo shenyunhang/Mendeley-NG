@@ -193,7 +193,7 @@ describe('a late index command answer cannot overwrite progress', () => {
     const block = ft.slice(ft.indexOf('const clear = useCallback(() => {'))
     const then = block.slice(0, block.indexOf('}).catch('))
     expect(then).toContain('if (!alive.current) return')
-    expect(then).toContain('if (commandEpoch.current.isCurrent(mine)) setFtStat(s)')
+    expect(then).toContain('if (commandEpoch.current.isCurrent(mine)) publishFtStat(s)')
     // Only the status is old news; cancelling and blanking the answer is the
     // command's own side effect and stays outside the generation guard.
     expect(then).toContain('search.current?.cancel()')

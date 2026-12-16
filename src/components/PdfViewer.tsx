@@ -1272,24 +1272,36 @@ export default memo(function PdfViewer({
     // released inside one frame must commit the rectangle actually drawn.
     const drawn = dragNext.current ?? drag
     dragFrames.dispose()
-    // a real text selection wins: it follows the words rather than a box
-    const picked = selectionRects(selLayers(), page)
-    if (picked.rects.length) {
-      setJustMade(await commitHighlight(picked.rects, picked.page, picked.text))
-      window.getSelection()?.removeAllRanges()
-    } else if (drawn && drawn.w > 0.01 && drawn.h > 0.005) {
-      // a band drawn over the page: no selection to read, so the words are
-      // taken from the text layer underneath it
-      const on = dragPage.current ?? page
-      const layer = layerOf(on)
-      await commitHighlight([drawn], on, layer ? textInRect(layer, drawn) : '')
-    } else {
-      setSel(null)
+    try {
+      // a real text selection wins: it follows the words rather than a box
+      const picked = selectionRects(selLayers(), page)
+      if (picked.rects.length) {
+        setJustMade(await commitHighlight(picked.rects, picked.page, picked.text))
+        window.getSelection()?.removeAllRanges()
+      } else if (drawn && drawn.w > 0.01 && drawn.h > 0.005) {
+        // a band drawn over the page: no selection to read, so the words are
+        // taken from the text layer underneath it
+        const on = dragPage.current ?? page
+        const layer = layerOf(on)
+        await commitHighlight([drawn], on, layer ? textInRect(layer, drawn) : '')
+      } else {
+        setSel(null)
+      }
+    } catch (e) {
+      // `commitHighlight` asks pdf.js for the page size before it writes.
+      // A page that cannot be measured used to reject out of this handler:
+      // an unhandled rejection, no visible reason, and -- because the cleanup
+      // came after the awaits -- a rubber band and a drag id left behind, so
+      // the next gesture was refused as well. The selection stays put, the
+      // message is one actionable sentence, and the raw cause is only logged.
+      console.warn('[mendeley-ng] highlight:', failureDetail(e))
+      setMsg(friendlyError(e, t('高亮保存失败'), t))
+    } finally {
+      dragStart.current = null
+      dragBox.current = null
+      dragNext.current = null
+      setDrag(null)
     }
-    dragStart.current = null
-    dragBox.current = null
-    dragNext.current = null
-    setDrag(null)
   }
 
   /** A pointercancel (the browser took the gesture for a scroll, or the

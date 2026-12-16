@@ -30,6 +30,8 @@ import {
   fieldRowValue
 } from '../lib/detailsRowFacts'
 import { isActivationKey } from '../lib/keyboardScope'
+import { MAX_NOTE_TEXT } from '../../shared/ipcInputCaps'
+import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 
 interface Props {
   doc: Doc
@@ -89,6 +91,11 @@ export default memo(function DetailsPanel({
   onErr
 }: Props) {
   const t = useI18n()
+  /** Notes go to `notes:set` and the abstract to a cloud PATCH; both doors
+   *  refuse text past MAX_NOTE_TEXT (MAX_CLOUD_BODY_STRING aliases it). The
+   *  box has to know that number, or a long paste is refused on save with a
+   *  generic "not saved" button and no reason. */
+  const capMessage = useMemo(() => inputCapMessage(t, t('这段内容'), MAX_NOTE_TEXT), [t])
   const [form, setForm] = useState({
     title: '',
     authors: '',
@@ -557,8 +564,14 @@ export default memo(function DetailsPanel({
             className="abs-box"
             value={form.abstract}
             placeholder={t('这篇还没有摘要')}
-            onChange={(e) => setForm({ ...form, abstract: e.target.value })}
+            maxLength={MAX_NOTE_TEXT}
+            onChange={(e) =>
+              setForm({ ...form, abstract: clipInputText(e.target.value, MAX_NOTE_TEXT).text })
+            }
           />
+          {atInputCap(form.abstract, MAX_NOTE_TEXT) && (
+            <span className="cap-hint" role="status">{capMessage}</span>
+          )}
         </div>
         <div className="field-row">
           <div className="field field--grow">
@@ -689,9 +702,13 @@ export default memo(function DetailsPanel({
             disabled={notes.status !== 'ready'}
             placeholder={notes.status === 'error' ? t('笔记读取失败，未改动原文件') :
               notes.status !== 'ready' ? t('正在读取本地笔记…') : t('这篇讲了什么、要不要读、和哪篇相关…')}
-            onChange={(e) => notes.edit(doc.id, e.target.value)}
+            maxLength={MAX_NOTE_TEXT}
+            onChange={(e) => notes.edit(doc.id, clipInputText(e.target.value, MAX_NOTE_TEXT).text)}
             onBlur={() => void notes.save(doc.id)}
           />
+          {atInputCap(notes.text(doc.id), MAX_NOTE_TEXT) && (
+            <span className="cap-hint" role="status">{capMessage}</span>
+          )}
           {notes.status === 'error' && <button onClick={onLoadNotes}>{t('重新读取笔记')}</button>}
           {notes.failed(doc.id) && (
             <button onClick={() => void notes.save(doc.id)}>{t('笔记未保存，重试')}</button>

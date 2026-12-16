@@ -184,6 +184,10 @@ html[lang='en'] .settings {
   font-size: var(--fs-sm);
   margin-bottom: 10px;
 }
+.be-cap-hint {
+  margin: -4px 0 10px;
+  overflow-wrap: anywhere;
+}
 /* The failure line stays inside the dialog: a partial batch needs an
    in-place retry and the undo hint, not a generic window banner. */
 .be-error {

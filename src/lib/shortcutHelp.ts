@@ -25,6 +25,10 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
   ['Delete', '把选中的文献移入回收站'],
   ['F2', '重命名选中的文件夹'],
   ['F3 / Shift + F3', '阅读时跳到下一个 / 上一个匹配'],
+  // The row menu is reachable from the keyboard, but until now the sheet
+  // never said so; a reader who never right-clicks a row had no way to find
+  // the copy-BibTeX / copy-DOI commands.
+  ['Shift + F10 / Menu', '打开选中行的操作菜单'],
   ['PageUp / PageDown / Space', '阅读时翻页'],
   ['Esc', '关闭当前面板或回到列表'],
   ['双击一条文献', '打开阅读视图']

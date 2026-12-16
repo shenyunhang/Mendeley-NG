@@ -670,6 +670,16 @@
   .col-head > div {
     min-height: 44px;
   }
+  /* Eighth pass: the three answers to the restart question were still on
+     the 26px baseline. This card is pinned to the corner of the window, so
+     a finger reaching across the desk has no hover state to aim with; both
+     dimensions are needed because the short labels are narrower than 44px.
+     The card already wraps its actions on a narrow window, so the row keeps
+     its own geometry. */
+  .update-prompt-acts button {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 @media (max-width: 620px) {

@@ -455,7 +455,10 @@ export default memo(function DocTable({
               if (c.sort) onSort(c.sort)
             }}
             style={{
-              color: sort.key === c.sort ? 'var(--accent)' : 'var(--fg-dim)',
+              // The active column's label is text, not a ring: --accent-text
+              // keeps it above WCAG AA on the light header wells, while the
+              // underline below stays the brighter --accent border colour.
+              color: sort.key === c.sort ? 'var(--accent-text)' : 'var(--fg-dim)',
               // the sorted column gets a quiet underline instead of relying
               // on colour alone to carry the state
               boxShadow: sort.key === c.sort ? 'inset 0 -2px 0 var(--accent)' : 'none',

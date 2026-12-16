@@ -3545,6 +3545,13 @@ export default function App() {
             ? translator('已导入 {n} 篇', { n: ok })
             : null
       if (finished) flashImport(finished, IMPORT_FINISHED_MESSAGE_VISIBLE_MS)
+    } catch (e) {
+      // Per-file failures are already named and collected above. This is the
+      // tail of the pool itself: a state update or a batch answer that threw
+      // used to leave an unhandled rejection on the drop handler with no
+      // line anywhere. Say what failed without repeating a raw error string.
+      console.warn('[mendeley-ng] importPdfFiles:', failureDetail(e))
+      setErr(friendlyError(e, translator('导入 PDF 失败'), translator))
     } finally {
       importing.current = false
       importStop.current = false
@@ -4600,7 +4607,10 @@ export default function App() {
                 busy={saving}
                 items={batchExportItems}
               />
-              <button onClick={() => copyCitation(selectedDocs)}>
+              <button
+                onClick={() => copyCitation(selectedDocs)}
+                title={translator('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
+              >
                 {translator('复制引文')}
               </button>
               <button
