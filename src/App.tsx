@@ -167,6 +167,7 @@ import { MERGE_TRASH_LANES, mergeTrashOutcome, type TrashVerdict } from './lib/m
 import { boundedCloudFollowUp } from './lib/cloudFollowUp'
 import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'
 import { readAnnotationTable } from './lib/annotationRead'
+import { createAnnotationAnswerEpoch } from './lib/annotationAnswer'
 import { editAnnotations } from './lib/editAnnotations'
 import { replaceScopedRows } from './lib/scopedAnnotationAnswer'
 import { resolveSelected, stepIndex } from './lib/selectedDoc'
@@ -784,20 +785,22 @@ export default function App() {
    *  tooltip saying there were no marks at all. */
   const [anns, setAnns] = useState<Annotation[]>([])
   const annRefreshTimer = useRef<number | null>(null)
-  /** `annotations:load` has no cancellation. A slow answer from an older
-   *  generation (or from a debounced read whose timer was cleared) could
-   *  otherwise land after a fresh read and roll the export menu back to a
-   *  stale snapshot. The generation is bumped on unmount as well. */
-  const annGeneration = useRef(0)
+  /** `annotations:load` has no cancellation. Four doors start a read (the
+   *  mount read, this coalesced refresh, `openNotes`, and the re-read after a
+   *  delete that may or may not have landed), and their answers can arrive in
+   *  any order. Claiming a generation when the read starts makes the newest
+   *  read the only one allowed to write this snapshot; `invalidate` on unmount
+   *  blocks every pending answer at once. */
+  const annEpoch = useRef(createAnnotationAnswerEpoch())
   const refreshAnns = useCallback(() => {
     // A burst of writes is one answer, not one read per mark. The signal
     // carries no rows so a coalesced read always sees the newest table.
     if (annRefreshTimer.current !== null) return
     annRefreshTimer.current = window.setTimeout(() => {
       annRefreshTimer.current = null
-      const mine = annGeneration.current
+      const mine = annEpoch.current.claim()
       void readAnnotationTable()
-        .then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })
+        .then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(a ?? []) })
         .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     }, ANNOTATION_REFRESH_DEBOUNCE_MS)
   }, [])
@@ -824,9 +827,9 @@ export default function App() {
 
   useEffect(() => {
     loadNotes()
-    const mine = ++annGeneration.current
+    const mine = annEpoch.current.claim()
     readAnnotationTable()
-      .then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })
+      .then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(a ?? []) })
       .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     // Every preference write routes through writeConfig, which cannot reach
     // the error banner or the current language by itself. The reporters are
@@ -869,7 +872,7 @@ export default function App() {
       }
     })
     return () => {
-      annGeneration.current++
+      annEpoch.current.invalidate()
       if (updateIdleTimer.current !== null) window.clearTimeout(updateIdleTimer.current)
       if (annRefreshTimer.current !== null) {
         window.clearTimeout(annRefreshTimer.current)
@@ -2986,10 +2989,13 @@ export default function App() {
    */
   const openNotes = async () => {
     const from = viewRef.current.read()
+    const mine = annEpoch.current.claim()
     try {
       const all = await readAnnotationTable()
       if (!viewRef.current.still(from)) return
-      setAnns(all)
+      // The pane must open even if a newer read has meanwhile been claimed;
+      // only the export menu's shallow copy has to wait for that answer.
+      if (annEpoch.current.isCurrent(mine)) setAnns(all)
       setView({ kind: 'annotations', anns: all })
     } catch (e) {
       // A late failure belongs to the view that asked, not to whichever one
@@ -3059,12 +3065,12 @@ export default function App() {
       // main process. Show the table that actually exists rather than a row
       // that is already gone or one that is still there after a failed write.
       // The read starts after the failed await, so it can lose the race with
-      // the debounced refresh; the same generation as `refreshAnns` keeps a
-      // late snapshot from rolling the export menu back.
-      const mine = annGeneration.current
+      // the debounced refresh; claiming the newest generation keeps a late
+      // snapshot from rolling the export menu back.
+      const mine = annEpoch.current.claim()
       void readAnnotationTable()
         .then((fresh) => {
-          if (mine !== annGeneration.current) return
+          if (!annEpoch.current.isCurrent(mine)) return
           setAnns(fresh)
           setView((v) => (v.kind === 'annotations' ? { ...v, anns: fresh } : v))
         })

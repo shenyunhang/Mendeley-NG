@@ -235,7 +235,11 @@ describe('highlight gestures answer to a pointer, not only a mouse', () => {
     expect(src).not.toContain('onMouseDown={onPageDown}')
     expect(src).not.toContain('onMouseMove={onPageMove}')
     expect(src).not.toContain('onMouseUp={onPageUp}')
-    expect((src.match(/onPointerUp=\{onPageUp\}/g) ?? []).length).toBe(2)
+    // The column's wrappers now read the four delegates from one content
+    // bundle; only the single-page wrapper takes them as direct props.
+    expect((src.match(/onPointerUp=\{onPageUp\}/g) ?? []).length).toBe(1)
+    expect(src).toContain('onPointerUp={content.onUp}')
+    expect(src).toContain('onPointerDown={content.onDown}')
   })
 
   it('a drag captures its pointer so the release reaches the same page', () => {
@@ -251,7 +255,8 @@ describe('highlight gestures answer to a pointer, not only a mouse', () => {
     expect(src).toContain('const onCancel = (e: React.PointerEvent)')
     expect(src).toContain('const onPageCancel = useCallback((e: React.PointerEvent)')
     expect(src).toContain('gestureLive.current.onCancel(e)')
-    expect((src.match(/onPointerCancel=\{onPageCancel\}/g) ?? []).length).toBe(2)
+    expect((src.match(/onPointerCancel=\{onPageCancel\}/g) ?? []).length).toBe(1)
+    expect(src).toContain('onPointerCancel={content.onCancel}')
     const body = src.slice(src.indexOf('const onCancel'), src.indexOf('const gestureLive'))
     expect(body).toContain('dragFrames.dispose()')
     expect(body).toContain('setDrag(null)')

@@ -696,6 +696,27 @@
     align-items: center;
     min-height: 44px;
   }
+  /* Tenth pass: a finger has no hover state. The two badges that say where a
+     link in the PDF goes before it is pressed -- the arrow for a link out and
+     库内 for a paper already on the shelf -- were hover-only, so a touch reader
+     met an unexplained jump to a browser or to another paper. Both are one
+     glyph or one short dictionary word, so keeping them visible on every link
+     does not turn a page of citations into a wall of labels. The mouse-driven
+     window keeps the original hover-only rules and its exact rectangles. */
+  .pdf-link.ext:not(.own)::after,
+  .pdf-link.own::after {
+    content: '↗';
+    position: absolute;
+    top: -0.55em;
+    left: 0;
+    font-size: 0.75em;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--accent-text);
+  }
+  .pdf-link.own::after {
+    content: var(--own-label, "");
+  }
 }
 
 @media (max-width: 620px) {

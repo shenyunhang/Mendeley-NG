@@ -43,7 +43,8 @@ import { shouldMeasureFindLayer } from '../lib/findLayerMeasure'
 import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
 import { createFrameSchedule } from '../lib/frameSchedule'
 import { dragRectFor } from '../lib/dragRect'
-import { createRefRegistry } from '../lib/refRegistry'
+import { createRefRegistry, type RefRegistry } from '../lib/refRegistry'
+import { continuousPageBox, sameContinuousPage } from '../lib/continuousPageFacts'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
@@ -140,6 +141,77 @@ const OverlayHit = memo(function OverlayHit({
     />
   )
 }, sameOverlayHit)
+
+/** Everything one mounted wrapper needs from the render that produced it.
+ *  The reader builds one plain bundle per render, so a mounted row always
+ *  reads the current answers; the row boundary decides which rows are worth
+ *  asking at all. */
+interface ContinuousPageContent {
+  findMarks: (n: number) => ReactNode
+  linkMarks: (n: number) => ReactNode
+  citeMarks: (n: number) => ReactNode
+  overlayHit: (a: Annotation, r: Rect, index: number) => ReactNode
+  rectsFor: (a: Annotation, page: number) => Rect[]
+  rubberBand: (d: Rect) => ReactNode
+  annsByPageNumber: Map<number, Annotation[]>
+  drag: Rect | null
+  dragPage: React.MutableRefObject<number | null>
+  canvas: RefRegistry<number, HTMLCanvasElement>
+  layer: RefRegistry<number, HTMLDivElement>
+  onDown: (e: React.PointerEvent) => void
+  onMove: (e: React.PointerEvent) => void
+  onUp: (e: React.PointerEvent) => void
+  onCancel: (e: React.PointerEvent) => void
+}
+
+/** One wrapper per page of the continuous column. A long paper has hundreds
+ *  of them; React's own prop check is not enough because the content bundle
+ *  is new on every render of the reader, so the shared comparator ignores it
+ *  for the rows that own nothing. The DOM shape is unchanged: the observer,
+ *  the scroll geometry and the smoke run all read the same boxes. */
+const ContinuousPage = memo(function ContinuousPage({
+  n,
+  h,
+  w,
+  marking,
+  mounted,
+  content
+}: {
+  n: number
+  h: number
+  w: number
+  marking: boolean
+  mounted: boolean
+  content: ContinuousPageContent
+}) {
+  return (
+    <div
+      className={marking ? 'pg-wrap marking' : 'pg-wrap'}
+      data-page={n}
+      style={{ height: h ? h + PGAP : undefined, width: w || undefined }}
+      onPointerDown={content.onDown}
+      onPointerMove={content.onMove}
+      onPointerUp={content.onUp}
+      onPointerCancel={content.onCancel}
+    >
+      <div className="pg-box" style={{ width: w || undefined, height: h || undefined }}>
+        {mounted && (
+          <>
+            <canvas ref={content.canvas.callbackFor(n)} style={{ display: 'block' }} />
+            {(content.annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map((a) =>
+              content.rectsFor(a, n).map((r, i) => content.overlayHit(a, r, i))
+            )}
+            {content.findMarks(n)}
+            {content.drag && content.dragPage.current === n && content.rubberBand(content.drag)}
+            <div className="tx-layer" ref={content.layer.callbackFor(n)} />
+            {content.linkMarks(n)}
+            {content.citeMarks(n)}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}, sameContinuousPage)
 
 /** The reader owns a pdf.js document, a canvas per visible page, a find
  *  index and three overlay layers. App re-renders for a search keystroke, a
@@ -1986,6 +2058,28 @@ export default memo(function PdfViewer({
     )
   }
 
+  /** One bundle per reader render, not one set of props per wrapper: the
+   *  boundary compares a single identity for the mounted rows and skips it
+   *  entirely for the rest. The functions inside close over this render's
+   *  answers, so a mounted row can never show a stale highlight or find hit. */
+  const contPageContent: ContinuousPageContent = {
+    findMarks,
+    linkMarks,
+    citeMarks,
+    overlayHit,
+    rectsFor,
+    rubberBand,
+    annsByPageNumber,
+    drag,
+    dragPage,
+    canvas: contRefs.canvas,
+    layer: contRefs.layer,
+    onDown: onPageDown,
+    onMove: onPageMove,
+    onUp: onPageUp,
+    onCancel: onPageCancel
+  }
+
   return (
     <div
       className="pdf-pane"
@@ -2399,46 +2493,18 @@ export default memo(function PdfViewer({
                 layer and the overlays -- an unpainted canvas is not free, and
                 a long paper does not need hundreds of them at once. */}
             {contPageNumbers.map((n) => {
-              const s = sizes[n]
-              const h = s ? s.h * scale : 0
-              const w = s ? s.w * scale : 0
+              const box = continuousPageBox(sizes[n], scale, PGAP)
               const mounted = pageInWindow(n, pageWindow)
               return (
-                <div
+                <ContinuousPage
                   key={n}
-                  className={marking ? 'pg-wrap marking' : 'pg-wrap'}
-                  data-page={n}
-                  style={{ height: h ? h + PGAP : undefined, width: w || undefined }}
-                  onPointerDown={onPageDown}
-                  onPointerMove={onPageMove}
-                  onPointerUp={onPageUp}
-                  onPointerCancel={onPageCancel}
-                >
-                  <div
-                    className="pg-box"
-                    style={{ width: w || undefined, height: h || undefined }}
-                  >
-                    {mounted && (
-                      <>
-                        <canvas
-                          ref={contRefs.canvas.callbackFor(n)}
-                          style={{ display: 'block' }}
-                        />
-                        {(annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map((a) =>
-                          rectsFor(a, n).map((r, i) => overlayHit(a, r, i))
-                        )}
-                        {findMarks(n)}
-                        {drag && dragPage.current === n && rubberBand(drag)}
-                        <div
-                          className="tx-layer"
-                          ref={contRefs.layer.callbackFor(n)}
-                        />
-                        {linkMarks(n)}
-                        {citeMarks(n)}
-                      </>
-                    )}
-                  </div>
-                </div>
+                  n={n}
+                  h={box.h}
+                  w={box.w}
+                  marking={marking}
+                  mounted={mounted}
+                  content={contPageContent}
+                />
               )
             })}
           </div>

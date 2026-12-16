@@ -158,12 +158,13 @@ describe('late answers stay with the context that asked', () => {
     expect(block).toContain('if (!viewRef.current.still(from)) return')
   })
 
-  it('annotation reads carry a generation that unmount invalidates', () => {
+  it('every annotation read claims a generation that unmount invalidates', () => {
     const source = app()
-    expect(source).toContain('const annGeneration = useRef(0)')
-    expect(source).toContain('const mine = ++annGeneration.current')
-    expect(source).toContain('if (mine === annGeneration.current) setAnns(a ?? [])')
-    expect(source).toContain('annGeneration.current++')
+    expect(source).toContain('const annEpoch = useRef(createAnnotationAnswerEpoch())')
+    expect((source.match(/const mine = annEpoch\.current\.claim\(\)/g) ?? [])).toHaveLength(4)
+    expect((source.match(/annEpoch\.current\.isCurrent\(mine\)/g) ?? [])).toHaveLength(4)
+    expect(source).toContain('annEpoch.current.invalidate()')
+    expect(source).not.toContain('annGeneration')
   })
 
   it('the index commands and the annotation write queue stop repainting on unmount', () => {

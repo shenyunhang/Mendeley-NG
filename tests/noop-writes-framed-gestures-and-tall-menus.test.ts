@@ -193,7 +193,7 @@ describe('a hundred pointer moves still draw one rectangle per frame', () => {
     expect(viewer).not.toContain('const pageAnns = annsOn(page)')
     expect(viewer.indexOf('const annsByPageNumber = useMemo('))
       .toBeLessThan(viewer.indexOf('const pageAnns ='))
-    expect(viewer).toContain('(annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map(')
+    expect(viewer).toContain('(content.annsByPageNumber.get(n) ?? NO_PAGE_ANNOTATIONS).map(')
   })
 
   it('the memoised reader keeps its open-paper delegate across a whole-library write', () => {

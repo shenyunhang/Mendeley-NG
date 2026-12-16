@@ -3571,6 +3571,23 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   没有出口。`<RowMenu>` 另加 `docId:x:y` 的 key，长按另一行重开时不再沿用
   上一次捕获的 `opener` 与 active index。冒烟两处关闭驱动改发 `PointerEvent`，
   另加触屏与鼠标各一条真机判据。
+- **四次标注表读取只有一代答案**：`src/lib/annotationAnswer.ts` 的
+  `createAnnotationAnswerEpoch()` 复用 `commandEpoch.ts` 的计数器，App 的挂载读、
+  写入突发后的防抖读、`openNotes` 与删除失败后的补读都在读开始时 `claim()`，
+  `.then` 只认 `isCurrent(mine)`，卸载 `invalidate()`。旧计数器只在挂载与卸载自增，
+  四条通道共用一代，慢的防抖答案会盖掉刚打开标注窗格时读到的新表，让导出菜单
+  说没有可导出的高亮。`openNotes` 的 `setView` 仍只由视图门决定，不能被读取代拦下。
+- **连续列的每个包装层有一道行边界**：`src/lib/continuousPageFacts.ts` 的
+  `continuousPageBox` 与 `sameContinuousPage`，`PdfViewer` 同文件内
+  `memo(ContinuousPage, sameContinuousPage)`，父层只传页码、高宽、marking、是否
+  在窗口内与一份每 render 新建的 `contPageContent`。比较器对未挂载行完全忽略内容包，
+  对挂载行按内容包身份重画；缩放改高宽因此仍能到达每一行。此前滚动一页、敲一个字、
+  一次进度推送都会重建整篇长论文几百个 `.pg-wrap` 与 `.pg-box`，DOM 形状与
+  观察器读到的盒子不变。
+- **第十批 coarse 触控**：触屏没有 hover，`first-run.css` 让 PDF 外链的 `↗` 与
+  库内链接的 `库内` 短标签常显，读者在按下前就知道会跳到哪里；鼠标窗口的
+  hover-only 规则与所有测量矩形不变。
+
 - **第九批 coarse 触控与失败恢复**：`first-run.css` 给首次运行向导里从没声明
   26px 基线的四个控件补 44px 高度，`.copyable` 用 `inline-flex` 才能在不撑破
   句子的前提下接受高度；`PdfViewer` 的 `ResizeObserver` effect 依赖补 `err` /

@@ -170,10 +170,11 @@ describe('one index, one paging key and one generation for late answers', () => 
       app.indexOf('const deleteAnnotation = async (mark: Annotation) => {'),
       app.indexOf('/**', app.indexOf('const deleteAnnotation = async (mark: Annotation) => {') + 10)
     )
-    expect(block).toContain('const mine = annGeneration.current')
-    expect(block).toContain('if (mine !== annGeneration.current) return')
+    expect(block).toContain('const mine = annEpoch.current.claim()')
+    expect(block).toContain('if (!annEpoch.current.isCurrent(mine)) return')
     expect(block).toContain('void readAnnotationTable()')
-    expect(app).toContain('.then((a) => { if (mine === annGeneration.current) setAnns(a ?? []) })')
+    expect(app).toContain('.then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(a ?? []) })')
+    expect(app).not.toContain('annGeneration')
   })
 
   it('the result pane caches the paging identity of a finished lookup', () => {

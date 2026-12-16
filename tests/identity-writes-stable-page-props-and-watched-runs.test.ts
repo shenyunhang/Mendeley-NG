@@ -210,11 +210,11 @@ describe('the continuous column no longer churns its ref callbacks', () => {
 
   it('the viewer delegates the three gestures through a live ref', () => {
     const viewer = read('src/components/PdfViewer.tsx')
-    expect(viewer).toContain("import { createRefRegistry } from '../lib/refRegistry'")
+    expect(viewer).toContain("import { createRefRegistry, type RefRegistry } from '../lib/refRegistry'")
     expect(viewer).toContain('createRefRegistry<number, HTMLCanvasElement>(contCanvas.current)')
     expect(viewer).toContain('createRefRegistry<number, HTMLDivElement>(contLayer.current)')
-    expect(viewer).toContain('ref={contRefs.canvas.callbackFor(n)}')
-    expect(viewer).toContain('ref={contRefs.layer.callbackFor(n)}')
+    expect(viewer).toContain('ref={content.canvas.callbackFor(n)}')
+    expect(viewer).toContain('ref={content.layer.callbackFor(n)}')
     expect(viewer).not.toContain('contCanvas.current.set(n, el)')
     expect(viewer).toContain('gestureLive.current.onDown(e)')
     expect(viewer).toContain('onPointerUp={onPageUp}')
