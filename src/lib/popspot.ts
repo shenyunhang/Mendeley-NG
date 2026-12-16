@@ -62,6 +62,19 @@ export function usePopSpot(
       })
     }
     place()
+    // A fixed card also stops following its button when layout moves without
+    // a window resize: Ctrl+= / Ctrl+- change --ui-fs, a language switch
+    // widens a label, and saving a view adds a row to the column card. None
+    // of those is a resize or scroll event, yet the button and the card's
+    // height both move. `sameSpot` and the frame coalescing above keep an
+    // observer callback that changed nothing from causing a render loop.
+    const observer = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(schedule)
+    if (observer) {
+      if (anchor.current) observer.observe(anchor.current)
+      if (card.current) observer.observe(card.current)
+    }
     // The bar scrolls sideways, and a fixed card does not follow the anchor
     // when a scrolling ancestor moves.  Re-measure on any scroll in the
     // window, not just on resize; capture reaches scrolls from nested panes.
@@ -71,6 +84,7 @@ export function usePopSpot(
     window.addEventListener('scroll', schedule, true)
     return () => {
       if (frame) cancelAnimationFrame(frame)
+      observer?.disconnect()
       window.removeEventListener('resize', schedule)
       window.removeEventListener('scroll', schedule, true)
     }

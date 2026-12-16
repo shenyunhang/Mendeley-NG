@@ -3,6 +3,7 @@ import type { ListFilter } from '../lib/filters'
 import { FILTER_ITEMS, filterMenuLabels } from '../lib/pickerLabels'
 import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
+import { usePopoverDismiss } from '../lib/hooks/usePopoverDismiss'
 import { useI18n } from '../lib/i18nContext'
 
 interface Props {
@@ -40,6 +41,7 @@ export default function FilterMenu({
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
   usePopoverFocus(anchor, card)
+  const onCardLeave = usePopoverDismiss(anchor, card, onClose)
   // Nothing in these sentences changes on a search keystroke. The five
   // counts are the only input that can, and the card's `counts` object is
   // rebuilt with the whole search answer every time: keying the memo on the
@@ -66,7 +68,7 @@ export default function FilterMenu({
       aria-label={labels.title}
       tabIndex={-1}
       style={spot ?? undefined}
-      onMouseLeave={onClose}
+      onMouseLeave={onCardLeave}
       onKeyDown={onCardKey}
     >
       <div className="col-picker-head">

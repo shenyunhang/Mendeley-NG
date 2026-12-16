@@ -761,6 +761,8 @@ const EN: Record<string, string> = {
   '同步失败': 'Sync failed',
   '建索引失败': 'Could not build the index',
   '建索引停住了': 'Indexing stopped making progress',
+  '上一次索引还在收尾，稍后点「重试」再读一次。':
+    'The previous indexing run is still winding down. Press Retry once more in a moment.',
   '参考文献索引状态读取失败': 'Could not read the references index status',
   '索引状态读取失败': 'Could not read the full-text index status',
   '参考文献查询失败': 'References search failed',

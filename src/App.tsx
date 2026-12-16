@@ -159,6 +159,7 @@ import {
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
+import { refsBuildOutcome, refsProgressIsCurrent } from './lib/refsBuildAnswer'
 import { parallelInOrder } from './lib/parallelInOrder'
 import { shouldPublishProgress } from '../shared/progressSteps'
 import type { DupeGroup } from './lib/dupes'
@@ -561,6 +562,13 @@ export default function App() {
       if (scopeRef.current !== 'references') return
       if ('error' in r) {
         reportRefsFailure(r.error, '建索引失败')
+      } else if (refsBuildOutcome(r) === 'busy') {
+        // The heartbeat gave up on the first run but the main process is
+        // still walking PDFs behind its own gate. Reading the status here
+        // would clear the bar and let the pane say the run finished. Say the
+        // truth instead; 重试 reads the status again once it has wound down.
+        setRefsErrorDetail(null)
+        setRefsError(translatorRef.current('上一次索引还在收尾，稍后点「重试」再读一次。'))
       } else {
         if (r.cancelled) setRefsStopped(true)
         const s = await readRefsStatus()
@@ -569,6 +577,15 @@ export default function App() {
         else reportRefsFailure(s.error, '参考文献索引状态读取失败')
       }
     } catch (e) {
+      // A stall means the renderer stopped waiting, not that the main process
+      // stopped working. Raise its cancel flag so the remaining PDFs are not
+      // read into an index that no progress bar is following; the prefix that
+      // was already read is still saved by the build's own finally.
+      if (watch.stalled()) {
+        void window.api.cancelRefsIndex().catch((cancelError: unknown) => {
+          console.warn('[mendeley-ng] references: cancel after stall', failureDetail(cancelError))
+        })
+      }
       if (scopeRef.current !== 'references') return
       // A quiet run is not a network problem and not a broken PDF: say what
       // stopped so the retry button reads as the obvious next step.
@@ -633,6 +650,10 @@ export default function App() {
   }, [buildRefs, readRefsStatus, reportRefsFailure])
 
   useEffect(() => window.api.onRefsProgress((p) => {
+    // A late beat from a run the renderer gave up on must not re-render the
+    // whole window every 200 ms with no progress bar on screen, nor re-arm
+    // the heartbeat that `finally` already retired.
+    if (!refsProgressIsCurrent(refsBuildRef.current, scopeRef.current)) return
     setRefsProgress(p)
     refsBeatRef.current?.()
   }), [])

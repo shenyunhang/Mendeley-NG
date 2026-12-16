@@ -1743,6 +1743,49 @@ export async function runSmoke() {
     'document.querySelectorAll(".col-picker").length'
   )
   expect('column picker opens', pickerOpen === 1, pickerOpen)
+  // A finger has no "leave". Chromium turns a tap into compatibility mouse
+  // events, so the synthetic mouseout below is exactly what React hands to
+  // onMouseLeave; on a touch device it must not take the card away while the
+  // reader is about to tick a box. Tapping outside is the way out instead.
+  // Reopen the card with a plain click each time, like the rest of this run.
+  const openCols = () =>
+    w.webContents.executeJavaScript(
+      '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
+      + '.find(x=>x.textContent.trim()==="列");if(!b)return "missing";b.click();return "ok"})()'
+    )
+  const colsCardCount = () =>
+    w.webContents.executeJavaScript('document.querySelectorAll(".col-picker").length')
+  await w.webContents.executeJavaScript(
+    '(()=>{const c=document.querySelector(".col-picker");if(!c)return 0;'
+    + 'c.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"touch",pointerId:7}));'
+    + 'c.dispatchEvent(new MouseEvent("mouseout",{bubbles:true,relatedTarget:document.body}));'
+    + 'return 1})()'
+  )
+  await new Promise((r) => setTimeout(r, 300))
+  const afterTouchLeave = await colsCardCount()
+  expect('a synthetic leave after a touch keeps the card', afterTouchLeave === 1, afterTouchLeave)
+  await w.webContents.executeJavaScript(
+    'document.body.dispatchEvent(new PointerEvent("pointerdown",'
+    + '{bubbles:true,pointerType:"touch",pointerId:8}))'
+  )
+  await new Promise((r) => setTimeout(r, 300))
+  const afterOutsideTap = await colsCardCount()
+  expect('a tap outside the card dismisses it', afterOutsideTap === 0, afterOutsideTap)
+  log('reopen 列 for mouse leave', await openCols())
+  await new Promise((r) => setTimeout(r, 400))
+  await w.webContents.executeJavaScript(
+    '(()=>{const c=document.querySelector(".col-picker");if(!c)return 0;'
+    + 'c.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"mouse",pointerId:9}));'
+    + 'c.dispatchEvent(new MouseEvent("mouseout",{bubbles:true,relatedTarget:document.body}));'
+    + 'return 1})()'
+  )
+  await new Promise((r) => setTimeout(r, 300))
+  const afterMouseLeave = await colsCardCount()
+  expect('a real mouse leaving still dismisses the card', afterMouseLeave === 0, afterMouseLeave)
+  log('reopen 列 for the column checks', await openCols())
+  await new Promise((r) => setTimeout(r, 400))
+  const colsCardBack = await colsCardCount()
+  expect('the card is back for the column checks', colsCardBack === 1, colsCardBack)
   log('untick 发表处', await tickCol('发表处'))
   await new Promise((r) => setTimeout(r, 400))
   const colsFewer = JSON.parse(await headCols())

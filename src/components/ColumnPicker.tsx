@@ -4,6 +4,7 @@ import { columnPickerIndex, savedViewTitles } from '../lib/columnPickerFacts'
 import { columnPickerLabels } from '../lib/pickerLabels'
 import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
+import { usePopoverDismiss } from '../lib/hooks/usePopoverDismiss'
 import { useI18n } from '../lib/i18nContext'
 import type { SavedView } from '../../shared/types'
 
@@ -39,6 +40,7 @@ export default function ColumnPicker({
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
   usePopoverFocus(anchor, card)
+  const onCardLeave = usePopoverDismiss(anchor, card, onClose)
   // The toolbar re-renders this card on every search keystroke. Neither the
   // visible order nor the saved-view tooltips can change in that render, so
   // both are answered once per `cols` / `views` / language instead of once
@@ -85,7 +87,7 @@ export default function ColumnPicker({
       aria-label={labels.title}
       tabIndex={-1}
       style={spot ?? undefined}
-      onMouseLeave={onClose}
+      onMouseLeave={onCardLeave}
       onKeyDown={onCardKey}
     >
       <div className="col-picker-head">

@@ -3485,6 +3485,31 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `lastPing = now`，所以一次播报就在新时钟上重新起算，不需要重启构建。
   同一毫秒的连续 beat 仍按原节流挡住，只有严格倒退才走新分支；旧表达式的
   正向逐值对照保留在 `tests/indexed-file-rules.test.ts`，倒退网格单独成例。
+- **三张浮卡只有一套关闭规则**：`src/lib/popoverDismiss.ts` 的
+  `createPopoverDismiss` / `popoverPointer` / `popoverPressCloses` /
+  `popoverLeaveCloses` 是筛选、排序、列三张卡共用的判定，接线在
+  `src/lib/hooks/usePopoverDismiss.ts`。旧写法只有 `onMouseLeave={onClose}`：
+  Chromium 会把一次 tap 补成兼容鼠标事件，卡片刚打开就可能被合成的 leave
+  关掉；手指也没有「离开」，点卡片外面关不掉。现在捕获期 `pointerdown` 对
+  所有指针种类都在卡与锚点按钮之外关闭，锚点上那一次交给自己的 `onClick`；
+  只有真正的鼠标 `mouseleave` 会关，`pointerover` 让混合设备上的鼠标拿回这条
+  规则。`onClose` 是工具条的内联箭头，走 live ref 转发，监听只在卡片生命周期
+  里装一次；打开卡片的那次按下发生在监听安装之前，不会自己关掉自己。
+- **卡片跟着它量的两个盒子走**：`src/lib/popspot.ts` 除 `resize` 与捕获期
+  `scroll` 外，再给 `anchor.current` 与 `card.current` 挂一个 `ResizeObserver`，
+  回调走原 `schedule()` 并在 cleanup 里 `disconnect()`。字号快捷键改 `--ui-fs`、
+  换语言改标签宽度、保存视图在列卡里加一行，都不发 resize 也不发 scroll，
+  但按钮和卡片高度都变了；`position: fixed` 的坐标不跟着变就会与按钮错位甚至
+  越出窗口。`sameSpot` 与逐帧合并保证尺寸回调没改坐标时不产生渲染循环。
+- **看门狗放弃的那次索引不再假装完成**：`src/lib/refsBuildAnswer.ts` 的
+  `refsBuildOutcome` / `refsProgressIsCurrent` 是渲染侧与主进程 `building` 门
+  之间的边界。`watch.expired` 赢了 `Promise.race` 之后，App 的 catch 会补一次
+  `window.api.cancelRefsIndex()` 让主进程停止读剩下的 PDF（已读前缀仍由它自己
+  的 finally 落盘），`onRefsProgress` 只在 `refsBuildRef.current` 且仍在
+  references 范围时写状态并 `beat()`；否则每 200ms 一次的事件会在进度条消失后
+  继续重画整窗。主进程回答 `skipped: ['已有一次索引在跑']` 时不再当成一次
+  完成的构建去读状态并清条，而是给一条「上一次索引还在收尾」的可重试状态行，
+  词典里另有对应英文。
 
 ---
 

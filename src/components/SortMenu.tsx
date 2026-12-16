@@ -3,6 +3,7 @@ import type { SortKey } from '../lib/columns'
 import { sortMenuLabels } from '../lib/pickerLabels'
 import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
+import { usePopoverDismiss } from '../lib/hooks/usePopoverDismiss'
 import { useI18n } from '../lib/i18nContext'
 
 interface Props {
@@ -32,6 +33,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
   const card = useRef<HTMLDivElement>(null)
   const spot = usePopSpot(anchor, card)
   usePopoverFocus(anchor, card)
+  const onCardLeave = usePopoverDismiss(anchor, card, onClose)
   // The card is re-rendered on every search keystroke while it is open, but
   // its seven labels, seven tooltips and written direction can only change
   // with the language or with the sort itself.
@@ -54,7 +56,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
       aria-label={labels.title}
       tabIndex={-1}
       style={spot ?? undefined}
-      onMouseLeave={onClose}
+      onMouseLeave={onCardLeave}
       onKeyDown={onCardKey}
     >
       <div className="col-picker-head">
