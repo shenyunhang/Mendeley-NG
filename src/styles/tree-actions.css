@@ -246,7 +246,13 @@ button.danger:hover:not(:disabled) {
 }
 
 /* highlighting is opt-in, so being in it has to be visible without reading
-   the toolbar: the pointer over a page stops being a text caret */
+   the toolbar: the pointer over a page stops being a text caret. A finger
+   drawing a rectangle must not have the browser pan the column away under
+   it; touch-action only affects touch input, so mouse selection is unchanged.
+   Turn the tool off and the column scrolls normally again. */
+.marking {
+  touch-action: none;
+}
 .marking .tx-layer span.tx {
   cursor: crosshair;
 }

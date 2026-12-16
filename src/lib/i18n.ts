@@ -898,8 +898,8 @@ const EN: Record<string, string> = {
   '这篇还没有本地 PDF。': 'This paper has no local PDF yet.',
   'Mendeley 云端有这篇的附件，可以直接下载。':
     'Mendeley has an attachment for this paper; you can download it directly.',
-  'Mendeley 云端没有这篇的附件——那就得自己找一份。把 PDF 拖进窗口，会按里面读到的 DOI / arXiv id 挂到这条上。':
-    'Mendeley has no attachment for this paper, so you will need to find one. Drop the PDF into the window and its DOI or arXiv id will attach it to this entry.',
+  'Mendeley 云端没有这篇的附件，得自己找一份。把 PDF 拖进窗口会新建一条文献，不会挂到当前这条；要给这条补上本地文件，请把它放进设置里的 PDF 目录，文件名按「作者 - 年份 - 标题.pdf」，再在设置里重选一次目录按标题匹配。':
+    'Mendeley has no attachment for this paper, so you will need to find one. Dropping a PDF into the window creates a new entry rather than attaching it to this one. To give this entry a local file, put the PDF in the folder chosen in Settings, name it "authors - year - title.pdf", then pick that folder in Settings again to match it by title.',
   '下载中…': 'Downloading…',
   '从云端下载 PDF': 'Download PDF from the cloud',
   '导入授权文件后再下载': 'Import the authorisation file, then download',

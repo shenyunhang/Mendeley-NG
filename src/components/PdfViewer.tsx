@@ -301,6 +301,11 @@ export default memo(function PdfViewer({
   const dragStart = useRef<{ x: number; y: number } | null>(null)
   const dragBox = useRef<DOMRect | null>(null)
   const dragPage = useRef<number | null>(null)
+  /** A touch that leaves the page before the finger is lifted must still
+   *  commit the highlight. Capturing the pointer keeps `pointerup` on the
+   *  element that started the rubber band, which is also where the text
+   *  layer underneath is read from. */
+  const pointerId = useRef<number | null>(null)
   const sizesRef = useRef(sizes)
   sizesRef.current = sizes
   /** The fit effect cannot depend on `scale`: it is the effect that writes it.
@@ -1197,7 +1202,7 @@ export default memo(function PdfViewer({
    *  itself is the only reliable way to tell them apart.  The box is the page
    *  itself, not the slot it sits in: the slot is a page height plus the gap
    *  between pages, and the text layer a drag is read against is the page. */
-  const pageBox = (e: React.MouseEvent): { page: number; box: DOMRect } => {
+  const pageBox = (e: React.PointerEvent): { page: number; box: DOMRect } => {
     const host = (e.currentTarget as HTMLElement).closest('[data-page]')
     if (host) {
       const n = Number((host as HTMLElement).dataset.page)
@@ -1209,17 +1214,27 @@ export default memo(function PdfViewer({
     return { page, box: wrapRef.current!.getBoundingClientRect() }
   }
 
-  const onDown = (e: React.MouseEvent) => {
+  const onDown = (e: React.PointerEvent) => {
     if (!marking) return
+    // A second finger starting a pinch must not restart the rectangle.
+    if (pointerId.current !== null) return
     const { page: p, box } = pageBox(e)
     dragPage.current = p
     dragStart.current = { x: e.clientX - box.left, y: e.clientY - box.top }
     dragBox.current = box
+    pointerId.current = e.pointerId
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // A synthetic pointer in a test host has no capture; the mouse path
+      // still works because `pointerup` stays inside the same element.
+    }
     dragNext.current = null
     dragFrames.dispose()
     setDrag(null)
   }
-  const onMove = (e: React.MouseEvent) => {
+  const onMove = (e: React.PointerEvent) => {
+    if (pointerId.current !== null && e.pointerId !== pointerId.current) return
     const start = dragStart.current
     const box = dragBox.current
     if (!start || !box) return
@@ -1233,7 +1248,17 @@ export default memo(function PdfViewer({
     )
     dragFrames.schedule()
   }
-  const onUp = async () => {
+  const onUp = async (e: React.PointerEvent) => {
+    // The capture belongs to the gesture, not to the mode: turning the tool
+    // off mid-drag must not leave the pointer owned by a detached element.
+    if (pointerId.current !== null && e.pointerId === pointerId.current) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      } catch {
+        // Already released by the browser (pointer cancelled or left).
+      }
+      pointerId.current = null
+    }
     // with highlighting off, a drag is a text selection and nothing more:
     // picking words to copy must not also mark the page
     if (!marking) return
@@ -1261,19 +1286,41 @@ export default memo(function PdfViewer({
     setDrag(null)
   }
 
-  /** The three gesture handlers above are declared per render because they
-   *  read the live state of the page -- marking, the drawn rectangle, the open
+  /** A pointercancel (the browser took the gesture for a scroll, or the
+   *  window lost focus mid-drag) must not leave the rubber band, its frame
+   *  or the captured pointer behind: otherwise the next drag is refused by
+   *  the still-set id. Unlike a release, it commits no highlight. */
+  const onCancel = (e: React.PointerEvent) => {
+    if (pointerId.current !== null && e.pointerId === pointerId.current) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      } catch {
+        // The capture is already gone when the browser cancels.
+      }
+      pointerId.current = null
+    }
+    dragStart.current = null
+    dragBox.current = null
+    dragNext.current = null
+    dragFrames.dispose()
+    setDrag(null)
+  }
+
+  /** The gesture handlers above are declared per render because they read the
+   *  live state of the page -- marking, the drawn rectangle, the open
    *  document. They are also attached to one element per page in continuous
    *  mode, so handing React new functions on every render rewrote O(pages)
    *  props for no change in behaviour. A live delegate keeps the props stable
    *  while the closures still see the newest state. */
-  const gestureLive = useRef({ onDown, onMove, onUp })
+  const gestureLive = useRef({ onDown, onMove, onUp, onCancel })
   gestureLive.current.onDown = onDown
   gestureLive.current.onMove = onMove
   gestureLive.current.onUp = onUp
-  const onPageDown = useCallback((e: React.MouseEvent) => gestureLive.current.onDown(e), [])
-  const onPageMove = useCallback((e: React.MouseEvent) => gestureLive.current.onMove(e), [])
-  const onPageUp = useCallback(() => gestureLive.current.onUp(), [])
+  gestureLive.current.onCancel = onCancel
+  const onPageDown = useCallback((e: React.PointerEvent) => gestureLive.current.onDown(e), [])
+  const onPageMove = useCallback((e: React.PointerEvent) => gestureLive.current.onMove(e), [])
+  const onPageUp = useCallback((e: React.PointerEvent) => gestureLive.current.onUp(e), [])
+  const onPageCancel = useCallback((e: React.PointerEvent) => gestureLive.current.onCancel(e), [])
 
   /** Jump to a section.  Destinations are resolved lazily: some papers have
    *  hundreds of them and resolving a broken one throws. */
@@ -1731,7 +1778,7 @@ export default memo(function PdfViewer({
         <p className="sub">
           {t(doc.file_attached
             ? 'Mendeley 云端有这篇的附件，可以直接下载。'
-            : 'Mendeley 云端没有这篇的附件——那就得自己找一份。把 PDF 拖进窗口，会按里面读到的 DOI / arXiv id 挂到这条上。')}
+            : 'Mendeley 云端没有这篇的附件，得自己找一份。把 PDF 拖进窗口会新建一条文献，不会挂到当前这条；要给这条补上本地文件，请把它放进设置里的 PDF 目录，文件名按「作者 - 年份 - 标题.pdf」，再在设置里重选一次目录按标题匹配。')}
         </p>
         {doc.file_attached && !noToken && (
           <button
@@ -2177,9 +2224,10 @@ export default memo(function PdfViewer({
               ref={wrapRef}
               className={marking ? 'marking' : undefined}
               style={{ position: 'relative', display: 'inline-block' }}
-              onMouseDown={onPageDown}
-              onMouseMove={onPageMove}
-              onMouseUp={onPageUp}
+              onPointerDown={onPageDown}
+              onPointerMove={onPageMove}
+              onPointerUp={onPageUp}
+              onPointerCancel={onPageCancel}
             >
               <canvas ref={canvasRef} style={{ display: 'block' }} />
               {pageAnns.map((a) =>
@@ -2217,9 +2265,10 @@ export default memo(function PdfViewer({
                   className={marking ? 'pg-wrap marking' : 'pg-wrap'}
                   data-page={n}
                   style={{ height: h ? h + PGAP : undefined, width: w || undefined }}
-                  onMouseDown={onPageDown}
-                  onMouseMove={onPageMove}
-                  onMouseUp={onPageUp}
+                  onPointerDown={onPageDown}
+                  onPointerMove={onPageMove}
+                  onPointerUp={onPageUp}
+                  onPointerCancel={onPageCancel}
                 >
                   <div
                     className="pg-box"

@@ -217,7 +217,7 @@ describe('the continuous column no longer churns its ref callbacks', () => {
     expect(viewer).toContain('ref={contRefs.layer.callbackFor(n)}')
     expect(viewer).not.toContain('contCanvas.current.set(n, el)')
     expect(viewer).toContain('gestureLive.current.onDown(e)')
-    expect(viewer).toContain('onMouseUp={onPageUp}')
+    expect(viewer).toContain('onPointerUp={onPageUp}')
     // the wrappers themselves stay: they are the scroll geometry
     expect(viewer).toContain('useMemo(() => pageNumbers(numPages), [numPages])')
     expect(read('tsconfig.node.json')).toContain('"src/lib/refRegistry.ts"')

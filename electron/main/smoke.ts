@@ -8256,9 +8256,14 @@ export async function runSmoke() {
     )
   const mouseUpOnPage = () =>
     w.webContents.executeJavaScript(
+      // The reader's gesture is a pointer gesture now, so a synthetic
+      // `mouseup` would never reach it (dispatching a MouseEvent does not
+      // make Chromium synthesise a PointerEvent). Touch and mouse both
+      // arrive as pointerup in the app; the driver answers in that shape.
       '(()=>{const el=document.querySelector(".pdf-scroll").firstElementChild;'
       + 'const b=el.getBoundingClientRect();'
-      + 'el.dispatchEvent(new MouseEvent("mouseup",{bubbles:true,clientX:b.left+5,clientY:b.top+5}));return 1})()'
+      + 'el.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,pointerId:1,pointerType:"mouse",'
+      + 'clientX:b.left+5,clientY:b.top+5}));return 1})()'
     )
   /** The selection a highlight is made from.  It has to be repeatable: turning
    *  a selection into a highlight clears it, so anything that checks what
@@ -11759,7 +11764,9 @@ export async function runSmoke() {
         'a pending jump is retried as sizes arrive and invalidated on a new paper',
         continuousSrc.includes('pageTop(tops.current, t.n, scale, PGAP)') &&
           continuousSrc.includes('jump.current = null') &&
-          continuousSrc.includes('gen.current += 1') &&
+          continuousSrc.includes('gens.current.invalidatePaint()') &&
+          continuousSrc.includes('gens.current.openDocument()') &&
+          continuousSrc.includes('gens.current.jumpIsWanted(t)') &&
           (continuousSrc.match(/tryJump\(\)/g) ?? []).length >= 2,
         {}
       )

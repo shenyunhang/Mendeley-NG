@@ -3403,6 +3403,34 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   热区由 label 承担。新规则放在原 `overscroll-behavior-x` 组之后，
   四组以 `.pdf-bar,\n  .ann-box {` 为终点的源码串切片判据才不会读到
   `min-width: 44px`。
+- **缩放作废的是位图，不是目的地**：`src/lib/continuousGenerations.ts` 的
+  `createContinuousGenerations()` 把连续列原来一个 `gen` 拆成绘制代与文档代，
+  `invalidatePaint()` / `paintIsWanted()` 回答「这次绘制还能不能写进屏幕上的
+  canvas」，`openDocument()` / `claimJump()` / `jumpIsWanted()` 回答「这个待跳转
+  还是不是当前这篇文献的」。旧写法里 `forgetPaints()` 每遇缩放都 `gen++`，
+  而 `tryJump()` 拿同一个数挡住「旧文献的迟到页高」：恢复第 20 页时顺手转一下
+  缩放轮，目的地就被丢掉，页码框写着 20、列还在顶上，下一次滚轮才悄悄改回 1。
+  页高存在 PDF 点数里，所以缩放后重问一次 `pageTop` 即可，不需要作废跳转。
+  `repaintVisible` 的成功与失败两个回调都改问 `paintIsWanted`，接线形状不变。
+- **高亮手势认指针，不认鼠标**：`PdfViewer` 的 `onDown` / `onMove` / `onUp`
+  与三个 `onPage*` 稳定 delegate 都收 `React.PointerEvent`，单页包裹层与连续列
+  每个 `.pg-wrap` 的 `onMouse*` 换成 `onPointer*`，触屏因此能画同一条橡皮筋。
+  `onDown` 里 `setPointerCapture` 并在 `onUp` 先释放，`pointerId` ref 挡住第二根
+  手指把矩形重开；`onPointerCancel` 走 `onPageCancel`，只清橡皮筋、帧与捕获、
+  不落高亮，否则一次被浏览器接管的触摸会让后续拖拽全被当作第二根手指拒绝。
+  `.marking` 的 `touch-action: none` 只在开启高亮工具时阻止浏览器
+  把正在画的那一页平移走，关掉工具列照常滚动，鼠标文本选择不受影响。
+  冒烟的 `mouseUpOnPage` 驱动因此改发 `PointerEvent('pointerup')`：JS 派发
+  `MouseEvent` 不会让 Chromium 补出 pointer 事件。
+  `tests/identity-writes-stable-page-props-and-watched-runs.test.ts` 的手势护栏
+  已跟着改成 `onPointerUp={onPageUp}`。
+- **拖进窗口会新建一条文献**：无本地 PDF 且云端没有附件时的空态原先承诺
+  「会按里面读到的 DOI / arXiv id 挂到这条上」，但 `doc:importPdf` 走的是
+  `createDocumentFromFile`，返回的是一篇新文献；`ids` 只补进新记录的
+  `identifiers`，不碰当前这条。文案现已改写为会新建一条，并给出给当前这条补
+  本地文件的实际路径：放进设置里的 PDF 目录、按「作者 - 年份 - 标题.pdf」命名，
+  再在设置里重选一次目录，由 `pdf:reattach` 按标题匹配。要真做成「挂到这条上」
+  得先有把文件上传到既有 document id 的云端接口，不是改一句提示的事。
 
 ---
 
