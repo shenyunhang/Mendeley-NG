@@ -210,7 +210,8 @@ describe('one clock shape drives all three timer rules', () => {
         timers.set(id, { at: now + ms, fn })
         return id
       },
-      clear: (h) => timers.delete(h as number)
+      clear: (h) => timers.delete(h as number),
+      now: () => now
     }
     return {
       clock,

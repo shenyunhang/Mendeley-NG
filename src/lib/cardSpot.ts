@@ -89,7 +89,14 @@ interface CardSpotter {
    *  has gone.  Both boxes are read afresh, because a resize reflows the
    *  page and moves the marker as well as changing the viewport. */
   resize: () => void
-  /** The card is gone: no later resize may write anything. */
+  /** Layout moved without a window resize: a nested pane scrolled, a font
+   *  step changed the marker's line box, or a language switch widened the
+   *  card. The answer is the same as a resize -- re-place from fresh boxes,
+   *  and close a card whose marker left with its page. Keeping the two names
+   *  lets the callers say which of them happened without a second rule for
+   *  what to do about it. */
+  follow: () => void
+  /** The card is gone: no later reading may write anything. */
   dispose: () => void
 }
 
@@ -132,6 +139,7 @@ export function createCardSpotter(
   return {
     measure: () => apply(false),
     resize: () => apply(true),
+    follow: () => apply(true),
     dispose: () => {
       live = false
     }

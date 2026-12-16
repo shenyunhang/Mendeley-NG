@@ -12,10 +12,17 @@
  * nothing here knows about React, Electron, Node or the DOM: the caller
  * injects a fake one and never waits. `set` returns an opaque handle; only
  * the matching `clear` ever sees it again.
+ *
+ * `now` is optional because only a heartbeat needs to know how much wall time
+ * has passed since its last arm; the other two rules only schedule. A fake
+ * clock that supplies it stays on its own virtual time, so a run of hundreds
+ * of beats can be tested without waiting and without the real clock drifting
+ * away from the fake one.
  */
 export interface TimeoutClock {
   set: (fn: () => void, ms: number) => unknown
   clear: (handle: unknown) => void
+  now?: () => number
 }
 
 /**
@@ -28,5 +35,6 @@ export interface TimeoutClock {
  */
 export const realTimeoutClock: TimeoutClock = {
   set: (fn, ms) => setTimeout(fn, ms),
-  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
+  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  now: () => Date.now()
 }

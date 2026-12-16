@@ -717,6 +717,18 @@
   .pdf-link.own::after {
     content: var(--own-label, "");
   }
+  /* Eleventh pass: the card's 打开 command is a row button, not one of the
+     two head buttons the sixth pass covered. A finger that pinned the card to
+     read an entry then had a 26px-high way to open the paper it names, while
+     the less important 复制 and × were already 44px. Both dimensions, and
+     center alignment so the taller target does not pull the baseline of a
+     wrapped reference out of line. The 460px card and .cite-tx's min-width: 0
+     keep the text column unchanged. */
+  .cite-open {
+    min-height: 44px;
+    min-width: 44px;
+    align-self: center;
+  }
 }
 
 @media (max-width: 620px) {

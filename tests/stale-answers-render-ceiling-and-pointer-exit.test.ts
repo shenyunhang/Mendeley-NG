@@ -267,7 +267,7 @@ describe('the last mouse-shaped exit and the touch surfaces', () => {
   it('the first-run guide gets the ninth coarse pass without changing its shapes', () => {
     const css = read('src/styles/first-run.css')
     const block = css.slice(css.indexOf('@media (pointer: coarse)'))
-    const added = block.slice(block.indexOf('/* Ninth pass'))
+    const added = block.slice(block.indexOf('/* Ninth pass'), block.indexOf('/* Tenth pass'))
     expect(added).toContain('.setup-hint button,')
     expect(added).toContain('.setup-actions button,')
     expect(added).toContain('.setup-tech summary {')

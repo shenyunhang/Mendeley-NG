@@ -1,5 +1,6 @@
 import { unresponsiveIpcError } from './ipcTimeout'
 import { realTimeoutClock, type TimeoutClock } from '../../shared/clocks'
+import { heartbeatRearmDue } from '../../shared/progressSteps'
 
 /**
  * A heartbeat for a long local run whose invoke has no ceiling of its own.
@@ -13,7 +14,12 @@ import { realTimeoutClock, type TimeoutClock } from '../../shared/clocks'
  * seconds without a beat is therefore several whole paper timeouts with no
  * answer at all, which is a stall rather than a slow build.
  *
- * Every beat re-arms the same clock, so a healthy long run never expires.
+ * Every beat refreshes the same clock, so a healthy long run never expires,
+ * but only a beat that has used half the stall budget actually re-arms it
+ * (`heartbeatRearmDue`): the publisher throttles beats to 200 ms and a
+ * 90-second deadline re-armed on each of them is a timer churn with no new
+ * answer in it. A beat that is skipped still leaves at least half the budget
+ * after itself, so a live run cannot be mistaken for a stalled one.
  * `expired` is raced against the invoke; its rejection travels through the
  * caller's normal failure path, so the reader gets the same actionable line
  * and retry button as any other fault. The error is deliberately neutral
@@ -43,10 +49,12 @@ export function createProgressWatch(
   clock: TimeoutClock = realTimeoutClock
 ): ProgressWatch {
   const ms = Number.isFinite(stallMs) && stallMs > 0 ? stallMs : REFS_BUILD_STALL_MS
+  const nowOf = (): number => clock.now?.() ?? Date.now()
   let handle: unknown = null
   let done = false
   let stalled = false
   let beats = 0
+  let lastArm = nowOf()
   let fail: (e: unknown) => void = () => {}
   const expired = new Promise<never>((_resolve, reject) => {
     fail = reject
@@ -54,6 +62,7 @@ export function createProgressWatch(
   const arm = (): void => {
     if (done) return
     if (handle !== null) clock.clear(handle)
+    lastArm = nowOf()
     handle = clock.set(() => {
       handle = null
       if (done) return
@@ -67,7 +76,7 @@ export function createProgressWatch(
     beat() {
       if (done) return
       beats++
-      arm()
+      if (heartbeatRearmDue(nowOf(), lastArm, ms)) arm()
     },
     expired,
     stop() {

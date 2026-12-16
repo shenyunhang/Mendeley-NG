@@ -1,5 +1,6 @@
 /**
- * One rule for how often a long batch tells the window it moved on.
+ * One rule for how often a long batch tells the window it moved on, and one
+ * for how often a long run has to re-arm the clock watching it.
  *
  * Six places used to write the same two lines by hand: a step derived from
  * the run's length, then a modulo that also had to let the last push through.
@@ -53,4 +54,34 @@ export function shouldPublishIntermediateProgress(
   const n = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0
   const step = Number.isFinite(every) ? Math.max(1, Math.floor(every)) : 1
   return done > 0 && done < n && done % step === 0
+}
+
+/**
+ * One rule for the *time* side of a long run, alongside the count side above.
+ *
+ * `createProgressWatch` gives a minutes-long job a stall deadline and re-arms
+ * it on every progress beat. The main process throttles beats to 200 ms, so a
+ * five-minute index build cleared and re-set that timer about 1,500 times for
+ * a deadline that never moved by more than 200 ms. A timer is a libuv handle
+ * plus a main-thread turn, and none of those 1,500 re-arms can tell the reader
+ * anything new.
+ *
+ * A beat only has to re-arm when the deadline is close enough that ignoring
+ * it would be unfair: after half the stall budget has elapsed. If it is
+ * skipped, the old deadline still leaves at least `stallMs / 2` after this
+ * beat, which is tens of whole-paper timeouts, so a healthy run cannot be
+ * mistaken for a stalled one. `now < lastArm` is the clock-rewind branch the
+ * index rules use too: NTP corrections and sleep/wake must re-arm at once
+ * rather than wait out a half-budget measured on the old clock.
+ *
+ * Pure: no clock, no timer, no Electron.
+ */
+export const HEARTBEAT_REARM_DIVISOR = 2
+
+export function heartbeatRearmDue(now: number, lastArm: number, stallMs: number): boolean {
+  if (!Number.isFinite(now) || !Number.isFinite(lastArm)) return true
+  // A backwards clock is not "no time has passed": re-arm on the new clock.
+  if (now < lastArm) return true
+  const budget = Number.isFinite(stallMs) && stallMs > 0 ? stallMs : 1
+  return now - lastArm >= Math.max(1, budget / HEARTBEAT_REARM_DIVISOR)
 }

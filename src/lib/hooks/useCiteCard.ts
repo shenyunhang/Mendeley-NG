@@ -69,13 +69,14 @@ export function useCiteCard(scope: { page: number; docId: string }) {
     timer.current?.show({ items, anchor })
 
   // Measured after the card is in the document and before it is painted, so
-  // it is never shown at the corner it first lands in. Measured again when
-  // the window changes size: a `position: fixed` card does not move with
-  // the page, and one placed at the old width can sit outside the new one
-  // with its "打开" button out of reach. If the marker was torn down with
-  // its page, the card closes rather than being placed from stale
-  // coordinates. The controller is rebuilt with the card so its `read`
-  // never closes over a previous marker.
+  // it is never shown at the corner it first lands in. A `position: fixed`
+  // card does not move with the page: a window resize, a scroll in the PDF
+  // column, a font step or a language switch all move what it hangs off, and
+  // a card placed from the old boxes can sit outside the window with its
+  // "打开" button out of reach. All of them go through one per-frame reading;
+  // a marker torn down with its page closes the card instead of leaving it
+  // over text it was never about. The controller is rebuilt with the card so
+  // its `read` never closes over a previous marker.
   useLayoutEffect(() => {
     if (!cite) {
       setSpot(null)
@@ -95,18 +96,38 @@ export function useCiteCard(scope: { page: number; docId: string }) {
       (next) => setSpot((prev) => spotState(prev, next)),
       () => timer.current?.clear()
     )
-    // One reading per frame: a window drag fires many resize events, each
-    // forcing two layouts for the same answer.
+    // One reading per frame: a window drag or a touch scroll fires many
+    // events, each forcing two layouts for the same answer.
     const frames = createFrameSchedule(
       (run) => requestAnimationFrame(run),
       (id) => cancelAnimationFrame(id),
-      () => spotter.resize()
+      () => spotter.follow()
     )
-    const onResize = () => frames.schedule()
+    const schedule = () => frames.schedule()
+    // A fixed card also stops following its marker when layout moves without
+    // a resize or a scroll: Ctrl+= / Ctrl+- change --ui-fs, a language switch
+    // widens a label, and the pin's close button changes the card's height.
+    // None of those sends a window event, yet both boxes change. `spotState` and
+    // the frame coalescing keep an observer callback that changed nothing
+    // from causing a render loop.
+    const observer = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(schedule)
+    if (observer) {
+      observer.observe(cite.anchor)
+      if (cardRef.current) observer.observe(cardRef.current)
+    }
     spotter.measure()
-    window.addEventListener('resize', onResize)
+    window.addEventListener('resize', schedule)
+    // Capture reaches scrolls from the pane that owns the PDF, not just the
+    // window. A finger scrolling the continuous column has no wheel event,
+    // so without this a pinned card stayed at the old coordinates while the
+    // marker moved out from under it.
+    window.addEventListener('scroll', schedule, true)
     return () => {
-      window.removeEventListener('resize', onResize)
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('scroll', schedule, true)
+      observer?.disconnect()
       frames.dispose()
       spotter.dispose()
     }

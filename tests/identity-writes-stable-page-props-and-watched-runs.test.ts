@@ -31,7 +31,8 @@ const fakeClock = () => {
         jobs.set(key, { at: now + ms, fn })
         return key
       },
-      clear: (h: unknown) => jobs.delete(h as number)
+      clear: (h: unknown) => jobs.delete(h as number),
+      now: () => now
     },
     advance: (ms: number) => {
       now += ms

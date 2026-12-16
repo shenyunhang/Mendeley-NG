@@ -3593,6 +3593,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   句子的前提下接受高度；`PdfViewer` 的 `ResizeObserver` effect 依赖补 `err` /
   `openRetry`，`err` 会卸载整棵 `.pdf-pane`，「重试打开」成功后观察器原本仍盯着
   脱离文档的节点，fit-width / fit-page 就此停在旧比例而按钮看着还是激活的。
+- **引文卡跟着它量的那个标记走**：`src/lib/cardSpot.ts` 的 `createCardSpotter`
+  多一个 `follow()`，与 `resize()` 同一条规则：从新的盒子重算坐标，标记随页面拆掉
+  时 `onGone()` 关卡，而不是挂在旧坐标上。`useCiteCard` 把 `resize`、捕获期
+  `scroll` 与挂在 `cite.anchor` / 卡片上的 `ResizeObserver` 都接进同一个
+  `createFrameSchedule`，`spotState` 保证坐标没动时不重画。此前 `.pdf-body` 只有
+  `onWheel` 会关卡：手指滚连续列、拖滚动条、字号快捷键与换语言都不发 wheel，
+  钉住的卡留在旧位置，标记已经滚出窗口也不消失。鼠标窗口的 `onWheel` 出口与
+  冒烟量到的矩形不变。
+- **看门狗的心跳只在快到期时才重上发条**：`shared/progressSteps.ts` 的
+  `heartbeatRearmDue` 是时间侧规则，与已有的计数侧规则并列；`shared/clocks.ts` 的
+  `TimeoutClock` 多一个可选 `now`，假时钟因此停留在自己的虚拟时间上。
+  `createProgressWatch` 的 `beat()` 只在用掉半个 `stallMs` 后重设定时器：主进程
+  每 200ms 一次进度，90 秒预算下几分钟的构建原本要清设上千次定时器，而每次
+  重设只把期限往后挪 200ms。跳过重设时距离旧期限至少还有半个预算，正常长跑
+  不会被误判成停住；系统时钟回拨立即重设，与 `progressAllowed` 同一条纪律。
+- **第十一批 coarse 触控**：`.cite-open` 是 `.cite-row` 里的行按钮，不在第六批
+  覆盖的 `.cite-pop-head` 里，触屏上仍是 26px 的「打开」。补 44 × 44 与
+  `align-self: center`，不撑破 460px 卡片，也不拉动折行参考文献的基线；
+  鼠标窗口的尺寸不变。
 
 ---
 
