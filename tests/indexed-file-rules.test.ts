@@ -164,9 +164,15 @@ const legacyFullTextProgress = (lastPing: number, now: number): boolean => now -
 
 describe('progressAllowed agrees with both old throttles', () => {
   const times = [0, 1, 199, 200, 201, 299, 300, 301, 1000, 10000]
+  // The parity grids are forward-only on purpose. `Date.now()` can move
+  // backwards when the system clock is corrected; the shared rule now
+  // publishes on that beat while the two old inline expressions stayed
+  // silent, and the case below names that one deliberate difference.
+  const forward = times.map((last) => times.filter((now) => now >= last))
   it('matches the references rule, including the forced final message', () => {
-    for (const last of times) {
-      for (const now of times) {
+    for (let i = 0; i < times.length; i++) {
+      const last = times[i]!
+      for (const now of forward[i]!) {
         for (const force of [false, true]) {
           expect(progressAllowed(last, now, 200, force), `${last}/${now}/${force}`).toBe(
             legacyRefsProgress(last, now, force)
@@ -176,13 +182,25 @@ describe('progressAllowed agrees with both old throttles', () => {
     }
   })
   it('matches the full-text rule', () => {
-    for (const last of times) {
-      for (const now of times) {
+    for (let i = 0; i < times.length; i++) {
+      const last = times[i]!
+      for (const now of forward[i]!) {
         expect(progressAllowed(last, now, 300), `${last}/${now}`).toBe(
           legacyFullTextProgress(last, now)
         )
       }
     }
+  })
+  it('a clock that jumped backwards publishes instead of going quiet', () => {
+    for (const [last, now] of [[10000, 9000], [10000, 0], [5000, 4999], [1, 0]] as [number, number][]) {
+      expect(legacyRefsProgress(last, now, false), `${last}/${now} legacy`).toBe(false)
+      expect(progressAllowed(last, now, 200), `${last}/${now} refs`).toBe(true)
+      expect(progressAllowed(last, now, 300), `${last}/${now} fulltext`).toBe(true)
+    }
+    // Re-anchoring on the new clock restores the ordinary budget at once:
+    // the next beat less than 200ms later is throttled again.
+    expect(progressAllowed(9000, 9100, 200)).toBe(false)
+    expect(progressAllowed(9000, 9200, 200)).toBe(true)
   })
 })
 

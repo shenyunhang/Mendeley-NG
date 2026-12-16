@@ -3457,6 +3457,35 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   的心跳行为都不变。唯一随平台变的一句是 `clearTimeout` 的 `ReturnType` 转换：
   web 工程下是 number，node 工程下是 `NodeJS.Timeout`，两者对规则都是不透明句柄。
 
+- **一次拖拽只有一个指针拥有它**：`src/lib/dragPointer.ts` 的 `dragStartAllowed` /
+  `dragPointerOwns` / `dragEndOwns` 是 `useDragX` 与两个窗格边、列宽手柄、列顺序手柄
+  共用的边界。样式表早给 `.splitter` 与 `.col-grip` 写了 `touch-action: none`，但 hook
+  一直在 window 上听兼容鼠标事件：触屏的 `pointerdown` 一旦 `preventDefault`，
+  合成 mousemove 就没了；第二个手指既能改宽度也能提前结束拖拽，`pointercancel`
+  也分不清是哪根手指。现在 `start` 记下 `pointerId` 并尝试 `setPointerCapture`，
+  window 上的 `pointermove` / `pointerup` / `pointercancel` / `lostpointercapture` /
+  `blur` 用同一个具名 handler 安装与移除，鼠标的无按键移动仍走原来的
+  `if (!(e.buttons & 1))` 出口，按帧合并与 `body.resizing` 不变。冒烟的
+  splitter、列宽、列顺序与「按下但没移动仍要排序」四组冒烟驱动因此从
+  `MouseEvent` 换成带 `pointerId:1` 与 `pointerType:"mouse"` 的
+  `PointerEvent`，判据一个没放宽；剩下两处 body 上的 `mousedown` 是关闭浮层用，
+  不在拖拽链上。`click` 不是兼容鼠标事件，压住 `pointerdown` 不会吞掉列头排序。
+- **第七批 coarse 触控只加不可见的命中区域**：`.splitter::after` 从
+  `inset: 0 -2px` 扩到 `0 -19px`（7 + 38 = 45px），`.col-grip` 新增 `::after`
+  用 `inset: 0 0 0 -37px`（37 + 7 = 44px）只往自己这一格里长，因为
+  `.col-head > div` 有 `overflow: hidden`，往右伸会被裁掉。布局盒仍是 7px，
+  鼠标窗口里冒烟量到的矩形不变。列头单元格原本约 25px 高，coarse 下补
+  `min-height: 44px`，否则手柄只有 44 × 25；`touch-action: none` 与
+  `user-select: none` 由原规则继续负责，指针所有权由 `dragPointer.ts` 负责。
+- **系统时钟回拨不能让进度条装死**：`shared/indexedFileRules.ts` 的
+  `progressAllowed` 在 `now < lastPing` 时直接答 true。两个索引的进度推送与
+  检查点都读 `Date.now()`，NTP 校正、睡眠唤醒或手改系统时间可以让它在几分钟的
+  构建里倒退几分钟，此后每个 beat 的 `now - lastPing` 都是负数，进度条、检查点
+  和窗口盯着的心跳一起安静，而 PDF 还在被读。调用方只在返回 true 时写
+  `lastPing = now`，所以一次播报就在新时钟上重新起算，不需要重启构建。
+  同一毫秒的连续 beat 仍按原节流挡住，只有严格倒退才走新分支；旧表达式的
+  正向逐值对照保留在 `tests/indexed-file-rules.test.ts`，倒退网格单独成例。
+
 ---
 
 ## 9. 当前的取舍与边界

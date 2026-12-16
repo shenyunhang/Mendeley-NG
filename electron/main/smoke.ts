@@ -1395,18 +1395,21 @@ export async function runSmoke() {
       + 'const g=c&&c.querySelector(".col-grip");if(!g)return 0;'
       + 'const r=g.getBoundingClientRect();'
       + 'window.__cd={x:r.x+3,y:r.y+r.height/2};'
-      + 'g.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,button:0,'
+      + 'g.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,'
+      + 'pointerId:1,pointerType:"mouse",'
       + 'clientX:window.__cd.x,clientY:window.__cd.y}));return 1})()'
     )
     if (!started) return 0
     await wait(200)
     await w.webContents.executeJavaScript(
-      'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,buttons:1,'
+      'window.dispatchEvent(new PointerEvent("pointermove",{bubbles:true,buttons:1,'
+      + 'pointerId:1,pointerType:"mouse",'
       + 'clientX:window.__cd.x+' + dx + ',clientY:window.__cd.y}))'
     )
     await wait(200)
     await w.webContents.executeJavaScript(
-      'window.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))'
+      'window.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,'
+      + 'pointerId:1,pointerType:"mouse"}))'
     )
     await wait(200)
     return 1
@@ -1951,13 +1954,14 @@ export async function runSmoke() {
     + 'const a=cs[2].getBoundingClientRect(),b=cs[3].getBoundingClientRect();'
     + 'window.__mv={el:cs[2],x:a.left+a.width/2,y:a.top+a.height/2,'
     + 'tx:b.left+b.width*0.8};'
-    + 'window.__mv.el.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,button:0,'
+    + 'window.__mv.el.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,'
+    + 'pointerId:1,pointerType:"mouse",'
     + 'clientX:window.__mv.x,clientY:window.__mv.y}));return 1})()'
   )
   await pressMove(
     '(()=>{const m=window.__mv;if(!m)return 0;'
-    + 'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,buttons:1,'
-    + 'clientX:m.tx,clientY:m.y}));return 1})()'
+    + 'window.dispatchEvent(new PointerEvent("pointermove",{bubbles:true,buttons:1,'
+    + 'pointerId:1,pointerType:"mouse",clientX:m.tx,clientY:m.y}));return 1})()'
   )
   // The move is coalesced into one per frame, and a frame in a window that is
   // not on screen is not on a schedule anybody can wait out with a fixed
@@ -1986,7 +1990,8 @@ export async function runSmoke() {
     lineSeen
   })
   expect('the column in hand is the one that dims', midDrag.ghost === 1, midDrag)
-  await pressMove('window.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
+  await pressMove('window.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,'
+    + 'pointerId:1,pointerType:"mouse"}))')
   // the click a real browser fires after the mouse comes up: it must be
   // swallowed, or releasing over a header sorts the column just moved
   await pressMove(
@@ -2053,10 +2058,12 @@ export async function runSmoke() {
     + '.filter(d=>d.dataset.col);if(!cs.length)return 0;'
     + 'const a=cs[2].getBoundingClientRect();'
     + 'window.__clk={el:cs[2],x:a.left+a.width/2,y:a.top+a.height/2};'
-    + 'window.__clk.el.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,button:0,'
+    + 'window.__clk.el.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,'
+    + 'pointerId:1,pointerType:"mouse",'
     + 'clientX:window.__clk.x,clientY:window.__clk.y}));return 1})()'
   )
-  await pressMove('window.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
+  await pressMove('window.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,'
+    + 'pointerId:1,pointerType:"mouse"}))')
   await pressMove(
     '(()=>{const m=window.__clk;if(!m)return 0;m.el.dispatchEvent('
     + 'new MouseEvent("click",{bubbles:true,clientX:m.x,clientY:m.y}));return 1})()'
@@ -10807,21 +10814,24 @@ export async function runSmoke() {
     await w.webContents.executeJavaScript(
       `(()=>{const s=document.querySelectorAll(".splitter")[${which}];if(!s)return 0;`
       + 'const b=s.getBoundingClientRect();'
-      + 's.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,button:0,'
+      + 's.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,'
+      + 'pointerId:1,pointerType:"mouse",'
       + 'clientX:Math.round(b.left+3),clientY:Math.round(b.top+200)}));return 1})()'
     )
     // the drag is tracked on window from a listener that only exists once the
-    // mousedown has rendered, so a real gap is needed, as with a real drag
+    // pointerdown has rendered, so a real gap is needed, as with a real drag
     await new Promise((r) => setTimeout(r, 250))
     await w.webContents.executeJavaScript(
       `(()=>{const s=document.querySelectorAll(".splitter")[${which}];`
       + `const x=Math.round(s.getBoundingClientRect().left+3+${dx});`
-      + 'window.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,buttons:1,clientX:x,clientY:400}));'
+      + 'window.dispatchEvent(new PointerEvent("pointermove",{bubbles:true,buttons:1,'
+      + 'pointerId:1,pointerType:"mouse",clientX:x,clientY:400}));'
       + 'return 1})()'
     )
     await new Promise((r) => setTimeout(r, 150))
     await w.webContents.executeJavaScript(
-      'window.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))'
+      'window.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,'
+      + 'pointerId:1,pointerType:"mouse"}))'
     )
     // the write is debounced until the drag has settled, so give it room
     await new Promise((r) => setTimeout(r, 700))

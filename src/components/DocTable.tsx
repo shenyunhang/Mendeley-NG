@@ -330,7 +330,7 @@ export default memo(function DocTable({
     if (!dragging) setDragKey(null)
   }, [dragging])
 
-  const startColDrag = (e: React.MouseEvent, c: ColumnDef) => {
+  const startColDrag = (e: React.PointerEvent, c: ColumnDef) => {
     const cell = (e.currentTarget as HTMLElement).parentElement
     dragFrom.current = {
       key: c.key,
@@ -395,7 +395,7 @@ export default memo(function DocTable({
     setDropAt(null)
   }, [moving, moveKey, onColMove])
 
-  const startColMove = (e: React.MouseEvent, c: ColumnDef) => {
+  const startColMove = (e: React.PointerEvent, c: ColumnDef) => {
     movedRef.current = false
     moveFrom.current = { x0: e.clientX }
     dropAtRef.current = null
@@ -444,7 +444,7 @@ export default memo(function DocTable({
                 onSort(c.sort)
               }
             }}
-            onMouseDown={(e) => startColMove(e, c)}
+            onPointerDown={(e) => startColMove(e, c)}
             onClick={() => {
               // a press that travelled was a drag, and the click that follows
               // it is not a request to sort
@@ -500,7 +500,7 @@ export default memo(function DocTable({
                   onColWidth?.(c.key, null)
                 }
               }}
-              onMouseDown={(e) => {
+              onPointerDown={(e) => {
                 // without this the press also lands on the header, which
                 // would start a reorder drag on top of the width one
                 e.stopPropagation()

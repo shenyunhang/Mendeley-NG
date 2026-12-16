@@ -650,6 +650,26 @@
     min-height: 44px;
     min-width: 44px;
   }
+  /* Seventh pass: the two handles a finger drags. The layout boxes stay at
+     7px -- a hairline is not a 44px wall -- and only the invisible answer
+     area grows. The splitter sits above both panes, so its ::after can reach
+     19px into each side for 45px total. A header cell has overflow: hidden,
+     so the column grip's answer area grows only to the left, inside its own
+     cell, where the finger aiming at the edge actually lands. Neither shape
+     changes a rectangle the mouse-driven window measures. */
+  .splitter::after {
+    inset: 0 -19px;
+  }
+  .col-grip::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 -37px;
+  }
+  /* The grip inherits its height from the header cell, which is about 25px.
+     Width alone would still leave a 44 × 25 target. */
+  .col-head > div {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

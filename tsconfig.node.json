@@ -61,6 +61,7 @@
     "src/lib/documentSourceLinks.ts",
     "src/lib/detailsForm.ts",
     "src/lib/detailsRowFacts.ts",
+    "src/lib/dragPointer.ts",
     "src/lib/dragRect.ts",
     "src/lib/editAnnotations.ts",
     "src/lib/docTypeOptions.ts",

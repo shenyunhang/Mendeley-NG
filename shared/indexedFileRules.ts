@@ -134,6 +134,16 @@ export function snippetAround(
  * Whether a progress message is due. Progress is a UI hint, not an event per
  * paper: a re-run over cached documents otherwise sends hundreds of messages
  * a second and freezes both processes. `force` is the final message of a run.
+ *
+ * The clock is `Date.now()`, not a monotonic one: an NTP correction, a laptop
+ * waking from sleep or a manually changed system clock can move it backwards
+ * by minutes during a build that itself takes minutes. `now - lastPing` is
+ * then negative for every beat, so the bar, the checkpoint and the heartbeat
+ * the window watches all go quiet while the papers keep being read. A clock
+ * that went backwards cannot prove that a budget elapsed, so the honest answer
+ * is to publish and re-anchor `lastPing` on the new time. The caller already
+ * stores `now` only when this returns true, so the next beat starts a fresh
+ * budget and the throttle resumes without a restart.
  */
 export function progressAllowed(
   lastPing: number,
@@ -141,5 +151,5 @@ export function progressAllowed(
   minMs: number,
   force = false
 ): boolean {
-  return force || now - lastPing >= minMs
+  return force || now < lastPing || now - lastPing >= minMs
 }

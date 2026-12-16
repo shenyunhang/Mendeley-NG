@@ -41,7 +41,7 @@ export default function Splitter({
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={onNudge ? 0 : -1}
-      onMouseDown={start}
+      onPointerDown={start}
       onDoubleClick={() => onReset?.()}
       onKeyDown={(e) => {
         if (!onNudge) return
