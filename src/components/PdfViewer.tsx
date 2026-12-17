@@ -82,6 +82,7 @@ import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { panePageForKey } from '../lib/readerKeyNavigation'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
 import { runAcknowledgedAction } from '../lib/openAction'
+import { createClipboardGate } from '../lib/clipboardGate'
 import { useI18n } from '../lib/i18nContext'
 import type { CiteMark } from '../lib/pdfrefs'
 
@@ -1801,15 +1802,25 @@ export default memo(function PdfViewer({
 
   /** The card's 复制 button answers through the window's one clipboard
    *  channel and the reader's closeable status line, so a refused write says
-   *  so instead of claiming 已复制. */
+   *  so instead of claiming 已复制. A 44px touch button invites a second press
+   *  before the first invoke answers; the same pane-wide gate the notes view
+   *  uses keeps the clipboard and the status line telling one story. */
+  const citeCopyGate = useRef(createClipboardGate())
+  const [citeCopying, setCiteCopying] = useState(false)
   const copyCiteItems = async (items: { n: number; text: string }[]) => {
     const text = citeCardCopyText(items)
-    if (!text) return
-    const ok = await runAcknowledgedAction(
-      () => window.api.copyText(text),
-      '复制失败', t, setMsg
-    )
-    if (ok) setMsg(t('已复制'))
+    if (!text || !citeCopyGate.current.claim()) return
+    setCiteCopying(true)
+    try {
+      const ok = await runAcknowledgedAction(
+        () => window.api.copyText(text),
+        '复制失败', t, setMsg
+      )
+      if (ok) setMsg(t('已复制'))
+    } finally {
+      citeCopyGate.current.release()
+      setCiteCopying(false)
+    }
   }
 
   /** The page layers are memoised, so the delegates they capture are stable
@@ -2559,6 +2570,8 @@ export default memo(function PdfViewer({
               type="button"
               className="cite-copy"
               title={t('复制引文')}
+              disabled={citeCopying}
+              aria-busy={citeCopying || undefined}
               onClick={() => void copyCiteItems(cite.items)}
             >
               {t('复制引文')}

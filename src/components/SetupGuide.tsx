@@ -55,6 +55,17 @@ export default function SetupGuide({
    *  `running` value, and each authorization call opens its own sign-in
    *  window. A second window left behind the first reads as a hang. */
   const runningRef = useRef(false)
+  /** The same gap for the Redirect URL copy: two presses in one frame share
+   *  no state, and whichever `copyText` lands last owns both the tooltip and
+   *  the error line. The guide can also unmount as soon as the token arrives,
+   *  so a late answer must not write into the next screen. */
+  const copyingRef = useRef(false)
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
 
   useEffect(() => {
     if (!copied) return
@@ -111,12 +122,18 @@ export default function SetupGuide({
                     // The URL is the one thing the reader has to carry to a
                     // browser. A failed clipboard write must not claim 已复制
                     // and send them to the registration page empty-handed.
+                    if (copyingRef.current) return
+                    copyingRef.current = true
                     void window.api.copyText(OAUTH_REDIRECT)
                       .then((ok) => {
+                        if (!aliveRef.current) return
                         if (ok) setCopied(true)
                         else setErr(friendlyError(null, t('复制失败'), t))
                       })
-                      .catch((e) => setErr(friendlyError(e, t('复制失败'), t)))
+                      .catch((e) => {
+                        if (aliveRef.current) setErr(friendlyError(e, t('复制失败'), t))
+                      })
+                      .finally(() => { copyingRef.current = false })
                   }}
                 >
                   {OAUTH_REDIRECT}

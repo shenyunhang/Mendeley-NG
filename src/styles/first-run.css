@@ -743,6 +743,23 @@
     width: 24px;
     height: 24px;
   }
+  /* Thirteenth pass: the two remaining native checkboxes. The notes pane's
+     只看写了笔记的 is the only filter a finger cannot reach there, and the
+     import preview asks the reader to tick entry after entry among thousands
+     of BibTeX rows. Both take the same shape as the twelfth pass: a 44px
+     label or row, and a 24px box per WCAG 2.5.8. The import row is scoped to
+     the preview's direct children, so the recycle bin's measured row height
+     and the duplicate groups' nested rows keep their own geometry. */
+  .notes-only,
+  .folders:not(.trash-list) > .trash-row {
+    min-height: 44px;
+    align-items: center;
+  }
+  .notes-only input[type="checkbox"],
+  .folders:not(.trash-list) > .trash-row input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 @media (max-width: 620px) {

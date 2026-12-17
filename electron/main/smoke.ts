@@ -10977,6 +10977,44 @@ export async function runSmoke() {
   )
   expect('the restored choice is persisted', langZh.language === 'zh', langZh)
 
+  // A finger has no `mousedown` until Chromium decides a tap completed, and
+  // a long press that ends in a gesture never produces the compatibility
+  // event. The four modal veils read `pointerdown` now, so a touch press on
+  // the veil has the same way out a mouse press has. The sheet has been open
+  // since the settings section began, so the 300ms arm delay is long past.
+  const veilTouch = JSON.parse(
+    await w.webContents.executeJavaScript(
+      '(()=>{const veil=document.querySelector(".modal-veil");'
+      + 'if(!veil)return JSON.stringify({open:0});'
+      + 'veil.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"touch"}));'
+      + 'return JSON.stringify({open:1})})()'
+    )
+  )
+  await new Promise((r) => setTimeout(r, 400))
+  const afterVeilTouch = JSON.parse(
+    await w.webContents.executeJavaScript(
+      'JSON.stringify({settings:document.querySelectorAll(".settings").length})'
+    )
+  )
+  log('touch press on the settings veil', { veilTouch, afterVeilTouch })
+  expect(
+    'a touch press on the veil dismisses the settings sheet',
+    veilTouch.open === 1 && afterVeilTouch.settings === 0,
+    { veilTouch, afterVeilTouch }
+  )
+  // Put the sheet back: the Esc check below would otherwise pass for the
+  // wrong reason, with nothing on screen for the key to close.
+  log('reopen 设置', await openMenu('设置'))
+  await new Promise((r) => setTimeout(r, 300))
+  log('reopen 设置…', await clickMenu('设置…'))
+  await new Promise((r) => setTimeout(r, 500))
+  const reopenedSettings = JSON.parse(
+    await w.webContents.executeJavaScript(
+      'JSON.stringify({settings:document.querySelectorAll(".settings").length})'
+    )
+  )
+  expect('the settings sheet reopens for the Esc check', reopenedSettings.settings === 1, reopenedSettings)
+
   // Esc is the way out of anything floating over the library, and the
   // settings sheet covers the whole window, which is exactly when having to
   // go and find the button is most annoying.

@@ -235,3 +235,86 @@ describe('applyPull reconciles both tables like the main process', () => {
     app.unmount()
   })
 })
+
+/** The three chains in App that end with "read the whole library back".
+ *  Their answers used to replace the table outright, so anything the reader
+ *  did while the invoke was in flight was silently thrown away. */
+describe('refreshLibraryFromCache', () => {
+  it('an uncontested read takes the answered file as-is', async () => {
+    const app = mount(false)
+    await flush()
+    env.load = async () => ({
+      docs: [doc('disk')], folders: [folder('f2', 'New')], syncedAt: 'just-read'
+    })
+    expect(await app.result.refreshLibraryFromCache()).toBe(true)
+    await flush()
+    expect(app.result.lib?.docs.map((d) => d.id)).toEqual(['disk'])
+    expect(app.result.folders).toEqual([folder('f2', 'New')])
+    expect(app.result.lib?.syncedAt).toBe('just-read')
+    app.unmount()
+  })
+
+  it('a star made during the read survives the answered file', async () => {
+    const app = mount(false)
+    await flush()
+    const answer = deferred<ReturnType<typeof library>>()
+    env.load = () => answer.promise
+    const reading = app.result.refreshLibraryFromCache()
+    app.result.setLib((l) => l ? {
+      ...l, docs: l.docs.map((d) => ({ ...d, starred: true }))
+    } : l)
+    answer.resolve(library([{ id: 'local', title: 'from disk' }], [folder('f1', 'Old')]))
+    expect(await reading).toBe(true)
+    await flush()
+    expect(app.result.lib?.docs).toEqual([{ id: 'local', title: 'from disk', starred: true }])
+    app.unmount()
+  })
+
+  it('a folder renamed during the read survives too', async () => {
+    const app = mount(false)
+    await flush()
+    const answer = deferred<ReturnType<typeof library>>()
+    env.load = () => answer.promise
+    const reading = app.result.refreshLibraryFromCache()
+    app.result.setFolders((fs) => fs.map((f) => ({ ...f, name: 'Renamed' })))
+    app.result.setLib((l) => l ? {
+      ...l, folders: l.folders.map((f) => ({ ...f, name: 'Renamed' }))
+    } : l)
+    answer.resolve(library([doc('local')], [folder('f1', 'Old')]))
+    await reading
+    await flush()
+    expect(app.result.lib?.folders).toEqual([folder('f1', 'Renamed')])
+    expect(app.result.folders).toEqual([folder('f1', 'Renamed')])
+    app.unmount()
+  })
+
+  it('an error answer leaves the table alone', async () => {
+    const app = mount(false)
+    await flush()
+    env.load = async () => ({ error: 'cache unavailable' })
+    expect(await app.result.refreshLibraryFromCache()).toBe(false)
+    await flush()
+    expect(app.result.lib?.docs.map((d) => d.id)).toEqual(['local'])
+    app.unmount()
+  })
+
+  it('two overlapping reads reconcile against the table as it is when each lands', async () => {
+    const app = mount(false)
+    await flush()
+    const first = deferred<ReturnType<typeof library>>()
+    const second = deferred<ReturnType<typeof library>>()
+    const answers = [first, second]
+    env.load = () => answers.shift()!.promise
+    const a = app.result.refreshLibraryFromCache()
+    const b = app.result.refreshLibraryFromCache()
+    app.result.setLib((l) => l ? { ...l, docs: [...l.docs, doc('restored')] } : l)
+    first.resolve(library([{ id: 'local', title: 'first' }], [folder('f1', 'Old')]))
+    await a
+    second.resolve(library([{ id: 'local', title: 'second' }], [folder('f1', 'Old')]))
+    await b
+    await flush()
+    expect(app.result.lib?.docs.map((d) => d.id)).toEqual(['local', 'restored'])
+    expect(app.result.lib?.docs[0]?.title).toBe('second')
+    app.unmount()
+  })
+})

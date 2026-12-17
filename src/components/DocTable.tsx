@@ -20,6 +20,7 @@ import { columnHeadLabelTable } from '../lib/columnHeadLabels'
 import { selectionScrollTarget } from '../lib/virtualSelection'
 import type { Translator } from '../lib/i18n'
 import { dragIdsForRow, selectionClassNames } from '../lib/listRowFacts'
+import { shouldSyncHorizontalScroll } from '../lib/librarySnapshot'
 
 interface Props {
   docs: Doc[]
@@ -533,8 +534,14 @@ export default memo(function DocTable({
           if (isListBlank(e.target, 'row')) onClearSelection()
         }}
         onScroll={(e) => {
+          // A frame can deliver several scroll events, and each assignment
+          // to the header's scrollLeft forces layout on top of the
+          // virtualiser's own work. Only a changed value is worth a write,
+          // and the answer stays synchronous so the labels remain above the
+          // values in the frame the reader scrolled.
           const h = headRef.current
-          if (h) h.scrollLeft = e.currentTarget.scrollLeft
+          const left = e.currentTarget.scrollLeft
+          if (h && shouldSyncHorizontalScroll(h.scrollLeft, left)) h.scrollLeft = left
         }}
       >
         {!docs.length ? (

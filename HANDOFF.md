@@ -3691,6 +3691,39 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   且带 `role="tooltip"`；普通 tap 在 500ms 前抬手即清掉计时器，滚动、缩放、
   第二根手指、键盘与卸载共用一个 `invalidate()` / `dispose()` 出口。
   鼠标窗口的 DOM 与量到的矩形都不变：没有长按就不渲染任何节点。
+- **迟到的全量快照不再抹掉本机改动**：`src/lib/librarySnapshot.ts` 的
+  `createLibrarySnapshotReads` / `snapshotDocsAnswer` / `snapshotFoldersAnswer` /
+  `snapshotLibraryAnswer` 与 `useLibrary` 的 `refreshLibraryFromCache` 是同一件事的两次落地。
+  改本地 PDF 文件名与两处批量撤销原本都以 `setLib(res)` 收尾，那是主进程在**读取发出前**
+  拍下的整份 `library.json`；这段时间里打星、恢复一条、改文件夹归属只写在 React 状态里，
+  答案落地就把它们整表换掉，屏幕还会与磁盘不一致到下一次全量读。现在 `commitLib` 记下
+  每一次本机写入并同步 `libRef`，读在发出时 `claim()`，`needsReconcile` 为假就直接用答案，
+  为真才按 `started` / `proposed` / `current` 走与主进程 pull 同一份 `reconcileSyncWrite`
+  （两张表各一次，删除集合由 `reconcileTrashIds` 从两张表推出来，不去问 `GET /trash`）。
+  两个重叠的读都按落地时刻的表做合并，谁先谁后只决定双方都没碰的字段；`dispose()` 只拦住
+  卸载后的答案，StrictMode 二次挂载由 `revive()` 复原。启动读缓存与 `applyPull` 的路子不变。
+- **四个模态的遮罩认指针按下**：`AskDialog` / `ConfirmDialog` / `BatchEdit` / `Settings`
+  的 `.modal-veil` 与内层 `stopPropagation` 共八处 `onMouseDown` 改 `onPointerDown`。
+  触屏没有 `mousedown`，Chromium 只在判定一次 tap 完整结束后才补发兼容鼠标事件；长按、
+  被手势打断的按下都不会补发，于是点遮罩关不掉包括不可恢复操作确认框在内的四个模态。
+  `useVeilArm` 的 300ms 上膛门与四处 `canDismiss()` 条件逐字不变，鼠标窗口的 DOM 与
+  关闭行为也不变。`useVeilArm.ts` 的说明同步改成指针按下。
+- **两处复制共用一个门**：`src/lib/clipboardGate.ts` 的 `createClipboardGate` 现在也接进
+  `PdfViewer.copyCiteItems` 与 `SetupGuide` 的 Redirect URL 复制。引文卡的「复制引文」和
+  引导页的 `copyable` 都在第九批、第十三批 coarse 里放大到 44px，手指连点很自然；此前
+  两次 `copyText` 可以并发，`已复制` 与 `复制失败` 按落地顺序互相覆盖，剪贴板里的却是
+  另一份。引文卡补 `disabled` / `aria-busy`，引导页补 `aliveRef`，避免授权成功后组件卸载
+  而迟到答案写进下一屏；两者都在 `finally` 里 `release()`，失败照样能重试。
+- **第十三批 coarse 触控**：`.notes-only` 是标注窗格唯一够不着的筛选开关，导入预览的
+  `.folders > .trash-row` 要求读者在几千条 BibTeX 行里逐条勾选，两者仍是 16px 原生方框。
+  按第十二批 `.set-check` 的同一尺度给 44px 行高与 24px 方框；导入行用
+  `.folders:not(.trash-list) > .trash-row` 收窄，免得碰到回收站被虚拟表量到的行高和查重
+  分组里的嵌套行。鼠标窗口的 `width: auto`、省略号与折行基线都不变。
+- **表头跟随滚动只在值变了才写**：`librarySnapshot.ts` 的
+  `shouldSyncHorizontalScroll` 让 `DocTable` 的 `onScroll` 先比一次再给 `.col-head`
+  赋 `scrollLeft`。惯性滚动一帧能送来多个事件，每次赋值都强制一次布局，还叠在虚拟表的
+  重排上；一百个同值事件现在只写一次。答案仍是同一帧同步给出，冒烟的
+  `header follows the rows when the table is wider than the pane` 不需要加等待。
 
 ---
 

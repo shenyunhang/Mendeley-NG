@@ -186,7 +186,7 @@ export default function Settings({
   return (
     <div
       className="modal-veil"
-      onMouseDown={(e) => {
+      onPointerDown={(e) => {
         if (canDismiss() && e.target === e.currentTarget) close()
       }}
     >
@@ -198,7 +198,7 @@ export default function Settings({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-dialog-title"
-        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="modal-head" id="settings-dialog-title">{t('设置')}</div>
 

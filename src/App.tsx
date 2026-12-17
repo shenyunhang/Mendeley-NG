@@ -379,7 +379,8 @@ export default function App() {
     sync: doSync,
     markToken,
     cachePhase,
-    retryLocalRead
+    retryLocalRead,
+    refreshLibraryFromCache
   } = useLibrary(configHydrated && syncOnStart, setErr, (docs) => {
     // The quiet launch pull honours the same switch as a manual one. Any
     // failure is best effort: the cached library is already on screen.
@@ -2554,9 +2555,7 @@ export default function App() {
         void actionGuard.run('重命名本地 PDF', async () => {
           const r = await renameStep(next, true)
           if (!r) return
-          await window.api.loadLibrary().then((res) => {
-            if (res && !('error' in res) && res.docs) setLib(res)
-          })
+          await refreshLibraryFromCache()
           // a count of renamed files is not an error, and the red banner was
           // the only place it had to go, so it landed there reading as one.
           // A stopped batch says what is left behind instead of pretending
@@ -3010,8 +3009,7 @@ export default function App() {
         // re-read rather than merging: the PATCH response does not always echo
         // every flag, and a row that still shows the old value looks like the
         // undo failed when it did not
-        const r = await window.api.loadLibrary()
-        if (r && !('error' in r) && r.docs) setLib(r)
+        await refreshLibraryFromCache()
       }, changed.length)
     }
   }
@@ -3179,8 +3177,7 @@ export default function App() {
         // saying nothing used to leave the table showing edited values while
         // the reader believed the edit had been taken back.
         reportBatch('已撤销', back.ok, back.failed)
-        const r = await window.api.loadLibrary()
-        if (r && !('error' in r) && r.docs) setLib(r)
+        await refreshLibraryFromCache()
       }, changed.length)
     }
   }

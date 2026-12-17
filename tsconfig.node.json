@@ -110,6 +110,7 @@
     "src/lib/lazyPageScope.ts",
     "src/lib/latestSearch.ts",
     "src/lib/librarySearch.ts",
+    "src/lib/librarySnapshot.ts",
     "src/lib/libraryOrder.ts",
     "src/lib/listBlank.ts",
     "src/lib/listText.ts",

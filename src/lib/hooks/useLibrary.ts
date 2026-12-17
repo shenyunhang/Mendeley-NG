@@ -7,6 +7,10 @@ import { raceWithTimeout } from '../ipcTimeout'
 import { IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS, MANUAL_SYNC_TIMEOUT_MS } from '../timing'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { syncIdleDelayMs } from '../syncLine'
+import {
+  createLibrarySnapshotReads,
+  snapshotLibraryAnswer
+} from '../librarySnapshot'
 
 /**
  * The library, and the two ways it arrives.
@@ -41,6 +45,20 @@ export function useLibrary(
    *  the library that is actually on screen rather than a closure from mount. */
   const libRef = useRef<Library | null>(null)
   libRef.current = lib
+  /** The app's three "read the whole library back" chains used to end with
+   *  `setLib(res)`. That answer is older than any local edit made while the
+   *  invoke was in flight, so a star or a restored row could vanish on the
+   *  screen that had just accepted it. `commitLib` records those writes for
+   *  the controller, and keeps `libRef` in step with the state the app has
+   *  actually committed rather than the last React render. */
+  const snapshotReads = useRef(createLibrarySnapshotReads())
+  const commitLib = useCallback((next: Library | null | ((l: Library | null) => Library | null)) => {
+    const value = typeof next === 'function' ? next(libRef.current) : next
+    if (Object.is(value, libRef.current)) return
+    snapshotReads.current.localWrite()
+    libRef.current = value
+    setLib(value)
+  }, [])
   /** The start-up pull is a sync too, so it tells the app when it succeeded.
    *  A ref keeps the "latest" callback without making the one-shot effect
    *  depend on App's render-time functions, which change on every commit. */
@@ -74,7 +92,7 @@ export function useLibrary(
         // React may not have committed this state when the read promise
         // settles; the start-up pull needs the snapshot either way.
         localLibRef.current = result.library
-        setLib(result.library)
+        commitLib(result.library)
         setFolders(result.library.folders)
       }
     }
@@ -142,9 +160,44 @@ export function useLibrary(
     [localReader]
   )
 
+  /** One answer for every full-library read. The common case, no local write
+   *  in the window, takes the answered file as-is; a contested answer goes
+   *  through the same three-way reconcile a pull uses, for both tables. */
+  const refreshLibraryFromCache = useCallback(async () => {
+    const claim = snapshotReads.current.claim()
+    const started = libRef.current
+    let proposed: Library
+    try {
+      const r = await window.api.loadLibrary()
+      if (!r || 'error' in r || !r.docs) return false
+      proposed = r
+    } catch (e) {
+      // A lost channel is not a reason to replace the table. Callers of the
+      // rename and undo paths already report their own failure; the raw
+      // reason stays out of the reader's way and in the console.
+      console.warn('[mendeley-ng] library cache read did not finish:', e)
+      return false
+    }
+    if (!snapshotReads.current.mayApply(claim)) return false
+    const current = libRef.current
+    const next = snapshotReads.current.needsReconcile(claim)
+      ? snapshotLibraryAnswer(started, proposed, current)
+      : proposed
+    libRef.current = next
+    setLib(next)
+    setFolders(next.folders)
+    return true
+  }, [])
+
   useEffect(() => {
     void readLocal()
-    return localReader.cancel
+    // StrictMode disposes and sets the same hook up again with the same refs.
+    // Without a revive the second mount would refuse every cache read.
+    snapshotReads.current.revive()
+    return () => {
+      localReader.cancel()
+      snapshotReads.current.dispose()
+    }
   }, [localReader, readLocal])
 
   useEffect(() => {
@@ -312,7 +365,7 @@ export function useLibrary(
 
   const localPhase: LocalLibraryRead['phase'] = lib === null ? cachePhase : 'ready'
   return {
-    lib, setLib, folders, setFolders, status, busy, hasToken, version, sync, markToken,
-    cachePhase: localPhase, retryLocalRead: readLocal
+    lib, setLib: commitLib, folders, setFolders, status, busy, hasToken, version, sync, markToken,
+    cachePhase: localPhase, retryLocalRead: readLocal, refreshLibraryFromCache
   }
 }

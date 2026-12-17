@@ -52,11 +52,11 @@ export default function AskDialog({
   return (
     <div
       className="modal-veil"
-      onMouseDown={(e) => {
+      onPointerDown={(e) => {
         if (canDismiss() && e.target === e.currentTarget) onCancel()
       }}
     >
-      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onPointerDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="ask-dialog-title">{t(title)}</div>
         <input
           ref={ref}
