@@ -34,8 +34,9 @@ import { PrefetchCache } from '../lib/pdfcache'
 import { destroyLoadingTask } from '../lib/pdfTaskCleanup'
 import { noteForSelection, pendingNoteFlush, type NoteDraft } from '../lib/annotationNote'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../lib/bitmapPixelSize'
-import { COLUMN_FIT_GRACE_MS, IPC_PDF_DOWNLOAD_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
-import { raceWithTimeout } from '../lib/ipcTimeout'
+import { COLUMN_FIT_GRACE_MS, IPC_PDF_DOWNLOAD_TIMEOUT_MS, IPC_STATUS_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
+import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
+import { userDialogAnswer } from '../lib/dialogAnswer'
 import { selectionRects, textInRect } from '../lib/pdfsel'
 import { drawTextLayer } from '../lib/pdftext'
 import { findLayerRects } from '../lib/pdfFindLayer'
@@ -643,8 +644,15 @@ export default memo(function PdfViewer({
     // A reader who closes the PDF before this answers must not have the late
     // value drive the resume state of a component that is already gone.
     let dead = false
-    void window.api
-      .loadReading()
+    // `resumeReady` gates both restoring the last page and every later
+    // position write. An invoke with no ceiling held that gate at false for
+    // the whole session: no banner, no retry, and the next start opened an
+    // older page. The existing catch and finally turn a timeout into "no
+    // remembered position" while keeping the write-back path alive.
+    void raceWithTimeout(
+      window.api.loadReading(), IPC_STATUS_TIMEOUT_MS,
+      () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+    )
       .then((m) => {
         if (!dead) resumeRef.current = m ?? {}
       })
@@ -2037,7 +2045,12 @@ export default memo(function PdfViewer({
               const current = () => downloadScope.current.isCurrent(id, at)
               setImportingToken(true)
               try {
-                const r = await window.api.importToken()
+                // The native picker holds 「导入中…」 and its disabled
+                // button. A lost channel has no rejection for the catch to
+                // report, so the reader's only way out used to be switching
+                // to another paper and back. The reader browsing a network
+                // share gets the long dialog ceiling, not a false failure.
+                const r = await userDialogAnswer(window.api.importToken())
                 if (!current()) return
                 if (r?.ok) {
                   setMsg(null)

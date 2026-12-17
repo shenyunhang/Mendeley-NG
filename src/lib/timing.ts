@@ -132,6 +132,23 @@ export const IPC_PDF_DOWNLOAD_TIMEOUT_MS =
  *  that a cold index-file read under a busy disk is not called a failure. */
 export const IPC_STATUS_TIMEOUT_MS = 8000
 
+/** A native picker the reader is *inside*, not a request the app is waiting
+ *  through. Browsing a network share, waiting on a credentials prompt or
+ *  finding the right folder legitimately takes minutes, so this cannot be a
+ *  status read's eight seconds. It still needs a ceiling: the folder picker
+ *  and the token-file picker hold a busy button or the shared action guard,
+ *  and an invoke that never answers used to hold them for the whole session
+ *  with no failure line. Matches the authorization window's own ceiling. */
+export const USER_DIALOG_TIMEOUT_MS = 600000
+
+/** Two pages of text are the whole identifier scan of one imported PDF. It
+ *  runs on one of three import lanes: a worker that never came up or a PDF
+ *  whose text layer hangs used to keep that lane, 「正在导入 PDF」 and the stop
+ *  button alive forever. Longer than a status read because a big scanned
+ *  first page is real work; short enough that one bad file cannot take a
+ *  third of the import pool out of a batch. */
+export const PDF_META_SCAN_TIMEOUT_MS = 15000
+
 /** A phrase scan over the whole corpus is real work and gets more room than a
  *  status read, but it is still bounded: a lost channel on either local index
  *  used to leave its pane at "正在查找…" with no retry button at all. */

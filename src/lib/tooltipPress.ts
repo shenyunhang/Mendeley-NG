@@ -69,6 +69,30 @@ export function tooltipBox(
   }
 }
 
+/**
+ * The same bubble for a control reached with the keyboard.
+ *
+ * Chromium only shows a native `title` on hover, so tabbing to an icon-only
+ * button announces its accessible name but never the longer sentence the
+ * `title` carries. `TouchTooltip` gates the call on `:focus-visible`, which
+ * is the browser's own answer for "this focus came from the keyboard", so a
+ * mouse press does not get a second tooltip next to the native one. The
+ * anchor is the control's bottom centre; `tooltipBox` still clamps it to
+ * the window on the way out.
+ */
+export function tooltipFocusTarget(
+  title: string,
+  rect: { left: number; top: number; width: number; height: number }
+): TooltipTarget | null {
+  const trimmed = title.trim()
+  if (!trimmed) return null
+  return {
+    title: trimmed,
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height
+  }
+}
+
 export function createTooltipPress(
   clock: TimeoutClock,
   show: (target: TooltipTarget) => void,

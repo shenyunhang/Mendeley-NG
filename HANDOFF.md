@@ -3788,8 +3788,47 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `cursor: default`，它是展开子文件夹唯一的指针入口（键盘侧有 ArrowLeft /
   ArrowRight），手指一偏就落到行上变成「选中文件夹」。coarse 块里给它 44px 高、
   居中字形与 `inset: 0 -16px` 的不可见回答区，正好 44 × 44；向右覆盖名字前几个
-  字符是有意的取舍，触屏上以折叠为准。`flex: 0 0 12px` 的布局盒、鼠标窗口量到的
+  字符是有意的取舍，触屏上以折叠为准。   `flex: 0 0 12px` 的布局盒、鼠标窗口量到的
   矩形与 `tree-actions.css` 里的 `cursor: pointer` 提示互不干扰。
+- **最后一批「永不答复」的等待各有命名上限**：`src/lib/timing.ts` 新增
+  `USER_DIALOG_TIMEOUT_MS`（600000）与 `PDF_META_SCAN_TIMEOUT_MS`（15000），
+  `src/lib/dialogAnswer.ts` 的 `userDialogAnswer` 接住 `dialog:pickPdfDir` /
+  `dialog:importToken` 两个原生选择器。前一个 invoke 压着 `actionGuard.run`
+  的 `running`，后一个压着阅读器的 `importingToken` 与禁用按钮；网络盘、
+  凭据弹窗或丢失的通道既不 reject 也没有失败行，整个会话里十五个 gated
+  动作都只会答「还在进行中」。上限刻意比 `IPC_STATUS_TIMEOUT_MS` 长两个
+  数量级，人在目录里翻找不是卡死的请求；错误用 `unresponsiveIpcError`
+  的中性形，本机对话框不该让人去查网络。  `config:set` 是二十余处调用共用的
+  唯一偏好写入口，其中 `修改全文检索页数` 就在全局动作门里，现在
+  `src/lib/configAnswer.ts` 的 `configAnswer` 给出 `IPC_STATUS_TIMEOUT_MS`
+  的本地上限与注入时钟，`writeConfig` 只在门口接它，好让 `window` 留在
+  Node-only 的 typecheck 工程之外；超时走原来的 `.catch` → `reporter`
+  →「设置未能保存」，`finally` 也放门；
+  四个文件夹命令（改名 / 删除 / 移动 / 新建）补 `cloudActionAnswer`；
+  `reading:load` 与 `hasToken` 两道启动门补短上限，前者的 `.catch` /
+  `.finally` 把超时退化成「没有历史位置」但保住写回路径，后者的
+  `.catch(() => false)` 正好当退化。
+- **一份 PDF 的元数据扫描只有一次有界的销毁**：`src/lib/pdfMetaIds.ts` 的
+  `pdfMetaPages` / `pdfTextLine` / `pdfIdsFromText` / `readPdfIds`，
+  `src/lib/pdfmeta.ts` 只留 `pdfFontOptionsFromUrl(document.baseURI)` 的
+  `openPdf`。旧写法丢掉 `getDocument()` 的 loading task、串行等两页、
+  且在三车道导入池里没有天花板：一个加密 / 损坏 PDF 或没起来的 worker
+  会留下 pdf.js 的 document 与 worker，并让一条车道、进度行与停止按钮
+  永远不退场。现在两页由 `Promise.all` 一起要且按页序拼文本，`finally`
+  一律 `void destroyLoadingTask(task)`——与 `PdfViewer` 换文献时的单一出口
+  同形，不额外调 `pdf.destroy()`；清理不 await，因为 `destroy()` 本身要
+  跟可能已经挂住的 worker 说话。整个扫描包 `PDF_META_SCAN_TIMEOUT_MS` 的
+  中性上限，失败与超时一律答 `{}`，上传照常拿到原始字节。`open` 与时钟
+  都注入，任务没 settle 的超时分支也只销毁一次。
+- **键盘焦点也能读到 `title`**：`src/lib/tooltipPress.ts` 的
+  `tooltipFocusTarget` 把气泡锚在控件下沿中点，`TouchTooltip.tsx` 用
+  委托的 `focusin` / `focusout` 与同一个 `tipRef` 接进已有的气泡。
+  Chromium 的原生 `title` 只在 hover 时出现，Tab 到密集工具条的图标按钮
+  读得到可访问名称却读不到那句更长的说明；上一轮的触屏长按只补了手指。
+  `:focus-visible` 是浏览器自己给出的「这次焦点来自键盘」，鼠标按下不会
+  在原生气泡旁再叠一个；`scroll` / `resize` / `keydown` 的 `invalidate`
+  同时清 Press 与焦点两种提示，`focusout` 与卸载对称退订，`tooltipBox`
+  仍把贴边控件夹回窗口内。
 
 ---
 

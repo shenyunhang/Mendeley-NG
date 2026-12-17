@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
 import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
-import { raceWithTimeout } from '../ipcTimeout'
+import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
 import { IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS, MANUAL_SYNC_TIMEOUT_MS } from '../timing'
 import { localCacheAnswer } from '../actionAnswer'
 import { createSyncStatusPublisher } from '../syncStatusPush'
@@ -222,7 +222,14 @@ export function useLibrary(
     window.api.appVersion()
       .then((v) => { if (!dead) setVersion(v) })
       .catch((e) => { if (!dead) ignoreFailure(FAILURE.appVersionCosmetic, e) })
-    window.api.hasToken().catch(() => false).then((found) => {
+    // `hasToken` gates the quiet start-up pull and the first-run entry. A
+    // lost channel is not a rejection, so the existing `.catch(() => false)`
+    // never ran and the gate stayed null for the session. The short local
+    // ceiling is enough: the handler only reads a token file.
+    raceWithTimeout(
+      window.api.hasToken(), IPC_STATUS_TIMEOUT_MS,
+      () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+    ).catch(() => false).then((found) => {
       if (!dead) setHasToken((known) => known ?? found)
     })
     // 手动失败有可操作的提示，启动失败保持安静，不在状态栏另留一条原始错误。

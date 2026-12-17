@@ -163,6 +163,7 @@ import {
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { cloudActionAnswer } from './lib/actionAnswer'
+import { userDialogAnswer } from './lib/dialogAnswer'
 import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
@@ -2408,7 +2409,11 @@ export default function App() {
   /** Pick where PDFs live.  Changing it resyncs, because the whole point of
    *  the directory is which of the documents have a file on disk. */
   const pickDir = () => actionGuard.run('选择 PDF 目录', async () => {
-    const p = await window.api.pickPdfDir()
+    // A native picker is a place the reader spends time, not a stalled
+    // request, but it still needs a ceiling: this invoke holds the shared
+    // action gate, and a lost channel used to lock every gated action for
+    // the rest of the session with no failure line at all.
+    const p = await userDialogAnswer(window.api.pickPdfDir())
     if (!p) return
     setPdfDir(p)
     await doSync()
@@ -2754,7 +2759,7 @@ export default function App() {
 
   const renameFolder = useCallback((fid: string, name: string) =>
     void actionGuard.run('重命名文件夹', async () => {
-      const f = await window.api.patchFolder(fid, { name })
+      const f = await cloudActionAnswer(window.api.patchFolder(fid, { name }), IPC_CLOUD_ACTION_TIMEOUT_MS)
       setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
       setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
     }), [])
@@ -2772,7 +2777,7 @@ export default function App() {
     })
     if (!go) return
     void actionGuard.run('删除文件夹', async () => {
-      await window.api.deleteFolder(fid)
+      await cloudActionAnswer(window.api.deleteFolder(fid), IPC_CLOUD_ACTION_TIMEOUT_MS)
       const gone = new Set(tree.subtree.get(fid) ?? [fid])
       setFolders((fs) => fs.filter((x) => !gone.has(x.id)))
       setLib((l) => (l ? { ...l, folders: l.folders.filter((x) => !gone.has(x.id)) } : l))
@@ -2782,7 +2787,7 @@ export default function App() {
 
   const moveFolder = useCallback((fid: string, parentId: string | null) =>
     void actionGuard.run('移动文件夹', async () => {
-      const f = await window.api.patchFolder(fid, { parent_id: parentId })
+      const f = await cloudActionAnswer(window.api.patchFolder(fid, { parent_id: parentId }), IPC_CLOUD_ACTION_TIMEOUT_MS)
       setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
       setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
     }), [])
@@ -4458,7 +4463,7 @@ export default function App() {
                     setAsk(null)
                     if (!n) return
                     void actionGuard.run('新建文件夹', async () => {
-                      const f = await window.api.createFolder(n)
+                      const f = await cloudActionAnswer(window.api.createFolder(n), IPC_CLOUD_ACTION_TIMEOUT_MS)
                       setFolders((fs) => [...fs, f])
                     })
                   }

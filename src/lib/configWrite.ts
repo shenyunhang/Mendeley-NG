@@ -1,5 +1,7 @@
 import type { AppConfig } from '../../shared/types'
 import { failureDetail } from './actionFailure'
+import { configAnswer } from './configAnswer'
+import type { TimeoutClock } from './ipcTimeout'
 
 /**
  * One door for every preference write.
@@ -17,6 +19,13 @@ import { failureDetail } from './actionFailure'
  * the app owns the language, and a message assembled here would stay Chinese
  * after the reader switched the interface to English. The technical text goes
  * to the console here, once, instead of into the visible line.
+ *
+ * The write also owns the ceiling, shared as `configAnswer`: every other
+ * `window.api.*` door in the renderer has one, but `config:set` did not, even
+ * though one of its callers sits inside the global action guard. A lost
+ * channel used to hold that guard for the whole session with no failure line,
+ * because a pending promise is not a rejection. The timeout takes the same
+ * `.catch` below, so the reporter fires and the guard's `finally` is reached.
  */
 type Reporter = (error: unknown) => void
 
@@ -28,8 +37,11 @@ export function setConfigWriteReporter(fn: Reporter | null): void {
 
 /** Persist a partial config. Returns the config that landed, or null when
  *  the write failed; callers that only fire and forget may ignore both. */
-export function writeConfig(patch: Partial<AppConfig>): Promise<AppConfig | null> {
-  return window.api.setConfig(patch).catch((e: unknown) => {
+export function writeConfig(
+  patch: Partial<AppConfig>,
+  clock?: TimeoutClock
+): Promise<AppConfig | null> {
+  return configAnswer(window.api.setConfig(patch), clock).catch((e: unknown) => {
     console.warn('[mendeley-ng] config write:', failureDetail(e))
     reporter?.(e)
     return null

@@ -11,12 +11,20 @@
  * The bubble itself is `pointer-events: none`, `role="tooltip"` and an
  * `aria-live` region: it cannot intercept the finger that is still down, and
  * a screen reader is told the sentence a mouse would have got on hover.
+ *
+ * A `focusin` listener shares the same bubble with keyboard focus. Chromium
+ * never shows a native `title` for a Tab, so a reader navigating the dense
+ * toolbars by keyboard had no way to read those sentences either. The
+ * `:focus-visible` check is what keeps a mouse press from getting both the
+ * native hover bubble and ours, and all the exits below clear both kinds of
+ * tip through the same `tipRef`.
  */
 import { memo, useEffect, useRef, useState } from 'react'
 import { realTimeoutClock } from '../../shared/clocks'
 import {
   createTooltipPress,
   tooltipBox,
+  tooltipFocusTarget,
   type TooltipTarget
 } from '../lib/tooltipPress'
 
@@ -66,7 +74,27 @@ function TouchTooltip() {
       press.move({ id: e.pointerId, x: e.clientX, y: e.clientY })
     const onUp = (e: PointerEvent) => press.up(e.pointerId)
     const onCancel = (e: PointerEvent) => press.cancel(e.pointerId)
-    const invalidate = () => press.invalidate()
+    const clearTip = () => {
+      if (!tipRef.current) return
+      tipRef.current = null
+      setTip(null)
+    }
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target
+      if (!(el instanceof Element) || !el.matches(':focus-visible')) return
+      const title = titleNear(el)
+      if (!title) return
+      const target = tooltipFocusTarget(title, el.getBoundingClientRect())
+      if (!target) return
+      tipRef.current = target
+      setTip(target)
+    }
+    const invalidate = () => {
+      press.invalidate()
+      // A scroll, resize or keydown moves the anchor even when no press tip
+      // is showing; the keyboard tip has no controller to notice it.
+      clearTip()
+    }
     document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('pointermove', onMove, true)
     document.addEventListener('pointerup', onUp, true)
@@ -75,6 +103,8 @@ function TouchTooltip() {
     // `window`'s own scroll event does not bubble from an element.
     document.addEventListener('scroll', invalidate, true)
     document.addEventListener('keydown', invalidate, true)
+    document.addEventListener('focusin', onFocusIn, true)
+    document.addEventListener('focusout', clearTip, true)
     window.addEventListener('resize', invalidate)
     return () => {
       press.dispose()
@@ -84,6 +114,8 @@ function TouchTooltip() {
       document.removeEventListener('pointercancel', onCancel, true)
       document.removeEventListener('scroll', invalidate, true)
       document.removeEventListener('keydown', invalidate, true)
+      document.removeEventListener('focusin', onFocusIn, true)
+      document.removeEventListener('focusout', clearTip, true)
       window.removeEventListener('resize', invalidate)
     }
   }, [])
