@@ -100,7 +100,8 @@ describe('every press that owns a busy flag is bounded', () => {
 
   it('every step of the identifier batch can be stopped or retried', () => {
     const source = addById()
-    expect(source).toContain('window.api.resolveIdentifier(qs[i]), IPC_CLOUD_ACTION_TIMEOUT_MS')
+    // Both identifier runs use the same small lane pool.
+    expect((source.match(/runCatalogLanes\(/g) ?? []).length).toBe(2)
     expect(source).toContain('window.api.resolveIdentifier(q), IPC_CLOUD_ACTION_TIMEOUT_MS')
     expect(source).toContain('window.api.createDoc(body), IPC_CLOUD_ACTION_TIMEOUT_MS')
   })

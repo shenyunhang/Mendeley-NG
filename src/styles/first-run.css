@@ -821,6 +821,23 @@
     min-height: 44px;
     min-width: 44px;
   }
+  /* Eighteenth pass: the two presses that start and finish the identifier
+     batch. Its rows already took the 44px height in the third pass, but the
+     native box inside each row is still a 13px checkbox and 查询 is the
+     shared 29px button baseline; a finger pasting a list of DOIs met both
+     before any result was on screen. The label is the press surface, so the
+     box takes the WCAG 2.5.8 minimum of 24px as in the twelfth and
+     thirteenth passes. Height alone on the action button: its label is
+     longer than 44px in both languages, and a min-width would push the
+     hint out of the wrapping action row. The mouse-driven window keeps the
+     rectangles the smoke run measures. */
+  .cand-actions button {
+    min-height: 44px;
+  }
+  .cand-row input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 @media (max-width: 620px) {

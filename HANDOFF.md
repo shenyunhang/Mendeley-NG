@@ -3893,6 +3893,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **第十七批 coarse 触控**：`.modal-acts button` 是保存、删除、覆盖与
   「带走整个库」四个确认落点，此前仍是 26px 基准；只在触屏给 44 × 44，
   动作行的 gap 与右对齐、鼠标窗口量到的按钮矩形不变。
+- **两份目录往返各走三条泳道**：`src/lib/catalogLanes.ts` 的
+  `CATALOG_LANES` / `runCatalogLanes` 接进 `AddByIdView` 的查询与添加两条
+  长链。一次可粘两百个 DOI，旧写法把两百次 `resolveIdentifier` 首尾相接，
+  选中项再逐个 `createDoc`；目录确实限流，所以不是整批 `Promise.all`，而是
+  与 PDF 页遍历同级的小泳道。答案写进预分配槽位再按粘贴顺序折回，`qi:ci`
+  不会因后发先至挪到别的 DOI 上；`shouldStop` 在每次领新下标前问一次，
+  在飞的请求照旧落地，未碰过的后缀以 `attempted` 报回，继续当精确重试；
+  回调拿的是单调递增的完成数而不是下标，进度条不会倒退。逃逸的拒绝会
+  停止新工作并等已发请求 settle 后重抛，与 `parallelInOrder` 同形，
+  不交出带洞的答案。逐条失败仍落成可见错误行 / 重试键，`onAdded` 在
+  关窗后照旧交付，`finally` 解锁与 `stopRef` 语义逐字不变。
+- **标识符进度条在接收端也有一道台阶**：`src/lib/catalogProgress.ts` 的
+  `catalogProgressShouldPublish` / `createCatalogProgressPublisher` 在
+  `runProgressShouldPublish` 之上只多一条规则：`resolve` 与 `add` 可能都从
+  `0 / n` 起步，换相位就是新答案。两百次完成原先写两百个对象并重画面板、
+  停止按钮与两个按钮标签；现在按二十级台阶放行，总数变化、首个正数、
+  最后一拍与换相位照旧，`restart` 与退休时的 `reset` 让两次运行不共用
+  基线。发布器只回答「写不写状态」，生命周期与停止按钮仍在调用方。
+- **第十八批 coarse 触控**：`.cand-row` 在第三批已有 44px 行高，但行内
+  原生复选框仍是 13px，而开始这批的「查询」是共用的 29px 基准。只在触屏
+  给动作按钮 44px 高、给复选框 24px（WCAG 2.5.8，与第十二、十三批同尺度）；
+  label 已经是按压面，动作按钮的标签在两种语言里都长于 44px 故不加
+  `min-width`，避免把提示挤出换行行。鼠标窗口量到的矩形不变。
 
 ---
 

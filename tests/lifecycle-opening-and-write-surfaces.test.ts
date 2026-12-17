@@ -25,8 +25,10 @@ describe('closing the identifier pane ends the batch', () => {
     expect(view).toMatch(/aliveRef\.current = false\s+stopRef\.current = true\s+}, \[\]\)/)
     expect(view).toContain('const close = () => {')
     expect(view).toContain('onClick={close}')
-    expect(view).toContain('if (stopRef.current || !aliveRef.current) break')
-    expect(view).toContain('if (stopRef.current || !aliveRef.current) {')
+    // The lanes ask both flags before pulling a new index, so a close ends
+    // the batch at the next pull instead of after the last round trip.
+    expect((view.match(/\(\) => stopRef\.current \|\| !aliveRef\.current/g) ?? []).length).toBe(2)
+    expect(view).toContain('failedKeys.push(...picked.slice(run.attempted))')
     expect(view).toContain('if (!aliveRef.current) return')
     // Entries that reached the cloud are handed back even after a close.
     // The pane now holds two module-level memoised row components above its

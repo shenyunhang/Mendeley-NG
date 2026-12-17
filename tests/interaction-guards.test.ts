@@ -236,7 +236,11 @@ describe('a long action has a way out and a short action says it worked', () => 
     const view = read('src/components/AddByIdView.tsx')
     expect(view).toContain('const MAX_QUERIES = 200')
     expect(view).toContain('stopRef.current = false')
-    expect(view).toContain('setProgress({ done: i + 1')
+    // The bar goes through one publisher; a completion count is monotone even
+    // when three lanes finish out of order.
+    expect(view).toContain('createCatalogProgressPublisher')
+    expect(view).toContain("(done, total) => publishProgress({ done, total, phase: 'resolve' })")
+    expect(view).toContain("(done, total) => publishProgress({ done, total, phase: 'add' })")
     expect(view).toContain('setPicked(failedKeys)')
     expect(view).toContain('describeActionFailure(e, t)')
     // resolve, add, and the per-line retry each have their own unlock path.

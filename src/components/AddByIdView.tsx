@@ -9,6 +9,8 @@ import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../l
 import { replacePickedForQuery } from '../lib/retryPicks'
 import { pasteAtCap, splitQueryBatch } from '../lib/queryBatches'
 import { MAX_ID_PASTE_TEXT } from '../../shared/ipcInputCaps'
+import { CATALOG_LANES, runCatalogLanes } from '../lib/catalogLanes'
+import { createCatalogProgressPublisher, type CatalogProgress } from '../lib/catalogProgress'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 
@@ -22,6 +24,13 @@ interface Found {
   query: string
   cands: MetaCandidate[]
   error?: string
+}
+
+/** One selected pickup's create answer. A row that vanished between the
+ *  lookup and the press is not a failure worth keeping selected for retry. */
+interface AddAnswer {
+  doc: Doc | null
+  failed: boolean
 }
 
 /** The `qi:ci` pickup key names a position in `found`. Module scope so the
@@ -157,10 +166,11 @@ function splitQueries(text: string): string[] {
  * Nothing is created until the user confirms, because a DOI resolves to
  * whatever the publisher last pushed and that is occasionally wrong.
  *
- * Both loops are serial on purpose — the catalogues rate-limit bursts — so a
- * long paste needs a progress line and a way out. A failed single item used
- * to show `String(e)` and a failed add cleared the whole selection, which
- * made a weak network unrecoverable without pasting everything again.
+ * Both runs keep a small lane pool on purpose — the catalogues rate-limit
+ * bursts — so a long paste needs a progress line and a way out. A failed
+ * single item used to show `String(e)` and a failed add cleared the whole
+ * selection, which made a weak network unrecoverable without pasting
+ * everything again.
  */
 export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
   const t = useI18n()
@@ -174,11 +184,20 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
    *  how to keep the results of each batch. The head instead takes one
    *  bounded batch and puts the rest back in the box. */
   const [remaining, setRemaining] = useState(0)
-  const [progress, setProgress] = useState<{
-    done: number
-    total: number
-    phase: 'resolve' | 'add'
-  } | null>(null)
+  const [progress, setProgress] = useState<CatalogProgress | null>(null)
+  /** Two hundred round trips used to write two hundred progress objects, and
+   *  each one repainted the head, the stop button and the two labels. The
+   *  shared publisher quantises the bar to twenty steps over a run; the
+   *  answers themselves still arrive one at a time. */
+  const progressPublisher = useMemo(createCatalogProgressPublisher, [])
+  /** Every bar in the pane goes through this one door. `restart` clears the
+   *  baseline when a new run begins, and a null bar retires both the state
+   *  and the publisher even if the pane has already been closed. */
+  const publishProgress = (next: CatalogProgress | null, restart = false) => {
+    if (restart || next === null) progressPublisher.reset()
+    if (next && !progressPublisher.shouldPublish(next)) return
+    if (aliveRef.current) setProgress(next)
+  }
   /** One failed identifier is worth retrying on its own. Re-running the whole
    *  paste for a single timeout on a weak network made the failures the most
    *  expensive rows in the list to recover from. */
@@ -249,32 +268,43 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
     stopRef.current = false
     setBusy(true)
     setMsg(null)
-    setProgress({ done: 0, total: qs.length, phase: 'resolve' })
-    const out: Found[] = []
-    const picks: string[] = []
+    publishProgress({ done: 0, total: qs.length, phase: 'resolve' }, true)
     try {
-      for (let i = 0; i < qs.length; i++) {
-        if (stopRef.current || !aliveRef.current) break
-        try {
-          // One lost channel used to freeze the whole batch: the loop checks
-          // `stopRef` only at the top, so 停止 could not interrupt an await
-          // that never settled and the progress bar sat at i / total for good.
-          // A ceiling makes it one failed row, which the per-item catch
-          // already knows how to show and keep going from.
-          const cands = await raceWithTimeout(
-            window.api.resolveIdentifier(qs[i]), IPC_CLOUD_ACTION_TIMEOUT_MS
-          )
-          out.push({ query: qs[i], cands })
-          // preselect the best non-duplicate candidate, so a single paste
-          // followed by "add" does the obvious thing
-          const first = cands.findIndex((c) => !alreadyHave(c, index))
-          if (first >= 0) picks.push(key(i, first))
-        } catch (e) {
-          console.warn('[mendeley-ng] resolve identifier:', qs[i], failureDetail(e))
-          out.push({ query: qs[i], cands: [], error: describeActionFailure(e, t) })
-        }
-        if (aliveRef.current) setProgress({ done: i + 1, total: qs.length, phase: 'resolve' })
-      }
+      // Three lookups in flight instead of one, with the answers folded back
+      // into paste order: the `qi:ci` pickup keys name a position in `found`,
+      // so a lane finishing early must not shuffle the selection to another
+      // DOI. A lost channel still becomes one visible error row rather than
+      // freezing the whole paste, and 停止 is asked before each new pull.
+      const run = await runCatalogLanes(
+        qs,
+        CATALOG_LANES,
+        async (q) => {
+          try {
+            // One lost channel used to freeze the whole batch: a loop that
+            // checks `stopRef` only at the top could not interrupt an await
+            // that never settled and the progress bar sat at i / total for
+            // good. A ceiling makes it one failed row, which this per-item
+            // catch already knows how to show and keep going from.
+            const cands = await raceWithTimeout(
+              window.api.resolveIdentifier(q), IPC_CLOUD_ACTION_TIMEOUT_MS
+            )
+            return { query: q, cands }
+          } catch (e) {
+            console.warn('[mendeley-ng] resolve identifier:', q, failureDetail(e))
+            return { query: q, cands: [], error: describeActionFailure(e, t) }
+          }
+        },
+        () => stopRef.current || !aliveRef.current,
+        (done, total) => publishProgress({ done, total, phase: 'resolve' })
+      )
+      const out = run.answers
+      const picks: string[] = []
+      // Preselect the best non-duplicate candidate of each row, so a single
+      // paste followed by "add" does the obvious thing.
+      out.forEach((f, i) => {
+        const first = f.cands.findIndex((c) => !alreadyHave(c, index))
+        if (first >= 0) picks.push(key(i, first))
+      })
       if (!aliveRef.current) return
       setFound(out.slice())
       setPicked(picks)
@@ -284,13 +314,17 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
           n: rest.length
         }))
       }
+    } catch (e) {
+      // The pool only rethrows an answer that escaped the per-item catch.
+      // Say something instead of leaving the paste with no result and no
+      // explanation; the finally below still unlocks the button.
+      console.warn('[mendeley-ng] identifier batch:', failureDetail(e))
+      if (aliveRef.current) setMsg(describeActionFailure(e, t))
     } finally {
       // An exception outside the per-item catch used to leave the button at
       // 查询中… forever. The dialog is usable again whatever happened.
-      if (aliveRef.current) {
-        setBusy(false)
-        setProgress(null)
-      }
+      if (aliveRef.current) setBusy(false)
+      publishProgress(null)
     }
   }
 
@@ -328,33 +362,42 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
     stopRef.current = false
     setBusy(true)
     setMsg(null)
-    setProgress({ done: 0, total: picked.length, phase: 'add' })
-    const created: Doc[] = []
-    const failedKeys: string[] = []
+    publishProgress({ done: 0, total: picked.length, phase: 'add' }, true)
     try {
-      for (let i = 0; i < picked.length; i++) {
-        if (stopRef.current || !aliveRef.current) {
-          failedKeys.push(...picked.slice(i))
-          break
-        }
-        const k = picked[i]
-        const [qi, ci] = k.split(':').map(Number)
-        const c = found[qi]?.cands[ci]
-        if (!c) continue
-        try {
-          // POST /documents rejects a body without `type`, and neither Crossref
-          // nor arXiv always maps to one, so fall back to journal here rather
-          // than letting the whole paste fail
-          const body = { type: 'journal', ...c.patch }
-          created.push(await raceWithTimeout(
-            window.api.createDoc(body), IPC_CLOUD_ACTION_TIMEOUT_MS
-          ))
-        } catch (e) {
-          console.warn('[mendeley-ng] create document:', k, failureDetail(e))
-          failedKeys.push(k)
-        }
-        if (aliveRef.current) setProgress({ done: i + 1, total: picked.length, phase: 'add' })
-      }
+      const run = await runCatalogLanes(
+        picked,
+        CATALOG_LANES,
+        async (k): Promise<AddAnswer> => {
+          const [qi, ci] = k.split(':').map(Number)
+          const c = found[qi]?.cands[ci]
+          if (!c) return { doc: null, failed: false }
+          try {
+            // POST /documents rejects a body without `type`, and neither Crossref
+            // nor arXiv always maps to one, so fall back to journal here rather
+            // than letting the whole paste fail
+            const body = { type: 'journal', ...c.patch }
+            return {
+              doc: await raceWithTimeout(
+                window.api.createDoc(body), IPC_CLOUD_ACTION_TIMEOUT_MS
+              ),
+              failed: false
+            }
+          } catch (e) {
+            console.warn('[mendeley-ng] create document:', k, failureDetail(e))
+            return { doc: null, failed: true }
+          }
+        },
+        () => stopRef.current || !aliveRef.current,
+        (done, total) => publishProgress({ done, total, phase: 'add' })
+      )
+      const created = run.answers
+        .filter((a): a is { doc: Doc; failed: false } => a.doc !== null)
+        .map((a) => a.doc)
+      const failedKeys = run.answers
+        .map((a, i) => (a.failed ? picked[i] : null))
+        .filter((k): k is string => k !== null)
+      // The untouched suffix is an exact retry, not an array with holes.
+      failedKeys.push(...picked.slice(run.attempted))
       // The pane may be gone, but the entries that reached the cloud are not:
       // hand them to the library even after a close.
       onAdded(created)
@@ -367,11 +410,12 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
       // Only the successful ones leave the list; the failed ones stay
       // selected so 添加选中项 is a retry of exactly what did not land.
       setPicked(failedKeys)
+    } catch (e) {
+      console.warn('[mendeley-ng] create batch:', failureDetail(e))
+      if (aliveRef.current) setMsg(describeActionFailure(e, t))
     } finally {
-      if (aliveRef.current) {
-        setBusy(false)
-        setProgress(null)
-      }
+      if (aliveRef.current) setBusy(false)
+      publishProgress(null)
     }
   }
 
