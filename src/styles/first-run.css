@@ -838,6 +838,28 @@
     width: 24px;
     height: 24px;
   }
+  /* Nineteenth pass: the settings sheet and the batch-edit dialog kept the
+     generic button/input geometry (~29px) while the two switches in this
+     sheet and the buttons that dismiss it were already 44px. Theme, sky,
+     language, font size, PDF directory, template, citation style, resync
+     and the update check all decide what the app does when nobody is
+     watching them, so a fingertip that missed by a few pixels silently
+     left the old preference in place. Height for the selects and the page
+     budget field: a min-width would break the ellipsis on the long style
+     names and widen the 88px number field. The stepper's +/- glyphs are
+     narrower than 44px, so those two get both dimensions. Mouse windows
+     keep the exact rectangles the smoke run measures. */
+  .set-row button,
+  .about-upd button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .set-row select,
+  .set-row input:not([type="checkbox"]),
+  .be-row select,
+  .be-row input {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

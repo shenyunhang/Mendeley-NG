@@ -129,6 +129,7 @@
     "src/lib/menuNav.ts",
     "src/lib/nearWindowRules.ts",
     "src/lib/noteRowLabels.ts",
+    "src/lib/notesAnswer.ts",
     "src/lib/notesRows.ts",
     "src/lib/mergeFields.ts",
     "src/lib/mergeTrash.ts",

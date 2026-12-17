@@ -1,5 +1,6 @@
 import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
 import { IPC_LOCAL_WRITE_TIMEOUT_MS, IPC_STATUS_TIMEOUT_MS } from './timing'
+import { createNotesAnswerEpoch, notesReadDecision, notesReadShouldStart } from './notesAnswer'
 
 type Notes = Record<string, string>
 interface NoteApi {
@@ -30,6 +31,11 @@ export class DocumentNotes {
   private writes = new Map<string, Promise<void>>()
   private listeners = new Set<() => void>()
   private revision = 0
+  /** A focus reload has no cancellation, and a local save publishes a newer
+   *  snapshot while it is in the air. The epoch says which read may still
+   *  write; `readInFlight` says whether another read is worth starting. */
+  private readonly reads = createNotesAnswerEpoch()
+  private readInFlight = false
   status: 'idle' | 'loading' | 'ready' | 'error' = 'idle'
 
   constructor(
@@ -56,14 +62,13 @@ export class DocumentNotes {
    * keeps accepting keystrokes; drafts, pending and failed state are never
    * touched. A failed read still reports `error` and throws. */
   private async fetchSaved(showLoading: boolean) {
+    if (!notesReadShouldStart(this.readInFlight, this.status, showLoading)) return
+    this.readInFlight = true
+    const mine = this.reads.claim()
     if (showLoading) {
       this.status = 'loading'
       this.notify()
     }
-    // Notify only when a subscriber could learn something: a changed
-    // snapshot or a changed status. The unconditional notify in `finally`
-    // used to wake the whole search memo chain after every focus reload.
-    let dirty = false
     try {
       // `status === 'loading'` disables the textarea and makes `edit()` drop
       // every keystroke. Only `error` shows the retry button, and only a
@@ -75,26 +80,30 @@ export class DocumentNotes {
         this.api.loadNotes(), IPC_STATUS_TIMEOUT_MS,
         () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
       ))
-      if (!sameNotes(this.saved, next)) {
-        this.saved = next
-        dirty = true
-      }
-      if (this.status !== 'ready') {
-        this.status = 'ready'
-        dirty = true
-      }
+      // Notify only when a subscriber could learn something: a changed
+      // snapshot or a changed status. A read whose generation has been
+      // overtaken by a save or a newer read does neither, so the whole
+      // search memo chain is not rebuilt for an answer nobody asked for.
+      const decision = notesReadDecision(
+        this.reads.isCurrent(mine), 'answer', !sameNotes(this.saved, next), this.status === 'ready'
+      )
+      if (decision.applySnapshot) this.saved = next
+      if (decision.status) this.status = decision.status
+      if (decision.notify) this.notify()
     } catch (e) {
-      this.status = 'error'
-      dirty = true // the error banner has to hear about a failed read
-      throw e
+      // A stale failure is not the reader's problem: no error banner, no
+      // retry button over a table a newer answer has already repaired.
+      const decision = notesReadDecision(this.reads.isCurrent(mine), 'failure', false, false)
+      if (decision.status) this.status = decision.status
+      if (decision.notify) this.notify()
+      if (decision.reportFailure) throw e
     } finally {
-      if (dirty) this.notify()
+      this.readInFlight = false
     }
   }
 
   /** 一次性初始化：ready 之后不再重读磁盘。 */
   async load() {
-    if (this.status === 'loading' || this.status === 'ready') return
     await this.fetchSaved(true)
   }
 
@@ -105,7 +114,6 @@ export class DocumentNotes {
    * 文献通过 text() 自然读到新快照。失败则 status 变 error 并抛出。
    */
   async reload() {
-    if (this.status === 'loading') return
     await this.fetchSaved(false)
   }
 
@@ -143,6 +151,11 @@ export class DocumentNotes {
         if (text) next[id] = text
         else delete next[id]
         this.saved = next
+        // A confirmed local write is a newer publication than any read that
+        // is still in the air. Without this, a slow focus reload started a
+        // moment earlier answers with the pre-write table and drops the note
+        // from search, export and the cross-document notes pane.
+        this.reads.observe()
         if (this.drafts.get(id) === draft) {
           this.drafts.delete(id)
           this.onSaveResult(id, true)
