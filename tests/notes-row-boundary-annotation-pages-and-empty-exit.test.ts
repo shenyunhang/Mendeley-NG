@@ -199,7 +199,7 @@ describe('the notes pane keeps its boundary, statuses and way out', () => {
     expect(notes).toContain('const NoteRowView = memo(function NoteRowView(')
     expect(notes).toContain('useMemo(() => createNoteRowLabelCache(), [])')
     expect(notes).toContain('const copyRow = useCallback(')
-    expect(notes).toContain('}, [onCopy, tr, onErr, flashCopied])')
+    expect(notes).toContain('}, [clipboardGate, onCopy, tr, onErr, flashCopied])')
     expect(notes).toContain('onCopyRow={copyRow}')
     expect(notes).toContain('onOpen={onOpen}')
     expect(notes).toContain('onDelete={onDelete}')

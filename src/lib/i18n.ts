@@ -1005,6 +1005,8 @@ const EN: Record<string, string> = {
   '移入回收站失败': 'Move to Trash failed',
   '移入回收站失败：云端没有确认，这条还在库里。':
     'Move to Trash failed: the cloud did not confirm, so this entry stays in the library.',
+  '移入回收站失败：云端没有确认，「{title}」可能还在库里。':
+    'Move to Trash failed: the cloud did not confirm, so "{title}" may still be in your library.',
   '修改文件夹归属失败': 'Could not change which folders this paper belongs to',
   '正在更新文件夹…': 'Updating folders…',
   '合并没能完成：「{title}」没有被移入回收站。':

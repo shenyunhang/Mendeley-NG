@@ -683,3 +683,39 @@ button.star:active:not(:disabled) {
 .modal-head {
   font-family: var(--font-serif);
 }
+
+/* A finger has no hover state, so the sentences hundreds of controls keep in
+   a native `title` were unreachable on a touch screen. One delegated
+   long-press listener toggles this single floating surface; it never takes a
+   pointer event, so the finger that is still down can lift normally. The
+   surface tokens give --fg on --surface, which clears WCAG 1.4.3 in both
+   themes, and the 280px width matches the geometry in tooltipPress.ts. */
+.touch-tooltip {
+  position: fixed;
+  z-index: 72;
+  box-sizing: border-box;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-pop);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .touch-tooltip {
+    animation: touch-tooltip-in var(--t) ease-out;
+  }
+}
+@keyframes touch-tooltip-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media print {
+  .touch-tooltip { display: none; }
+}

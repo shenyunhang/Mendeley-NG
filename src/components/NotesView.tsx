@@ -22,6 +22,7 @@ import {
 } from '../lib/resultPaging'
 import { useFlashMessage } from '../lib/hooks/useFlashMessage'
 import { NO_IDS } from '../lib/emptyIds'
+import { createClipboardGate } from '../lib/clipboardGate'
 
 interface Props {
   /** Every annotation in the store, not just the open document's. */
@@ -191,6 +192,9 @@ function NotesView({
   // lands, so a double click cannot fire two clipboard writes, and leaving
   // the view mid-write does not resurrect a state on an unmounted tree.
   const [copying, setCopying] = useState(false)
+  /** The claim happens in the press handler, one turn before React commits
+   *  `copying`. Without it two list presses in one tick both start a write. */
+  const clipboardGate = useMemo(() => createClipboardGate(), [])
   const aliveRef = useRef(false)
   useEffect(() => {
     aliveRef.current = true
@@ -252,6 +256,7 @@ function NotesView({
    *  async body, and leaving the pane mid-write still releases nothing on an
    *  unmounted tree. */
   const copyRow = useCallback((a: Annotation, doc: Doc | undefined) => {
+    if (!clipboardGate.claim()) return
     setCopying(true)
     void runAcknowledgedAction(
       // `copying` disables every row's button, not just
@@ -271,9 +276,10 @@ function NotesView({
       if (ok) flashCopied(tr('已复制'), 1800)
     }).finally(() => {
       // A failure must release the pane-wide gate too.
+      clipboardGate.release()
       if (aliveRef.current) setCopying(false)
     })
-  }, [onCopy, tr, onErr, flashCopied])
+  }, [clipboardGate, onCopy, tr, onErr, flashCopied])
 
   const clearFilters = useCallback(() => {
     setQ('')
@@ -324,12 +330,15 @@ function NotesView({
           title={tr('把当前筛选出来的标注文本复制到剪贴板')}
           disabled={copying || !rows.length}
           aria-busy={copying}
-          onClick={() =>
+          onClick={() => {
+            // `copying` is the whole pane's clipboard gate, and this press
+            // has to claim it too. A press here while one row's copy was in
+            // flight used to send a second clipboard write, and the list
+            // press itself left every button enabled with no busy feedback
+            // for the whole ceiling.
+            if (!clipboardGate.claim()) return
+            setCopying(true)
             void runAcknowledgedAction(
-              // `copying` is the whole pane's clipboard gate. A press here
-              // while one row's copy was in flight used to send a second
-              // clipboard write, and a channel that never answered left the
-              // list button with no feedback and no ceiling.
               () => raceWithTimeout(
                 window.api.copyText(
                   rows
@@ -344,8 +353,11 @@ function NotesView({
               onErr
             ).then((ok) => {
               if (aliveRef.current && ok) flashCopied(tr('已复制'), 1800)
+            }).finally(() => {
+              clipboardGate.release()
+              if (aliveRef.current) setCopying(false)
             })
-          }
+          }}
         >
           {copied ?? tr('复制列表')}
         </button>

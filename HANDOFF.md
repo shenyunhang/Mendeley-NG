@@ -3667,6 +3667,30 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   在无人照看时下载成千上万份 PDF，触屏上却仍是 16px 原生方框加一行高的句子。
   `.set-check` 给 44px 高度且允许折行，方框按第五批 `.flag-row` 的同一尺度取
   WCAG 2.5.8 的 24px；鼠标窗口里 `width: auto` 与 `flex: 0 0 auto` 不变。
+- **详情动作的迟到答案只谈它出发时那一行**：`src/lib/selectionScope.ts` 的
+  `createSelectionScope` 复用 `createDocumentScope` 的「值 + 代次」规则，
+  `selectionAnswer` 把两件事分开回答：库表改动无论当前选中是谁都要落地，
+  但清掉选中和说「这条还在库里」只属于当前那一行。App 在 render 期
+  `selScope.current.switchTo(selId)`，两个 callback 在首个 await 前取 `epoch()`。
+  此前确认框关闭后 `trashDoc` 还能在途 60 秒且表格已可点击，A 的答案会
+  `setSelId(null)` 关掉 B 的详情窗格，并把 A 的失败说成 B 的失败；`addToFolder`
+  的全局错误行同样落在 B 的上下文。切换后的错误改说论文标题，
+  不再用「这条」；A → B → A 因代次不与「从未离开 A」混淆。
+- **剪贴板门是真的窗格级**：`src/lib/clipboardGate.ts` 的 `createClipboardGate`
+  用 `claim` / `release` 把按下与 React 提交 `copying` 之间的那一回合也挡住；
+  `NotesView` 的 `copyRow` 与「复制列表」共用它。此前 `copying` 看着是全窗格的门
+  （行按钮、列表按钮、`aria-busy` 都读它），却只有行复制会置位：一次几千行的
+  列表复制在 8 秒上限内不显示任何忙态，再按一次或按任一行的「复制」会发第二次
+  `copyText`，剪贴板最后落下的是竞速赢家，`role="status"` 却播报另一份内容。
+- **原生 `title` 有了触屏等价物**：`src/lib/tooltipPress.ts` 的
+  `createTooltipPress` / `tooltipPressIsEligible` / `tooltipPressWithinSlop` /
+  `tooltipBox` 与 `src/components/TouchTooltip.tsx` 的一个委托捕获监听，给长按
+  500ms 的控件显示 4 秒的 `.touch-tooltip`。几百个密集控件靠 `title` 解释自己，
+  而手指没有 hover，Chromium 也不把 tap 合成 `title`。只对非鼠标指针装计时器，
+  监听只观察、不 `preventDefault` / `stopPropagation`，气泡 `pointer-events: none`
+  且带 `role="tooltip"`；普通 tap 在 500ms 前抬手即清掉计时器，滚动、缩放、
+  第二根手指、键盘与卸载共用一个 `invalidate()` / `dispose()` 出口。
+  鼠标窗口的 DOM 与量到的矩形都不变：没有长按就不渲染任何节点。
 
 ---
 

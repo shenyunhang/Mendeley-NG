@@ -135,6 +135,7 @@ import StatusBar from './components/StatusBar'
 import Toolbar from './components/Toolbar'
 import UpdatePrompt from './components/UpdatePrompt'
 import { PaneBoundary } from './components/PaneBoundary'
+import TouchTooltip from './components/TouchTooltip'
 import { CHROME_BOUNDARY_SCOPES, paneScope } from './lib/paneRecovery'
 import { updateIdleDelayMs } from './lib/updateText'
 import { extractIds } from './lib/pdfmeta'
@@ -159,6 +160,7 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
 import { parallelInOrder } from './lib/parallelInOrder'
@@ -294,6 +296,11 @@ export default function App() {
    *  when the request started, not against a stale closure. */
   const viewRef = useRef(createViewGeneration(view.kind))
   viewRef.current.set(view.kind)
+  /** The row a details action started under. Updated during render, so a
+   *  promise resolving in the commit that switched papers cannot walk past
+   *  the guard. See lib/selectionScope.ts. */
+  const selScope = useRef(createSelectionScope())
+  selScope.current.switchTo(selId)
   // first, because the library decides whether to start a sync on from
   // `syncOnStart` and cannot be asked twice
   const {
@@ -1470,10 +1477,18 @@ export default function App() {
   const detailsTrash = useCallback(async () => {
     if (!selected) return
     const id = selected.id
+    const title = selected.title || translator('无标题')
+    // The confirm box closes before the invoke is sent, so the table stays
+    // clickable for the whole ceiling. An answer for A that lands while B is
+    // selected must still apply the library edit, but must not close B's pane
+    // or claim that "this entry" is the one that failed.
+    const at = selScope.current.epoch()
+    const answerFor = () =>
+      selectionAnswer(id, at, selScope.current.current(), selScope.current.epoch())
     const go = await askConfirm({
       title: '把这条文献移入回收站？',
       body: '「{title}」会移入回收站，可以在回收站里恢复。',
-      vars: { title: selected.title || translator('无标题') },
+      vars: { title },
       ok: '移入回收站'
     })
     if (!go) return
@@ -1486,27 +1501,36 @@ export default function App() {
         window.api.trashDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS
       )
       if (!r.ok) {
-        setErr(translator('移入回收站失败：云端没有确认，这条还在库里。'))
+        setErr(answerFor().mentionThis
+          ? translator('移入回收站失败：云端没有确认，这条还在库里。')
+          : translator('移入回收站失败：云端没有确认，「{title}」可能还在库里。', { title }))
         return
       }
     } catch (e) {
-      setErr(translator('{reason}，这条还在库里。', {
-        reason: friendlyError(e, translator('移入回收站失败'), translator)
-      }))
+      const reason = friendlyError(e, translator('移入回收站失败'), translator)
+      setErr(answerFor().mentionThis
+        ? translator('{reason}，这条还在库里。', { reason })
+        : reason)
       return
     }
     setLib((l) => (l ? { ...l, docs: l.docs.filter((x) => x.id !== id) } : l))
-    setSelId(null)
-  }, [askConfirm, selected, setErr, setLib, setSelId])
+    if (answerFor().clearSelection) setSelId(null)
+  }, [askConfirm, selected, setErr, setLib, setSelId, translator])
   const detailsToggleFolder = useCallback(
     async (fid: string, has: boolean) => {
       if (!selected) return
       const id = selected.id
+      // The panel owns the busy flag and the ceiling, but this catch writes a
+      // global line. On a switched row that line reads as a failure of the
+      // paper now on screen, so only the current selection may report it.
+      const at = selScope.current.epoch()
       try {
         if (has) await window.api.removeFromFolder(fid, id)
         else await window.api.addToFolder(fid, id)
       } catch (e) {
-        setErr(friendlyError(e, translator('修改文件夹归属失败'), translator))
+        if (selectionAnswer(id, at, selScope.current.current(), selScope.current.epoch()).mentionThis) {
+          setErr(friendlyError(e, translator('修改文件夹归属失败'), translator))
+        }
         return
       }
       setLib((l) =>
@@ -1527,7 +1551,7 @@ export default function App() {
           : l
       )
     },
-    [selected, setErr, setLib]
+    [selected, setErr, setLib, translator]
   )
 
   /** A paper in the bin is not an editable library document: the panel has
@@ -5045,6 +5069,10 @@ export default function App() {
           onApply={applyBatchEdit}
         />
       )}
+      {/* A finger has no hover state: one delegated long-press listener gives
+          every native `title` a touch equivalent. It renders nothing until a
+          press is held, so the mouse window's DOM is unchanged. */}
+      <TouchTooltip />
       {menu && (
         <RowMenu
           // A long press on another row while the menu is open only moves it:
