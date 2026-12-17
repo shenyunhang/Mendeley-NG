@@ -3829,6 +3829,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   在原生气泡旁再叠一个；`scroll` / `resize` / `keydown` 的 `invalidate`
   同时清 Press 与焦点两种提示，`focusout` 与卸载对称退订，`tooltipBox`
   仍把贴边控件夹回窗口内。
+- **剩下的原生对话框共用一条长上限，答案只谈发起它的界面**：
+  `userDialogAnswer` 接齐 `useExport` 的 `dialog:saveText` 与 `dialog:pickDir`、
+  `App` 的 `dialog:openFiles`，以及工具栏设置菜单与首启引导两处
+  `dialog:importToken`。前两个分别压着 `savingRef` 与 `leaveBusyRef`，
+  丢失的通道让三个导出项与「带走整个库…」一整个会话不可用；导入对话框
+  既不报错也不拒绝重复点击。`src/lib/answerScope.ts` 的
+  `answerBelongsToSurface` / `createAnswerSurface` 在 `createViewGeneration`
+  之上再记一份「界面是否还可见」，因为引导可以关掉而视图不变；
+  `src/lib/tokenAnswer.ts` 的 `tokenAnswerIntent` 把 `null` / `ok:false` /
+  `ok:true` 分别定成 silent / report / sync，两个调用点不再各写一套判断。
+  迟到答案不触发同步，也不把「导入授权文件失败」挂到别的视图。
+- **四处归属门补齐**：`cancelRefsBuild` 用 `refsAnswerScope` 挡住离开
+  references 之后的「停止索引失败」，进入该范围的状态 effect 同时清掉两个
+  错误栏，下一趟进面板不再看到上一趟的失败；`trashAnswerScope` 让恢复、
+  彻底删除与清空回收站的失败行和 `reportBatch` 只在回收站视图当次访问里
+  播报，成功路径原有的函数式 `setView` 一字未动；`cancelRename` 的三处
+  写入改问同簇的 `renameLife.mayReport()`；`.pdf-msg[tabindex]` 是第十五批
+  coarse 触控，只在触屏给这行能真正关闭的状态条 44px 高，普通状态行与
+  鼠标窗口量到的矩形不变。
 
 ---
 

@@ -29,6 +29,8 @@ import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { raceWithTimeout } from '../lib/ipcTimeout'
+import { userDialogAnswer } from '../lib/dialogAnswer'
+import { createTokenAnswerScope, tokenAnswerIntent, type TokenAnswerIntent } from '../lib/tokenAnswer'
 import { IPC_STATUS_TIMEOUT_MS } from '../lib/timing'
 
 interface Props {
@@ -189,6 +191,11 @@ export default memo(function Toolbar(p: Props) {
   const [statusPending, setStatusPending] = useState(false)
   const viewKind = useRef(p.view.kind)
   viewKind.current = p.view.kind
+  /** The token picker is opened from the setup menu, which can be reached
+   *  from any view. Its answer starts a whole sync, so it must not land on
+   *  the view the reader moved to while the native dialog was open. */
+  const tokenScope = useRef(createTokenAnswerScope(p.view.kind))
+  tokenScope.current.observe(p.view.kind, true)
   /** A toggle back and forth is a new context even though the kind on screen
    *  has come back to the same word. */
   const toggleGeneration = useRef(0)
@@ -328,10 +335,16 @@ export default memo(function Toolbar(p: Props) {
       label: t('导入授权文件…'),
       title: t('选一份已有的授权文件，用来接入你的 Mendeley 账号'),
       run: () => {
-        void window.api.importToken().then((r) => {
-          if (r?.ok) return p.onSync(false)
-          if (r) p.onErr(friendlyError(r.error, t('导入授权文件失败'), t))
-        }).catch((e) => p.onErr(friendlyError(e, t('导入授权文件失败'), t)))
+        const from = tokenScope.current.read()
+        const act = (intent: TokenAnswerIntent, failure: unknown) => {
+          if (!tokenScope.current.mayReport(from)) return
+          if (intent === 'sync') return p.onSync(false)
+          if (intent === 'silent') return
+          p.onErr(friendlyError(failure, t('导入授权文件失败'), t))
+        }
+        void userDialogAnswer(window.api.importToken())
+          .then((r) => act(tokenAnswerIntent(r), r?.error))
+          .catch((e) => act('report', e))
       }
     },
     { sep: true },

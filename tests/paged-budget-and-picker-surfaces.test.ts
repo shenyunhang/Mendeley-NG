@@ -212,7 +212,7 @@ describe('one import dialog cannot carry an unbounded payload', () => {
     expect(system).toContain('PICKED_FILE_LANES,')
 
     const app = read('src/App.tsx')
-    expect(app).toContain('const { files, skipped, overflow } = await window.api.openRefFiles({')
+    expect(app).toContain('const { files, skipped, overflow } = await userDialogAnswer(window.api.openRefFiles({')
     expect(app).toContain("translator('一次最多选 {n} 个文件，另外 {m} 个还没导入，请分批再选一次。'")
     expect(app).toContain('n: MAX_PICKED_FILES, m: overflow')
     expect(app).toContain('const notices: string[] = []')

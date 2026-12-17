@@ -343,14 +343,19 @@ describe('a keyboard focus can read the same tooltip', () => {
 })
 
 describe('the ceilings and the scan are wired at the doors that own them', () => {
-  it('the two native pickers use the long ceiling', () => {
+  it('every native picker uses the long ceiling', () => {
     const app = read('src/App.tsx')
     const viewer = read('src/components/PdfViewer.tsx')
     expect(app).toContain("import { userDialogAnswer } from './lib/dialogAnswer'")
     expect(app).toContain('await userDialogAnswer(window.api.pickPdfDir())')
     expect(app).not.toContain('await window.api.pickPdfDir()')
+    expect(app).toContain('await userDialogAnswer(window.api.openRefFiles({')
     expect(viewer).toContain('await userDialogAnswer(window.api.importToken())')
     expect(viewer).not.toContain('await window.api.importToken()')
+    expect(read('src/lib/hooks/useExport.ts'))
+      .toContain('return await userDialogAnswer(window.api.saveText(name, text, kind, ext, title))')
+    expect(read('src/components/Toolbar.tsx'))
+      .toContain('void userDialogAnswer(window.api.importToken())')
   })
 
   it('the four folder commands use the cloud ceiling', () => {

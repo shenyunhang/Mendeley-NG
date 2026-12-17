@@ -164,6 +164,8 @@ import {
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { cloudActionAnswer } from './lib/actionAnswer'
 import { userDialogAnswer } from './lib/dialogAnswer'
+import { createTokenAnswerScope, tokenAnswerIntent } from './lib/tokenAnswer'
+import { createAnswerSurface } from './lib/answerScope'
 import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
@@ -304,6 +306,12 @@ export default function App() {
    *  when the request started, not against a stale closure. */
   const viewRef = useRef(createViewGeneration(view.kind))
   viewRef.current.set(view.kind)
+  /** Bin actions own one global error banner. Successes already use a
+   *  functional `setView` to stay in the bin, but failures used to write the
+   *  banner unconditionally: a delete that timed out behind a confirmation
+   *  box raised 这条还留在回收站里 on the reader or the settings sheet. */
+  const trashAnswerScope = useRef(createAnswerSurface(view.kind))
+  trashAnswerScope.current.observe(view.kind, view.kind === 'trash')
   /** The row a details action started under. Updated during render, so a
    *  promise resolving in the commit that switched papers cannot walk past
    *  the guard. See lib/selectionScope.ts. */
@@ -447,6 +455,12 @@ export default function App() {
   useEffect(() => () => confirmQueue.current.clear(), [])
   // 未操作时优先展示本地库；已接入账号的空库仍保留原来的同步引导。
   const [showSetup, setShowSetup] = useState<boolean | null>(null)
+  /** The guide's own token picker can resolve after the guide was dismissed
+   *  or after a round trip through the reader. Its answer starts a cloud sync
+   *  and raises a global banner, so both are refused when the surface that
+   *  opened the dialog is no longer the one on screen. */
+  const tokenScope = useRef(createTokenAnswerScope(view.kind))
+  tokenScope.current.observe(view.kind, showSetup === true || view.kind === 'reauthorize')
   /** An index command that rejects is a pressed button with no answer. The
    *  progress subscription still owns the index state; this only puts one
    *  actionable line on screen in the current interface language, with the
@@ -487,6 +501,11 @@ export default function App() {
    *  along in a ref rather than re-registering a window listener. */
   const scopeRef = useRef(scope)
   scopeRef.current = scope
+  /** Scope is a render value, but an answer that outlives a trip out of the
+   *  references pane and back must not be treated as belonging to this
+   *  visit. `createAnswerSurface` advances on every change of value. */
+  const refsAnswerScope = useRef(createAnswerSurface(scope))
+  refsAnswerScope.current.observe(scope, true)
   const recentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
     if (!configHydrated) return
@@ -632,6 +651,7 @@ export default function App() {
    *  read covers both the click and the counter update. */
   const cancelRefsBuild = useCallback(async () => {
     if (refsStopping) return
+    const from = refsAnswerScope.current.read()
     setRefsStopping(true)
     try {
       // A lost channel here used to leave 「正在停止…」 disabled for the rest
@@ -643,9 +663,15 @@ export default function App() {
         IPC_STATUS_TIMEOUT_MS,
         () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
       )
+      // This was the only entry in the references cluster without a scope
+      // door. Its failure line is global and entering the pane does not clear
+      // it, so 停止索引失败 used to greet the next visit to the pane even
+      // though the cancel had nothing to say about that visit.
+      if (!refsAnswerScope.current.mayReport(from)) return
       if ('error' in s) reportRefsFailure(s.error, '停止索引失败')
       else setRefsStatus(s)
     } catch (e) {
+      if (!refsAnswerScope.current.mayReport(from)) return
       reportRefsFailure(e, '停止索引失败')
     } finally {
       setRefsStopping(false)
@@ -691,6 +717,11 @@ export default function App() {
 
   useEffect(() => {
     if (scope !== 'references') return
+    // A new visit to the pane starts with a clean fault line. The two error
+    // setters were only cleared by 建索引 and 重试, so an answer that had
+    // escaped its scope used to stay on screen for every later visit.
+    setRefsError(null)
+    setRefsErrorDetail(null)
     let live = true
     void readRefsStatus()
       .then((s) => {
@@ -939,6 +970,7 @@ export default function App() {
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const restoreTrashed = (id: string) =>
     actionGuard.run('恢复文献', async () => {
+      const from = trashAnswerScope.current.read()
       // A restore waits on the cloud for up to 30 seconds. Two presses in
       // that window used to send two calls: one could succeed while the
       // other reported "still in the bin", which reads as a broken app.
@@ -958,9 +990,11 @@ export default function App() {
           // The main process only writes library.json after the cloud
           // confirms; leaving the row in the bin is the truthful outcome
           // on either side.
-          setErr(translator('{reason}，这条仍在回收站里。', {
-            reason: friendlyError(e, translator('恢复失败'), translator)
-          }))
+          if (trashAnswerScope.current.mayReport(from)) {
+            setErr(translator('{reason}，这条仍在回收站里。', {
+              reason: friendlyError(e, translator('恢复失败'), translator)
+            }))
+          }
           return
         }
         setLib((l) => (l ? {
@@ -983,6 +1017,7 @@ export default function App() {
     // left open during a restore cannot delete a paper that is being put
     // back, and a second press cannot send the destructive call twice.
     await actionGuard.run('彻底删除文献', async () => {
+      const from = trashAnswerScope.current.read()
       const d = view.kind === 'trash' ? view.docs.find((x) => x.id === id) : undefined
       const go = await askConfirm({
         title: '彻底删除「{title}」？',
@@ -999,13 +1034,17 @@ export default function App() {
         // 「还在进行中」 for the rest of the session.
         r = await cloudActionAnswer(window.api.purgeDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS)
       } catch (e) {
-        setErr(translator('{reason}，这条还留在回收站里。', {
-          reason: friendlyError(e, translator('彻底删除失败'), translator)
-        }))
+        if (trashAnswerScope.current.mayReport(from)) {
+          setErr(translator('{reason}，这条还留在回收站里。', {
+            reason: friendlyError(e, translator('彻底删除失败'), translator)
+          }))
+        }
         return
       }
       if (!r.ok) {
-        setErr(translator('彻底删除失败：云端没有确认，这条还留在回收站里。'))
+        if (trashAnswerScope.current.mayReport(from)) {
+          setErr(translator('彻底删除失败：云端没有确认，这条还留在回收站里。'))
+        }
         return
       }
       setView((v) =>
@@ -1025,6 +1064,7 @@ export default function App() {
     // the restore is putting back, and a rejected `runBatch` would leave an
     // unhandled rejection with no named line anywhere.
     await actionGuard.run('清空回收站', async () => {
+      const from = trashAnswerScope.current.read()
       const list = view.kind === 'trash' ? view.docs : []
       if (!list.length) return
       const go = await askConfirm({
@@ -1049,7 +1089,7 @@ export default function App() {
         v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => !gone.has(d.id)) } : v
       )
       setPinned((p) => (p && gone.has(p.id) ? null : p))
-      reportBatch('已彻底删除', n, failed)
+      if (trashAnswerScope.current.mayReport(from)) reportBatch('已彻底删除', n, failed)
     })
   }
   const toggleTheme = () => {
@@ -2491,13 +2531,20 @@ export default function App() {
   }, [])
   const cancelRename = async () => {
     if (renameStopping) return
+    // The rename invoke in `renameStep` asks `renameLife.mayReport()` before
+    // every write. Stopping was the one door in the same cluster that wrote
+    // three times unguarded, so a timeout after the tree retired still put
+    // 停止改名失败 over an unrelated screen.
+    if (!renameLife.current.mayReport()) return
     setRenameStopping(true)
     try {
       await raceWithTimeout(window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS)
     } catch (e) {
-      setErr(friendlyError(e, translator('停止改名失败'), translator))
+      if (renameLife.current.mayReport()) {
+        setErr(friendlyError(e, translator('停止改名失败'), translator))
+      }
     } finally {
-      setRenameStopping(false)
+      if (renameLife.current.mayReport()) setRenameStopping(false)
     }
   }
 
@@ -3677,11 +3724,16 @@ export default function App() {
     try {
       // The OS draws the filter names, not the renderer, so an English
       // interface has to carry its own words across the IPC boundary.
-      const { files, skipped, overflow } = await window.api.openRefFiles({
+      // The last native picker without a clock. A lost channel or a picker
+      // stuck on a network share used to leave the import button silently
+      // waiting, and a reader could stack another never-returning invoke on
+      // top of it. The long, neutral ceiling turns that into the same
+      // actionable 选择导入文件失败 line the other failures already use.
+      const { files, skipped, overflow } = await userDialogAnswer(window.api.openRefFiles({
         all: translator('参考文献与 PDF'),
         pdf: translator('PDF'),
         references: translator('参考文献')
-      })
+      }))
       // One unreadable file used to disappear with the rest of the answer:
       // the reader picked ten and saw eight, with nothing saying which two.
       // Name them while the readable ones continue down the same path. A
@@ -4584,12 +4636,17 @@ export default function App() {
                 : null
             }}
             onImportToken={async () => {
+              const from = tokenScope.current.read()
               const what = translator('导入授权文件失败')
-              const r = await window.api.importToken()
-                .catch((e: unknown) => ({ ok: false, error: failureDetail(e) }))
-              if (r?.ok) {
+              const answer = await userDialogAnswer(window.api.importToken())
+                .then((r) => ({ intent: tokenAnswerIntent(r), failure: r?.error as unknown }))
+                .catch((e: unknown) => ({ intent: 'report' as const, failure: e }))
+              if (!tokenScope.current.mayReport(from)) return
+              if (answer.intent === 'sync') {
                 await syncAfterAuthorization()
-              } else if (r) setErr(friendlyError(r.error, what, translator))
+              } else if (answer.intent === 'report') {
+                setErr(friendlyError(answer.failure, what, translator))
+              }
             }}
             onSync={() => void syncAndFetchPdfs(false)}
             onDismiss={() => {

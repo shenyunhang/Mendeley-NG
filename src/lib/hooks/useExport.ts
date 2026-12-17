@@ -13,6 +13,7 @@ import { friendlyError } from '../actionFailure'
 import { isExportTextTooLargeError } from '../../../shared/ipcInputCaps'
 import { shownSkipCount } from '../../../shared/skipSample'
 import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
+import { userDialogAnswer } from '../dialogAnswer'
 import { exportLeaveBudgetMs } from '../exportBudget'
 import { exportAvailability } from '../exportAvailability'
 import { createExportRunLife } from '../exportRunLife'
@@ -119,7 +120,13 @@ export function useExport({
     savingRef.current = true
     setSaving(true)
     try {
-      return await window.api.saveText(name, text, kind, ext, title)
+      // A native save dialog has no clock of its own. A share that hangs on
+      // its credentials prompt used to keep `saving` and `savingRef` set for
+      // the rest of the session: three export items stayed disabled, the
+      // title said 导出中…, and no failure line offered a second chance.
+      // The long, neutral ceiling lets a human browse while still answering
+      // a lost channel through the caller's existing catch.
+      return await userDialogAnswer(window.api.saveText(name, text, kind, ext, title))
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -269,7 +276,10 @@ export function useExport({
    */
   const leaveLibraryInner = async () => {
     if (!target.length) return
-    const dir = await window.api.pickDir(t('把这一库放到哪个文件夹'))
+    // Same ceiling as the save dialog: this picker holds `leaveBusyRef`, so
+    // a channel that never answers disabled 「带走整个库…」 for good with no
+    // progress subscription and no line saying why.
+    const dir = await userDialogAnswer(window.api.pickDir(t('把这一库放到哪个文件夹')))
     // choosing nothing is the reader changing their mind, not a failure
     if (!dir) return
     const withPdf = target.filter((d) => d.localPdf).map((d) => d.localPdf!)

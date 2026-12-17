@@ -784,6 +784,17 @@
     position: absolute;
     inset: 0 -16px;
   }
+  /* Fifteenth pass: the dismissible PDF status line became a real control
+     (click, Enter, Space, Escape) in the keyboard pass, but kept its
+     4px + 10px padding. A finger aiming at the ~25px line hit the PDF page
+     underneath instead. Only `[tabindex]` is a control, so only that line
+     grows; plain status messages keep their measured height and the mouse
+     rectangle the smoke run uses does not move. */
+  .pdf-msg[tabindex] {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
 }
 
 @media (max-width: 620px) {

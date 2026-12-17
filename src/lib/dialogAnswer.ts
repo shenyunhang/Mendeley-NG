@@ -2,15 +2,17 @@ import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcT
 import { USER_DIALOG_TIMEOUT_MS } from './timing'
 
 /**
- * One ceiling for the two native pickers a reader is *inside*.
+ * One ceiling for every native dialog a reader is *inside*.
  *
- * `dialog:showOpenDialog` has no clock of its own and the preload is a bare
- * `invoke`. Choosing a PDF directory holds the shared action gate; choosing
- * an authorization file holds the reader's 导入中… button. A picker pointed
- * at a network share, a credentials prompt that never resolves, or a lost
- * channel left those flags set for the rest of the session with no failure
- * line and no retry, because `createActionGuard.run` only lowers `running`
- * in its `finally`.
+ * `dialog.showOpenDialog` / `dialog.showSaveDialog` have no clock of their own
+ * and the preload is a bare `invoke`. Choosing a PDF directory holds the
+ * shared action gate; choosing an authorization file holds the reader's
+ * 导入中… button; asking where to save an export or where to put the whole
+ * library holds `saving` / `leaveBusy`; the import dialog can be pressed
+ * again and again. A picker pointed at a network share, a credentials prompt
+ * that never resolves, or a lost channel left those flags set for the rest
+ * of the session with no failure line and no retry, because the busy gates
+ * only lower their flags in their `finally`.
  *
  * The ceiling is deliberately far longer than a status read: a human
  * browsing folders is not a stalled request, and calling that a failure
