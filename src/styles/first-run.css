@@ -902,6 +902,21 @@
   .folder-row input.rename {
     min-height: 44px;
   }
+  /* Twenty-third pass: the last three press surfaces that still inherit the
+     generic ~29px `button` padding are the toolbar's own buttons, the copy
+     citation button inside `.cite-box` and the two column-picker foot
+     buttons. Their neighbours are already 44px: `.cite-box select` since the
+     first pass, `button.mini` in the filter card, and the toolbar's menus.
+     Reading, copying a citation and saving a column view are the three
+     commands a touch reader reaches for first, so a fingertip a few pixels
+     off should not silently keep the old view. Height alone: the bar is a
+     fixed 46px row with `overflow-y: hidden` and must never wrap or scroll
+     vertically, and the foot's Chinese labels still follow the 8px grid.
+     Mouse windows measure exactly the same rectangles as before. */
+  .toolbar button,
+  .col-picker-foot button {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

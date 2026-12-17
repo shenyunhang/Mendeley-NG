@@ -4020,6 +4020,32 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   窗格与回收站/侧栏的两枚筛选框、以及文件夹重命名输入框仍是通用约 29px
   （重命名只有约 19px），而它们旁边的按钮早是 44px。只在触屏给 44px 高度，
   不加 `min-width`，长句与 flex 收缩规则、鼠标窗口量到的矩形都不变。
+- **详情表单的迟到整行答复也只合进当前行**：`shared/detailsAnswer.ts` 的
+  `applyDetailsAnswer` 接进 `App.tsx` 的 `detailsSaved`，`DetailsPanel` 的三处
+  `onSaved` 改为交回云端 PATCH 的答复本身。`doc:patch` 回的是整篇文献，主进程
+  用 `patchedRow` 把它合进磁盘上的当前行；旧写法把答复合进按压时捕获的 `doc`
+  再整行替换 state，云端最长一分钟的窗口里加的星标、标签、文件夹归属或刚落地
+  的 PDF 会被快照回滚，且渲染层与刚写好的缓存说法不一。现在两侧共用一条规则，
+  行序与未点名的行不动，没有变化时交回同一个 `docs` 数组让 `setLib` 省掉整窗渲染。
+- **文件夹归属只认同一对文献与文件夹的最后一次按压**：`src/lib/folderAnswer.ts`
+  的 `createFolderPressEpoch` 接进 `detailsToggleFolder`。面板自己有 60 秒上限和
+  忙标志，到点就解锁芯片并给可重试的失败行，但 App 里的 invoke 无法取消；再按
+  同一枚芯片会发出相反的请求，若第一次的迟到答案最后落地，旧写法把第一次的
+  归属写回行里，芯片与文件夹树说的就不是一回事。这里刻意不给 App 补第二道天花板，
+  也不拿 `selScope` 的代际当门：文献改动在磁盘上是真的，切走再切回来仍该看见它，
+  只有同一对 `(文献, 文件夹)` 的新按压才作废旧答案；没有 claim 过的键一律不写行。
+- **两道本地忙门拒绝按压时给一行说明**：`src/lib/busyRefusal.ts` 的
+  `pressRefusal` 接进 `DetailsPanel` 的 `setFlags` 与 `folderActionLive.current`，
+  两句中文进 `src/lib/i18n.ts` 词典。星标、已读与文件夹芯片在 PATCH 期间禁用，
+  但标签输入框的失焦/回车和文件夹下拉框仍能按下并走到 `if (busy) return`：
+  输入的新标签留在框里、下一帧弹回原值，既没有失败行也没有重试入口。与
+  `actionGuard` 的窗口级规则一致，重复按压同一行不再写 state，避免每次按键
+  重画这个有九个局部状态的面板。
+- **第二十三批 coarse 触控**：工具栏自己的按钮、`cite-box` 里的「复制引文」
+  与列选择卡底部的两枚按钮仍继承通用约 29px 的 `button` padding，而旁边的
+  `.cite-box select`、`button.mini` 与菜单项早是 44px。只在触屏给 44px 高度，
+  不加 `min-width`：工具栏是固定 46px 且 `overflow-y: hidden` 的一行，
+  卡片底部的中文标签仍按 8px 栅格排，鼠标窗口量到的矩形不变。
 
 ---
 

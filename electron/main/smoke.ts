@@ -5194,6 +5194,27 @@ export async function runSmoke() {
         coarseSrc.includes('.batch-bar button,'),
       {}
     )
+    const detailsPaneSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/DetailsPanel.tsx'),
+      'utf8'
+    )
+    expect(
+      'a details answer folds into the current row and a folder answer belongs to its last press',
+      appSrc.includes('const docs = applyDetailsAnswer(l.docs, d)') &&
+        appSrc.includes('folderPressEpoch.current.claim(id, fid)') &&
+        appSrc.includes('if (!folderPressEpoch.current.isCurrent(id, fid, press)) return') &&
+        (detailsPaneSrc.match(/onSaved\(updated\)/g) ?? []).length === 3 &&
+        !detailsPaneSrc.includes('onSaved({ ...doc, ...updated })'),
+      {}
+    )
+    expect(
+      'busy refusals say why and the last generic buttons grow on touch',
+      detailsPaneSrc.includes('pressRefusal(flagsBusy') &&
+        detailsPaneSrc.includes('pressRefusal(folderBusy') &&
+        coarseSrc.includes('.toolbar button,') &&
+        coarseSrc.includes('.col-picker-foot button {'),
+      {}
+    )
     expect(
       'the download-on-sync switch is present in config, settings and types',
       typesSrc.includes('syncPdfsOnSync?: boolean') &&

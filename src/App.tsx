@@ -176,6 +176,8 @@ import { userDialogAnswer } from './lib/dialogAnswer'
 import { createTokenAnswerScope, tokenAnswerIntent } from './lib/tokenAnswer'
 import { createAnswerSurface } from './lib/answerScope'
 import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
+import { createFolderPressEpoch } from './lib/folderAnswer'
+import { applyDetailsAnswer } from '../shared/detailsAnswer'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
 import { parallelInOrder } from './lib/parallelInOrder'
@@ -325,6 +327,10 @@ export default function App() {
    *  promise resolving in the commit that switched papers cannot walk past
    *  the guard. See lib/selectionScope.ts. */
   const selScope = useRef(createSelectionScope())
+  /** The pane bounds its own wait, but the folder invoke in App cannot be
+   *  cancelled. A press that times out there unlocks the chips, so only the
+   *  latest press on the same paper-and-folder pair may write its row edit. */
+  const folderPressEpoch = useRef(createFolderPressEpoch())
   selScope.current.switchTo(selId)
   // first, because the library decides whether to start a sync on from
   // `syncOnStart` and cannot be asked twice
@@ -1533,9 +1539,15 @@ export default function App() {
    */
   const detailsSaved = useCallback(
     (d: Doc) =>
-      setLib((l) =>
-        l ? { ...l, docs: l.docs.map((x) => (x.id === d.id ? d : x)) } : l
-      ),
+      setLib((l) => {
+        if (!l) return l
+        // `d` is the whole cloud PATCH reply, not the row captured when the
+        // pane started the save. Merge it into the row that is current in the
+        // updater exactly as `doc:patch` does on disk; a star or a folder
+        // change made during the cloud's minute-long answer must survive.
+        const docs = applyDetailsAnswer(l.docs, d)
+        return docs === l.docs ? l : { ...l, docs }
+      }),
     [setLib]
   )
   const detailsTrash = useCallback(async () => {
@@ -1588,6 +1600,7 @@ export default function App() {
       // global line. On a switched row that line reads as a failure of the
       // paper now on screen, so only the current selection may report it.
       const at = selScope.current.epoch()
+      const press = folderPressEpoch.current.claim(id, fid)
       try {
         if (has) await window.api.removeFromFolder(fid, id)
         else await window.api.addToFolder(fid, id)
@@ -1597,6 +1610,10 @@ export default function App() {
         }
         return
       }
+      // The pane's ceiling can free the chips while this invoke is still out.
+      // A newer press on the same chip has already sent the opposite request
+      // and owns the answer that the cache will hold.
+      if (!folderPressEpoch.current.isCurrent(id, fid, press)) return
       setLib((l) =>
         l
           ? {

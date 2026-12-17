@@ -32,6 +32,7 @@ import {
 import { isActivationKey } from '../lib/keyboardScope'
 import { MAX_NOTE_TEXT } from '../../shared/ipcInputCaps'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
+import { pressRefusal } from '../lib/busyRefusal'
 
 interface Props {
   doc: Doc
@@ -267,7 +268,7 @@ export default memo(function DetailsPanel({
         window.api.patchDoc(id, body), IPC_CLOUD_ACTION_TIMEOUT_MS
       )
       if (!scope.current.isCurrent(id, at)) return
-      onSaved({ ...doc, ...updated })
+      onSaved(updated)
       setFieldEdits({})
       setMsg({ text: t('已保存到云端'), kind: 'ok' })
     } catch (e) {
@@ -283,6 +284,11 @@ export default memo(function DetailsPanel({
    *  The response is trusted over the local guess because Mendeley normalises
    *  tags, and an emptied list comes back absent rather than as []. */
   const setFlags = async (patch: Partial<Doc>) => {
+    // Blurring the tag box still reaches this gate while a star or a read
+    // PATCH is in flight. Swallowing that press in silence left the typed tag
+    // on screen with no line saying it was not saved and no retry to press.
+    const refusal = pressRefusal(flagsBusy, msg?.text ?? null, t('上一次改动还在保存，稍后再试'))
+    if (refusal) setMsg(refusal)
     if (flagsBusy) return
     const id = doc.id
     setMsg(null)
@@ -292,7 +298,7 @@ export default memo(function DetailsPanel({
         window.api.patchDoc(id, patch), IPC_CLOUD_ACTION_TIMEOUT_MS
       )
       if (!scope.current.isCurrent(id, at)) return
-      onSaved({ ...doc, ...updated })
+      onSaved(updated)
     } catch (e) {
       if (scope.current.isCurrent(id, at)) {
         console.warn('[mendeley-ng] save flags:', failureDetail(e))
@@ -338,6 +344,8 @@ export default memo(function DetailsPanel({
     async () => {}
   )
   folderActionLive.current = async (fid, has) => {
+    const refusal = pressRefusal(folderBusy, msg?.text ?? null, t('上一次文件夹修改还在进行，稍后再试'))
+    if (refusal) setMsg(refusal)
     if (folderBusy) return
     const id = doc.id
     const at = scope.current.epoch()
@@ -454,7 +462,7 @@ export default memo(function DetailsPanel({
         window.api.patchDoc(ownerId, c.patch), IPC_CLOUD_ACTION_TIMEOUT_MS
       )
       if (!scope.current.isCurrent(ownerId, at)) return
-      onSaved({ ...doc, ...updated })
+      onSaved(updated)
       setCands(null)
       setMsg({ text: t('已按 {from} 补全', { from: candidateSourceLabel(c.from, t) }), kind: 'ok' })
     } catch (e) {

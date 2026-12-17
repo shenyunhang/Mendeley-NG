@@ -722,6 +722,8 @@ const EN: Record<string, string> = {
   '展开全部字段': 'Expand all fields',
   '展开': 'Expand',
   '保存中…': 'Saving…',
+  '上一次改动还在保存，稍后再试': 'Still saving the previous change, try again in a moment',
+  '上一次文件夹修改还在进行，稍后再试': 'Still changing folders, try again in a moment',
   '保存到云端': 'Save to cloud',
   '无改动': 'No changes',
   '查 Crossref 与 arXiv 补全': 'Fill in from Crossref and arXiv',
