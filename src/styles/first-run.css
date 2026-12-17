@@ -885,6 +885,23 @@
   .batch-bar select {
     min-height: 44px;
   }
+  /* Twenty-second pass: the text fields behind the five busiest touch paths
+     still used the generic ~29px `input` padding, while the buttons beside
+     them had been 44px since the first passes. The first-run guide's two
+     credential boxes are the one screen a touch reader cannot fall back to
+     a mouse on; the details form owns every edited field; the notes pane and
+     the trash/sidebar search own the two filter boxes; and renaming a folder
+     is a ~19px input inside a row that is already 44px tall here. Height
+     alone: each of these is a flex item or `width: 100%`, so a min-width
+     would break the ellipsis and the 4px/8px wrapping rhythm. The reader's
+     window keeps the exact rectangles the smoke run measures. */
+  .setup-id,
+  .field input,
+  .notes-filter input,
+  .pane-search input,
+  .folder-row input.rename {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

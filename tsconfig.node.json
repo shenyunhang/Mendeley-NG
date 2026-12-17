@@ -157,6 +157,7 @@
     "src/lib/pdfFit.ts",
     "src/lib/pdfgeom.ts",
     "src/lib/rectLines.ts",
+    "src/lib/reattachAnswer.ts",
     "src/lib/progressWatch.ts",
     "src/lib/queryBatches.ts",
     "src/lib/readerKeyNavigation.ts",

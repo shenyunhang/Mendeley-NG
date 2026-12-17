@@ -170,6 +170,8 @@ import {
   shouldReportMissingPdfReadFailure
 } from './lib/missingPdfAnswer'
 import { createRunProgressPublisher } from './lib/runProgressPush'
+import { applyReattachAnswer } from './lib/reattachAnswer'
+import { patchedRow } from '../shared/patchedRow'
 import { userDialogAnswer } from './lib/dialogAnswer'
 import { createTokenAnswerScope, tokenAnswerIntent } from './lib/tokenAnswer'
 import { createAnswerSurface } from './lib/answerScope'
@@ -2486,7 +2488,14 @@ export default function App() {
       setErr(translator('PDF 目录读不出来，本地 PDF 的对应关系保持原样。请检查目录权限或网络盘连接，再到设置里重选一次目录。'))
       return
     }
-    if (reattached.length) setLib((l) => (l ? { ...l, docs: reattached } : l))
+    // The answer is a whole-table snapshot from before the local write. Only
+    // the attachment field it owns may land on the rows on screen now: a star
+    // or a restored paper saved during the folder listing must survive it.
+    if (reattached.length) setLib((l) => {
+      if (!l) return l
+      const docs = applyReattachAnswer(l.docs, reattached)
+      return docs === l.docs ? l : { ...l, docs }
+    })
   })
 
   /** The full-text page budget.  Dropping the index is the point, and a
@@ -3064,8 +3073,16 @@ export default function App() {
       window.api.patchDoc(d.id, patch as Record<string, unknown>),
       IPC_CLOUD_ACTION_TIMEOUT_MS
     )
-    const merged = { ...d, ...updated }
-    setLib((l) => (l ? { ...l, docs: l.docs.map((x) => (x.id === d.id ? merged : x)) } : l))
+    // The cloud echoes the whole row, not just the patched flag. A star or a
+    // read toggle can answer up to a minute after it was pressed, by which
+    // time a field save, a folder move or a restored row changed this record.
+    // Merging the answer into the row captured at press time then replaced
+    // all of those newer fields. Merge into the row in the current table,
+    // and let `patchedRow` hand back that very row when nothing changed.
+    setLib((l) => (l ? {
+      ...l,
+      docs: l.docs.map((x) => (x.id === d.id ? patchedRow(x, updated) : x))
+    } : l))
   }, [])
 
   /** The row menu and the star button are props of a memoised, virtualised
@@ -4375,6 +4392,7 @@ export default function App() {
         onClearRecentSearches={clearRecentSearches}
         onClearSearch={clearSearch}
         onFtStatus={setFtStat}
+        statusReadEpoch={statusReadEpoch}
         filters={filters}
         filterCounts={filterCounts}
         onToggleFilter={chrome.onToggleFilter}

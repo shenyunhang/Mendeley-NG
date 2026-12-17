@@ -184,10 +184,14 @@ export default memo(function DetailsPanel({
     setCands(null)
     setLooking(false)
     setSaving(false)
-    // The folder PATCH's `finally` only resets on the paper that started it,
+    // Both PATCH paths gate their `finally` on the paper that started them,
     // so an in-flight answer for the paper being left must not leave this
-    // one's chips and select disabled with no pending write at all.
+    // one's chips, select, star and read flags disabled with no pending
+    // write at all. A star pressed on the paper being left could hold this
+    // pane for a full `IPC_CLOUD_ACTION_TIMEOUT_MS` and, without the reset
+    // here, for every later paper too.
     setFolderBusy(false)
+    setFlagsBusy(false)
     setTags(nextTags)
   }, [doc])
 

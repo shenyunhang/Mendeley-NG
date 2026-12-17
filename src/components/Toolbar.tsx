@@ -26,6 +26,7 @@ import { scopeOptions } from '../lib/scopeOptions'
 import { searchBoxTitle } from '../lib/recentSearches'
 import { updateActionFor } from '../lib/updateAction'
 import { updateCheckAnswer, updateInstallAnswer } from '../lib/updateAnswer'
+import type { FtStatusReadEpoch } from '../lib/ftStatusRead'
 import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
@@ -111,6 +112,11 @@ interface Props {
    *  Folders and filters are not touched — they are not in this box. */
   onClearSearch: () => void
   onFtStatus: (s: FtStatus) => void
+  /** The one-off status read this button starts must claim the same epoch as
+   *  the four other status doors: an index build's progress that lands while
+   *  the read is in flight is newer, and a stale "not indexed" answer must
+   *  not put itself over a running index. */
+  statusReadEpoch: FtStatusReadEpoch
   filters: ListFilter[]
   filterCounts: Record<ListFilter, number>
   onToggleFilter: (k: ListFilter) => void
@@ -707,11 +713,18 @@ export default memo(function Toolbar(p: Props) {
             // index looking like "还没有索引。" with no way to ask again.
             // The ceiling turns it into the normal error banner.
             setStatusPending(true)
+            const statusClaim = p.statusReadEpoch.claim()
             try {
               const s = await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
               // The reader may have toggled straight back to the list. Both
               // the answer and the error belong to the view that asked.
               if (!belongsHere()) return
+              // A build started in the panel, another status door or a
+              // progress beat published in between has already observed the
+              // epoch. `onFtStatus` is the hook's publisher, so letting this
+              // older read through would make it the authority and reset the
+              // twenty-step progress baseline to a stale snapshot.
+              if (!p.statusReadEpoch.isCurrent(statusClaim)) return
               if (s) p.onFtStatus(s)
             } catch (e) {
               console.warn('[ft] status unavailable', failureDetail(e))

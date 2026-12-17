@@ -3990,6 +3990,36 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   回收站、导出、复制引文、下载 PDF、改字段与破坏性动作都挤在这一行。只在
   触屏给 44px 高度，不加 `min-width`，让中文长标签与 220px 的下拉框仍按
   8px 栅格换行；鼠标窗口量到的矩形不变。
+- **重选 PDF 目录的答案只认它自己改过的那一个字段**：`src/lib/reattachAnswer.ts`
+  的 `applyReattachAnswer` 接进 `pickDir` 的 `pdf:reattach` 落点。主进程在写
+  队列头部读到的整库快照里清空并重新匹配 `localPdf`，一路结构化克隆回渲染器；
+  旧写法用 `docs: reattached` 整表替换，在这三十秒里加的星标、标签、文件夹
+  归属、刚恢复的文献或刚下载完的 PDF 全被一份没见过它们的快照抹掉。这是
+  `librarySnapshot.ts` 记下的第四条「读回整个库」链路，但没有 `started` 表可
+  做三路合并，所以答案的业务范围收到 `localPdf`：按 id 只覆盖这个字段，行序、
+  行对象与其余字段一律取当前表，答案里没有的行不动，没有任何变化时交回同一
+  个数组让 `setLib` 直接跳过。
+- **星标的迟到整行答复不再盖掉较新的字段**：`App.tsx` 的 `setFlags` 原来先把
+  云端整行答复合进按压时捕获的 `d`，再替换当前表中的那一行。云端 PATCH 回的
+  是整篇文献而不是刚改的那个 flag，六十秒窗口里字段保存、文件夹归属或恢复
+  操作写进同一行的值因此被回滚；现在复用 `shared/patchedRow.ts` 把答案合进
+  state updater 里的当前行，相同的行还能原样交回省一次表格重绘。
+- **`全文` 按钮的第五道状态读也认代际**：`Toolbar.tsx` 补 `statusReadEpoch`，
+  在 `ftStatus()` 之前 `claim()`、答案落地前用 `isCurrent()` 再问一次。
+  `useFullText` 的 `publishFtStat` 是真正的状态发布口，每次发布都 `observe()`
+  代际；旧写法只有 `belongsHere()` 看视图与切换代数，按完 `全文` 立刻按
+  `建索引` 时，八秒后才到的「还没有索引」会被当成权威发布，覆盖正在跑的进度
+  并把二十级进度预算的基线退回旧值。
+- **两处忙标志与一次单行删除回到既有规则**：`DetailsPanel` 的 `[doc]` effect
+  切文献时补 `setFlagsBusy(false)`；`setFlags` 与文件夹 PATCH 都在 `finally`
+  里按发起它的文献判代际，旧答案故意不清新文献的门，而重置清单里恰好漏了
+  这一项，星标、已读、标签与「保存中…」此后整场禁用。`doc:trash` 改用
+  `shared/libraryWriteDraft.ts` 早已备好的 `draft.removeDoc(id)`，IPC 层最后一
+  次 `lib.docs.filter` 全表扫描和随之而来的逐行变化比较一并消失。
+- **第二十二批 coarse 触控**：首启引导的两枚凭据框、详情页可编辑字段、笔记
+  窗格与回收站/侧栏的两枚筛选框、以及文件夹重命名输入框仍是通用约 29px
+  （重命名只有约 19px），而它们旁边的按钮早是 44px。只在触屏给 44px 高度，
+  不加 `min-width`，长句与 flex 收缩规则、鼠标窗口量到的矩形都不变。
 
 ---
 

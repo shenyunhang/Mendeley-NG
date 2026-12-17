@@ -55,8 +55,13 @@ export function registerDocsIpc() {
     assertCloudInput(isCloudIdAllowed(id))
     const c = ensureClient()
     await c.trashDocument(id)
-    await queueLibraryWrite((lib) => {
-      lib.docs = lib.docs.filter((d) => d.id !== id)
+    // The last single-row write that still filtered the whole table. The
+    // draft's id index finds the row without walking 5,700 records and its
+    // `writes` counter tells `libraryWriteChanged` the table changed without
+    // comparing every other row again. A miss answers `false` and counts no
+    // write, exactly as a filter that matched nothing did.
+    await queueLibraryWrite((_lib, draft) => {
+      draft.removeDoc(id)
     })
     return { ok: true }
   })

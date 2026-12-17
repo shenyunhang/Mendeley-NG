@@ -5172,6 +5172,18 @@ export async function runSmoke() {
     const linkSrc = fs.readFileSync(
       path.join(filesRoot, 'src/lib/pdflinks.ts'), 'utf8'
     )
+    const toolbarSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/Toolbar.tsx'), 'utf8'
+    )
+    expect(
+      'a reattach answer owns only its own field, the fifth status read claims an epoch, and text fields grow on touch',
+      appSrc.includes('const docs = applyReattachAnswer(l.docs, reattached)') &&
+        appSrc.includes('patchedRow(x, updated)') &&
+        appSrc.includes('statusReadEpoch={statusReadEpoch}') &&
+        toolbarSrc.includes('if (!p.statusReadEpoch.isCurrent(statusClaim)) return') &&
+        coarseSrc.includes('.folder-row input.rename {'),
+      {}
+    )
     expect(
       'update presses have named ceilings, an available phase says what it is doing, and link destinations share lanes',
       appSrc.includes('updateCheckAnswer(window.api.checkUpdate())') &&
