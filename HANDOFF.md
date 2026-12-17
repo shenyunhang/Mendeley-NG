@@ -3935,6 +3935,31 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   静默保留旧偏好。只在触屏给 44px 高；下拉框与页数输入框不加
   `min-width`，免得撑破长样式名的省略与 88px 的数字框，字号加减的
   `+` / `-` 两个字形按钮另给 44px 宽。鼠标窗口量到的矩形不变。
+- **最后一条串行页遍历改走泳道，参考文献的决定仍倒序**：`src/lib/refListLanes.ts`
+  的 `REF_LIST_BACK` / `REF_LIST_LANES` / `refListPages` / `refListBatches` /
+  `createRefListDecider` / `readRefListBatch` 接进 `pdfrefs.ts` 的
+  `findRefList`。旧写法从末页倒着走最多 60 页，每页一次 `getPage` +
+  `getTextContent` 再加一次 `setTimeout(0)`，是上百次 worker 往返首尾相接；
+  而这条链又压着 `usePdfRefs` 的 `lastPage`，列表没答出来之前一个 `[n]`
+  标记都不能给。现在四页一批并发读，`createRefListDecider` 仍按倒序把每批
+  的行喂进同一份 `later` 累积，并只认第一个能给出三条连续条目的标题，
+  命中的页与条目逐值同旧模型。`createPageWalk`、`findLanes` 与主进程
+  `refsindex.ts` 的尾部页早已是泳道，这是渲染器最后补齐的一处。
+- **pdf.js 的页读取终于有一道命名上限**：`src/lib/pdfPageCeiling.ts` 的
+  `boundedPdfPageRead` / `readBoundedPageBatch` 与 `timing.ts` 的
+  `PDF_PAGE_READ_TIMEOUT_MS` 接进 `findRefList` 的批次、`marksOnPage` 与
+  `pdflinks.ts` 的 `linksOf`。`getPage`、`getTextContent`、`getAnnotations`
+  与每个内部链接的 `destPage` 都是 worker 往返，坏文本层或没起来的 worker
+  会让其中一个永远 pending；`createLazyPages` 要等它 settle 才放掉 `busy`
+  槽，`createPageWalk` 的 `finally` 要等整批才放掉 claim，于是那一页的
+  链接与引文标记整场会话都不出现，关掉重开也不会重试，因为它仍被记作忙。
+  超时不能取消 worker，所以只把「永远」变成 `createLazyPages` 的空 fallback、
+  `createPageWalk` 的 `[]` 与参考文献批次的空行表；迟到答案仍由
+  `Promise.race` 挂着处理器，中性错误不把本地 worker 卡死说成网络问题。
+- **第二十批 coarse 触控**：列选择卡与筛选卡共用 `.col-row label`，第一批
+  已给 44px 行高，但真正接收按压的原生复选框仍是约 16px。只在触屏给它
+  WCAG 2.5.8 的 24px（与第十二、十三、十八批同尺度），label 仍是按压面，
+  包含禁用框在内的行几何与鼠标窗口量到的矩形不变。
 
 ---
 

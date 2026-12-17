@@ -1,4 +1,5 @@
 import type * as pdfjs from 'pdfjs-dist'
+import { boundedPdfPageRead } from './pdfPageCeiling'
 import type { Size } from './pdfgeom'
 
 /**
@@ -92,8 +93,22 @@ async function destPage(
 }
 
 /** Every link on page `n`, in reading order is not guaranteed but does not
- *  matter: they do not overlap in any paper that is not broken. */
-export async function linksOf(
+ *  matter: they do not overlap in any paper that is not broken.
+ *
+ *  `getPage`, `getAnnotations` and one `destPage` per internal link are all
+ *  worker round trips, so the whole chain sits behind the one page-read
+ *  ceiling. A stalled worker used to leave the page in `createLazyPages`'
+ *  busy set forever: that page's links never appeared, its walk batch stayed
+ *  claimed, and closing the paper did not retry it. The timeout now reaches
+ *  the same empty fallback a refused annotation read reaches. */
+export function linksOf(
+  pdf: pdfjs.PDFDocumentProxy,
+  n: number
+): Promise<LinkBox[]> {
+  return boundedPdfPageRead(() => readLinksOf(pdf, n))
+}
+
+async function readLinksOf(
   pdf: pdfjs.PDFDocumentProxy,
   n: number
 ): Promise<LinkBox[]> {

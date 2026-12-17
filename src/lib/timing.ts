@@ -149,6 +149,16 @@ export const USER_DIALOG_TIMEOUT_MS = 600000
  *  third of the import pool out of a batch. */
 export const PDF_META_SCAN_TIMEOUT_MS = 15000
 
+/** One page read from the pdf.js worker in the reader. `getPage`, the text
+ *  layer, annotations and destination lookups are all worker round trips; a
+ *  stalled one used to keep its page in `createLazyPages`' busy set and its
+ *  batch claimed by `createPageWalk` for the whole session, so links and
+ *  citation markers never appeared and closing the paper did not retry them.
+ *  Same length as the two-page identifier scan for the same reason — a big
+ *  scanned page is real work, but a broken text layer is not an endless one —
+ *  and one ceiling for the whole bounded chain of reads behind one page. */
+export const PDF_PAGE_READ_TIMEOUT_MS = 15000
+
 /** A phrase scan over the whole corpus is real work and gets more room than a
  *  status read, but it is still bounded: a lost channel on either local index
  *  used to leave its pane at "正在查找…" with no retry button at all. */

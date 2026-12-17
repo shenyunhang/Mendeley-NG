@@ -860,6 +860,19 @@
   .be-row input {
     min-height: 44px;
   }
+  /* Twentieth pass: the column picker and the filter card share `.col-row
+     label`, which got its 44px row in the first pass, but the native box that
+     actually answers the press is still ~16px. Those two cards decide which
+     columns exist and which papers are visible, so a fingertip that landed
+     on the label's text was fine while one on the box itself needed mouse
+     precision. The box takes the WCAG 2.5.8 minimum of 24px, the same size
+     the twelfth, thirteenth and eighteenth passes gave the other native
+     checkboxes; the label stays the press surface and the row's geometry,
+     disabled box included, does not move for a mouse. */
+  .col-row label input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 @media (max-width: 620px) {

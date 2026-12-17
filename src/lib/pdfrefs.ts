@@ -1,15 +1,23 @@
 import * as pdfjs from 'pdfjs-dist'
 import type { Rect } from './pdfgeom'
+import { boundedPdfPageRead } from './pdfPageCeiling'
 import { pageText, rectsForRange } from './pdffind'
-import { isRefHead, linesOf, markersIn, parseRefEntries } from './refly'
+import { createRefListDecider, readRefListBatch, refListBatches } from './refListLanes'
+import { linesOf, markersIn } from './refly'
 
 /**
  * Where the references of a paper are, and where its citations are.
  *
- * Everything that can be decided without a document is in `refly.ts`; this is
- * the half that has to ask pdf.js.  It is kept small on purpose, and it is
- * asked for as little as possible: the list is read once when a paper is
- * opened, and a page's markers are read when that page is being looked at.
+ * Everything that can be decided without a document is in `refly.ts` or
+ * `refListLanes.ts`; this is the half that has to ask pdf.js. It is kept small
+ * on purpose, and it is asked for as little as possible: the list is read once
+ * when a paper is opened, and a page's markers are read when that page is
+ * being looked at.
+ *
+ * Both reads are bounded by `pdfPageCeiling.ts`. A page whose text layer never
+ * answers used to hold its `busy` slot (and, in continuous mode, its whole
+ * walk batch) for the rest of the session: no links, no `[n]` markers and no
+ * retry, because a page still marked busy is never asked again.
  */
 /** A citation marker on a page: the entries it stands for, and where it is. */
 export interface CiteMark {
@@ -24,53 +32,41 @@ export interface RefList {
   page: number
 }
 
-/**
- * How far from the end of the paper the list is looked for.
- *
- * The list is not always last: a vision paper puts a dozen pages of tables and
- * appendices after it.  Sixty is generous enough for every such case seen and
- * still bounds the work — a paper with no list to find is not worth reading
- * in full, and walking a whole thesis backwards would be.
- */
-const BACK = 60
-
-/** Hand the main thread back, so opening a paper is not held up by this. */
+/** Hand the main thread back between lane batches. */
 const pause = () => new Promise((r) => setTimeout(r, 0))
 
 /**
  * The reference list of this paper, or null when it has none that can be read
  * with confidence.
  *
- * The pages are walked from the end backwards, because that is where the list
- * is and because the first heading that yields a list going that way is the
- * one the reader means: a "References" in an appendix nearer the front is not
- * the paper's list.  Walking backwards also means the walk usually ends after
- * a page or two rather than after the whole paper.
+ * The walk still goes from the end backwards, because the first heading that
+ * yields a list going that way is the one the reader means, and because that
+ * is where the list usually is. What changed is that a batch of pages now has
+ * its worker round trips in flight together; `createRefListDecider` replays
+ * their lines in backwards order, so the accumulated tail and the chosen
+ * page are exactly what the one-page-at-a-time walk gave. A stalled page goes
+ * to the batch rule's empty answer instead of stopping the walk.
  */
 export async function findRefList(
   pdf: pdfjs.PDFDocumentProxy,
   numPages: number,
   alive: () => boolean = () => true
 ): Promise<RefList | null> {
-  const later: string[] = []
-  const first = Math.max(1, numPages - BACK + 1)
-  for (let n = numPages; n >= first; n--) {
+  const decider = createRefListDecider()
+  for (const pages of refListBatches(numPages)) {
     if (!alive()) return null
-    let rows: string[]
-    try {
+    const rows = await readRefListBatch(pages, async (n) => {
       const pg = await pdf.getPage(n)
       const tc = await pg.getTextContent()
-      rows = linesOf(pageText(tc.items as unknown[])).map((l) => l.text)
-    } catch {
-      // a page that will not give up its text is not carrying the list
-      rows = []
+      return linesOf(pageText(tc.items as unknown[])).map((l) => l.text)
+    })
+    for (let i = 0; i < pages.length; i++) {
+      if (!alive()) return null
+      const hit = decider.push(pages[i]!, rows[i]!)
+      if (hit) return hit
     }
-    const at = rows.findIndex(isRefHead)
-    if (at >= 0) {
-      const entries = parseRefEntries([...rows.slice(at + 1), ...later])
-      if (entries.size >= 3) return { entries, page: n }
-    }
-    later.unshift(...rows)
+    // One turn per batch rather than per page: the reads of a batch are
+    // already off the main thread, so four turns of it are not needed.
     await pause()
   }
   return null
@@ -81,8 +77,17 @@ export async function findRefList(
  *
  * Only the body is asked for — a page at or after the one the list opens on
  * is the list itself, and every line of it starts with a number in brackets.
+ * The whole bounded chain lives behind one ceiling so a stalled text layer
+ * reaches `createLazyPages`' empty fallback.
  */
-export async function marksOnPage(
+export function marksOnPage(
+  pdf: pdfjs.PDFDocumentProxy,
+  n: number
+): Promise<CiteMark[]> {
+  return boundedPdfPageRead(() => readMarksOnPage(pdf, n))
+}
+
+async function readMarksOnPage(
   pdf: pdfjs.PDFDocumentProxy,
   n: number
 ): Promise<CiteMark[]> {
