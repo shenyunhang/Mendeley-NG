@@ -873,6 +873,18 @@
     width: 24px;
     height: 24px;
   }
+  /* Twenty-first pass: the multi-select batch bar is the one row whose
+     actions keep the generic ~29px button and select geometry, although its
+     neighbour `mini-btn` stop button got 44px in the first pass. Trash,
+     export, copying citations, downloading PDFs and editing fields all live
+     here, next to a destructive press and a folder dropdown: a fingertip a
+     few pixels off silently keeps the old selection or moves the wrong row.
+     Height only — the Chinese labels and the 220px select must still wrap on
+     the 8px grid, so no min-width. Mouse windows measure the same boxes. */
+  .batch-bar button,
+  .batch-bar select {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

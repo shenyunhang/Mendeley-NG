@@ -138,6 +138,7 @@ import { PaneBoundary } from './components/PaneBoundary'
 import TouchTooltip from './components/TouchTooltip'
 import { CHROME_BOUNDARY_SCOPES, paneScope } from './lib/paneRecovery'
 import { updateIdleDelayMs } from './lib/updateText'
+import { updateCheckAnswer, updateDownloadAnswer } from './lib/updateAnswer'
 import { createUpdateStatePublisher } from './lib/updateStatePush'
 import { createExportRunLife } from './lib/exportRunLife'
 import { extractIds } from './lib/pdfmeta'
@@ -5122,11 +5123,11 @@ export default function App() {
           focus={setSec}
           upd={upd}
           onCheckUpdate={() => void actionGuard.attempt('检查更新', async () => {
-            const r = await window.api.checkUpdate()
+            const r = await updateCheckAnswer(window.api.checkUpdate())
             if (r?.error) setErr(friendlyError(r.error, translator('检查更新'), translator))
           })}
           onDownloadUpdate={() => void actionGuard.attempt('下载更新', async () => {
-            const r = await window.api.downloadUpdate()
+            const r = await updateDownloadAnswer(window.api.downloadUpdate())
             if (r?.error) setErr(friendlyError(r.error, translator('下载更新'), translator))
           })}
           onInstallUpdate={() => void runAcknowledgedAction(

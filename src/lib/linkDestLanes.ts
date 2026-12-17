@@ -1,0 +1,53 @@
+import { PAGE_WALK_LANES } from './pageWalk'
+
+/**
+ * The destinations of the links on one page, read on small lanes.
+ *
+ * Every internal link needs `getDestination` plus `getPageIndex` from the
+ * pdf.js worker. A table of contents or a dense reference page has dozens of
+ * them, and `readLinksOf` used to await them one after another inside the
+ * single `PDF_PAGE_READ_TIMEOUT_MS` ceiling for that page. A perfectly
+ * healthy paper could therefore spend its whole fifteen seconds on the first
+ * few links and answer `[]` for the rest; because the ceiling's fallback is
+ * the same empty list a refused annotation read gets, those links stayed
+ * missing for the whole session. `createPageWalk` and the reference-list scan
+ * already read their pages on lanes, so this was the last serial chain.
+ *
+ * The lanes themselves live in `parallelInOrder`, which writes each answer
+ * into a pre-sized slot: `foldLinkPages` sees the page numbers in the exact
+ * order the annotations were handed over, so out-of-order worker replies
+ * cannot move a link to another box. Nothing here imports pdf.js, Electron or
+ * a clock; the geometry type is enough to make the fold testable in Node.
+ */
+
+/** Same room as a walk of whole pages; destination lookups are cheaper. */
+export const LINK_DEST_LANES = PAGE_WALK_LANES
+
+export interface LinkDestPair<B> {
+  /** The slot this box had in the page's annotation order. */
+  index: number
+  box: B
+  page: number
+}
+
+/**
+ * Zip the boxes with the page numbers the lanes produced.
+ *
+ * A destination that pdf.js could not resolve answers `null` and is simply a
+ * link that does not appear, matching the old serial loop's `if (!page)
+ * continue`. Non-finite and zero answers are treated the same way; page
+ * numbers are one-based. Shorter answer arrays leave the tail out rather
+ * than throwing, so a refused batch cannot turn into a broken page.
+ */
+export function foldLinkPages<B>(
+  boxes: readonly B[],
+  pages: readonly (number | null | undefined)[]
+): LinkDestPair<B>[] {
+  const out: LinkDestPair<B>[] = []
+  for (let i = 0; i < boxes.length; i++) {
+    const page = pages[i]
+    if (page == null || !Number.isFinite(page) || page < 1) continue
+    out.push({ index: i, box: boxes[i]!, page })
+  }
+  return out
+}

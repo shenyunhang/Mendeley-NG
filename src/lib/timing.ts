@@ -49,6 +49,20 @@ export const STARTUP_UPDATE_CHECK_DELAY_MS = 4000
  *  status row for the rest of the session after being read. */
 export const UPDATE_NOT_AVAILABLE_VISIBLE_MS = 6000
 
+/** The invoke behind a pressed update check. Main already races
+ *  `autoUpdater.checkForUpdates()` with its own 30 s ceiling and answers with
+ *  `{ error }`, but the renderer's invoke has no clock at all: a lost channel
+ *  used to hold `actionGuard.attempt` and the settings button forever with no
+ *  failure line. Ten seconds of margin lets the main-process timeout be the
+ *  one that names the cause. */
+export const UPDATE_CHECK_ANSWER_MS = 40000
+
+/** The invoke behind a pressed download is longer than the main process's
+ *  five-minute transfer ceiling, so a real timeout there is reported by the
+ *  updater's own line rather than by a premature local one. */
+export const UPDATE_DOWNLOAD_ANSWER_MS = 320000
+
+
 /** The summary of a finished sync has the same problem: it answers a pull
  *  and then occupies the row for the rest of the session. Longer than the
  *  updater answer because it carries more numbers, and long enough for the
@@ -131,6 +145,11 @@ export const IPC_PDF_DOWNLOAD_TIMEOUT_MS =
  *  no retry button at all. Short enough to be felt as a hiccup, long enough
  *  that a cold index-file read under a busy disk is not called a failure. */
 export const IPC_STATUS_TIMEOUT_MS = 8000
+
+/** Quitting to run the installer is a local channel that answers at once.
+ *  Borrow the status-read ceiling; a lost answer there must not leave the
+ *  toolbar's menu press without its usual actionable line. */
+export const UPDATE_INSTALL_ANSWER_MS = IPC_STATUS_TIMEOUT_MS
 
 /** A native picker the reader is *inside*, not a request the app is waiting
  *  through. Browsing a network share, waiting on a credentials prompt or

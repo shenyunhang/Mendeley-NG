@@ -31,8 +31,8 @@ const details = () => read('src/components/DetailsPanel.tsx')
 describe('update commands answer for resolved failures too', () => {
   it('the menu reads both verdict shapes and keeps the action name a dictionary key', () => {
     expect(toolbar()).toContain("const what = t(installing ? '安装更新' : '检查更新')")
-    expect(toolbar()).toContain('window.api.installUpdate().then((r) => (r.ok ? null : r))')
-    expect(toolbar()).toContain('window.api.checkUpdate().then((r) => r.error ?? null)')
+    expect(toolbar()).toContain('updateInstallAnswer(window.api.installUpdate()).then((r) => (r.ok ? null : r))')
+    expect(toolbar()).toContain('updateCheckAnswer(window.api.checkUpdate()).then((r) => r.error ?? null)')
     expect(toolbar()).toContain('if (failure) p.onErr(friendlyError(failure, what, t))')
     expect(toolbar()).not.toContain('void call.catch(')
   })

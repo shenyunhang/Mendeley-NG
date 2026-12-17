@@ -310,9 +310,9 @@ describe('busy controls say so through one rule', () => {
   it('the settings sheet, the toolbar menu and the two build panes are wired', () => {
     const settings = read('src/components/Settings.tsx')
     expect(settings).toContain('aria-busy={syncBusy || undefined}')
-    expect(settings).toContain('disabled={updateBusy(upd)}')
-    expect(settings).toContain('aria-busy={updateBusy(upd) || undefined}')
-    expect(read('src/components/Toolbar.tsx')).toContain('disabled: updateBusy(p.upd),')
+    expect(settings).toContain('disabled={updAction.disabled}')
+    expect(settings).toContain('aria-busy={updAction.disabled || undefined}')
+    expect(read('src/components/Toolbar.tsx')).toContain('disabled: updateActionFor(p.upd).disabled,')
     for (const [file, needle] of [
       ['src/components/FullTextView.tsx', 'aria-busy={building || undefined}'],
       ['src/components/RefsView.tsx', 'aria-busy={building || undefined}'],

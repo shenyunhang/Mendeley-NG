@@ -5,7 +5,8 @@ import { LANGUAGE_LABEL, SKY_MODE_LABEL } from '../lib/i18n'
 import { pendingBudgetChange } from '../lib/pageBudgetCommit'
 import { shortcutRows } from '../lib/shortcutHelp'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
-import { updateBusy, updateLine } from '../lib/updateText'
+import { updateActionFor } from '../lib/updateAction'
+import { updateLine } from '../lib/updateText'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { useVeilArm } from '../lib/hooks/useVeilArm'
@@ -177,6 +178,7 @@ export default function Settings({
   // updateLine returns a key + vars now; render it through the translator so
   // the about panel and the status bar agree in both languages.
   const update = updateLine(upd, version)
+  const updAction = updateActionFor(upd)
 
   /** Shortcuts that already work, listed where someone who wonders "is there
    *  a faster way" would look. A shortcut nobody can find is a feature that
@@ -429,28 +431,20 @@ export default function Settings({
                 <span className="upd-line">{t('当前 {version}', { version })}</span>
               )}
               <button
-                disabled={updateBusy(upd)}
-                aria-busy={updateBusy(upd) || undefined}
+                disabled={updAction.disabled}
+                aria-busy={updAction.disabled || undefined}
                 title={t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', { version })}
                 onClick={() => {
-                  if (upd?.phase === 'downloaded') onInstallUpdate?.()
-                  // Only an `available` answer has a recorded updateInfo to
-                  // retry with. An error may be a failed check with nothing
-                  // recorded, so it needs a loud check instead of a download
-                  // channel that would answer "已是最新版本" after a failure.
+                  if (updAction.intent === 'install') onInstallUpdate?.()
+                  // An `available` answer is disabled while main is already
+                  // downloading it; the branch is only a stray press's guard.
+                  // An error needs a loud check instead of a download channel
+                  // that would answer "已是最新版本" after a failed check.
                   else if (upd?.phase === 'available') onDownloadUpdate?.()
-                  else onCheckUpdate?.()
+                  else if (updAction.intent === 'check') onCheckUpdate?.()
                 }}
               >
-                {upd?.phase === 'downloaded'
-                  ? t('重启并安装')
-                  : upd?.phase === 'checking'
-                    ? t('检查中…')
-                    : upd?.phase === 'downloading'
-                      ? t('下载中 {percent}%', { percent: upd.percent ?? 0 })
-                      : upd?.phase === 'available'
-                        ? t('重试下载')
-                        : t('检查更新')}
+                {t(updAction.labelKey, updAction.labelVars)}
               </button>
             </div>
           </div>

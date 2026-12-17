@@ -127,8 +127,8 @@ describe('no press is left without an answer', () => {
 
   it('the update settings check the verdict they are given', () => {
     const source = app()
-    expect(source).toContain('const r = await window.api.checkUpdate()')
-    expect(source).toContain('const r = await window.api.downloadUpdate()')
+    expect(source).toContain('const r = await updateCheckAnswer(window.api.checkUpdate())')
+    expect(source).toContain('const r = await updateDownloadAnswer(window.api.downloadUpdate())')
     expect(source).toContain("if (r?.error) setErr(friendlyError(r.error, translator('检查更新'), translator))")
     expect(source).toContain("if (r?.error) setErr(friendlyError(r.error, translator('下载更新'), translator))")
   })

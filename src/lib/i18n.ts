@@ -106,6 +106,7 @@ const EN: Record<string, string> = {
   '当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启':
     'Current {version}. New versions are checked and downloaded in the background at startup; you will be asked when to restart',
   '下载中 {percent}%': 'Downloading {percent}%',
+  '正在后台下载': 'Downloading in the background',
   '重试下载': 'Retry download',
   '重启并安装': 'Restart and install',
   '重启并安装 {version}': 'Restart and install {version}',

@@ -5169,6 +5169,19 @@ export async function runSmoke() {
         coarseSrc.includes('.cite-hot::after {'),
       {}
     )
+    const linkSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/pdflinks.ts'), 'utf8'
+    )
+    expect(
+      'update presses have named ceilings, an available phase says what it is doing, and link destinations share lanes',
+      appSrc.includes('updateCheckAnswer(window.api.checkUpdate())') &&
+        appSrc.includes('updateDownloadAnswer(window.api.downloadUpdate())') &&
+        settingsSrc.includes('t(updAction.labelKey, updAction.labelVars)') &&
+        linkSrc.includes('parallelInOrder(dests, LINK_DEST_LANES,') &&
+        linkSrc.includes('out.push({ ...box, page })') &&
+        coarseSrc.includes('.batch-bar button,'),
+      {}
+    )
     expect(
       'the download-on-sync switch is present in config, settings and types',
       typesSrc.includes('syncPdfsOnSync?: boolean') &&

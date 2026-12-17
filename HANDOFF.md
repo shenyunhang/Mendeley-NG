@@ -3960,6 +3960,36 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   已给 44px 行高，但真正接收按压的原生复选框仍是约 16px。只在触屏给它
   WCAG 2.5.8 的 24px（与第十二、十三、十八批同尺度），label 仍是按压面，
   包含禁用框在内的行几何与鼠标窗口量到的矩形不变。
+- **三个更新入口各有具名上限**：`src/lib/updateAnswer.ts` 的
+  `updateCheckAnswer` / `updateDownloadAnswer` / `updateInstallAnswer` 与
+  `timing.ts` 的三个时长接进 `App.tsx` 的两处设置页按钮和 `Toolbar` 的菜单项。
+  主进程 `updater.ts` 已给 `checkForUpdates()` 与 `downloadUpdate()` 各自的
+  `raceWithTimeout`，且两个 handler 一律以判定对象答复、从不 reject；但
+  Electron 的 `invoke` 本身没有时钟，丢通道时设置页的 `actionGuard.attempt`
+  与工具栏的 `.catch` 都拿不到 rejection，既不落地失败行也不解锁按钮。
+  两个网络语义的超时带 ASCII `timeout` 标记走「检查连接」，本地安装语义用
+  中性错误；时长各比主进程自己的上限多一点余量，让更具体的原因先说出口。
+- **`available` 阶段不再提供一个按下去什么都不做的按钮**：
+  `src/lib/updateAction.ts` 的 `updateActionFor` 同时给出意图、词典键、占位
+  变量与禁用态，设置页与工具栏共用。主进程在 `update-available` 事件里已经
+  `void startDownload()`，此时 `updater:download` 因 `downloadInFlight` 立刻
+  答 `{ ok: true }`；而设置页仍把启用的「重试下载」放在写着「正在后台下载」
+  的状态行旁边，工具栏的注释只得解释为何自己不能单独禁用。现在第三个相位
+  也进禁用态、按钮改说「正在后台下载」，`updateBusy` 原有的两相位枚举与
+  冒烟在静止状态量到的「检查更新」按钮都不变。
+- **一页里的内部链接目标改走小泳道**：`src/lib/linkDestLanes.ts` 的
+  `LINK_DEST_LANES` / `foldLinkPages` 接进 `pdflinks.ts` 的 `readLinksOf`。
+  目录页或密集参考文献页有几十个 `dest`，每个 `getDestination` +
+  `getPageIndex` 都是 worker 往返，原来首尾相接挤在同一个
+  `PDF_PAGE_READ_TIMEOUT_MS` 里；健康的论文也可能把十五秒花在前几个链接上，
+  其余按空 fallback 消失且整场不重试。`parallelInOrder` 按注释顺序折回槽位，
+  `foldLinkPages` 丢掉未解析的项并带回原下标，外部地址仍与内部链接交错，
+  `out.push({ ...box, page })` 与页级上限都不动。
+- **第二十一批 coarse 触控**：多选批量栏 `.batch-bar` 的按钮与文件夹下拉框
+  仍是通用约 29px 基准，而同栏的 `mini-btn` 停止按钮第一批就是 44px；移入
+  回收站、导出、复制引文、下载 PDF、改字段与破坏性动作都挤在这一行。只在
+  触屏给 44px 高度，不加 `min-width`，让中文长标签与 220px 的下拉框仍按
+  8px 栅格换行；鼠标窗口量到的矩形不变。
 
 ---
 

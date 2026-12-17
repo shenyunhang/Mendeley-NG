@@ -24,7 +24,8 @@ import type { ListFilter } from '../lib/filters'
 import { type SearchScope } from '../lib/searchScope'
 import { scopeOptions } from '../lib/scopeOptions'
 import { searchBoxTitle } from '../lib/recentSearches'
-import { updateBusy } from '../lib/updateText'
+import { updateActionFor } from '../lib/updateAction'
+import { updateCheckAnswer, updateInstallAnswer } from '../lib/updateAnswer'
 import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
@@ -356,9 +357,10 @@ export default memo(function Toolbar(p: Props) {
         p.upd?.phase === 'downloaded'
           ? t('重启并安装 {version}', { version: p.upd.version ?? '' })
           : t('检查更新'),
-      // Same gate as the settings sheet: an `available` answer still offers
-      // 重试下载 there, so the menu must not disable only this copy of it.
-      disabled: updateBusy(p.upd),
+      // The settings sheet and this menu share one rule: `available` means
+      // the download is already under way, so neither copy offers a press
+      // that would answer `{ ok: true }` without starting anything.
+      disabled: updateActionFor(p.upd).disabled,
       title: p.upd?.current
         ? t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', {
             version: p.upd.current
@@ -372,8 +374,8 @@ export default memo(function Toolbar(p: Props) {
         const installing = p.upd?.phase === 'downloaded'
         const what = t(installing ? '安装更新' : '检查更新')
         const call = installing
-          ? window.api.installUpdate().then((r) => (r.ok ? null : r))
-          : window.api.checkUpdate().then((r) => r.error ?? null)
+          ? updateInstallAnswer(window.api.installUpdate()).then((r) => (r.ok ? null : r))
+          : updateCheckAnswer(window.api.checkUpdate()).then((r) => r.error ?? null)
         void call
           .then((failure) => {
             if (failure) p.onErr(friendlyError(failure, what, t))
