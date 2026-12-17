@@ -250,7 +250,7 @@ describe('the rename pass owns one subscription and one alive answer', () => {
     expect(app).toContain('if (!renameLife.current.mayReport()) return null')
     expect(app).toContain('if (!renameLife.current.install(off)) return null')
     expect(app).toContain('renameLife.current.retire(off)')
-    expect(app).toContain('const off = window.api.onRenameProgress((p) => setRenameRun(p))')
+    expect(app).toContain('if (renameProgress.current.shouldPublish(p)) setRenameRun(p)')
     expect(app).toContain('setRenameRun(null)')
     expect(read('tests/rename-preview-budget-and-progress-surfaces.test.ts'))
       .toContain('renameLife.current.retire(off)')

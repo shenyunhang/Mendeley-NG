@@ -3848,6 +3848,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   写入改问同簇的 `renameLife.mayReport()`；`.pdf-msg[tabindex]` 是第十五批
   coarse 触控，只在触屏给这行能真正关闭的状态条 44px 高，普通状态行与
   鼠标窗口量到的矩形不变。
+- **补齐 PDF 的最后一条无界整库读**：`src/lib/missingPdfAnswer.ts` 的
+  `missingPdfNeedsSnapshot` / `missingPdfDocsFromSnapshot` /
+  `readMissingPdfLibrary` 把 `fetchMissingPdfsAfterSync` 的回退
+  `library:load` 收进 `localCacheAnswer` 的中性上限，它是渲染层最后一个
+  裸 `await window.api.loadLibrary()`。丢失的通道此前既不拒绝也不落地，
+  手动拉取与启动静默拉取一起停在原地，读者看不到失败行也没有 PDF 被
+  补齐。空数组仍是「这次没有行」的答案而不是再克隆一遍整库；手动拉取
+  给一条可重试的 `读取本地文献库失败`，`quiet` 启动拉取按原设计保持
+  安静，两条路径都照样走 `needsPdf` 与 `batchDownload`。
+- **两个进度通道在接收端各有一道台阶**：`src/lib/runProgressPush.ts` 的
+  `runProgressShouldPublish` / `createRunProgressPublisher` 同时接
+  `rename:progress` 与 `export:leaveProgress`。主进程那侧的 64 拍与
+  「每 50 份一拍」是有意保留的（它们还负责事件循环让出与停止目标），
+  过去每一拍都在接收端 `setRenameRun` / `setLeaveRun` 重画整窗；现在按
+  `progressEvery(total, 20)` 的台阶放行，总答案的变化、首个正数、倒退与
+  最后一拍照旧，`reset` 让 check 与 apply 两趟各从零开始。进度生命门、
+  停止按钮、收尾清零与 `files` 阶段的文字横幅都未改。
+- **失败行不等十三次串行 PATCH 走完**：`revertFields` 的第一个 `catch`
+  就 `setErr(friendlyError(failure, …))`，后续字段仍逐个尝试，但不再
+  重复挂同一条横幅；旧写法要等整条链（最坏 13 × 60 秒）才说第一个
+  字段没能恢复。`.cite-hot::after` 是第十六批 coarse 触控，只给印在
+  PDF 上的引文数字扩出不可见回答区，继承高亮时的 `pointer-events: none`，
+  不画方框、不动键盘焦点环与鼠标窗口量到的矩形。
 
 ---
 

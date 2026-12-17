@@ -795,6 +795,20 @@
     display: flex;
     align-items: center;
   }
+  /* Sixteenth pass: the citation rule for a finger already pins the card,
+     but the marker it has to hit is the printed "[3]" rectangle -- often
+     under 10px tall on a zoomed-out page. Nothing is drawn for it until
+     hover, so growing a visible box would ring the paper in numbers; only
+     the answer area grows, through an invisible pseudo-element on the same
+     absolutely positioned div that owns the pointer handlers. The reach
+     inherits `pointer-events: none` while highlighting is on, so dragging
+     across the page still passes through. Keyboard focus and the mouse
+     window's measured rectangles do not move. */
+  .cite-hot::after {
+    content: '';
+    position: absolute;
+    inset: -10px -8px;
+  }
 }
 
 @media (max-width: 620px) {

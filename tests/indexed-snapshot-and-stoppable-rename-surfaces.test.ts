@@ -162,7 +162,7 @@ describe('the template rename has a stop that keeps the library honest', () => {
     expect(app).toContain('r.stopped')
     expect(app).toContain("translator('已停止，重命名了 {n} 个文件', { n: r.renamed })")
     expect(app).toContain('const budgetMs = renameBudgetMs(lib?.docs?.length ?? 0, apply ? 2 : 1)')
-    expect(app).toContain('const off = window.api.onRenameProgress((p) => setRenameRun(p))')
+    expect(app).toContain('if (renameProgress.current.shouldPublish(p)) setRenameRun(p)')
     expect(app).toContain('() => unresponsiveIpcError(budgetMs)')
     expect(app).toContain('ignoreFailure(FAILURE.renameStopAfterTimeout, e)')
     expect(app).toContain('preview.stopped')

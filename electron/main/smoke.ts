@@ -5149,6 +5149,26 @@ export async function runSmoke() {
         appSrc.includes('if (!syncPdfsOnSync) return'),
       {}
     )
+    const exportHookSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/hooks/useExport.ts'), 'utf8'
+    )
+    const coarseSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/styles/first-run.css'), 'utf8'
+    )
+    expect(
+      'the last bare whole-library read behind a sync has a named ceiling',
+      appSrc.includes('readMissingPdfLibrary(window.api.loadLibrary())') &&
+        appSrc.includes('shouldReportMissingPdfReadFailure(quiet)') &&
+        appSrc.includes('missingPdfNeedsSnapshot(syncedDocs)'),
+      {}
+    )
+    expect(
+      'both throttled bars cap state writes at the receiving end and citations grow a touch answer area',
+      appSrc.includes('if (renameProgress.current.shouldPublish(p)) setRenameRun(p)') &&
+        exportHookSrc.includes('leaveProgress.current.shouldPublish(p)') &&
+        coarseSrc.includes('.cite-hot::after {'),
+      {}
+    )
     expect(
       'the download-on-sync switch is present in config, settings and types',
       typesSrc.includes('syncPdfsOnSync?: boolean') &&

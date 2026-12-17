@@ -17,6 +17,7 @@ import { userDialogAnswer } from '../dialogAnswer'
 import { exportLeaveBudgetMs } from '../exportBudget'
 import { exportAvailability } from '../exportAvailability'
 import { createExportRunLife } from '../exportRunLife'
+import { createRunProgressPublisher } from '../runProgressPush'
 import type { Translator } from '../i18n'
 import type { ConfirmRequest } from '../confirmQueue'
 import {
@@ -96,6 +97,10 @@ export function useExport({
    *  the door synchronously on the second click. */
   const leaveBusyRef = useRef(false)
   const [leaveBusy, setLeaveBusy] = useState(false)
+  /** One push per fifty copied PDFs was still a full App render each time.
+   *  The main-process throttle stays (it owns the event-loop yields); this
+   *  only caps the bar's state writes at twenty steps over the run. */
+  const leaveProgress = useRef(createRunProgressPublisher())
 
   /** The three plain file exports all open a native save dialog. There is no
    *  clock on that dialog — the reader decides how long it stays open — but
@@ -349,10 +354,15 @@ export function useExport({
     if (annsOut.length) {
       files.push({ name: 'annotations.md', text: toAnnotationsMarkdown(target, annsOut, docs, t) })
     }
+    leaveProgress.current.reset()
+    leaveProgress.current.accept({ done: 0, total: 0 })
     const off = window.api.onLeaveProgress((p) => {
       if (!runLife.current.mayReport()) return
       if (p.phase === 'files') showBatch(t('正在写入导出文件…'))
-      else setLeaveRun(p.phase === 'pdf' ? { done: p.done, total: p.total } : null)
+      else if (p.phase !== 'pdf') setLeaveRun(null)
+      else if (leaveProgress.current.shouldPublish(p)) {
+        setLeaveRun({ done: p.done, total: p.total })
+      }
     })
     // A tree that went away between the picker and this line must not start a
     // copy at all. `install` removes the subscription it was just handed.

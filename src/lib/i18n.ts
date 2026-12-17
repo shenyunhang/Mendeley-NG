@@ -594,6 +594,7 @@ const EN: Record<string, string> = {
     '{n} files could not be read and were skipped: {names}. Check that they are still there and readable, then choose them again.',
   '索引操作失败': 'The full-text index command failed',
   '恢复字段失败': 'Could not restore every field',
+  '读取本地文献库失败': 'Could not read the local library',
   '导入授权文件失败': 'Could not import the authorization file',
   '打开全部标注失败': 'Could not open the annotation list',
   '读取标注失败': 'Could not read the annotations',

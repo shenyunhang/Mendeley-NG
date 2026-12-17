@@ -163,6 +163,12 @@ import {
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
 import { cloudActionAnswer } from './lib/actionAnswer'
+import {
+  missingPdfNeedsSnapshot,
+  readMissingPdfLibrary,
+  shouldReportMissingPdfReadFailure
+} from './lib/missingPdfAnswer'
+import { createRunProgressPublisher } from './lib/runProgressPush'
 import { userDialogAnswer } from './lib/dialogAnswer'
 import { createTokenAnswerScope, tokenAnswerIntent } from './lib/tokenAnswer'
 import { createAnswerSurface } from './lib/answerScope'
@@ -2419,6 +2425,7 @@ export default function App() {
   const revertFields = async (id: string, prev: Record<string, unknown>) => {
     const restored: Record<string, unknown> = {}
     let failure: unknown = null
+    let reported = false
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) continue
       try {
@@ -2428,16 +2435,21 @@ export default function App() {
         await raceWithTimeout(window.api.patchDoc(id, { [k]: v }), IPC_CLOUD_ACTION_TIMEOUT_MS)
         restored[k] = v
       } catch (e) {
-        failure ??= e
+        // The reader should not wait out the rest of a thirteen-call chain
+        // before learning that the first field could not be restored. Only
+        // the first failure gets a line; later ones stay in `failure` for
+        // the console, and the loop still tries every remaining field.
+        if (!reported) {
+          reported = true
+          failure = e
+          setErr(friendlyError(failure, translator('恢复字段失败'), translator))
+        }
       }
     }
     if (Object.keys(restored).length) {
       setLib((l) =>
         l ? { ...l, docs: l.docs.map((d) => (d.id === id ? { ...d, ...restored } : d)) } : l
       )
-    }
-    if (failure !== null) {
-      setErr(friendlyError(failure, translator('恢复字段失败'), translator))
     }
   }
 
@@ -2525,6 +2537,9 @@ export default function App() {
    *  The controller is the export run's, generalised by what it owns: one
    *  unsubscribe, one alive flag, StrictMode's second mount. */
   const renameLife = useRef(createExportRunLife())
+  /** The main process caps a rename pass at 64 pushes, but every one of
+   *  them still rendered the whole window for a number on the bar. */
+  const renameProgress = useRef(createRunProgressPublisher())
   useEffect(() => {
     renameLife.current.revive()
     return () => renameLife.current.dispose()
@@ -2563,7 +2578,11 @@ export default function App() {
     const budgetMs = renameBudgetMs(lib?.docs?.length ?? 0, apply ? 2 : 1)
     setRenameStopping(false)
     setRenameRun({ phase, done: 0, total: 0 })
-    const off = window.api.onRenameProgress((p) => setRenameRun(p))
+    renameProgress.current.reset()
+    renameProgress.current.accept({ done: 0, total: 0 })
+    const off = window.api.onRenameProgress((p) => {
+      if (renameProgress.current.shouldPublish(p)) setRenameRun(p)
+    })
     // A tree that went away between the confirmation and this line must not
     // start the pass; `install` removes the subscription it was just handed.
     if (!renameLife.current.install(off)) return null
@@ -3004,8 +3023,18 @@ export default function App() {
     // Both sync paths hold the rows the main process just wrote; asking
     // `library:load` again cloned the whole library across the boundary for
     // the same answer. The fallback stays for a pull that reports no rows.
-    const fresh = syncedDocs ? null : await window.api.loadLibrary()
-    const docs = syncedDocs ?? (fresh && !('error' in fresh) ? fresh.docs : [])
+    let docs: Doc[] = syncedDocs ?? []
+    if (missingPdfNeedsSnapshot(syncedDocs)) {
+      // A lost `library:load` used to leave this pull pending forever, with
+      // no failure line and no PDFs for either the manual or the quiet path.
+      // The neutral local ceiling gives the reader a line to retry from;
+      // the quiet startup pull keeps its silence by design.
+      const answer = await readMissingPdfLibrary(window.api.loadLibrary())
+      docs = answer.docs
+      if (answer.failure !== null && shouldReportMissingPdfReadFailure(quiet)) {
+        setErr(friendlyError(answer.failure, translator('读取本地文献库失败'), translator))
+      }
+    }
     const need = needsPdf(docs)
     if (need.length) await batchDownload(need, quiet)
   }
