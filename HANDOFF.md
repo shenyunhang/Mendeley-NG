@@ -3871,6 +3871,28 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   字段没能恢复。`.cite-hot::after` 是第十六批 coarse 触控，只给印在
   PDF 上的引文数字扩出不可见回答区，继承高亮时的 `pointer-events: none`，
   不画方框、不动键盘焦点环与鼠标窗口量到的矩形。
+- **查找也按发布边界分批走泳道**：`src/lib/findLanes.ts` 的
+  `findWalkBatches` / `readFindBatch` 让 `usePdfFind` 的 `runFind` 拿
+  `shouldPublishFindHits` 早已有的 `FIND_PUBLISH_EVERY` 边界当批次，批内
+  按 `PAGE_WALK_LANES` 泳道读，再按页序折回 `all`。百页论文不再是上百次
+  `getPage` / `getTextContent` 首尾相接；`publish` 的边界、首个命中开箱、
+  `finish` 与代际门逐字不变，单页读不出文本仍只少一条命中。
+- **尺寸测量的批间等待不是依赖**：`src/lib/batchLanes.ts` 的
+  `consecutiveBatches` / `pageGroupBatches` / `runBatchLanes` 让
+  `useContinuousPages` 与 `PdfViewer` 的标注页测量各放三批在飞。
+  `mergeMeasuredSizes` 在函数式 updater 里合并，`extendPageTops` 只吃从
+  第一页起的连续高度，所以后一批先落地不改变任何几何答案；批仍从顶部
+  依次发起，`dead` 在每次发起前再问一次，失败仍只是一条警告。
+- **单行对话框的输入也有上限**：`MAX_DIALOG_TEXT` 与 `inputCeiling` 接进
+  `AskDialog`，四个调用方（存视图、存搜索、新建文件夹、改名模板）的答案
+  原先能整段粘进 `config.json` 再出现在侧栏与 title 里；`maxLength` 加
+  纯规则双层，`已达上限` 状态行说明被丢掉的部分，空答案直接禁用主按钮，
+  不再让四个调用方各写一次 `if (!name) return`。`FilterMenu` 的计数改成
+  `aria-describedby` 指向的 sr-only 整句（普通 `<span>` 的 `aria-label`
+  会被忽略），`RowMenu` 补上可读名称。
+- **第十七批 coarse 触控**：`.modal-acts button` 是保存、删除、覆盖与
+  「带走整个库」四个确认落点，此前仍是 26px 基准；只在触屏给 44 × 44，
+  动作行的 gap 与右对齐、鼠标窗口量到的按钮矩形不变。
 
 ---
 

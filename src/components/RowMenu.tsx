@@ -12,6 +12,7 @@ import {
   sameMenuSpot
 } from '../lib/rowMenuSpot'
 import { popoverPressCloses } from '../lib/popoverDismiss'
+import { useI18n } from '../lib/i18nContext'
 
 export interface RowMenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
@@ -54,6 +55,7 @@ const W = ROW_MENU_WIDTH
  * focus back to the row that was right-clicked.
  */
 export default function RowMenu({ x, y, head, items, onClose }: Props) {
+  const t = useI18n()
   const ref = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const opener = useRef<HTMLElement | null>(null)
@@ -182,6 +184,10 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
       ref={ref}
       className="row-menu"
       role="menu"
+      // A menu without a name announces only "menu", so a reader cannot tell
+      // that the choices belong to the rows just selected. The heading is
+      // reader data and stays out of the accessibility name.
+      aria-label={t('行操作菜单')}
       style={{ left: pos.left, top: pos.top, width: W }}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onMenuKey}

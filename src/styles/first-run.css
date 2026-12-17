@@ -809,6 +809,18 @@
     position: absolute;
     inset: -10px -8px;
   }
+  /* Seventeenth pass: the buttons that answer a dialog. Save, delete,
+     overwrite and "take the whole library with me" all end at this row, yet
+     it still used the shared 26px floor while the controls that opened the
+     dialog were already 44px. A finger landing a few pixels off the primary
+     press hit the veil and dismissed the question instead of answering it.
+     Height and width both grow; the row keeps its own gap and right alignment
+     and wraps the same way on a narrow window. The mouse-driven window and
+     the smoke run's button rectangles do not move. */
+  .modal-acts button {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 @media (max-width: 620px) {

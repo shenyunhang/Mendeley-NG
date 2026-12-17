@@ -255,10 +255,13 @@ describe('faults outside a handler get a local, actionable surface', () => {
     for (const file of ['src/lib/hooks/useContinuousPages.ts', 'src/components/PdfViewer.tsx']) {
       const src = read(file)
       expect(src, file).toContain('})().catch(')
-      expect((src.match(/if \(dead\) return/g) ?? []).length, file).toBeGreaterThanOrEqual(2)
+      expect(src, file).toContain('void (async () => {')
+      // The lane pool asks the flag before it starts each batch, rather than
+      // the old loop checking it after every awaited batch.
+      expect(src, file).toContain('runBatchLanes(')
+      expect(src, file).toContain('() => dead')
     }
-    expect(read('src/lib/hooks/useContinuousPages.ts')).toContain('void (async () => {')
-    expect(read('src/components/PdfViewer.tsx')).toContain('void (async () => {')
+    expect(read('src/components/PdfViewer.tsx')).toContain('if (dead) return')
   })
 
   it('the batch download and the import preview keep the reason in the console', () => {

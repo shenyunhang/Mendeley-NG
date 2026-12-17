@@ -197,7 +197,12 @@ describe('a right-click menu owns its keys and never translates reader data', ()
     expect(menu).toContain('opener.current?.focus()')
     expect(menu).toContain('itemRefs.current[next]?.focus()')
     expect(menu).toContain('className="row-menu-head" title={head}')
-    expect(menu).not.toContain('useI18n')
+    // Only the menu's own name is translated. The heading is a paper title or
+    // a counted label already translated by the caller, and must never pass
+    // through the dictionary a second time.
+    expect(menu).toContain("aria-label={t('行操作菜单')}")
+    expect(menu).not.toContain('t(head)')
+    expect(menu).not.toContain('translator(')
   })
 
   it('builds counted labels from dictionary keys', () => {

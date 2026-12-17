@@ -6,6 +6,7 @@ import type { MutableRefObject } from 'react'
 import type { FindHit, TextRun } from '../pdfgeom'
 import { findInPage } from '../pdffind'
 import { shouldPublishFindHits } from '../findPublish'
+import { FIND_LANES, findWalkBatches, readFindBatch } from '../findLanes'
 import {
   answerBusy,
   answerHits,
@@ -201,6 +202,13 @@ export function usePdfFind(o: {
    * re-rendering the column that holds it.  Every publish and the final
    * `finish` go through the scan handle, so a word that has been replaced
    * cannot write again.
+   *
+   * One screenful of pages is read on `FIND_LANES` lanes instead of one page
+   * at a time: a hundred-page paper used to queue a hundred worker round
+   * trips end to end. The batch boundary is the same one
+   * `shouldPublishFindHits` already uses, and the results are folded back in
+   * page order, so the caret, the count and the incremental answer are exactly
+   * what the sequential walk gave — only earlier.
    */
   const runFind = useCallback(
     async (q: string) => {
@@ -215,30 +223,34 @@ export function usePdfFind(o: {
       const s = scan.current!.start(needle, docEpoch.current)
       const all: FindHit[] = []
       let openedBar = false
-      for (let n = 1; n <= numPages; n++) {
+      for (const batch of findWalkBatches(numPages)) {
         if (!s.alive()) return
-        try {
-          const hits = await findInPage(pdf, textCache.current, n, needle)
-          if (!s.alive()) return
-          if (hits.length) {
-            all.push(...hits)
-            // The marks are on the page now. Waiting for the last page to
-            // open the bar left blue highlights with nothing naming their
-            // word for as long as a hundred-page walk takes — the very thing
-            // the bar exists to prevent. The first hit already proves the
-            // word is in *this* paper, which was the only reason to wait: a
-            // library term that matches only a title never gets here.
-            if (queryDriven.current && !openedBar) {
-              openedBar = true
-              setFindOpen(true)
-            }
-            // `finish` owns the last page's answer, so publishing it too
-            // would be one render for nothing.
-            if (shouldPublishFindHits(n, numPages)) s.publish([...all])
+        const rows = await readFindBatch(
+          batch,
+          (n) => findInPage(pdf, textCache.current, n, needle),
+          FIND_LANES
+        )
+        // `alive` cannot cancel the batch already in flight, so check again
+        // before any of its answers reach React.
+        if (!s.alive()) return
+        batch.forEach((n, i) => {
+          const hits = rows[i]
+          if (!hits.length) return
+          all.push(...hits)
+          // The marks are on the page now. Waiting for the last page to
+          // open the bar left blue highlights with nothing naming their
+          // word for as long as a hundred-page walk takes — the very thing
+          // the bar exists to prevent. The first hit already proves the
+          // word is in *this* paper, which was the only reason to wait: a
+          // library term that matches only a title never gets here.
+          if (queryDriven.current && !openedBar) {
+            openedBar = true
+            setFindOpen(true)
           }
-        } catch {
-          /* a page that will not give up its text costs a hit, not the scan */
-        }
+          // `finish` owns the last page's answer, so publishing it too
+          // would be one render for nothing.
+          if (shouldPublishFindHits(n, numPages)) s.publish([...all])
+        })
       }
       if (!s.alive()) return
       s.finish(all)

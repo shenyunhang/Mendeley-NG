@@ -84,6 +84,12 @@ export default function FilterMenu({
           // reader used to hear only 「星标, checkbox」; describing the
           // checkbox with the count as a whole sentence gives it the same
           // decision without changing the visible number the smoke run reads.
+          // `aria-label` on a plain <span> is ignored (ARIA forbids naming a
+          // generic), so the described-by element is its own sr-only sibling
+          // holding the whole sentence; the visible number is aria-hidden so
+          // it is not read twice. The sr-only span sits before the number,
+          // where it is neither the row's last child nor a flex item that can
+          // change the one-line layout.
           const countId = `filter-count-${it.key}`
           const row = labels.items.get(it.key)!
           return (
@@ -98,9 +104,8 @@ export default function FilterMenu({
                 {row.label}
               </label>
               <span className="grow" />
-              <span className="dim-text" id={countId} aria-label={row.count}>
-                {counts[it.key]}
-              </span>
+              <span className="sr-only" id={countId}>{row.count}</span>
+              <span className="dim-text" aria-hidden="true">{counts[it.key]}</span>
             </div>
           )
         })}

@@ -26,6 +26,7 @@ import {
 } from '../continuousGenerations'
 import { drawTextLayer } from '../pdftext'
 import { mayCommitPaint } from '../continuousPaintAnswer'
+import { SIZE_BATCH_LANES, consecutiveBatches, runBatchLanes } from '../batchLanes'
 
 /** How many page sizes are measured before the column gets one update. The
  *  column used to `await` one measurement and one React render per page, so
@@ -310,24 +311,24 @@ export function useContinuousPages(o: {
   // every page has to have a known size before the column can be laid out,
   // because the scroll height is the sum of them. Measure a batch at a time:
   // one React commit per batch instead of one per page, and page lookups in
-  // parallel inside it. The order of the batches still walks from the top, so
-  // a jump to an early page is answerable before the far end is measured.
+  // parallel inside it. A few batches now overlap as well: even with sixteen
+  // parallel `getPage` calls, waiting for each batch before starting the next
+  // made a thousand-page column pay every batch's worker round trip in turn.
+  // Batches are still started from the top, and `mergeMeasuredSizes` merges
+  // into the previous state, so an early jump stays answerable first.
   useEffect(() => {
     if (!pdf || !continuous) return
     let dead = false
     void (async () => {
-      for (let first = 1; first <= numPages; first += SIZE_MEASURE_BATCH) {
-        if (dead) return
-        const batch: number[] = []
-        for (let n = first; n <= Math.min(numPages, first + SIZE_MEASURE_BATCH - 1); n++) {
-          batch.push(n)
-        }
-        await o.sizeOfBatch(batch)
-        // `dead` cannot cancel the batch already in flight, so check again
-        // before the next one and let a rejected measurement be a warning
-        // rather than an unhandled rejection from an anonymous IIFE.
-        if (dead) return
-      }
+      // `dead` cannot cancel the batches already in flight, so the lane pool
+      // asks it again before each start; a rejected measurement is a warning
+      // rather than an unhandled rejection from an anonymous IIFE.
+      await runBatchLanes(
+        consecutiveBatches(numPages, SIZE_MEASURE_BATCH),
+        SIZE_BATCH_LANES,
+        () => dead,
+        (batch) => o.sizeOfBatch(batch)
+      )
     })().catch((e: unknown) => console.warn('[mendeley-ng] continuous page sizes:', e))
     return () => {
       dead = true

@@ -286,7 +286,12 @@ describe('the two floating cards put their state in the accessibility tree', () 
     const card = read('src/components/FilterMenu.tsx')
     expect(card).toContain('aria-describedby={countId}')
     expect(card).toContain('const countId = `filter-count-${it.key}`')
-    expect(card).toContain('aria-label={row.count}')
+    // A plain <span> cannot be named by aria-label; the sentence is the
+    // text content of the described-by element instead, and the visible
+    // number stays a plain last child for the smoke run's row reader.
+    expect(card).toContain('<span className="sr-only" id={countId}>{row.count}</span>')
+    expect(card).toContain('<span className="dim-text" aria-hidden="true">{counts[it.key]}</span>')
+    expect(card).not.toContain('aria-label={row.count}')
     expect(read('src/lib/pickerLabels.ts')).toContain("count: t('{n} 篇', { n: counts[it.key] })")
     expect(card).toContain('className="dim-text"')
     expect(new Set(translatedKeys()).has('{n} 篇')).toBe(true)

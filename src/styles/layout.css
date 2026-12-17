@@ -250,6 +250,12 @@ html.custom-title-bar .toolbar {
   background: var(--bg-3);
   white-space: nowrap;
 }
+/* The same ceiling sentence under the one-line dialog's field. The dialog is
+   a centred, scrollable card, so a line in the flow is enough: no absolute
+   card that the veil could clip, and the action row keeps its 8px rhythm. */
+.ask-cap-hint {
+  margin-top: 6px;
+}
 .toolbar .grow {
   flex: 1;
 }

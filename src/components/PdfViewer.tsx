@@ -49,6 +49,7 @@ import { continuousPageBox, sameContinuousPage } from '../lib/continuousPageFact
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
+import { SIZE_BATCH_LANES, pageGroupBatches, runBatchLanes } from '../lib/batchLanes'
 import { pageInWindow } from '../lib/pageWindow'
 import { pageNumbers } from '../lib/pageNumbers'
 import { annotationPages } from '../lib/annotationPages'
@@ -846,9 +847,11 @@ export default memo(function PdfViewer({
   // A heavily highlighted paper used to walk those pages one `getPage` and
   // one `setSizes` at a time: hundreds of worker round trips and hundreds of
   // reader renders before the sidebar could show a single highlight. The
-  // same 16-page batches as the continuous column share one commit per batch,
-  // and the `dead` check after each await stops a batch started before a
-  // document swap. A rejected measurement is logged, not an unhandled
+  // same 16-page batches as the continuous column share one commit per batch.
+  // A few batches now overlap: a heavily highlighted paper still paid every
+  // batch's worker round trip in turn, even though the batches do not depend
+  // on one another. The `dead` check before each start stops a batch begun
+  // after a document swap. A rejected measurement is logged, not an unhandled
   // rejection from the anonymous loop.
   useEffect(() => {
     if (!pdf) return
@@ -857,11 +860,13 @@ export default memo(function PdfViewer({
     for (const n of annotationPageNumbers) need.add(n)
     const pages = [...need].sort((x, y) => x - y)
     void (async () => {
-      for (let first = 0; first < pages.length; first += SIZE_MEASURE_BATCH) {
-        if (dead) return
-        await sizeOfBatch(pages.slice(first, first + SIZE_MEASURE_BATCH))
-        if (dead) return
-      }
+      if (dead) return
+      await runBatchLanes(
+        pageGroupBatches(pages, SIZE_MEASURE_BATCH),
+        SIZE_BATCH_LANES,
+        () => dead,
+        sizeOfBatch
+      )
     })().catch((e: unknown) => console.warn('[mendeley-ng] annotation page sizes:', failureDetail(e)))
     return () => {
       dead = true

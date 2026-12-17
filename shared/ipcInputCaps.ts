@@ -23,6 +23,14 @@ import { errorDetail } from './errorDetail'
  *  150 characters anyway. */
 export const MAX_PDF_NAME_TEMPLATE = 500
 
+/** The one-line dialog's answer: a saved view name, a saved search name, a
+ *  folder name or a rename template. All four end up in config.json and are
+ *  rendered in the sidebar, in menu tooltips and in tooltips on every
+ *  keystroke; an unbounded paste stayed in React state and was written whole.
+ *  The same 500-character shape as a search phrase, one order of magnitude
+ *  above any name a reader can act on. */
+export const MAX_DIALOG_TEXT = 500
+
 /** Both search channels scan the whole corpus with the normalised term. A
  *  phrase past this length is not a query a reader can act on, and a huge
  *  pattern string makes every `indexOf` over the corpus expensive. */

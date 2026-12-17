@@ -1297,6 +1297,7 @@ const EN: Record<string, string> = {
     '{what} is limited to {n} characters; the rest was left out',
   '高亮保存失败': 'Could not save the highlight',
   '导入 PDF 失败': 'Could not import the PDFs',
+  '行操作菜单': 'Row actions',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 
