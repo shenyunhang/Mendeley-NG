@@ -138,6 +138,8 @@ import { PaneBoundary } from './components/PaneBoundary'
 import TouchTooltip from './components/TouchTooltip'
 import { CHROME_BOUNDARY_SCOPES, paneScope } from './lib/paneRecovery'
 import { updateIdleDelayMs } from './lib/updateText'
+import { createUpdateStatePublisher } from './lib/updateStatePush'
+import { createExportRunLife } from './lib/exportRunLife'
 import { extractIds } from './lib/pdfmeta'
 import { buildTree, byName } from './lib/tree'
 import { docForRef, docForUrl, idIndex, idIndexVersion } from './lib/refly'
@@ -265,6 +267,10 @@ export default function App() {
   const jumpNonce = useRef(0)
   const [err, setErr] = useState<string | ManualSyncError | null>(null)
   const [upd, setUpd] = useState<UpdateState | null>(null)
+  /** Download progress is one integer percent per chunk. A percent the status
+   *  line cannot show yet is not worth an App-wide render; every other kind of
+   *  update state still is. The publisher remembers only what reached React. */
+  const updateStatePublisher = useRef(createUpdateStatePublisher())
   /** Only "已是最新版本" retires on its own; see lib/updateText.ts. */
   const updateIdleTimer = useRef<number | null>(null)
   /** The version whose restart question was put aside with 稍后.  Keyed by
@@ -872,8 +878,9 @@ export default function App() {
     const onFocus = () => reloadNotes()
     window.addEventListener('focus', onFocus)
     const offAnns = window.api.onAnnotationsChanged(refreshAnns)
+    updateStatePublisher.current.reset()
     const offUpd = window.api.onUpdateState((s) => {
-      setUpd(s)
+      if (updateStatePublisher.current.shouldPublish(s)) setUpd(s)
       if (s.phase === 'downloaded') {
         // 主进程记录「稍后」，macOS 关窗再开时不重复弹同一个版本的提示。
         setUpdateDeferredFor(s.deferred ? (s.version ?? '') : null)
@@ -886,6 +893,7 @@ export default function App() {
       if (delay !== null) {
         updateIdleTimer.current = window.setTimeout(() => {
           updateIdleTimer.current = null
+          updateStatePublisher.current.reset()
           setUpd(null)
         }, delay)
       }
@@ -2465,6 +2473,17 @@ export default function App() {
    *  download bars, and retires with the invoke that owns it. */
   const [renameRun, setRenameRun] = useState<RenameProgress | null>(null)
   const [renameStopping, setRenameStopping] = useState(false)
+  /** The rename invoke has the same shape as the export one: a progress
+   *  subscription installed in the middle of a long chain, retired in the
+   *  invoke's `finally`. A renderer that goes away first used to keep a
+   *  listener writing into a dead tree for the rest of a three-minute pass.
+   *  The controller is the export run's, generalised by what it owns: one
+   *  unsubscribe, one alive flag, StrictMode's second mount. */
+  const renameLife = useRef(createExportRunLife())
+  useEffect(() => {
+    renameLife.current.revive()
+    return () => renameLife.current.dispose()
+  }, [])
   const cancelRename = async () => {
     if (renameStopping) return
     setRenameStopping(true)
@@ -2488,17 +2507,23 @@ export default function App() {
     apply: boolean
   ): Promise<Awaited<ReturnType<typeof window.api.renamePdfs>> | null> => {
     const phase: RenameProgress['phase'] = apply ? 'rename' : 'check'
+    if (!renameLife.current.mayReport()) return null
     const budgetMs = renameBudgetMs(lib?.docs?.length ?? 0, apply ? 2 : 1)
     setRenameStopping(false)
     setRenameRun({ phase, done: 0, total: 0 })
     const off = window.api.onRenameProgress((p) => setRenameRun(p))
+    // A tree that went away between the confirmation and this line must not
+    // start the pass; `install` removes the subscription it was just handed.
+    if (!renameLife.current.install(off)) return null
     try {
       return await raceWithTimeout(
         window.api.renamePdfs(template, apply), budgetMs,
         () => unresponsiveIpcError(budgetMs)
       )
     } catch (e) {
-      setErr(friendlyError(e, translator(apply ? '重命名本地 PDF' : '检查 PDF 文件名'), translator))
+      if (renameLife.current.mayReport()) {
+        setErr(friendlyError(e, translator(apply ? '重命名本地 PDF' : '检查 PDF 文件名'), translator))
+      }
       // The invoke cannot be cancelled from here, but the main process can
       // still raise its stop flag; otherwise a hung stat pass keeps owning the
       // one stop target and the next press has nothing to stop.
@@ -2507,9 +2532,11 @@ export default function App() {
       )
       return null
     } finally {
-      off()
-      setRenameRun(null)
-      setRenameStopping(false)
+      renameLife.current.retire(off)
+      if (renameLife.current.mayReport()) {
+        setRenameRun(null)
+        setRenameStopping(false)
+      }
     }
   }
 

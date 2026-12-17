@@ -11,6 +11,7 @@ import {
 } from '../latestSearch'
 import { lookupWithTimeout } from '../localLookupTimeout'
 import { sameFtStatus } from '../ftStatusShape'
+import { createFtProgressPublisher } from '../ftProgressPush'
 import { createFtStatusReadEpoch } from '../ftStatusRead'
 
 /**
@@ -58,8 +59,14 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    *  publication outranks those reads; the hook owns the counter because it
    *  owns the subscription that is the authority. */
   const statusReadEpoch = useRef(createFtStatusReadEpoch())
+  /** The build loop beats three times a second for minutes. Only a count the
+   *  bar has not shown is worth an App-wide render; every other door that
+   *  writes status becomes the publisher's new baseline, so a suppressed beat
+   *  cannot shift the next boundary. */
+  const ftProgress = useRef(createFtProgressPublisher())
   const publishFtStat = useCallback((s: FtStatus) => {
     if (sameFtStatus(ftStatRef.current, s)) return
+    ftProgress.current.accept(s)
     statusReadEpoch.current.observe()
     ftStatRef.current = s
     setFtStat(s)
@@ -108,6 +115,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     // for the second mount, so the three index commands really ran in the
     // main process while every renderer answer was silently dropped.
     alive.current = true
+    ftProgress.current.reset()
     return () => {
       alive.current = false
       statusReadEpoch.current.invalidate()
@@ -124,8 +132,10 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     // The edge, rather than every update: a build reports progress once per
     // paper, and a search is not wanted a thousand times over.
     return window.api.onFtProgress((s) => {
+      // Every beat owns the epoch and the building edge, including the beats
+      // whose number is not worth a render. Only the state write has a gate.
       commandEpoch.current.observe()
-      publishFtStat(s)
+      if (ftProgress.current.shouldPublish(s)) publishFtStat(s)
       if (wasBuilding.current && !s.building) setFtEpoch((e) => e + 1)
       wasBuilding.current = !!s.building
     })

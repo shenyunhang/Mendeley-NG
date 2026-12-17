@@ -9,7 +9,9 @@
   color: var(--fg-dim);
   font-size: var(--fs-sm);
   text-align: center;
-  cursor: default;
+  /* The arrow is the only pointer entrance to a folder's children, so it
+     should answer like one instead of inheriting the row's text cursor. */
+  cursor: pointer;
 }
 .folder-row .acts {
   display: none;

@@ -760,6 +760,30 @@
     width: 24px;
     height: 24px;
   }
+  /* Fourteenth pass: the folder tree's collapse arrow was still a 12px
+     span with `cursor: default`. It is the only pointer entrance to a
+     folder's children (keyboard has ArrowLeft/ArrowRight), and a finger
+     that missed it selected the folder instead of opening it. The layout
+     box stays `flex: 0 0 12px`; only the answer area grows to 44 x 44 via
+     a centred 44px-high span and an invisible 16px reach on each side.
+     The reach over the first characters of the name is deliberate: on a
+     touch screen pressing the arrow wins over selecting the row there.
+     The mouse-driven window keeps its 12px box and measured rectangles. */
+  .folder-row {
+    min-height: 44px;
+  }
+  .folder-row .twisty {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .folder-row .twisty::after {
+    content: '';
+    position: absolute;
+    inset: 0 -16px;
+  }
 }
 
 @media (max-width: 620px) {

@@ -3755,6 +3755,41 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都调 `onReset?.()`；鼠标指针一律交给原生 `dblclick`，不会一次动作复位两遍。
   `onPointerDown={start}`、`useDragX` 的指针所有权、`aria-valuenow` 与冒烟的
   鼠标拖拽驱动都没变。
+- **建索引的进度只按进度条看得见的数字重画窗口**：`src/lib/ftProgressPush.ts` 的
+  `ftProgressAnswerChanged` / `ftProgressEvery` / `ftProgressShouldPublish` /
+  `createFtProgressPublisher` 接在 `useFullText` 的 `onFtProgress` 门口。主进程把
+  `ft:progress` 按 300ms 节流，但一次几千篇的建索引仍持续几分钟，每拍的 `done`、
+  `indexed`、`bytes`、`current` 都在变，`sameFtStatus` 于是如实判定为「新形状」，
+  `publishFtStat` 让整棵 App 为一个数字重画。`sync:status` 与 `refs:progress`
+  早有接收端的上限，这一条是同一族里最后缺的一个。只有 `building` 的边沿、总数、
+  页数预算、跳过的样本与原因、reader / legacy / voided 这些**答案**无条件放行；
+  首个数、重新开跑的倒退、`progressEvery(total, 20)` 的台阶与最后一拍也放行；
+  不在任何窗格渲染的 `current` 文件名与三个计数器一起被压掉。发布器只记住真正到达
+  React 的状态，`publishFtStat` 的 `accept(s)` 让三个命令回答、启动轮询、Settings
+  的状态刷新成为新基线，压掉的拍子不会平移下一条边界。`commandEpoch.observe()`、
+  `wasBuilding` 边沿触发的重新检索与最后一条 idle 状态都在门之外，逐拍照旧。
+- **后台下载只按状态行看得见的百分比重画窗口**：`src/lib/updateStatePush.ts` 的
+  `updateStateShouldPublish` / `createUpdateStatePublisher` 接在 App 的
+  `onUpdateState` 门口。`download-progress` 每个数据块推一个整数百分比，一百来次
+  推送逐次 `setUpd`，连带 `Toolbar` 的 setup 菜单 memo、五个状态行 memo 与翻译。
+  相位、版本、当前版本、`message` 与 `deferred` 的变化一律放行，`downloaded` 的
+  「稍后」答案和 `updateIdleDelayMs` 的退场计时器都在门之外；`downloading` 内
+  五点一台阶，首拍、倒退与 100 照旧，一次下载约由 101 次降到 21 次渲染。
+  「已是最新版本」退场时 `reset()`，下一次同名状态不会因此被吞掉。
+- **改名这条长链路也有一次命名的退订**：`createExportRunLife` 本是为导出写的，
+  但它管的只是一条订阅、一个存活标记与 StrictMode 的二次挂载，`renameStep` 的形状
+  完全一样。此前 `onRenameProgress` 只在 invoke 的 `finally` 里退订，窗口先走而
+  主进程的三分钟 stat 还在跑时，监听器会往死树里写 `setRenameRun(p)`，
+  `setErr`、`setRenameRun(null)`、`setRenameStopping(false)` 同样落在死树上。
+  现在 `renameLife` 的 `install` 在树已走时立刻摘掉订阅且不再启动 invoke，
+  `retire` 与 `dispose` 谁先到都只摘一次，`finally` 与失败横幅都问 `mayReport()`；
+  进度回调的源码串、预算、停止按钮与确认框的两段闸门逐字不变。
+- **第十四批 coarse 触控**：文件夹树的折叠箭头仍是 12px 的 `span` 且写着
+  `cursor: default`，它是展开子文件夹唯一的指针入口（键盘侧有 ArrowLeft /
+  ArrowRight），手指一偏就落到行上变成「选中文件夹」。coarse 块里给它 44px 高、
+  居中字形与 `inset: 0 -16px` 的不可见回答区，正好 44 × 44；向右覆盖名字前几个
+  字符是有意的取舍，触屏上以折叠为准。`flex: 0 0 12px` 的布局盒、鼠标窗口量到的
+  矩形与 `tree-actions.css` 里的 `cursor: pointer` 提示互不干扰。
 
 ---
 
