@@ -206,7 +206,7 @@ describe('an undo of many papers is a bounded batch with an answer', () => {
   it('the throwing half and the friendly single-paper half stay separate', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('const readmitDoc = async (d: Doc, collect?: (id: string, back: Doc) => void): Promise<void> =>')
-    expect(app).toContain('const back = await window.api.restoreDoc(d.id)')
+    expect(app).toContain('const back = await cloudActionAnswer(window.api.restoreDoc(d.id), IPC_CLOUD_ACTION_TIMEOUT_MS)')
     expect(app).toContain('const readmit = async (d: Doc) =>')
     expect(app).toContain('await readmitDoc(d)')
     // The batch path collects answers instead of committing the whole

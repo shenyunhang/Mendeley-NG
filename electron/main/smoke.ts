@@ -11152,6 +11152,58 @@ export async function runSmoke() {
   const p3 = JSON.parse(await paneW())
   log('panes after a double click', p3)
   expect('a double click resets the edge', p3.left === 240, p3)
+
+  // The title promises 「双击复位」 to everybody, but `touch-action: none`
+  // suppresses the double tap a finger would otherwise synthesise, and a
+  // separator with only arrow keys has no keyboard reset either. Both get
+  // one; a mouse press still belongs to the native `dblclick` above.
+  const touchPress = async () => {
+    const bar = 'document.querySelectorAll(".splitter")[0]'
+    await w.webContents.executeJavaScript(
+      `(()=>{const s=${bar};if(!s)return 0;`
+      + 'const b=s.getBoundingClientRect();'
+      + 'const x=Math.round(b.left+3),y=Math.round(b.top+200);'
+      + 's.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,'
+      + 'pointerId:2,pointerType:"touch",clientX:x,clientY:y}));return 1})()'
+    )
+    // The drag listeners are installed by an effect after the press has
+    // rendered, exactly as in the mouse driver above. The release has to
+    // reach them too, or the next press would be refused by a drag that
+    // never ended and the rest of the run would inherit a stuck cursor.
+    await new Promise((r) => setTimeout(r, 60))
+    await w.webContents.executeJavaScript(
+      `(()=>{const s=${bar};if(!s)return 0;`
+      + 'const b=s.getBoundingClientRect();'
+      + 'const x=Math.round(b.left+3),y=Math.round(b.top+200);'
+      + 's.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,button:0,'
+      + 'pointerId:2,pointerType:"touch",clientX:x,clientY:y}));'
+      + 'window.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,'
+      + 'pointerId:2,pointerType:"touch"}));return 1})()'
+    )
+    await new Promise((r) => setTimeout(r, 60))
+  }
+  const twoTouchPresses = async () => {
+    await touchPress()
+    await touchPress()
+  }
+  await drag(0, 90)
+  const touchStart = JSON.parse(await paneW())
+  expect('the touch check starts away from the default', touchStart.left > 240, touchStart)
+  await twoTouchPresses()
+  await new Promise((r) => setTimeout(r, 700))
+  const touchPane = JSON.parse(await paneW())
+  log('panes after two touch presses', touchPane)
+  expect('two touch presses reset the edge', touchPane.left === 240, touchPane)
+  await drag(0, 90)
+  await w.webContents.executeJavaScript(
+    '(()=>{const s=document.querySelectorAll(".splitter")[0];if(!s)return 0;'
+    + 's.dispatchEvent(new KeyboardEvent("keydown",{bubbles:true,key:"Home"}));return 1})()'
+  )
+  await new Promise((r) => setTimeout(r, 300))
+  const homePane = JSON.parse(await paneW())
+  log('panes after Home', homePane)
+  expect('Home resets the edge for the keyboard', homePane.left === 240, homePane)
+
   // the debounced write fires 400ms after the last change, so it has to land
   // before the restore below, or it would overwrite the restore and leave the
   // next run starting from widths this run chose

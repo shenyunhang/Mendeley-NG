@@ -5,6 +5,8 @@ import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '..
 import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError } from '../offline'
 import { raceWithTimeout } from '../ipcTimeout'
 import { IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS, MANUAL_SYNC_TIMEOUT_MS } from '../timing'
+import { localCacheAnswer } from '../actionAnswer'
+import { createSyncStatusPublisher } from '../syncStatusPush'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { syncIdleDelayMs } from '../syncLine'
 import {
@@ -52,6 +54,10 @@ export function useLibrary(
    *  the controller, and keeps `libRef` in step with the state the app has
    *  actually committed rather than the last React render. */
   const snapshotReads = useRef(createLibrarySnapshotReads())
+  /** A status pushed for every 100 documents is a render of the whole App.
+   *  The publisher keeps the last status that reached React, so only the
+   *  counts that change the sentence get that far. */
+  const syncStatus = useRef(createSyncStatusPublisher())
   const commitLib = useCallback((next: Library | null | ((l: Library | null) => Library | null)) => {
     const value = typeof next === 'function' ? next(libRef.current) : next
     if (Object.is(value, libRef.current)) return
@@ -168,7 +174,11 @@ export function useLibrary(
     const started = libRef.current
     let proposed: Library
     try {
-      const r = await window.api.loadLibrary()
+      // The rename and undo chains await this read. An invoke with no clock
+      // used to hold their action guard open with no error line and no retry;
+      // a local file read is not a network failure, so it gets the neutral
+      // ceiling rather than the one that says "check your connection".
+      const r = await localCacheAnswer(window.api.loadLibrary(), IPC_STATUS_TIMEOUT_MS)
       if (!r || 'error' in r || !r.docs) return false
       proposed = r
     } catch (e) {
@@ -216,7 +226,9 @@ export function useLibrary(
       if (!dead) setHasToken((known) => known ?? found)
     })
     // 手动失败有可操作的提示，启动失败保持安静，不在状态栏另留一条原始错误。
+    syncStatus.current.reset()
     const offSync = window.api.onSyncStatus((s) => {
+      if (!syncStatus.current.shouldPublish(s)) return
       if (syncIdleTimer.current !== null) {
         clearTimeout(syncIdleTimer.current)
         syncIdleTimer.current = null

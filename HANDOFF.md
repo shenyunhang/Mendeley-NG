@@ -3725,6 +3725,37 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   重排上；一百个同值事件现在只写一次。答案仍是同一帧同步给出，冒烟的
   `header follows the rows when the table is wider than the pane` 不需要加等待。
 
+- **全量同步的进度只按读者看得见的数字重画窗口**：`src/lib/syncStatusPush.ts` 的
+  `syncStatusShouldPublish` / `createSyncStatusPublisher` 接在 `useLibrary` 的
+  `onSyncStatus` 门口。主进程 `collectPaged` 每 100 篇文献推一次 `sync:status`，
+  5,691 篇的一次全量拉取就是 57 次 `setStatus`，每次都要跑一遍 App 的整棵渲染树；
+  启动时的静默拉取走同一条通道，于是大库每次启动都付这笔与库大小成正比的成本。
+  现在 `documents` 阶段只放行首个正数、倒退的计数与每 500 篇一次的台阶
+  （`SYNC_STATUS_COUNT_STEP`），其余阶段、`message` 变化与 `done` / `error` 一律照旧放行，
+  `syncIdleDelayMs('done')` 的 12 秒退场计时器与冒烟轮询窗口不动。发布器记住的是
+  **上一次真正到达 React 的状态**，被压掉的推送不参与下一次比较，台阶因此不会被连跳。
+  英文与中文状态行、失败横幅、启动标注同步的接线都不变。
+- **三个等待中的动作各有一道有名字的天花板**：`src/lib/actionAnswer.ts` 的
+  `cloudActionAnswer` / `localCacheAnswer` 把 `raceWithTimeout` 的两类错误收成一份纯规则。
+  `purgeTrashed` 与 `readmitDoc` 各自 await 一次没有时钟的云端 `invoke`，前者还压着
+  `actionGuard` 的全局布尔——一次挂住的 DELETE 会让选 PDF 目录、全量同步与回收站其余
+  破坏性动作永远收到「还在进行中」，且确认框已关、没有失败行也没有重试；后者让批量删除
+  的撤销与半完成合并的回滚既不落地也不报错，尽管批量池里的同一个 `restoreDoc` 早有上限。
+  `refreshLibraryFromCache` 则被重命名与两处批量撤销 await 着，丢掉的 `library:load`
+  通道同样锁住它们。云端走 `IpcTimeoutError`（`classifyActionFailure` 归为 network，
+  说「检查连接」），本地全表读走 `unresponsiveIpcError`（中性，说「稍后重试」）；
+  两者都不能取消 `invoke`，`Promise.race` 仍给迟到答案挂着处理器，调用方原有的
+  代际门与 `friendlyError` 逐字不变。
+- **分栏复位不再只有鼠标双击**：`src/lib/resetPress.ts` 的 `resetKeyAction` /
+  `createDoublePressReset` 与 `Splitter.tsx` 的三处接线。两个分隔条都写着
+  「拖动改变宽度，双击复位」，却只有 `onDoubleClick` 一个出口；`panes.css` 的
+  `touch-action: none` 让手指能拖也顺带关掉了双触合成，键盘侧只有方向键微调，
+  而 `DocTable` 的列宽把手早已有 `Home` / `Enter` 复位。现在触屏或笔的两次按下
+  （320ms、12px 容差、位移超过容差或 `pointercancel` 即作废）与 `Home` / `Enter`
+  都调 `onReset?.()`；鼠标指针一律交给原生 `dblclick`，不会一次动作复位两遍。
+  `onPointerDown={start}`、`useDragX` 的指针所有权、`aria-valuenow` 与冒烟的
+  鼠标拖拽驱动都没变。
+
 ---
 
 ## 9. 当前的取舍与边界

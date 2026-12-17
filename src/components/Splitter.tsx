@@ -1,5 +1,7 @@
+import { useRef } from 'react'
 import { useDragX } from '../lib/useDragX'
 import { useI18n } from '../lib/i18nContext'
+import { createDoublePressReset, resetKeyAction } from '../lib/resetPress'
 
 interface Props {
   /** Called with the pointer's viewport x on every move of the drag. */
@@ -29,6 +31,10 @@ export default function Splitter({
 }: Props) {
   const { on, start } = useDragX(onMove)
   const t = useI18n()
+  /** `touch-action: none` makes the drag possible and the native double tap
+   *  impossible. Two touch presses and Home/Enter answer the same promise
+   *  the title makes; a mouse press belongs to `onDoubleClick` alone. */
+  const presses = useRef(createDoublePressReset())
 
   return (
     <div
@@ -42,13 +48,28 @@ export default function Splitter({
       aria-valuemax={max}
       tabIndex={onNudge ? 0 : -1}
       onPointerDown={start}
+      onPointerUp={(e) => {
+        if (presses.current.press({
+          pointerType: e.pointerType, x: e.clientX, y: e.clientY, now: e.timeStamp
+        })) onReset?.()
+      }}
+      // Capture keeps move events on this element even when the finger has
+      // left the seven-pixel strip, so a real drag can drop the pending pair.
+      onPointerMove={(e) => presses.current.move(e.clientX, e.clientY)}
+      onPointerCancel={() => presses.current.cancel()}
       onDoubleClick={() => onReset?.()}
       onKeyDown={(e) => {
+        const action = resetKeyAction(e.key)
+        if (action === 'reset') {
+          e.preventDefault()
+          onReset?.()
+          return
+        }
         if (!onNudge) return
-        if (e.key === 'ArrowLeft') {
+        if (action === 'nudge-left') {
           e.preventDefault()
           onNudge(-16)
-        } else if (e.key === 'ArrowRight') {
+        } else if (action === 'nudge-right') {
           e.preventDefault()
           onNudge(16)
         }

@@ -160,6 +160,7 @@ import {
   type ImportPdfSource
 } from './lib/importPdfBatch'
 import { raceWithTimeout, unresponsiveIpcError } from './lib/ipcTimeout'
+import { cloudActionAnswer } from './lib/actionAnswer'
 import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
@@ -983,7 +984,11 @@ export default function App() {
       if (!go) return
       let r: { ok: boolean }
       try {
-        r = await window.api.purgeDoc(id)
+        // This owns the same global action guard as the restore above it. A
+        // cloud DELETE with no answer used to leave folder picks, resyncs
+        // and the bin's other destructive actions locked behind
+        // 「还在进行中」 for the rest of the session.
+        r = await cloudActionAnswer(window.api.purgeDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS)
       } catch (e) {
         setErr(translator('{reason}，这条还留在回收站里。', {
           reason: friendlyError(e, translator('彻底删除失败'), translator)
@@ -2281,7 +2286,10 @@ export default function App() {
     // Inserting the cached copy into React state on failure would put a row
     // on screen that the next pull either deletes as a stale addition or
     // keeps forever, disagreeing with the disk until a restart.
-    const back = await window.api.restoreDoc(d.id)
+    // The batch pool already puts a ceiling on each restore; the single
+    // paper and rollback paths go through the same unbounded invoke. A lost
+    // channel left the undo with no failure line and no completed list.
+    const back = await cloudActionAnswer(window.api.restoreDoc(d.id), IPC_CLOUD_ACTION_TIMEOUT_MS)
     if (collect) collect(d.id, back)
     else setLib((l) => (l ? { ...l, docs: applyRestoredDocs(l.docs, new Map([[d.id, back]])) } : l))
   }
