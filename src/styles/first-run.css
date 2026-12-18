@@ -948,6 +948,21 @@
   .err > button:not(.err-close) {
     min-height: 44px;
   }
+  /* Twenty-sixth pass: the remaining three edit and recovery surfaces in a
+     pane or a dialog. A modal's confirm and cancel buttons grew in the
+     seventeenth pass, but its single-line input (rename a folder, name a
+     saved search, answer a question) still asks a fingertip for 29px before
+     the keyboard is even up. The details pane's type select and the two
+     buttons that are the only way out of a failed note read or note save
+     were left at the same height by the twenty-second pass, which covered
+     only .field input. Height alone: whole-sentence button labels and the
+     ellipsising field grid must keep their wrapping rhythm. Mouse windows
+     measure the same rectangles as before. */
+  .modal input:not([type="checkbox"]):not([type="radio"]),
+  .field select,
+  .field button {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

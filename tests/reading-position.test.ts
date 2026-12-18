@@ -29,9 +29,11 @@ describe('the page the reader turned to is not lost', () => {
     expect(src).toContain('const savePosition = useCallback(')
     expect(src).toContain('if (at <= 1) {')
     expect(src).toContain('delete resumeRef.current[id]')
-    expect(src).toContain('void window.api.setReading(id, 1)')
+    expect(src).toContain('flushReadingPosition(id, 1)')
     expect(src).toContain('resumeRef.current[id] = at')
-    expect(src).toContain('void window.api.setReading(id, at)')
+    expect(src).toContain('flushReadingPosition(id, at)')
+    expect(src).toContain('void localAckAnswer(window.api.setReading(id, at))')
+    expect(src).toContain('if (!answer?.ok) reportFailure(FAILURE.readingPosition)')
     expect(src).toContain(
       'setTimeout(() => savePosition(id, at), READING_POSITION_PERSIST_DEBOUNCE_MS)'
     )

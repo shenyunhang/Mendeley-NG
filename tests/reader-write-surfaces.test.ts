@@ -74,7 +74,7 @@ describe('notes and reading position write through one fresh-read chain', () => 
   it('turning back to page one retires the remembered page', () => {
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('delete resumeRef.current[id]')
-    expect(viewer).toContain('void window.api.setReading(id, 1)')
+    expect(viewer).toContain('flushReadingPosition(id, 1)')
     expect(viewer).toContain('if (!resumeRef.current[id]) return')
     expect(viewer).toContain('const want = fresh ? jumpTo!.page : resumeRef.current[doc.id] ?? 1')
   })

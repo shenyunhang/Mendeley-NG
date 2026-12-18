@@ -240,7 +240,10 @@ describe('wiring, the touch pass and the recorded conventions', () => {
 
   it('the pure module is in the Node whitelist and the handoff records the pass', () => {
     expect(read('tsconfig.node.json')).toContain('"src/lib/reattachAnswer.ts"')
-    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 6000)
+    // The convention list keeps growing; a fixed 6000-character window used
+    // to fall off the front as soon as later passes appended their own notes
+    // before §9. Read the tail of §8.11 instead of a hard character budget.
+    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 12000)
     expect(notes).toContain('applyReattachAnswer')
     expect(notes).toContain('statusReadEpoch')
     expect(notes).toContain('draft.removeDoc(id)')

@@ -63,3 +63,62 @@ export function refsProgressShouldRender(
 ): boolean {
   return shouldPublishProgress(done, total, progressEvery(total, steps))
 }
+
+export interface RefsProgress {
+  done: number
+  total: number
+}
+
+export interface RefsProgressPublisher {
+  /** Answers once, and only remembers a beat it let through. */
+  shouldPublish: (next: RefsProgress) => boolean
+  /** A bar written through another door is the new baseline. */
+  accept: (next: RefsProgress) => void
+  /** A new run starts with nothing to compare against. */
+  reset: () => void
+}
+
+/**
+ * The receiving-end answer `refs:progress` was missing.
+ *
+ * `refsProgressShouldRender` quantises a single beat against the run's plan,
+ * but it has no memory: after a build is given up on and started again, the
+ * first `step - 1` beats of the new run do not satisfy its threshold, so the
+ * bar keeps showing the previous run's last count (or zero) while the readers
+ * are already being walked. A changed total and a restarted count are also
+ * whole answers, not numbers to quantise.
+ *
+ * The publisher remembers only the beats it allowed through, exactly like
+ * `createRunProgressPublisher` for the rename and export runs, and reuses the
+ * same step budget. The stall heartbeat stays outside this rule: it has to
+ * see every beat, including the ones that do not reach React.
+ */
+export function createRefsProgressPublisher(
+  steps: number = REFS_PROGRESS_STEPS
+): RefsProgressPublisher {
+  let last: RefsProgress | null = null
+  const count = (value: number | undefined | null): number =>
+    Number.isFinite(value) ? Math.max(0, Math.floor(value as number)) : 0
+  return {
+    shouldPublish: (next) => {
+      if (last === null) { last = next; return true }
+      const beforeDone = count(last.done)
+      const afterDone = count(next.done)
+      const beforeTotal = count(last.total)
+      const afterTotal = count(next.total)
+      const publish =
+        afterTotal !== beforeTotal ||
+        (afterDone !== beforeDone && (
+          (afterTotal > 0 && afterDone >= afterTotal) ||
+          beforeDone === 0 || afterDone < beforeDone ||
+          Math.floor(afterDone / progressEvery(afterTotal, steps)) >
+            Math.floor(beforeDone / progressEvery(afterTotal, steps))
+        ))
+      if (!publish) return false
+      last = next
+      return true
+    },
+    accept: (next) => { last = next },
+    reset: () => { last = null }
+  }
+}

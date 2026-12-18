@@ -83,7 +83,7 @@ import { mergeMeasuredSizes } from '../lib/continuousPaintAnswer'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { panePageForKey } from '../lib/readerKeyNavigation'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
-import { runAcknowledgedAction } from '../lib/openAction'
+import { localAckAnswer, runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { createClipboardGate } from '../lib/clipboardGate'
 import { useI18n } from '../lib/i18nContext'
 import type { CiteMark } from '../lib/pdfrefs'
@@ -683,16 +683,31 @@ export default memo(function PdfViewer({
    *  next visit, so it is only written when a remembered page has to be
    *  retired. Returning to page one after reading to page twelve used to leave
    *  twelve on disk and silently yank the reader back there next time. */
+  /** One door for the write itself. `reading:set` answers with a verdict, so
+   *  a resolved `ok: false` is a failure too; the short local ceiling covers
+   *  the channel that never answers at all. The renderer has already changed
+   *  `resumeRef` optimistically, and a lost invoke used to leave the reader
+   *  believing the page was remembered while nothing reached the disk: no
+   *  line, no retry, and the next start opened an older page. The ceiling
+   *  turns "never" into the ordinary reported failure; the late answer keeps
+   *  its handler through `raceWithTimeout` and cannot reject unhandled. */
+  const flushReadingPosition = useCallback((id: string, at: number) => {
+    void localAckAnswer(window.api.setReading(id, at))
+      .then((answer) => {
+        if (!answer?.ok) reportFailure(FAILURE.readingPosition)
+      })
+      .catch((e) => reportFailure(FAILURE.readingPosition, e))
+  }, [])
   const savePosition = useCallback((id: string, at: number) => {
     if (at <= 1) {
       if (!resumeRef.current[id]) return
       delete resumeRef.current[id]
-      void window.api.setReading(id, 1).catch((e) => reportFailure(FAILURE.readingPosition, e))
+      flushReadingPosition(id, 1)
       return
     }
     resumeRef.current[id] = at
-    void window.api.setReading(id, at).catch((e) => reportFailure(FAILURE.readingPosition, e))
-  }, [])
+    flushReadingPosition(id, at)
+  }, [flushReadingPosition])
 
   // Which page a document opens at, decided in one place: a jump wins over
   // the remembered position, and neither can be applied before the document
@@ -1697,7 +1712,7 @@ export default memo(function PdfViewer({
                 // losing the page, the zoom, the find bar and the annotation
                 // sidebar over one dead URL is a far worse answer than a
                 // dismissible line that says the link did not open.
-                void runAcknowledgedAction(
+                void runBoundAcknowledgedAction(
                   () => window.api.openExternal(url),
                   '打开链接失败', t, setMsg
                 )
@@ -1825,7 +1840,7 @@ export default memo(function PdfViewer({
     if (!text || !citeCopyGate.current.claim()) return
     setCiteCopying(true)
     try {
-      const ok = await runAcknowledgedAction(
+      const ok = await runBoundAcknowledgedAction(
         () => window.api.copyText(text),
         '复制失败', t, setMsg
       )

@@ -5221,6 +5221,12 @@ export async function runSmoke() {
     const guideSrc = fs.readFileSync(
       path.join(filesRoot, 'src/components/SetupGuide.tsx'), 'utf8'
     )
+    const ftViewSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/FullTextView.tsx'), 'utf8'
+    )
+    const positionSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/PdfViewer.tsx'), 'utf8'
+    )
     expect(
       'a merge answer folds into the current row and empty-state actions grow on touch',
       appSrc.includes('const docs = applyMergeDupesAnswer(l.docs, gone, answer)') &&
@@ -5236,6 +5242,17 @@ export async function runSmoke() {
         toolbarSrc.includes('runBoundAcknowledgedAction(') &&
         guideSrc.includes('window.api.copyText(OAUTH_REDIRECT)') &&
         guideSrc.includes("'复制失败', t,"),
+      {}
+    )
+    expect(
+      'the last local presses have ceilings, the reader fault speaks the interface language, and the bare touch surfaces grow',
+      (appSrc.match(/runBoundAcknowledgedAction\(/g) ?? []).length === 8 &&
+        appSrc.includes('const refsProgressPublisher = useRef(createRefsProgressPublisher())') &&
+        positionSrc.includes('void localAckAnswer(window.api.setReading(id, at))') &&
+        ftViewSrc.includes('readerFailureLine(status?.reader)') &&
+        ftViewSrc.includes('{t(readerLine.key)}') &&
+        !ftViewSrc.includes('className="ft-err"') &&
+        coarseSrc.includes('.field select,'),
       {}
     )
     expect(

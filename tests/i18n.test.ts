@@ -119,6 +119,10 @@ describe('the translator', () => {
       '已彻底删除', '已下载', '已修改', '已移入回收站', '已加入文件夹', '已移出文件夹',
       '正在清空回收站', '正在加入文件夹', '正在移出文件夹', '正在移入回收站', '批量修改',
       '正在拉取文献…',
+      // The reader-failure conclusion is picked at runtime by
+      // readerFailureLine, so the literal scanner cannot see the two keys.
+      '这个安装缺少读取 PDF 正文所需的组件，每一篇都会以同样的方式失败，和 PDF 文件本身无关。',
+      '读取 PDF 正文的组件没能正常启动，每一篇都会以同样的方式失败，和 PDF 文件本身无关。',
       // The three format titles are picked from a lookup table at runtime by
       // exportFormatTitle, so the literal scanner cannot see them.
       '把当前列表写成 BibTeX 文件，Zotero / JabRef / LaTeX 都能读',

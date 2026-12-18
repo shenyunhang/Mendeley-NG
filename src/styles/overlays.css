@@ -254,20 +254,9 @@
   white-space: nowrap;
   color: var(--fg);
 }
-/* The message pdf.js gave when it would not start.  Shown verbatim because it
-   names the missing thing, and a paraphrase of an error message is how a
-   reader ends up searching for a problem that was never described to them. */
-.ft-err {
-  display: inline-block;
-  margin: 2px 0 4px;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--msg-bg);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  color: var(--fg);
-  word-break: break-word;
-}
+/* The verbatim pdf.js message is no longer rendered as a monospaced chip:
+   the full-text pane says the same thing in the interface language and keeps
+   the raw exception in the paragraph's title for bug reports. */
 
 /* column picker: floats under its button so the table can be watched while
    boxes are ticked.  Fixed for the same reason the menu is — the bar clips

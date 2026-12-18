@@ -201,8 +201,9 @@ describe('a long references build pays a bounded number of renders', () => {
 
   it('the subscription caps state writes but never the stall heartbeat', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain('refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender')
-    expect(app).toContain('if (refsProgressShouldRender(p.done, p.total, BATCH_PROGRESS_STEPS)) setRefsProgress(p)')
+    expect(app).toContain('createRefsProgressPublisher, refsBuildOutcome, refsProgressIsCurrent')
+    expect(app).toContain('if (refsProgressPublisher.current.shouldPublish(p)) setRefsProgress(p)')
+    expect(app).toContain('refsProgressPublisher.current.reset()')
     expect(app).toContain('refsBeatRef.current?.()')
     const body = app.slice(app.indexOf('useEffect(() => window.api.onRefsProgress'))
     const subscription = body.slice(0, body.indexOf('}), [])'))

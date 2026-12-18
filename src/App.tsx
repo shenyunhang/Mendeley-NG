@@ -151,6 +151,7 @@ import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
 import { runAcknowledgedAction } from './lib/openAction'
+import { runBoundAcknowledgedAction } from './lib/localAckAnswer'
 import { runStoppableBatch } from './lib/stoppableBatch'
 import {
   IMPORT_PDF_FLUSH_EVERY,
@@ -186,7 +187,7 @@ import { createFolderPressEpoch } from './lib/folderAnswer'
 import { applyMergeDupesAnswer } from './lib/mergeAnswer'
 import { applyDetailsAnswer } from '../shared/detailsAnswer'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
-import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
+import { createRefsProgressPublisher, refsBuildOutcome, refsProgressIsCurrent } from './lib/refsBuildAnswer'
 import { parallelInOrder } from './lib/parallelInOrder'
 import { shouldPublishProgress } from '../shared/progressSteps'
 import type { DupeGroup } from './lib/dupes'
@@ -307,7 +308,7 @@ export default function App() {
     setUpdateDeferredFor(readyVersion)
     // The main process answers `{ ok: false }` when there is no staged
     // installer. A bare `void` used to hide that and any rejected IPC too.
-    void runAcknowledgedAction(
+    void runBoundAcknowledgedAction(
       () => window.api.deferUpdate(),
       '稍后安装',
       translatorRef.current,
@@ -555,6 +556,10 @@ export default function App() {
    *  reaches it through a ref. Only the run that is actually waiting on the
    *  invoke owns the slot; `finally` gives it back. */
   const refsBeatRef = useRef<(() => void) | null>(null)
+  /** The step budget needs the last beat the window actually painted: a new
+   *  run's first counts, a changed total and a restart are whole answers,
+   *  not numbers to quantise. See lib/refsBuildAnswer.ts. */
+  const refsProgressPublisher = useRef(createRefsProgressPublisher())
   /** Every references fault is one actionable sentence in the current
    *  language. The raw Node/pdf.js text goes to the console and the tooltip;
    *  showing it as `String(e)` made a broken index read like a broken app. */
@@ -611,6 +616,7 @@ export default function App() {
     // the first response would clear the progress bar while the other ran.
     if (refsBuildRef.current) return
     refsBuildRef.current = true
+    refsProgressPublisher.current.reset()
     setRefsBuilding(true)
     setRefsStopped(false)
     setRefsError(null)
@@ -733,7 +739,7 @@ export default function App() {
     // a minutes-long build used to re-render the whole App thousands of times
     // for a percentage no one can read at that speed. The shared step budget
     // caps the writes while still publishing the last count.
-    if (refsProgressShouldRender(p.done, p.total, BATCH_PROGRESS_STEPS)) setRefsProgress(p)
+    if (refsProgressPublisher.current.shouldPublish(p)) setRefsProgress(p)
     refsBeatRef.current?.()
   }), [])
 
@@ -3457,7 +3463,7 @@ export default function App() {
       },
       {
         label: translator('复制标题'),
-        run: () => void runAcknowledgedAction(
+        run: () => void runBoundAcknowledgedAction(
           () => window.api.copyText(list.map((d) => d.title ?? '').join('\n')),
           '复制失败', translator, setErr
         )
@@ -3470,7 +3476,7 @@ export default function App() {
         label: translator('复制 DOI'),
         disabled: !dois.length,
         title: dois.length ? dois.map((x) => x.id).join('\n') : translator('这篇没有 DOI'),
-        run: () => void runAcknowledgedAction(
+        run: () => void runBoundAcknowledgedAction(
           () => window.api.copyText(dois.map((x) => x.id).join('\n')),
           '复制 DOI 失败', translator, setErr
         )
@@ -3479,7 +3485,7 @@ export default function App() {
         label: translator('打开原文 ↗'),
         disabled: dois.length !== 1,
         title: dois.length === 1 ? dois[0]!.url : translator('这篇没有 DOI'),
-        run: () => void runAcknowledgedAction(
+        run: () => void runBoundAcknowledgedAction(
           () => window.api.openExternal(dois[0]!.url),
           '打开原文失败', translator, setErr
         )
@@ -3506,7 +3512,7 @@ export default function App() {
         label: translator('在文件夹中显示'),
         disabled: list.length !== 1 || !localPdf,
         title: localPdf ?? translator('这篇没有本地 PDF'),
-        run: () => void runAcknowledgedAction(
+        run: () => void runBoundAcknowledgedAction(
           () => window.api.revealPdf(localPdf!),
           '显示文件失败', translator, setErr
         )
@@ -3515,7 +3521,7 @@ export default function App() {
         label: translator('用系统程序打开'),
         disabled: list.length !== 1 || !localPdf,
         title: localPdf ?? translator('这篇没有本地 PDF'),
-        run: () => void runAcknowledgedAction(
+        run: () => void runBoundAcknowledgedAction(
           () => window.api.openPdfExternally(localPdf!),
           '打开文件失败', translator, setErr
         )
@@ -3595,7 +3601,7 @@ export default function App() {
     // A `false` from the clipboard used to be followed by "已复制 N 条引文".
     // In the demo build `copyText` is not even registered, so the rejection
     // reached the window as an unhandled error on the most used shortcut.
-    const copied = await runAcknowledgedAction(
+    const copied = await runBoundAcknowledgedAction(
       () => window.api.copyText(text),
       '复制失败', translator, setErr
     )
@@ -4470,7 +4476,7 @@ export default function App() {
             () => updateInstallAnswer(window.api.installUpdate()),
             '安装更新', translator, setErr
           )}
-          onChangelog={() => void runAcknowledgedAction(
+          onChangelog={() => void runBoundAcknowledgedAction(
             () => window.api.openExternal(PROJECT_URL + '/releases'),
             '打开项目主页失败', translator, setErr
           )}

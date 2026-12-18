@@ -13,7 +13,7 @@ import type { Translator } from '../lib/i18n'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
-import { runAcknowledgedAction } from '../lib/openAction'
+import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { DOC_TYPES } from '../lib/doctypes'
 import { docTypeOptions } from '../lib/docTypeOptions'
 import { parsePersonNames } from '../lib/splitPersonName'
@@ -385,7 +385,7 @@ export default memo(function DetailsPanel({
             title={link.url}
             onClick={(e) => {
               e.preventDefault()
-              void runAcknowledgedAction(
+              void runBoundAcknowledgedAction(
                 () => window.api.openExternal(link.url),
                 '打开链接失败',
                 t,
@@ -784,7 +784,7 @@ export default memo(function DetailsPanel({
                 <button
                   className="mini-btn"
                   onClick={() =>
-                    void runAcknowledgedAction(
+                    void runBoundAcknowledgedAction(
                       () => window.api.revealPdf(doc.localPdf!),
                       '显示文件失败',
                       t,
@@ -798,7 +798,7 @@ export default memo(function DetailsPanel({
                 <button
                   className="mini-btn"
                   onClick={() =>
-                    void runAcknowledgedAction(
+                    void runBoundAcknowledgedAction(
                       () => window.api.openPdfExternally(doc.localPdf!),
                       '打开文件失败',
                       t,

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { Doc } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
-import { runAcknowledgedAction } from '../lib/openAction'
+import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { candidateTypeLabel } from '../lib/candidateLabels'
 import { detailsAuthorsText, detailsDoi } from '../lib/detailsForm'
 
@@ -85,7 +85,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
               <button
                 className="pane-head-btn"
                 onClick={() =>
-                  void runAcknowledgedAction(
+                  void runBoundAcknowledgedAction(
                     () => window.api.revealPdf(doc.localPdf!),
                     '显示文件失败',
                     t,
@@ -98,7 +98,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
               <button
                 className="pane-head-btn"
                 onClick={() =>
-                  void runAcknowledgedAction(
+                  void runBoundAcknowledgedAction(
                     () => window.api.openPdfExternally(doc.localPdf!),
                     '打开文件失败',
                     t,

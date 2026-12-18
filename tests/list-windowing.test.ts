@@ -145,8 +145,8 @@ describe('open and reveal commands answer with one actionable line', () => {
 
   it('no bare void window.api call is left in either pane', () => {
     for (const src of [details(), trashed()]) {
-      expect(src).toContain("from '../lib/openAction'")
-      expect(src).toContain('runAcknowledgedAction(')
+      expect(src).toContain("from '../lib/localAckAnswer'")
+      expect(src).toContain('runBoundAcknowledgedAction(')
       expect(src).not.toContain('void window.api.')
       expect(src).toContain('onErr?: (message: string) => void')
     }

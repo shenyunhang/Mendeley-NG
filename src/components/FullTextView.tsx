@@ -5,6 +5,7 @@ import { budgetWords, fullTextStatusLines } from '../lib/fullTextStatusLines'
 import { compareDocs, type SortKey } from '../lib/columns'
 import HitSnippet from './HitSnippet'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
+import { readerFailureLine } from '../lib/readerFailureLine'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
 import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
@@ -197,6 +198,9 @@ export default memo(function FullTextView({
   // paging press or a query keystroke does not translate them again.
   const statusLines = useMemo(() => fullTextStatusLines(status, t), [status, t])
   const { everyPage, indexReason, indexStat, budgetReason } = statusLines
+  // The raw pdf.js message is a diagnostic, not interface copy. Classify it
+  // once per status answer; `detail` stays in the tooltip for bug reports.
+  const readerLine = useMemo(() => readerFailureLine(status?.reader), [status?.reader])
   // One row per document, with every page it matched on, in the order the
   // reader asked for.  Without this a hit comes out in the order it happens
   // to sit in the index file, which is the order the papers were read in and
@@ -393,16 +397,19 @@ export default memo(function FullTextView({
         <div className="empty">
           {/* A reader that will not start is one fact about the install, not
               five thousand facts about five thousand PDFs.  Every document
-              fails the same way, so the only honest thing to show is what the
-              reader said and that it is not the papers' fault — anything else
-              sends somebody off to "fix" files that were never broken. */}
+              fails the same way, so the visible line says that in the
+              interface language; the verbatim English exception belongs in a
+              tooltip for whoever reports the broken install. The button is
+              the one press that clears the reader flag and asks again: the
+              head's 重建 would also delete a perfectly good index. */}
           <p>{t('读不出正文，不是这些 PDF 的问题。')}</p>
-          <p className="sub">
-            {t('阅读器报的是：')}<code className="ft-err" title={status.reader}>{status.reader}</code>
-          </p>
+          <p className="sub" title={readerLine.detail ?? undefined}>{t(readerLine.key)}</p>
           <p className="sub">
             {t('通常是安装缺少读取 PDF 正文所需的组件，这种情况下每一篇都会以同一句话失败，跟文件本身无关。重装或升级到修复后的版本即可。')}
           </p>
+          <button className="ft-empty-action" onClick={() => onBuild(false)}>
+            {t('重试建索引')}
+          </button>
         </div>
       ) : !building && status && !status.indexed && status.done > 0 && status.skipped.length ? (
         <div className="empty">

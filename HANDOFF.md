@@ -4102,6 +4102,35 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   按标识符添加、接入账号）和同步失败后仅有的两条出路（重新授权、重试同步）在触屏上
   反而是窗格里最小的按压面，旁边的 `.err-close` 早已 44px。只在触屏给 44px 高度、
   不加宽度下限，`.err` 的整句理由继续换行，鼠标窗口量到的矩形不变。
+- **最后一批本地按压与阅读位置写入各有具名上限**：`runBoundAcknowledgedAction`
+  （`IPC_STATUS_TIMEOUT_MS` 的中性 `unresponsiveIpcError`）接进 App 的稍后安装、
+  行菜单五个复制/外链/显示文件入口、复制引文与更新日志，以及 `DetailsPanel`、
+  `PdfViewer`、`TrashedDocPanel` 的另外七处；已有自己上限的
+  `updateInstallAnswer` 与 `NotesView` 两处保持原样。旧写法只把
+  `ok:false` 与 rejection 变成可见失败行，丢通道时「按了没反应」，
+  `deferUpdate` 还会先收起提示卡而主进程没记下稍后安装，macOS 关窗再开又弹一次。
+  `PdfViewer` 的 `savePosition` 收敛到 `flushReadingPosition`：乐观改写
+  `resumeRef` 之后的 `reading:set` 用 `localAckAnswer` 包同一道短上限，
+  `ok:false` 与超时都走 `reportFailure(FAILURE.readingPosition)`，
+  迟到答案由 `raceWithTimeout` 留着处理器；不再出现「界面以为记住了页码、
+  磁盘没落地、也没有一行说明」。
+- **全文阅读器故障态不再把英文异常上屏**：`src/lib/readerFailureLine.ts` 的
+  `readerFailureKind` / `readerFailureLine` 复用主进程的 `isReaderFailure`
+  把 `FtStatus.reader` 分成缺组件与没能启动两类，结论是词典键、随界面语言走，
+  原始 pdf.js 异常只留在结论段的 `title` 供报障；`.ft-err` 等宽小字样式随之退休。
+  这个空态此前一个按钮都没有，却写着「重装或升级到修复后的版本即可」，
+  头部只有会删掉整份索引的 `重建`；现补 `.ft-empty-action` 的「重试建索引」
+  走 `onBuild(false)`，与 `ftBuild` 开头清 `reader` 的相位对齐。
+- **参考文献进度接收端也记住自己画过的那一拍**：`refsBuildAnswer.ts` 新增
+  `createRefsProgressPublisher`，接进 `App` 的 `onRefsProgress`，`buildRefs`
+  起跑 `reset()`。旧 `refsProgressShouldRender` 是无状态阈值，新一轮的前
+  `step-1` 拍不发布，进度条停在上一轮末尾或 0；换总数、重启、首个正数、
+  最后一拍与二十级台阶仍是同一套规则，`refsBeatRef` 的心跳照旧在门外看每一拍。
+  这也让 `runProgressPush.ts` 注释里「refs:progress 早有接收端发布器」与实际一致。
+- **第二十六批 coarse 触控**：单行对话框输入框、详情面板的「类型」下拉、
+  笔记读/写失败后仅有的两枚恢复按钮仍是通用 29px 基准，而同框确定/取消
+  与旁边的 `.field input` 早已 44px。只在触屏给 44px 高度、不加宽度下限，
+  整句按钮标签与省略号栅格的换行节奏、鼠标窗口量到的矩形不变。
 
 ---
 

@@ -837,7 +837,11 @@ const EN: Record<string, string> = {
   '当前只取每篇的{budget}：标题、作者、摘要和引言开头，正文后面的部分还读不到。要搜整篇，去「设置 ▸ 全文检索」把「每篇索引页数」填「全部」。':
     'Only the {budget} of each paper are indexed: title, authors, abstract and the start of the introduction. Later pages are not searchable yet. To search the whole paper, open Settings ▸ Full text and set "Pages indexed per paper" to "All".',
   '读不出正文，不是这些 PDF 的问题。': 'The text could not be read; the PDFs are not the problem.',
-  '阅读器报的是：': 'The reader reported: ',
+  '这个安装缺少读取 PDF 正文所需的组件，每一篇都会以同样的方式失败，和 PDF 文件本身无关。':
+    'This installation is missing a component needed to read PDF text. Every paper fails the same way, whatever is in the file.',
+  '读取 PDF 正文的组件没能正常启动，每一篇都会以同样的方式失败，和 PDF 文件本身无关。':
+    'The component that reads PDF text did not start. Every paper fails the same way, whatever is in the file.',
+  '重试建索引': 'Retry building the index',
   '通常是安装缺少读取 PDF 正文所需的组件，这种情况下每一篇都会以同一句话失败，跟文件本身无关。重装或升级到修复后的版本即可。':
     'This usually means the installation is missing a component needed to read PDF text. Every paper then fails with the same message, regardless of the file. Reinstall or upgrade to a fixed version.',
   '下面是最前面几篇失败的原因。如果条条都是「文件不在原处」，是 PDF 目录变了、或者文件被挪走了——去设置里重新指一次目录再同步；如果条条都是「PDF 打不开」或「读超时」，多半是安装本身的问题，重跑一遍通常没用。扫描件没有文本层是正常的，不是故障。':

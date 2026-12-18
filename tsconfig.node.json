@@ -167,6 +167,7 @@
     "src/lib/progressWatch.ts",
     "src/lib/queryBatches.ts",
     "src/lib/readerKeyNavigation.ts",
+    "src/lib/readerFailureLine.ts",
     "src/lib/refListLanes.ts",
     "src/lib/refsBuildAnswer.ts",
     "src/lib/refRegistry.ts",
