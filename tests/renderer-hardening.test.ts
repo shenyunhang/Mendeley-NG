@@ -104,9 +104,10 @@ describe('presses answer honestly', () => {
   it('the setup guide does not claim a copy that failed', () => {
     const guide = read('src/components/SetupGuide.tsx')
     expect(guide).toContain('window.api.copyText(OAUTH_REDIRECT)')
+    expect(guide).toContain('runBoundAcknowledgedAction(')
     expect(guide).toContain('.then((ok) => {')
-    expect(guide).toContain('if (ok) setCopied(true)')
-    expect(guide).toContain("friendlyError(null, t('复制失败'), t)")
+    expect(guide).toContain('if (aliveRef.current && ok) setCopied(true)')
+    expect(guide).toContain("'复制失败', t,")
     expect(guide).not.toMatch(/void window\.api\.copyText\(OAUTH_REDIRECT\)\s*\n\s*setCopied\(true\)/)
   })
 

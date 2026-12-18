@@ -138,7 +138,7 @@ import { PaneBoundary } from './components/PaneBoundary'
 import TouchTooltip from './components/TouchTooltip'
 import { CHROME_BOUNDARY_SCOPES, paneScope } from './lib/paneRecovery'
 import { updateIdleDelayMs } from './lib/updateText'
-import { updateCheckAnswer, updateDownloadAnswer } from './lib/updateAnswer'
+import { updateCheckAnswer, updateDownloadAnswer, updateInstallAnswer } from './lib/updateAnswer'
 import { createUpdateStatePublisher } from './lib/updateStatePush'
 import { createExportRunLife } from './lib/exportRunLife'
 import { extractIds } from './lib/pdfmeta'
@@ -177,6 +177,7 @@ import { createTokenAnswerScope, tokenAnswerIntent } from './lib/tokenAnswer'
 import { createAnswerSurface } from './lib/answerScope'
 import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
 import { createFolderPressEpoch } from './lib/folderAnswer'
+import { applyMergeDupesAnswer } from './lib/mergeAnswer'
 import { applyDetailsAnswer } from '../shared/detailsAnswer'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { refsBuildOutcome, refsProgressIsCurrent, refsProgressShouldRender } from './lib/refsBuildAnswer'
@@ -3965,7 +3966,7 @@ export default function App() {
     setView(v)
   }, [view.kind])
   const restartUpdate = useCallback(() => void runAcknowledgedAction(
-    () => window.api.installUpdate(),
+    () => updateInstallAnswer(window.api.installUpdate()),
     '安装更新', translator, setErr
   ), [translator])
 
@@ -4119,7 +4120,7 @@ export default function App() {
         patched ? Object.keys(prev).length : 0
       )
     }
-    let updated: Doc
+    let answer: Doc | null = null
     try {
       // The merge holds 「合并中…」 across one patch and a batch of
       // trash calls. Each gets the same ceiling as the other
@@ -4127,12 +4128,14 @@ export default function App() {
       // existing 「已改动的部分可以撤销」 line instead of a card
       // that stays busy forever. A few lanes instead of a serial
       // chain keep a group of k duplicates from waiting k ceilings.
-      updated = hadPatch
-        ? await raceWithTimeout(
+      // No patch means no cloud answer at all: keeping the captured
+      // keeper here would fold a minute-old snapshot into the row.
+      if (hadPatch) {
+        answer = await raceWithTimeout(
           window.api.patchDoc(keeper.id, patch),
           IPC_CLOUD_ACTION_TIMEOUT_MS
         )
-        : keeper
+      }
       patched = hadPatch
       const verdicts = await parallelInOrder<Doc, TrashVerdict>(
         others,
@@ -4174,16 +4177,11 @@ export default function App() {
       return
     }
     const gone = new Set(others.map((o) => o.id))
-    setLib((l) =>
-      l
-        ? {
-            ...l,
-            docs: l.docs
-              .filter((d) => !gone.has(d.id))
-              .map((d) => (d.id === keeper.id ? { ...d, ...updated } : d))
-          }
-        : l
-    )
+    setLib((l) => {
+      if (!l) return l
+      const docs = applyMergeDupesAnswer(l.docs, gone, answer)
+      return docs === l.docs ? l : { ...l, docs }
+    })
     setView((v) =>
       v.kind === 'dupes' ? { ...v, groups: v.groups.filter((x) => x.key !== g.key) } : v
     )
@@ -4456,7 +4454,7 @@ export default function App() {
           version={upd?.version}
           onLater={deferUpdatePrompt}
           onRestart={() => void runAcknowledgedAction(
-            () => window.api.installUpdate(),
+            () => updateInstallAnswer(window.api.installUpdate()),
             '安装更新', translator, setErr
           )}
           onChangelog={() => void runAcknowledgedAction(
@@ -5166,7 +5164,7 @@ export default function App() {
             if (r?.error) setErr(friendlyError(r.error, translator('下载更新'), translator))
           })}
           onInstallUpdate={() => void runAcknowledgedAction(
-            () => window.api.installUpdate(),
+            () => updateInstallAnswer(window.api.installUpdate()),
             '安装更新', translator, setErr
           )}
           onClose={() => {

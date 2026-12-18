@@ -21,7 +21,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { OAUTH_REDIRECT } from '../../shared/types'
 import { COPIED_FEEDBACK_VISIBLE_MS } from '../lib/timing'
-import { describeActionFailure, friendlyError } from '../lib/actionFailure'
+import { describeActionFailure } from '../lib/actionFailure'
+import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { useI18n } from '../lib/i18nContext'
 import { MAX_CLOUD_CREDENTIAL_LENGTH } from '../../shared/ipcInputCaps'
 
@@ -124,16 +125,17 @@ export default function SetupGuide({
                     // and send them to the registration page empty-handed.
                     if (copyingRef.current) return
                     copyingRef.current = true
-                    void window.api.copyText(OAUTH_REDIRECT)
-                      .then((ok) => {
-                        if (!aliveRef.current) return
-                        if (ok) setCopied(true)
-                        else setErr(friendlyError(null, t('复制失败'), t))
-                      })
-                      .catch((e) => {
-                        if (aliveRef.current) setErr(friendlyError(e, t('复制失败'), t))
-                      })
-                      .finally(() => { copyingRef.current = false })
+                    // A clipboard channel that never answered used to keep
+                    // copyingRef closed for the rest of the guide with no
+                    // failure line; the shared ceiling turns that into a
+                    // retryable press like every other short local command.
+                    void runBoundAcknowledgedAction(
+                      () => window.api.copyText(OAUTH_REDIRECT),
+                      '复制失败', t,
+                      (message) => { if (aliveRef.current) setErr(message) }
+                    ).then((ok) => {
+                      if (aliveRef.current && ok) setCopied(true)
+                    }).finally(() => { copyingRef.current = false })
                   }}
                 >
                   {OAUTH_REDIRECT}

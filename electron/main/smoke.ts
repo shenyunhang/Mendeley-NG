@@ -5215,6 +5215,29 @@ export async function runSmoke() {
         coarseSrc.includes('.col-picker-foot button {'),
       {}
     )
+    const mergeAnswerSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/mergeAnswer.ts'), 'utf8'
+    )
+    const guideSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/SetupGuide.tsx'), 'utf8'
+    )
+    expect(
+      'a merge answer folds into the current row and empty-state actions grow on touch',
+      appSrc.includes('const docs = applyMergeDupesAnswer(l.docs, gone, answer)') &&
+        appSrc.includes('let answer: Doc | null = null') &&
+        mergeAnswerSrc.includes('patchedRow(row, answer)') &&
+        coarseSrc.includes('.ft-empty-action,') &&
+        coarseSrc.includes('.all-fields-input {'),
+      {}
+    )
+    expect(
+      'install presses and the two short verdict channels have named ceilings',
+      (appSrc.match(/updateInstallAnswer\(window\.api\.installUpdate\(\)\)/g) ?? []).length === 3 &&
+        toolbarSrc.includes('runBoundAcknowledgedAction(') &&
+        guideSrc.includes('window.api.copyText(OAUTH_REDIRECT)') &&
+        guideSrc.includes("'复制失败', t,"),
+      {}
+    )
     expect(
       'the download-on-sync switch is present in config, settings and types',
       typesSrc.includes('syncPdfsOnSync?: boolean') &&

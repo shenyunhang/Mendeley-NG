@@ -4046,6 +4046,31 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `.cite-box select`、`button.mini` 与菜单项早是 44px。只在触屏给 44px 高度，
   不加 `min-width`：工具栏是固定 46px 且 `overflow-y: hidden` 的一行，
   卡片底部的中文标签仍按 8px 栅格排，鼠标窗口量到的矩形不变。
+- **合并重复文献的迟到答复只合进当前行**：`src/lib/mergeAnswer.ts` 的
+  `applyMergeDupesAnswer` 接进 `mergeDupesLive.current` 的 `setLib` 落点。合并先跑
+  一次 keeper 的 `doc:patch`，再跑一组 loser 的 `doc:trash`，每条各自带
+  `IPC_CLOUD_ACTION_TIMEOUT_MS`，整段最长一分钟。旧写法把 PATCH 回的整行答复——
+  或在根本没有 patch 时把按确认框时捕获的 `keeper` 快照——铺到当前行上，再过滤掉
+  loser；无 patch 时这份快照就是权威，窗口里加的星标、标签、文件夹归属或刚下载完的
+  PDF 会被一份没见过它们的旧行整行盖掉，连一份云端答复都没有却照样回滚。现在与 `setFlags` /
+  `detailsSaved` / 主进程 `docs.ts` 共用 `shared/patchedRow.ts`，无 patch 用 `null`
+  表示「没有答复」并完全不动 keeper；有答复时只由它点名的字段说话，其余字段取当前行。
+  行序与未点名的行不动，只有移除项与真正变化的行才交回新数组让 `setLib` 跳过整窗渲染。
+- **最后三个安装更新按压与两个短通道各有具名上限**：`updateInstallAnswer`
+  （`src/lib/updateAnswer.ts`，中性本地错误）接进 `App.tsx` 三处 `installUpdate()`；
+  `src/lib/localAckAnswer.ts` 的 `localAckAnswer` / `runBoundAcknowledgedAction`
+  把 `IPC_STATUS_TIMEOUT_MS` 加到 `runAcknowledgedAction` 之外，接进 `Toolbar` 的
+  「项目主页 ↗」与 `SetupGuide` 的「复制 Redirect URL」。主进程这些 handler 一律
+  以判定对象答复、从不 reject，所以 `runAcknowledgedAction` 能说清 `ok:false`，
+  却说不清一个永不答复的通道：失败行、重试入口与 `copyingRef` 忙门一起关到会话结束。
+  超时用中性错误，不把本地剪贴板或安装说成网络问题；`Promise.race` 仍给迟到答案
+  挂处理器。设置页与工具栏已有的检查/下载/安装上限、冒烟静止态量到的按钮都不变。
+- **第二十四批 coarse 触控**：空态动作 `.ft-empty-action` 与全字段折叠里的
+  `.all-fields-input` 是最后两个仍停在通用约 29px 基准的按压面。重试、建索引、
+  清筛选、再显示下一窗、用这个词搜 PDF 正文等所有恢复路径都结束在前者上，
+  空窗格里唯一的一枚按钮不该还要鼠标精度；后者是第二十二批唯一漏掉的可编辑框，
+  处在已经会省略长标签的 9rem / 4rem 栅格里。只在触屏给 44px 高度、不加宽度下限，
+  整句标签的换行节奏与鼠标窗口量到的矩形不变。
 
 ---
 

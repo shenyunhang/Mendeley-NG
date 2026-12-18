@@ -917,6 +917,22 @@
   .col-picker-foot button {
     min-height: 44px;
   }
+  /* Twenty-fourth pass: the two press surfaces left on the generic ~29px
+     baseline are the empty-state actions and the editable box in the
+     all-fields disclosure. Every recovery path in the app ends at an
+     .ft-empty-action -- retry, build the index, clear a filter, show the
+     next window of rows, or turn the query into a full-text search -- so
+     a fingertip landing a few pixels off the one button on an otherwise
+     empty pane leaves the reader with no way forward. The box in the
+     disclosure is the only editable field not covered by the twenty-second
+     pass, inside a 9rem / 4rem grid whose label already ellipsises.
+     Height alone: some of these labels are whole sentences, and a width
+     floor would break the wrapping rhythm and the grid's ellipsis.
+     Mouse windows measure the same rectangles as before. */
+  .ft-empty-action,
+  .all-fields-input {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

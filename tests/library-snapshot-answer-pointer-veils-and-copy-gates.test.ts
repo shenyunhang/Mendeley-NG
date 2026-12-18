@@ -260,8 +260,9 @@ describe('wiring: one read path, one clipboard gate, one scroll rule', () => {
     expect(guide).toContain('aliveRef.current')
     expect(guide).toContain('window.api.copyText(OAUTH_REDIRECT)')
     expect(guide).toContain('setCopied(true)')
-    expect(guide).toContain('friendlyError(null, t(')
-    expect(guide).toContain('friendlyError(e, t(')
+    expect(guide).toContain('runBoundAcknowledgedAction(')
+    expect(guide).toContain('(message) => { if (aliveRef.current) setErr(message) }')
+    expect(guide).toContain('.finally(() => { copyingRef.current = false })')
     expect(guide).toContain('COPIED_FEEDBACK_VISIBLE_MS')
   })
 

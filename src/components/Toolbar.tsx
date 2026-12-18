@@ -26,6 +26,7 @@ import { scopeOptions } from '../lib/scopeOptions'
 import { searchBoxTitle } from '../lib/recentSearches'
 import { updateActionFor } from '../lib/updateAction'
 import { updateCheckAnswer, updateInstallAnswer } from '../lib/updateAnswer'
+import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import type { FtStatusReadEpoch } from '../lib/ftStatusRead'
 import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
@@ -395,9 +396,10 @@ export default memo(function Toolbar(p: Props) {
       // is a surprise rather than a convenience
       label: t('项目主页 ↗'),
       title: t('在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志'),
-      run: () => void window.api.openExternal(PROJECT_URL).then((r) => {
-        if (r.error) p.onErr(friendlyError(r.error, t('打开项目主页失败'), t))
-      }).catch((e) => p.onErr(friendlyError(e, t('打开项目主页失败'), t)))
+      run: () => void runBoundAcknowledgedAction(
+        () => window.api.openExternal(PROJECT_URL),
+        '打开项目主页失败', t, p.onErr
+      )
     }
   ], [t, p.upd, p.onSettings, p.onSetup, p.onSync, p.onErr])
 
