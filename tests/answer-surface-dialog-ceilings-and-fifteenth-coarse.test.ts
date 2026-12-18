@@ -222,7 +222,7 @@ describe('the ceilings and the gates are wired at the doors that own them', () =
     expect(cancel).toContain('refsAnswerScope.current.mayReport(from)')
     expect(cancel.match(/refsAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(2)
     const bin = app.slice(app.indexOf('const restoreTrashed ='), app.indexOf('const toggleTheme ='))
-    expect(bin.match(/trashAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(4)
+    expect(bin.match(/trashAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(5)
     expect(bin).toContain('const from = trashAnswerScope.current.read()')
     const refEffect = app.slice(app.indexOf('if (scope !== \'references\') return'), app.indexOf('if (scope !== \'references\') return') + 700)
     expect(refEffect).toContain('setRefsError(null)')

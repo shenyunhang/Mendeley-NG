@@ -933,6 +933,21 @@
   .all-fields-input {
     min-height: 44px;
   }
+  /* Twenty-fifth pass: the twenty-fourth pass grew every .ft-empty-action,
+     but the main library's empty card and the global error banner use bare
+     buttons. Those are the four entrances on the first screen of an empty
+     library -- re-read the local cache, import PDFs, add by identifier and
+     open the account guide -- plus 重新授权 / 重试同步, the only two ways
+     out of a failed sync. On touch they were the smallest press surfaces
+     in the pane while the neighbouring .err-close was already 44px, so the
+     one button a reader needs after a failure was the easiest to miss.
+     Height alone: some of these labels are whole sentences, and the .err
+     banner is a flex row whose text must keep wrapping rather than being
+     pushed out by a width floor. Mouse windows measure the same rectangles. */
+  .empty button,
+  .err > button:not(.err-close) {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

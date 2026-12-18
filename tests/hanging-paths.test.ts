@@ -99,7 +99,8 @@ describe('the authorization window has a fourth way out', () => {
   it('the setup sheet names the timeout instead of a generic failure', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('AUTH_TIMEOUT_MESSAGE')
-    expect(app).toContain("if (r?.error === AUTH_TIMEOUT_MESSAGE)")
+    expect(app).toContain('authorizeDecision(')
+    expect(app).toContain("decision.intent === 'timeout'")
     expect(app).toContain("translator('授权等待超时，请再试一次。')")
     expect(new Set(translatedKeys()).has('授权等待超时，请再试一次。')).toBe(true)
     expect(makeTranslator('en')('授权等待超时，请再试一次。')).toContain('timed out')

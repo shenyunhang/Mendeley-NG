@@ -304,10 +304,11 @@ describe('one ceiling on a pdf.js page read', () => {
 describe('wiring and interface guards', () => {
   it('the reference walk reads batches but decides in backwards order', () => {
     const src = read('src/lib/pdfrefs.ts')
-    expect(src).toContain('for (const pages of refListBatches(numPages))')
+    expect(src).toContain('await consumeOrderedBatches(')
+    expect(src).toContain('refListBatches(numPages),')
     expect(src).toContain('const decider = createRefListDecider()')
-    expect(src).toContain('await readRefListBatch(pages, async (n) => {')
-    expect(src).toContain('decider.push(pages[i]!, rows[i]!)')
+    expect(src).toContain('(pages) => readRefListBatch(pages, async (n) => {')
+    expect(src).toContain('decider.push(pages[i]!, rows[i] ?? [])')
     expect(src).not.toContain('const BACK = 60')
     expect(read('src/lib/hooks/usePdfRefs.ts')).toContain('findRefList(pdf, numPages, () => !dead)')
   })

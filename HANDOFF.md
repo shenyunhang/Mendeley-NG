@@ -4071,6 +4071,37 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   空窗格里唯一的一枚按钮不该还要鼠标精度；后者是第二十二批唯一漏掉的可编辑框，
   处在已经会省略长标签的 9rem / 4rem 栅格里。只在触屏给 44px 高度、不加宽度下限，
   整句标签的换行节奏与鼠标窗口量到的矩形不变。
+- **授权窗口是最后一扇没有具名上限的原生对话框**：`src/lib/authorizeAnswer.ts` 的
+  `authorizeDecision` / `authorizeShouldSync` / `authorizeShouldShowLine` 与
+  `userDialogAnswer` 一起接进 `App.tsx` 的 `onAuthorize`。`auth:authorize` 会弹出
+  BrowserWindow，主进程 `auth.ts` 的十分钟时钟只保护自己的 promise，handler 又一律
+  以判定对象答复、从不 reject；丢通道时 `SetupGuide` 的 `runningRef` 与「授权并接入」
+  整会话禁用，字段下面既没有失败行也没有重试。现在 `USER_DIALOG_TIMEOUT_MS`
+  的余量让主进程更具体的原因先说出口，天花板本身用中性本地错误。成功答案还要过
+  `tokenScope` 的 `mayReport(from)` 才允许 `syncAfterAuthorization()`：授权窗口还开着
+  时读者可以关掉引导，迟到成功不该在别的视图背后启动整库同步或切走视图；取消窗口
+  仍是静默，主进程的超时哨兵仍说「授权等待超时，请再试一次。」
+- **回收站的单条恢复答复只合进当前行**：`src/lib/restoreAnswer.ts` 的
+  `applyRestoreAnswer` 接进 `restoreTrashed` 的 `setLib` 落点。`trash:restore` 在主进程
+  写队列里读新鲜快照并回整篇文献，最长三十秒；旧写法 `some` / `map` 把它铺到当前行，
+  成功分支没有归属门，离开回收站后到点的答复仍会改当前库与换上来的视图，而且即便答复
+  与当前行完全相同也重建 `docs`，重跑 id 索引、检索 haystack、排序与整窗渲染。现在与
+  `applyRestoredDocs`、`patchedRow` 同规则，当前行的字段只在答复给出不同值时才让位，
+  无变化交回同一数组，一次 `findIndex` 代替两次全表遍历；答复、回收站视图与固定行一起
+  由 `trashAnswerScope.mayReport(from)` 挡住，与失败行同门。
+- **两条页遍历的批间等待也走小泳道**：`src/lib/orderedBatchLanes.ts` 的
+  `ORDERED_BATCH_LANES` / `orderedBatchWorkers` / `consumeOrderedBatches` 接进
+  `pdfrefs.ts` 的 `findRefList` 与 `usePdfFind` 的 `runFind`。两者批内早已是四条
+  泳道，但批与批之间仍是 `for ... await`：百页论文的查找与末六十页的参考文献倒走
+  仍要付每一批的 worker 往返之和。现在最多两批预读，答案写进预分配槽位、按计划
+  顺序交给消费端；`createRefListDecider` 的 `later` 累积与 `publish` 的上升节奏
+  逐字不变，`alive()` 在发起与消费前各问一次，在飞读照旧落地、不取消也不重抛，
+  坏批只丢自己那一份命中。`findRefList` 仍每批让出一个事件循环回合。
+- **第二十五批 coarse 触控**：第二十四批长高了所有 `.ft-empty-action`，但主库空态卡片
+  与全局错误横幅用的是裸 `button`。空库首屏的四个入口（重新读取本地库、导入 PDF、
+  按标识符添加、接入账号）和同步失败后仅有的两条出路（重新授权、重试同步）在触屏上
+  反而是窗格里最小的按压面，旁边的 `.err-close` 早已 44px。只在触屏给 44px 高度、
+  不加宽度下限，`.err` 的整句理由继续换行，鼠标窗口量到的矩形不变。
 
 ---
 

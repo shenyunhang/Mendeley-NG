@@ -5246,6 +5246,31 @@ export async function runSmoke() {
         /onSyncPdfsOnSync=\{/.test(appSrc),
       {}
     )
+    const findSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/hooks/usePdfFind.ts'),
+      'utf8'
+    )
+    const refListSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/pdfrefs.ts'),
+      'utf8'
+    )
+    expect(
+      'the authorization window has a ceiling and a restore answer folds into the current row',
+      appSrc.includes('await userDialogAnswer(window.api.authorize(clientId, clientSecret))') &&
+        appSrc.includes('authorizeShouldSync(decision, mayReport)') &&
+        appSrc.includes('const docs = applyRestoreAnswer(l.docs, back)') &&
+        appSrc.includes('if (!trashAnswerScope.current.mayReport(from)) return') &&
+        coarseSrc.includes('.empty button,'),
+      {}
+    )
+    expect(
+      'the two page walks consume read-ahead batches in order and the error banner grows on touch',
+      findSrc.includes('await consumeOrderedBatches(') &&
+        refListSrc.includes('await consumeOrderedBatches(') &&
+        refListSrc.includes('decider.push(pages[i]!, rows[i] ?? [])') &&
+        coarseSrc.includes('.err > button:not(.err-close) {'),
+      {}
+    )
   }
 
   // Links and citation markers each walked every page of a continuous PDF

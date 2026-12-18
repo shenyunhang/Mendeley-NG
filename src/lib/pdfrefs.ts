@@ -2,6 +2,7 @@ import * as pdfjs from 'pdfjs-dist'
 import type { Rect } from './pdfgeom'
 import { boundedPdfPageRead } from './pdfPageCeiling'
 import { pageText, rectsForRange } from './pdffind'
+import { consumeOrderedBatches } from './orderedBatchLanes'
 import { createRefListDecider, readRefListBatch, refListBatches } from './refListLanes'
 import { linesOf, markersIn } from './refly'
 
@@ -41,11 +42,13 @@ const pause = () => new Promise((r) => setTimeout(r, 0))
  *
  * The walk still goes from the end backwards, because the first heading that
  * yields a list going that way is the one the reader means, and because that
- * is where the list usually is. What changed is that a batch of pages now has
- * its worker round trips in flight together; `createRefListDecider` replays
- * their lines in backwards order, so the accumulated tail and the chosen
- * page are exactly what the one-page-at-a-time walk gave. A stalled page goes
- * to the batch rule's empty answer instead of stopping the walk.
+ * is where the list usually is. A batch of pages now has its worker round
+ * trips in flight together, and two batches are read ahead of the decision;
+ * `consumeOrderedBatches` still hands the batches over in walk order, so
+ * `createRefListDecider` replays their lines in the same backwards order,
+ * and the accumulated tail and chosen page are exactly what the
+ * one-page-at-a-time walk gave. A stalled page goes to the batch rule's
+ * empty answer instead of stopping the walk.
  */
 export async function findRefList(
   pdf: pdfjs.PDFDocumentProxy,
@@ -53,23 +56,31 @@ export async function findRefList(
   alive: () => boolean = () => true
 ): Promise<RefList | null> {
   const decider = createRefListDecider()
-  for (const pages of refListBatches(numPages)) {
-    if (!alive()) return null
-    const rows = await readRefListBatch(pages, async (n) => {
+  let found: RefList | null = null
+  await consumeOrderedBatches(
+    refListBatches(numPages),
+    alive,
+    (pages) => readRefListBatch(pages, async (n) => {
       const pg = await pdf.getPage(n)
       const tc = await pg.getTextContent()
       return linesOf(pageText(tc.items as unknown[])).map((l) => l.text)
-    })
-    for (let i = 0; i < pages.length; i++) {
-      if (!alive()) return null
-      const hit = decider.push(pages[i]!, rows[i]!)
-      if (hit) return hit
+    }),
+    async (pages, rows) => {
+      for (let i = 0; i < pages.length; i++) {
+        if (!alive()) return true
+        const hit = decider.push(pages[i]!, rows[i] ?? [])
+        if (hit) {
+          found = hit
+          return true
+        }
+      }
+      // One turn per batch rather than per page: the reads of a batch are
+      // already off the main thread, so four turns of it are not needed.
+      await pause()
+      return false
     }
-    // One turn per batch rather than per page: the reads of a batch are
-    // already off the main thread, so four turns of it are not needed.
-    await pause()
-  }
-  return null
+  )
+  return found
 }
 
 /**

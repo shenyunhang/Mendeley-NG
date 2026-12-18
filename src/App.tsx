@@ -171,8 +171,14 @@ import {
 } from './lib/missingPdfAnswer'
 import { createRunProgressPublisher } from './lib/runProgressPush'
 import { applyReattachAnswer } from './lib/reattachAnswer'
+import { applyRestoreAnswer } from './lib/restoreAnswer'
 import { patchedRow } from '../shared/patchedRow'
 import { userDialogAnswer } from './lib/dialogAnswer'
+import {
+  authorizeDecision,
+  authorizeShouldShowLine,
+  authorizeShouldSync
+} from './lib/authorizeAnswer'
 import { createTokenAnswerScope, tokenAnswerIntent } from './lib/tokenAnswer'
 import { createAnswerSurface } from './lib/answerScope'
 import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
@@ -1013,12 +1019,19 @@ export default function App() {
           }
           return
         }
-        setLib((l) => (l ? {
-          ...l,
-          docs: l.docs.some((x) => x.id === back.id)
-            ? l.docs.map((x) => (x.id === back.id ? { ...x, ...back } : x))
-            : [...l.docs, back]
-        } : l))
+        // `trash:restore` answers with the whole row main read from its
+        // fresh snapshot up to thirty seconds ago. `patchedRow` keeps the
+        // current row's fields where the answer agrees, and an unchanged row
+        // must hand back the same `docs` so setLib skips the id index, the
+        // haystack, the sort and the render. The same door as the failure
+        // line: leaving the bin while the cloud was being asked must not let
+        // this answer change the library or the view that replaced it.
+        if (!trashAnswerScope.current.mayReport(from)) return
+        setLib((l) => {
+          if (!l) return l
+          const docs = applyRestoreAnswer(l.docs, back)
+          return docs === l.docs ? l : { ...l, docs }
+        })
         setView((v) =>
           v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => d.id !== id) } : v
         )
@@ -4681,22 +4694,42 @@ export default function App() {
             step={setup}
             busy={busy}
             onAuthorize={async (clientId, clientSecret) => {
-              const r = await window.api.authorize(clientId, clientSecret)
-              // Closing the authorization window is the reader's own choice,
-              // not a failure of something they did right; putting it in red
-              // under the fields would read as one. The sentinel is shared
-              // with main so a wording change on either side cannot turn a
-              // deliberate close into a generic error.
-              if (r?.ok) {
+              const from = tokenScope.current.read()
+              // The authorization BrowserWindow is the one native dialog a
+              // reader waits *inside*. Main's ten-minute clock only protects
+              // its own promise; a lost channel or a stalled main process
+              // never settles this invoke, and SetupGuide's runningRef then
+              // holds 「授权并接入」 disabled for the rest of the session
+              // with no line under the fields. The long ceiling is local and
+              // neutral, exactly as it is for the other native dialogs.
+              let r: { ok: boolean; error?: string } | undefined
+              let ceiling: unknown
+              try {
+                r = await userDialogAnswer(window.api.authorize(clientId, clientSecret))
+              } catch (e) {
+                ceiling = e
+              }
+              const decision = authorizeDecision(
+                r, ceiling, AUTH_TIMEOUT_MESSAGE, AUTH_CANCELLED_MESSAGE
+              )
+              const mayReport = tokenScope.current.mayReport(from)
+              // A success starts a whole cloud sync and can leave the
+              // reauthorize view. The guide can be dismissed with the
+              // browser window still open: that answer belongs to a surface
+              // the reader has already left.
+              if (authorizeShouldSync(decision, mayReport)) {
                 await syncAfterAuthorization()
                 return null
               }
-              if (r?.error === AUTH_TIMEOUT_MESSAGE) {
+              if (!authorizeShouldShowLine(decision, mayReport)) return null
+              // Closing the authorization window is the reader's own
+              // choice, not a failure of something they did right; the
+              // sentinel is shared with main so a wording change on either
+              // side cannot turn a deliberate close into a generic error.
+              if (decision.intent === 'timeout') {
                 return translator('授权等待超时，请再试一次。')
               }
-              return r?.error && r.error !== AUTH_CANCELLED_MESSAGE
-                ? describeActionFailure(r.error, translator)
-                : null
+              return describeActionFailure(decision.failure, translator)
             }}
             onImportToken={async () => {
               const from = tokenScope.current.read()
