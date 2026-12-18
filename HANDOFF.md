@@ -34,6 +34,7 @@
 | 7 | 环境与打包 |
 | 8 | 改这些地方之前先读（按主题） |
 | 9 | 当前的取舍与边界 |
+| 10 | 长期目标：内存占用（实测基线、结构性缺口、阶段路线、验收口径） |
 
 ---
 
@@ -1388,6 +1389,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都要，子层也要排。
 
 ### 8.9 性能与测量
+
+内存占用的实测基线、无上界项与阶段路线单列在 §10；本节只记 CPU、主线程与 IPC 节奏的规则。
 
 - **一次云端批次只交 handful 次全库 render，逐页遍历只交 handful 次状态发布**：
   `src/lib/restoreBatch.ts` 的 `applyRestoredDocs()` 一次遍历合并已存在的行、按答复
@@ -4206,3 +4209,62 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   与产物校验，不启动窗口，也不跑 smoke。`release.yml` 的三个 package job 会启动
   打包版窗口做离线验收（Windows 另有更新调度验收），但都不碰真实库与网络；
   真实库冒烟仍只在本地跑。
+
+---
+
+## 10. 长期目标：内存占用
+
+状态：尚未开始。以下是一轮只读审查加本机实测的结论，作为后续改动的目标、顺序与验收口径，不是已完成的优化清单。
+
+### 10.1 实测基线（本机，2026-12-18）
+
+| 对象 | 实测值 | 来源 |
+| --- | --- | --- |
+| `fulltext.dat` | 367.6 MB | `<userData>/library/fulltext.dat` |
+| `blob` 字符串 | 381,855,168 code units | Node 读同一文件为 utf8 |
+| 该字符串的堆开销 | `heapUsed` 5.0 → 733.4 MB（+728.3）；`rss` 103.5 → 831.9 MB（+728.4）；`external` 不变 | `process.memoryUsage()` 前后 |
+| `library.json` | 12.47 MB，5763 docs / 131 folders | 解析实测 |
+| `fulltext.json`（偏移/元数据） | 2.56 MB | 文件 |
+
+语料含非 ASCII，V8 用双字节串，367.6 MB UTF-8 约合 728 MB 堆。`electron/main/fulltext.ts:176` 的 `blob` 由 `:478-487 text()` / `:496-520 textAsync()` 一次装入，无字节上限、无 LRU、无 TTL，只在 `:133, 274, 468, 977, 1141, 1175` 的 `invalidateCorpus()` 清空；首次 `ft:search` 后常驻到关窗或重建索引。默认 `DEFAULT_FT_PAGES = FULL_TEXT_ALL_PAGES = 0`（`shared/types.ts:323,327`），即全文而非有限页。
+
+### 10.2 两个结构性缺口
+
+- 现有命名预算全是时间、并发、结果数、输入字节：`src/lib/budgets.ts`、`shared/ipcInputCaps.ts`、`fulltext.ts` 的 `MAX_*`。没有一条是常驻内存上限。
+- 没有内存指标：全仓库搜不到 `process.memoryUsage` / `app.getAppMetrics` / heap snapshot / `max-old-space-size` / `appendSwitch`。`npm run perf`（`electron/main/perf.ts:21-99, 363-380`）只报 `longtask`、rAF 帧间隔与 IPC 时长（环形 4000 条，`ipc/timing.ts:24`）；`pdfcache.ts:136-143` 的 `PrefetchSnapshot` 只有条目数。`ci.yml` 与 `release.yml` 都不测内存。
+
+### 10.3 常驻与瞬时项（按收益排序）
+
+| 项 | 位置 | 上界 | 状态 |
+| --- | --- | --- | --- |
+| `blob` 全文语料 | `fulltext.ts:176` | 无 | 活跃，728 MB 实测 |
+| 参考文献表 `text` + `hay` 双份 | `refsindex.ts:98-104, 581-587` | 无 | 潜在；`references.json`（`:95`）当前未建 |
+| `libCache` + `byId` Map | `store.ts:214-225, 287-321` | 按文件大小 | 活跃；渲染层经 `ipc/library.ts:12-18` 再克隆一份 |
+| 四张 haystack 表 + 每行 `words[]` | `src/lib/haystacks.ts:93-112`、`App.tsx:1405-1409` | 无 | 活跃，O(N) |
+| `usePdfFind.textCache` 全本 `TextRun[]` | `usePdfFind.ts:74`、`pdffind.ts:86-95` | 无 | 一次 Ctrl+F 后覆盖整本 PDF |
+| `annCache` + `annHeadCache` 两份解析 | `store.ts:654-701, 1047-1086` | IPC 2 万行 | 活跃 |
+| 位图缓存 6 个 canvas | `pdfcache.ts:44-58`、`PdfViewer.tsx:1037` | 条目有界、像素无界（`MAX_SCALE=6 × dpr`） | 活跃 |
+| 瞬时 `doc:importPdf` Buffer | `ipc/docs.ts:253-268`、`ipcInputCaps.ts:126` | 256 MB × `IMPORT_LANES=3` | 峰值 |
+
+已有硬上界的项不优先：库表 `overscan: 24`（`DocTable.tsx:287-292`）、结果卡 `overscan: 12`（`SearchResults.tsx:248-253`）、连续列窗口 ±3（`pageWindow.ts:18`）、位图 LRU 6。
+
+### 10.4 阶段路线
+
+**阶段 0，先测量**：`perf.ts` 的 summary 加主进程 `process.memoryUsage()` 与 `app.getAppMetrics()`（按进程），渲染侧用 CDP `Performance.getMetrics`，`smoke.ts:8264` 附近的 `src()` 补 span / wrapper / canvas 计数。没有基线不评估收益，也不判断 GC 后是否回落。
+
+**阶段 1，低风险且收益可证**：
+- `blob` 空闲淘汰：在唯一的 `invalidateCorpus()` 门（`:183-186`）加空闲 TTL 或最近使用时间，复用 `corpusGeneration`（`:180`）与 `textAsync` 的代次检查（`:499-508`）。不动搜索算法；代价是下次首次搜索重读 367 MB（libuv 异步，数百 ms 量级）。
+- `refsindex.ts:581-587` 只存 `text`，`:671` / `:713` 已有 `e.hay ?? normaliseQuery(e.text)` 回退，直接砍掉约一半常驻文本。
+- `usePdfFind.textCache` 加页级/字节上限或只保留窗口页；须同步 `findInPage` 签名、`scan.cancel()` 语义与 smoke 的 `findHits` / `findPages` 断言。
+- 位图缓存从 6 条目改字节预算或给 `dpr` 封顶（`pdfcache.ts:56,128-134`、`bitmapPixelSize.ts:32-37`、`pdfgeom.ts:80-82,158`）；必须同步 `fits()`（`PdfViewer.tsx:1121-1122`）、`bitmapKey` 与 smoke 的 `pfSize/pfKeys/pfWarm`。
+
+**阶段 2，需产品决策或改动面大**：
+- 默认有限页：`DEFAULT_FT_PAGES` 由 0 改 3（约 60 MB，`fulltext.ts:108`）会作废已有索引并限制全文搜索答案，属产品决策。
+- 不缓存整串、按 `sortedEntries` 分段读：要重写 `ftSearchSteps` 的 `indexOf`（`:1296, 1322, 1354`）与 `snippetAroundWithOffset`（`:1223`）；`shared/fulltextRules.ts:38-41` 明确偏移是 UTF-16 code unit 而文件是 UTF-8 字节，不可换算，`docAt` / `pageOf` 依赖前者。
+- 其余：精简 `haystacks.ts` 的 3 个 O(N) Map 与每行词数组、去掉 `usePdfFind.ts:258` 每次发布 `[...all]` 的复制、给「显示更多」加硬上限（`resultPaging.ts:48-52` 的 `limit` 无上限）、合并两份标注解析（会碰到 `store.ts:1040-1045` 刻意保持的纯度契约）、`library:load` / `annotations:load` 改分页或按 doc 窄门。
+
+### 10.5 验收口径与 caveat
+
+- 不改变搜索答案（阶段 2 的产品决策项除外），不牺牲离网可用，不以首次搜索延迟换取峰值数字；每项改动配行为单测与前后内存读数。
+- 待实测才能断言：V8 堆在 GC 后是否回落、pdf.js worker 的原生堆、GPU 位图内存、一次全同步时 12 MB 等价物的峰值份数、`references.json` 建成后的实际大小与单条长度分布、`textCache` 在真实 PDF 上的 run 总数。
+- 反向提醒：位图缓存键不含文档 id（`pdfgeom.ts:158`），`clear()` 只挂 `doc.localPdf`（`PdfViewer.tsx:1050-1052`）；任何按文档共享缓存的改造要先把 id 纳入键，`StaleFlight` 只保护在途、不保护 `done`。
