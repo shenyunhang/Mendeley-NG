@@ -48,6 +48,9 @@ import { BATCH_PROGRESS_STEPS, DOWNLOAD_FLUSH_EVERY, DOWNLOAD_LANES, STARTUP_DOW
 import { fieldOf, mergeMissingFields } from './lib/mergeFields'
 import { useOverlayStack } from './lib/hooks/useOverlayStack'
 import { createSavedCountCounter } from './lib/savedCounts'
+import { createFolderCountCounter } from './lib/folderCounts'
+import { createDocumentIndexCache } from './lib/documentIndexes'
+import { readImportBytes, runBoundCancel } from './lib/boundedLocalRead'
 import { rowMenuFacts } from './lib/rowMenuFacts'
 import { computeLibrarySearch } from './lib/librarySearch'
 import { makeTranslator, translate } from './lib/i18n'
@@ -656,7 +659,10 @@ export default function App() {
       // read into an index that no progress bar is following; the prefix that
       // was already read is still saved by the build's own finally.
       if (watch.stalled()) {
-        void window.api.cancelRefsIndex().catch((cancelError: unknown) => {
+        // The reader has already been told the run stopped; only the main
+        // process still needs its flag. A lost cancel channel must not leave
+        // that pass running with no second chance to stop it.
+        void runBoundCancel(() => window.api.cancelRefsIndex(), (cancelError: unknown) => {
           console.warn('[mendeley-ng] references: cancel after stall', failureDetail(cancelError))
         })
       }
@@ -1367,8 +1373,11 @@ export default function App() {
   const docs = lib?.docs ?? EMPTY_LIBRARY_DOCS
   /** The row menu asks "which paper is this?" several times in one render,
    *  and the reader's link handler asks it once per click. A linear `find`
-   *  there is a full-library walk on every keystroke while a menu is open. */
-  const docsById = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs])
+   *  there is a full-library walk on every keystroke while a menu is open.
+   *  The cache hands the three panes the same Map again when a new `docs`
+   *  array holds the same rows; see src/lib/documentIndexes.ts. */
+  const documentIndexes = useMemo(() => createDocumentIndexCache(), [])
+  const docsById = useMemo(() => documentIndexes.docsById(docs), [docs, documentIndexes])
   /** A live handle on the same index. Callbacks that only need "is this id in
    *  the library?" read it instead of depending on `docs`, which would
    *  rebuild the whole callback chain on every library write. */
@@ -1427,21 +1436,14 @@ export default function App() {
     [sortedFolders]
   )
 
-  /** rollup: a parent also counts and shows what is inside its children */
-  const folderCount = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const d of docs) {
-      for (const f of d.folder_uuids ?? []) m.set(f, (m.get(f) ?? 0) + 1)
-    }
-    const rolled = new Map<string, number>()
-    for (const f of folders) {
-      const ids = tree.subtree.get(f.id) ?? [f.id]
-      let n = 0
-      for (const i of ids) n += m.get(i) ?? 0
-      rolled.set(f.id, n)
-    }
-    return rolled
-  }, [docs, folders, tree])
+  /** rollup: a parent also counts and shows what is inside its children.
+   *  A single-row edit replaces one `Doc`, not the badge numbers, so the
+   *  counter reuses one Map object and `memo(FolderTree)` keeps its tree. */
+  const folderCounter = useMemo(() => createFolderCountCounter(), [])
+  const folderCount = useMemo(
+    () => folderCounter.counts({ docs, folders, subtree: tree.subtree }),
+    [docs, folders, tree, folderCounter]
+  )
 
   /**
    * One collator for the whole run.
@@ -1505,8 +1507,8 @@ export default function App() {
    *  from `filtered`; handing this one down keeps a keystroke to a single
    *  pass over the list. */
   const filteredIndex = useMemo(
-    () => new Map(filtered.map((d, i) => [d.id, i])),
-    [filtered]
+    () => documentIndexes.rowNumbers(filtered),
+    [filtered, documentIndexes]
   )
 
   /** For a near match, the words that really occur in the paper. The card
@@ -2027,10 +2029,16 @@ export default function App() {
     mod: { shift: boolean; add: boolean }
   ) => {
     const anchor = lastIdx.current
-    if (mod.shift && anchor != null && anchor >= 0 && anchor < filtered.length) {
+    // The shift range needs the list as it stands at the press, not a new
+    // callback for every filter or sort answer. Both panes are memoised, so
+    // putting `filtered` in the dependency array used to hand every row a
+    // new `onSelect` on each keystroke; the live ref already carries the
+    // same answer for the window listener (see `filteredRef` above).
+    const rows = filteredRef.current
+    if (mod.shift && anchor != null && anchor >= 0 && anchor < rows.length) {
       const a = Math.min(anchor, index)
       const b = Math.max(anchor, index)
-      setMulti(filtered.slice(a, b + 1).map((x) => x.id))
+      setMulti(rows.slice(a, b + 1).map((x) => x.id))
     } else if (mod.add) {
       setMulti((m) => (m.includes(d.id) ? m.filter((x) => x !== d.id) : [...m, d.id]))
     } else {
@@ -2041,7 +2049,7 @@ export default function App() {
     // keeps a tab for it, so moving to another row does not close this one.
     // Passing no page leaves the reader free to restore the last position.
     openPaper(d, null)
-  }, [filtered, openPaper])
+  }, [openPaper])
 
   /**
    * A click on the empty part of either list drops the selection, the way a
@@ -2645,7 +2653,7 @@ export default function App() {
       // The invoke cannot be cancelled from here, but the main process can
       // still raise its stop flag; otherwise a hung stat pass keeps owning the
       // one stop target and the next press has nothing to stop.
-      void window.api.cancelRenamePdfs().catch((e) =>
+      void runBoundCancel(() => window.api.cancelRenamePdfs(), (e) =>
         ignoreFailure(FAILURE.renameStopAfterTimeout, e)
       )
       return null
@@ -3685,7 +3693,10 @@ export default function App() {
         IMPORT_PDF_LANES,
         async (f): Promise<ImportPdfAnswer> => {
           try {
-            const buf = await f.readBytes()
+            // A dropped `File.arrayBuffer()` on a stalled share has no
+            // clock. `runStoppableBatch` only checks its stop flag between
+            // items, so one pending read used to keep a whole lane forever.
+            const buf = await readImportBytes(f.readBytes)
             // The post-read boundary covers a file that changed size and
             // callers that cannot declare a size up front.
             if (!isImportPdfSizeAllowed(buf.byteLength)) return { name: f.name, tooLarge: true }
@@ -5017,6 +5028,7 @@ export default function App() {
               onCancel={panes.onRefsCancel}
               onBuild={panes.onRefsBuild}
               onClose={panes.onRefsClose}
+              onOpenSettings={toggleSettings}
               onOpen={panes.onOpen}
             />
           ) : query.trim() ? (

@@ -387,11 +387,17 @@ export default memo(function FullTextView({
         answer, however unflattering they are.
       */}
       {!building && status && !status.total ? (
-        <div className="empty">
+        <div className="empty" role="status">
           <p>{t('没有可索引的 PDF。')}</p>
           <p className="sub">
             {t('库里还没有带本地 PDF 的文献。设好 PDF 目录、把文件同步或下载下来之后，正文才有东西可读。')}
           </p>
+          {/* Every other terminal state here has a way out. This one used to
+              tell the reader to set up a PDF directory and then leave the
+              only press in the pane four screens away in a scrolling sheet. */}
+          <button className="ft-empty-action" onClick={onOpenSettings}>
+            {t('打开设置')}
+          </button>
         </div>
       ) : !building && status?.reader ? (
         <div className="empty">

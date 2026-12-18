@@ -230,10 +230,13 @@
 .cand-row:hover {
   background: var(--cand-hover);
 }
-/* --fg-dim on the light theme's hover surface is 4.40:1, just under AA for
-   the year and source line. The hover state is the moment the row is being
-   read, so the secondary text takes the full-strength ink there. */
-.cand-row:hover .n {
+/* --fg-dim on the light theme's hover surface is 4.40:1, and 4.25:1 on the
+   active surface, just under AA for the year and source line. Hover, keyboard
+   focus and press all draw the same surfaces, so all three take the
+   full-strength ink while the row is being read. */
+.cand-row:hover .n,
+.cand-row:focus-visible .n,
+.cand-row:active:not([aria-disabled='true']) .n {
   color: var(--fg);
 }
 /* The save state is already in the accessibility tree through aria-busy and
@@ -962,6 +965,19 @@
   .field select,
   .field button {
     min-height: 44px;
+  }
+  /* Twenty-seventh pass: the last role="button" whose size comes from the
+     printed page rather than from the interface. A highlight is one line of
+     text, often under 12px on a zoomed-out page, yet a finger has to pick
+     it to edit its colour or note; the neighbouring citation marker grew
+     its answer area in the sixteenth pass. The same invisible pseudo-element
+     keeps the translucent wash and the paper-facing rings exactly where the
+     PDF put them, inherits `pointer-events: none` while highlighting is on,
+     and leaves the mouse window's measured rectangles alone. */
+  .ann-hit::after {
+    content: '';
+    position: absolute;
+    inset: -16px -8px;
   }
 }
 

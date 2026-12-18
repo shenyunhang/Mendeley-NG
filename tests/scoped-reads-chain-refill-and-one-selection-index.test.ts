@@ -153,7 +153,7 @@ describe('only one paper\'s rows cross the reader boundary', () => {
 describe('one index, one paging key and one generation for late answers', () => {
   it('App builds the map once and hands it to both virtual panes', () => {
     const app = read('src/App.tsx')
-    expect((app.match(/new Map\(filtered\.map\(\(d, i\) => \[d\.id, i\]\)\)/g) ?? []))
+    expect((app.match(/documentIndexes\.rowNumbers\(filtered\)/g) ?? []))
       .toHaveLength(1)
     expect((app.match(/indexById=\{filteredIndex\}/g) ?? [])).toHaveLength(2)
     for (const file of ['src/components/DocTable.tsx', 'src/components/SearchResults.tsx']) {

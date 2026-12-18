@@ -4,6 +4,7 @@ import { sync } from '../library'
 import { loadConfig, readLibraryForUpdate, saveConfig } from '../store'
 import { setFullTextPages } from '../fulltext'
 import { applyWindowChrome, status } from '../window'
+import { installAppMenu } from '../menu'
 import { safeConfigPatch } from '../../../shared/pathPolicy'
 import { changedConfigKeys } from '../../../shared/configWriteGate'
 import type { AppConfig } from '../../../shared/types'
@@ -75,6 +76,10 @@ export function registerLibraryIpc(demoMode: boolean) {
     // A theme write also recolours the pre-render window background; the
     // in-page window buttons follow the CSS palette on their own.
     if (changed.includes('theme') && patch.theme) applyWindowChrome(patch.theme)
+    // The hidden role menu is part of the interface too. A language switch
+    // used to leave 「文件 / 编辑 / 视图 / 窗口」 on an otherwise English
+    // window; rebuilding keeps the accelerators and only changes the labels.
+    if (changed.includes('language') && patch.language) installAppMenu(patch.language)
     // This is exactly the object that was just written. Reading the file
     // again here cost a third synchronous parse on every theme switch, font
     // step, column drag and settled search, and could only hand back the

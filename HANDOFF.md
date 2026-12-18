@@ -4134,6 +4134,63 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   笔记读/写失败后仅有的两枚恢复按钮仍是通用 29px 基准，而同框确定/取消
   与旁边的 `.field input` 早已 44px。只在触屏给 44px 高度、不加宽度下限，
   整句按钮标签与省略号栅格的换行节奏、鼠标窗口量到的矩形不变。
+- **最后三条没有时钟的本地等待共用一道中性天花板**：`src/lib/boundedLocalRead.ts`
+  的 `boundedLocalRead` / `readImportBytes` / `runBoundCancel` 都用
+  `unresponsiveIpcError`，不把本地读说成网络故障。`boundedLocalRead` 接
+  `useLibrary` 的 `app:version`、`useConfig` 的系统外观与 `TitleBar` 的最大化状态：
+  丢通道时前者留空版本号、深色系统上停在浅色、字形与实际状态不符，且两处
+  `.catch(() => undefined)` 连一次具名记录都没有；现在超时回答 fallback，
+  `dead` 门与 `createThemeAnswer` 照旧。`readImportBytes` 用
+  `IMPORT_READ_BYTES_TIMEOUT_MS = IPC_LOCAL_WRITE_TIMEOUT_MS` 包住导入池里
+  `f.arrayBuffer()` 这个唯一无时钟的 await，超时落进 worker 已有的 `catch`，
+  `summarizeImportAnswers` 与精确重试照旧给失败行和三泳道之外的文件一条出路。
+  `runBoundCancel` 接 `buildRefs` 的 stall cancel 与 `renameStep` 的超时后 cancel：
+  渲染器已收进度条，主进程长跑只靠这条补发的 stop flag 收尾，丢通道不再是
+  「进度条没了、磁盘还在读、也没有第二次补发」；`ignoreFailure` 与 console
+  具名门仍留在原来的调用点。
+- **文件夹徽标与保存搜索徽标共用行级身份缓存**：`src/lib/folderCounts.ts` 的
+  `createFolderCountCounter` 按 `Doc` 对象缓存一行的 `folder_uuids` 贡献，
+  `folderCountReference` 是旧 `useMemo` 体的逐字对照。`App` 的 `folderCount`
+  仍按 `[docs, folders, tree]` 重算，但答案不变时交回**同一个 Map 引用**，
+  `memo(FolderTree)` 不再因一次星标、已读、标签、下载 flush 或文件夹批量
+  而整棵重画；重复文件夹 id、孤儿文件夹、subtree 里的重复项都与参考实现同值。
+- **隐藏的原生菜单跟随界面语言**：`installAppMenu(language)` 用 `translate`
+  包住每个 `label`，`index.ts` 在 `whenReady` 传 `loadConfig().language`，
+  `config:set` 只在 `language` 真变化时重建菜单。role 与快捷键一律不动，
+  中文模式逐字不变；English 不再在按 Alt 时露出「文件 / 编辑 / 视图 / 窗口」。
+- **两处空态与键盘态补齐可操作的下一步**：`RefsView` 搜不到时在
+  `status.indexed < status.total` 给 `.ft-empty-action` 的「继续索引」；
+  `AddByIdView` 的单个标识符组没查到时复用面板级稳定的 `onBackToInput`
+  给「回到输入框」，省掉几百行结果里往回滚。候选来源徽标的 `title`
+  改走 `candidateSourceLabel`，中文界面不再悬停出 `catalog` / `crossref-doi`。
+  `.cand-row` 的 focus/active 与 hover 同用 `--fg`，`.pdf-link` 的
+  `:focus-visible` 与 hover 同显 ↗ / `--own-label`，键盘和指针得到同一条提示。
+- **两份 id 答案也交回同一个 Map 引用**：`src/lib/documentIndexes.ts` 的
+  `createDocumentIndexCache` / `docsByIdReference` / `rowNumbersReference` /
+  `sameAnswerMap` 接进 `App` 的 `docsById` 与 `filteredIndex`。新数组但逐行
+  对象身份与顺序不变、或重建后逐项同值，都交回上一份 Map，三个 pane 与两个
+  窗口化列表不再因一次没有改变答案的排序或搜索推送整片重画；真换了行对象时
+  仍建新答案，绝不把旧 `Doc` 交给 pane。两份参考实现是旧 `useMemo` 体逐字对照，
+  重复 id、乱序与空库都同值。同一规则下 `onRowSelect` 改读 `filteredRef.current`，
+  依赖缩到 `[openPaper]`，每行不再随筛选/排序拿到新的 `onSelect`。
+- **两处「没有可索引的 PDF」终态有出口且会播报**：`FullTextView` 与
+  `RefsView` 的空态补 `role="status"` 与 `.ft-empty-action` 的「打开设置」；
+  后者新增 `onOpenSettings`，`App` 传既有的 `toggleSettings`，进设置页的
+  默认节（本地 PDF 目录所在）。文案要求去设 PDF 目录，却把唯一按压面留在
+  四屏之外的滚动设置表里，是这两个 pane 里唯一没有动作的终态。
+- **更新行不再把原始异常读给屏幕阅读器**：`updateText.ts` 的
+  `updateDetailKey` 只给 `unsupported` 相位一句词典里的说明，`StatusBar` 的
+  `sr-only` / `aria-describedby` 改播 `t(updateDetailKey(upd))`。原始
+  `upd.message`（`ENOTFOUND`、堆栈片段、安装路径）仍留在 `title` 供报障，
+  `error` 相位不再重复播一遍已由 `UPDATE_ERROR_LINE` 分好类的可见句。
+- **窗口控制命令也有一道本地上限**：`TitleBar` 的 `windowCommand` 用
+  `localAckAnswer` 包住四个原生窗口命令，丢通道时超时落进原来那条具名的
+  console 行而不是无限期挂着没人等、也没人记录的 invoke；中性本地错误
+  不冒充网络故障，`.catch` 与浏览器预览无 preload 的行为照旧。
+- **第二十七批 coarse 触控**：`.ann-hit` 是最后一块尺寸由 PDF 页面而不是
+  界面决定的 `role="button"`，缩放后常不足 12px 高；与 `.cite-hot` 同用
+  不可见 `::after` 撑到 44px，继承标注时的 `pointer-events: none`，
+  半透明色块、纸面焦点环与鼠标窗口量到的矩形都不动。
 
 ---
 

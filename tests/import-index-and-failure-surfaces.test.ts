@@ -203,7 +203,7 @@ describe('saved-search badges come from one walk over the library', () => {
 
   it('the row menu uses an id map and asks for its head once', () => {
     const src = app()
-    expect(src).toContain('const docsById = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs])')
+    expect(src).toContain('const docsById = useMemo(() => documentIndexes.docsById(docs), [docs, documentIndexes])')
     expect(src).toContain('const d = docsById.get(id)')
     expect(src).toContain('}, [openPaper])')
     expect(src).toContain('const d = docsByIdRef.current.get(id)')

@@ -3,6 +3,8 @@ import { nextFontSize } from '../../../shared/fontStep'
 import { writeConfig } from '../configWrite'
 import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
 import { createThemeAnswer } from '../themeAnswer'
+import { boundedLocalRead } from '../boundedLocalRead'
+import { failureDetail } from '../actionFailure'
 import { IPC_STATUS_TIMEOUT_MS } from '../timing'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SavedSearch, SavedView } from '../../../shared/types'
@@ -227,13 +229,18 @@ export function useConfig() {
     let off: (() => void) | undefined
     const answer = createThemeAnswer<SystemTheme>()
     try {
-      void window.api.getSystemTheme()
-        .then((s) => {
-          if (dead) return
-          const accepted = answer.read(s)
-          if (accepted) setSystemTheme(accepted)
-        })
-        .catch(() => undefined)
+      // A lost channel used to leave the OS appearance unread for the whole
+      // session on a dark system, with a silent catch that could not even be
+      // diagnosed. matchMedia still answers immediately; a timed-out read
+      // returns `null` and leaves that answer in place.
+      void boundedLocalRead<SystemTheme | null>(
+        window.api.getSystemTheme(), null,
+        (e) => console.warn('[mendeley-ng] system theme read:', failureDetail(e))
+      ).then((s) => {
+        if (dead || !s) return
+        const accepted = answer.read(s)
+        if (accepted) setSystemTheme(accepted)
+      })
       off = window.api.onSystemTheme((s) => {
         if (dead) return
         answer.observe()

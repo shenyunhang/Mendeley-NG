@@ -100,7 +100,9 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   if (!alone) return
   setSystemAppearance(nativeTheme.shouldUseDarkColors)
-  installAppMenu()
+  // Alt still reveals the hidden role menu. Its labels follow the interface
+  // language from the first frame; `config:set` rebuilds it after a switch.
+  installAppMenu(loadConfig().language)
   // Serve local PDFs through our own scheme so webSecurity stays on.  The
   // scheme is not a second file API: only the library's own PDFs may be
   // fetched, so a renderer that somehow learned an arbitrary absolute path

@@ -107,7 +107,7 @@ describe('the custom chrome stays wired end to end', () => {
   })
 
   it('the default English menu is replaced by a hidden Chinese role menu', () => {
-    expect(read('electron/main/index.ts')).toContain('installAppMenu()')
+    expect(read('electron/main/index.ts')).toContain('installAppMenu(loadConfig().language)')
     const menu = read('electron/main/menu.ts')
     expect(menu).toContain('Menu.setApplicationMenu')
     expect(menu).toContain("role: 'toggleDevTools'")

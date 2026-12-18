@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
-import { updateLine } from '../lib/updateText'
+import { updateDetailKey, updateLine } from '../lib/updateText'
 import { syncDetailLine, syncLine } from '../lib/syncLine'
 import { useI18n } from '../lib/i18nContext'
 
@@ -62,6 +62,11 @@ export default memo(function StatusBar({
   // the release notes (or the raw error) that are not part of it. Compare
   // against the rendered text, not the key/vars object.
   const detail = upd?.message && upd.message !== updateText ? upd.message : null
+  // The tooltip is diagnostic prose in the main process's language. What a
+  // screen reader hears has to be a dictionary sentence instead; see
+  // `updateDetailKey`. Most phases have nothing extra to announce.
+  const updateDetail = useMemo(() => (detail ? updateDetailKey(upd) : null), [detail, upd])
+  const updateSpoken = updateDetail ? t(updateDetail) : null
   // Same rule for the sync row, but the answer is structured: the main-process
   // sentence names a stage, and the dictionary says it in the interface
   // language. An unrecognised sentence (or a raw error) is a diagnostic for
@@ -77,10 +82,10 @@ export default memo(function StatusBar({
           // invisible to a screen reader. When there is more to say, the row
           // becomes a tab stop and the detail is its description.
           tabIndex={detail ? 0 : undefined}
-          aria-describedby={detail ? 'status-update-detail' : undefined}
+          aria-describedby={updateSpoken ? 'status-update-detail' : undefined}
         >
           {updateText}
-          {detail && <span className="sr-only" id="status-update-detail">{detail}</span>}
+          {updateSpoken && <span className="sr-only" id="status-update-detail">{updateSpoken}</span>}
           {upd?.phase === 'downloaded' && onRestartUpdate && (
             <button className="status-restart" onClick={onRestartUpdate}>
               {t('重启并安装')}

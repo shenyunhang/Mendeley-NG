@@ -175,7 +175,7 @@ describe('the wiring, the dictionary and the compiler agree', () => {
   it('a stall cancels the main run, and late beats cannot drive the window', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('if (watch.stalled()) {')
-    expect(app).toContain('void window.api.cancelRefsIndex().catch(')
+    expect(app).toContain('void runBoundCancel(() => window.api.cancelRefsIndex(),')
     expect(app).toContain('refsProgressIsCurrent(refsBuildRef.current, scopeRef.current)')
     expect(app).toContain("} else if (refsBuildOutcome(r) === 'busy') {")
     expect(app).toContain("setRefsError(translatorRef.current('上一次索引还在收尾，稍后点「重试」再读一次。'))")

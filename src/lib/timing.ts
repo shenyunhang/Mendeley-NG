@@ -222,6 +222,13 @@ export const BATCH_ITEM_TIMEOUT_MS = IPC_CLOUD_ACTION_TIMEOUT_MS
  *  merge cannot keep their busy flags forever. */
 export const IPC_LOCAL_WRITE_TIMEOUT_MS = 30000
 
+/** The bytes of one dropped PDF are read once, at its turn in the three-lane
+ *  import pool. `File.arrayBuffer()` has no clock of its own, and a stalled
+ *  network share used to keep that lane, the progress row and the stop button
+ *  alive forever with no failure or retry list. A size-capped PDF on a slow
+ *  disk gets the same room as a queued local write; a lost read does not. */
+export const IMPORT_READ_BYTES_TIMEOUT_MS = IPC_LOCAL_WRITE_TIMEOUT_MS
+
 /** A command that starts, stops or clears the full-text index answers with a
  *  status, but first warms a cold meta table off disk. Give it the same room
  *  as a queued local write: a busy disk is not a lost channel, while a channel

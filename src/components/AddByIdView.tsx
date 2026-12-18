@@ -61,6 +61,9 @@ const CandidateRow = memo(function CandidateRow({
   c, k, picked, busy, dup, onToggle, t
 }: CandidateRowProps) {
   const meta = candidateMetaLine(c)
+  // The catalogue's internal source names are not interface words. Both the
+  // badge and its hover text go through the same label rule.
+  const source = candidateSourceLabel(c.from, t)
   return (
     <label className={dup ? 'cand-row cand-dup' : 'cand-row'}>
       <input
@@ -71,7 +74,7 @@ const CandidateRow = memo(function CandidateRow({
       />
       <span className="t" title={c.title}>{c.title}</span>
       <span className="n" title={meta}>{meta}</span>
-      <span className="badge" title={c.from}>{candidateSourceLabel(c.from, t)}</span>
+      <span className="badge" title={source}>{source}</span>
       {c.patch.type && <span className="badge">{candidateTypeLabel(c.patch.type, t)}</span>}
       {dup && <span className="badge">{t('已在库中')}</span>}
     </label>
@@ -87,6 +90,7 @@ interface FoundGroupProps {
   pickedSet: Set<string>
   onToggle: (k: string) => void
   retryOne: (qi: number) => void
+  onBackToInput: () => void
   t: Translator
 }
 
@@ -96,7 +100,7 @@ interface FoundGroupProps {
  *  their own small membership answers, but inside them only the one row whose
  *  boolean flipped re-renders. */
 const FoundGroup = memo(function FoundGroup({
-  f, qi, busy, retrying, index, pickedSet, onToggle, retryOne, t
+  f, qi, busy, retrying, index, pickedSet, onToggle, retryOne, onBackToInput, t
 }: FoundGroupProps) {
   return (
     <div className="dupe-group">
@@ -121,6 +125,12 @@ const FoundGroup = memo(function FoundGroup({
       {!f.cands.length && !f.error && (
         <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
           {t('没查到，试试直接粘贴标题')}
+          {/* A batch of identifiers can be hundreds of rows tall. The panel's
+              empty state already sends the reader back to the input; one
+              group's "not found" answer should not ask for a long scroll. */}
+          <button className="ft-empty-action" onClick={onBackToInput}>
+            {t('回到输入框')}
+          </button>
         </div>
       )}
       {f.cands.map((c, ci) => {
@@ -357,6 +367,8 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
   const retryLive = useRef<(qi: number) => void>(() => {})
   retryLive.current = (qi) => { void retryOne(qi) }
   const onRetry = useCallback((qi: number) => retryLive.current(qi), [])
+  /** Stable, so a progress tick does not repaint every memoised group. */
+  const onBackToInput = useCallback(() => pasteRef.current?.focus(), [])
 
   const add = async () => {
     stopRef.current = false
@@ -524,13 +536,14 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             pickedSet={pickedSet}
             onToggle={toggle}
             retryOne={onRetry}
+            onBackToInput={onBackToInput}
             t={t}
           />
         ))}
         {!found.length && (
           <div className="empty">
             {t('还没有查询结果。把 DOI、arXiv id 或标题粘贴到上面，再点「查询」。')}
-            <button className="ft-empty-action" onClick={() => pasteRef.current?.focus()}>
+            <button className="ft-empty-action" onClick={onBackToInput}>
               {t('回到输入框')}
             </button>
           </div>

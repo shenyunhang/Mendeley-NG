@@ -2,13 +2,17 @@ import { useEffect, useState } from 'react'
 import logoUrl from '../../assets/logo.svg?url'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail } from '../lib/actionFailure'
+import { boundedLocalRead } from '../lib/boundedLocalRead'
+import { localAckAnswer } from '../lib/localAckAnswer'
 
 /** Window controls answer with a boolean and sit over the drag region. A
  *  plain browser preview has no preload bridge, so an uncaught rejection
  *  there was an error dialog over a page that cannot do anything about it.
- *  The detail goes to the console; there is no useful action to offer. */
+ *  The detail goes to the console; there is no useful action to offer. The
+ *  local ceiling is still worth having: an invoke with no answer is otherwise
+ *  the last channel in the window with no clock and no named diagnostic. */
 function windowCommand(run: () => Promise<boolean>): void {
-  void run().catch((e: unknown) =>
+  void localAckAnswer(run()).catch((e: unknown) =>
     console.warn('[mendeley-ng] window control:', failureDetail(e))
   )
 }
@@ -47,9 +51,13 @@ export function TitleBarControls() {
     let dead = false
     let off: (() => void) | undefined
     try {
-      void window.api.windowMaximized()
-        .then((v) => { if (!dead) setMaximized(v) })
-        .catch(() => undefined)
+      // The glyph has to match the real window from the first frame. A lost
+      // channel used to leave it wrong until the next maximize/unmaximize
+      // push, with a silent catch nobody could diagnose.
+      void boundedLocalRead(
+        window.api.windowMaximized(), false,
+        (e) => console.warn('[mendeley-ng] window state read:', failureDetail(e))
+      ).then((v) => { if (!dead) setMaximized(v) })
       off = window.api.onWindowMaximized(setMaximized)
     } catch {
       /* a plain browser preview has no preload bridge */

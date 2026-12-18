@@ -255,8 +255,11 @@ describe('the saving candidate row stays at AA contrast', () => {
     expect(block).toContain('box-shadow: inset 3px 0 0 var(--fg-dim)')
     expect(block).toContain('cursor: progress')
     expect(block).not.toContain('opacity')
-    const hover = css.slice(css.indexOf('.cand-row:hover .n {'), css.indexOf('.cand-row:hover .n {') + 60)
+    const start = css.indexOf('.cand-row:hover .n,')
+    const hover = css.slice(start, css.indexOf('}', start) + 1)
     expect(hover).toContain('color: var(--fg);')
+    expect(hover).toContain('.cand-row:focus-visible .n')
+    expect(hover).toContain(".cand-row:active:not([aria-disabled='true']) .n")
     for (const theme of themes()) {
       for (const surface of ['panel', 'cand-hover']) {
         const bg = token(theme, surface)

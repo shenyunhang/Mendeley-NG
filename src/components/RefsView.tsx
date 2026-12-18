@@ -39,6 +39,9 @@ interface Props {
   onCancel: () => void
   onBuild: () => void
   onClose: () => void
+  /** The empty pane asks for a local PDF directory; open the sheet on the
+   *  section that holds it instead of making the reader find "设置" first. */
+  onOpenSettings: () => void
   onOpen: (d: Doc, page: number) => void
 }
 
@@ -168,6 +171,7 @@ export default memo(function RefsView({
   onCancel,
   onBuild,
   onClose,
+  onOpenSettings,
   onOpen
 }: Props) {
   const t = useI18n()
@@ -318,11 +322,14 @@ export default memo(function RefsView({
           <p className="sub">{t('读取需要一点时间，长时间没有结果会给出重试按钮。')}</p>
         </div>
       ) : !building && status && !status.total ? (
-        <div className="empty">
+        <div className="empty" role="status">
           <p>{t('没有可索引的 PDF。')}</p>
           <p className="sub">
             {t('库里还没有带本地 PDF 的文献。参考文献是从 PDF 末尾现读的，先同步或下载 PDF。')}
           </p>
+          <button className="ft-empty-action" onClick={onOpenSettings}>
+            {t('打开设置')}
+          </button>
         </div>
       ) : !building && !status?.indexed ? (
         <div className="empty">
@@ -351,6 +358,14 @@ export default memo(function RefsView({
               <p className="sub">
                 {t('只搜每篇 PDF 末尾识别出的参考文献段；找不到该段的文献不在这次范围内。')}
               </p>
+              {/* An explanation of the search range is not an exit. When the
+                  index has not covered the whole library, the same button the
+                  full-text pane offers is the one action that can widen it. */}
+              {status && status.indexed < status.total && (
+                <button className="ft-empty-action" onClick={onBuild}>
+                  {t('继续索引')}
+                </button>
+              )}
             </div>
           ) : (
             <>

@@ -822,6 +822,8 @@ const EN: Record<string, string> = {
     'Update failed: files could not be written. Check disk space or permissions and try again.',
   '更新失败，请稍后重试。': 'Update failed. Please try again later.',
   '当前版本不支持自动更新': 'This version does not support automatic updates',
+  '自动更新只在打包安装后的版本可用，开发模式与演示模式不支持。':
+    'Automatic updates are available in installed builds only, not in development or demo mode.',
   // ---- full-text panel: header, empty states and the pager ----
   '前 {budget} 页': 'first {budget} pages',
   '已索引 {indexed} / {total} 篇 · 每篇{budget}':
@@ -1305,6 +1307,24 @@ const EN: Record<string, string> = {
   '高亮保存失败': 'Could not save the highlight',
   '导入 PDF 失败': 'Could not import the PDFs',
   '行操作菜单': 'Row actions',
+  // Hidden application menu: Alt reveals it, and its labels follow the
+  // interface language like the panes do. Roles and accelerators stay put.
+  '编辑': 'Edit',
+  '窗口': 'Window',
+  '退出': 'Quit',
+  '服务': 'Services',
+  '隐藏': 'Hide',
+  '隐藏其他': 'Hide Others',
+  '显示全部': 'Show All',
+  '重做': 'Redo',
+  '剪切': 'Cut',
+  '粘贴': 'Paste',
+  '全选': 'Select All',
+  '重新加载': 'Reload',
+  '强制重新加载': 'Force Reload',
+  '开发者工具': 'Developer Tools',
+  '全屏': 'Full Screen',
+  '前置全部窗口': 'Bring All to Front',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

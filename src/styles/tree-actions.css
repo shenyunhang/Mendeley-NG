@@ -290,7 +290,10 @@ button.danger:hover:not(:disabled) {
 /* A link that leaves the paper and lands on a paper already on the shelf is
    not a link out: it says so instead of showing the arrow, so the reader
    knows before pressing that they are going to stay here. */
-.pdf-link.ext:not(.own):hover::after {
+/* Keyboard focus gets the same answer as hover: a Tab user has no other way
+   to know a link leaves the paper before pressing it. */
+.pdf-link.ext:not(.own):hover::after,
+.pdf-link.ext:not(.own):focus-visible::after {
   content: '↗';
   position: absolute;
   top: -0.55em;
@@ -302,7 +305,8 @@ button.danger:hover:not(:disabled) {
 /* The label is translated in TSX and set once on :root as --own-label (see
    StatusBar); CSS must not carry a hard-coded Chinese string, and every link
    rebuilt when a page turns inherits it without a listener or a DOM write. */
-.pdf-link.own:hover::after {
+.pdf-link.own:hover::after,
+.pdf-link.own:focus-visible::after {
   content: var(--own-label, "");
   position: absolute;
   top: -0.55em;

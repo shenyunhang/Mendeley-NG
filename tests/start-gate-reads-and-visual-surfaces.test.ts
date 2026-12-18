@@ -189,7 +189,7 @@ describe('selection and arrow keys answer from one id lookup', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('resolveSelected(selId, docsById, pinned)')
     expect(app).toContain('[selId, docsById, pinned]')
-    expect(app).toContain('new Map(filtered.map((d, i) => [d.id, i]))')
+    expect(app).toContain('() => documentIndexes.rowNumbers(filtered)')
     expect(app).toContain('filteredIndex.get(selId)')
     expect(app).toContain('stepIndex(cur, delta, filtered.length)')
     expect(app).not.toContain('filtered.find((d) => d.id === selId)')

@@ -96,6 +96,26 @@ const UPDATE_LINE: Record<UpdatePhase, LineFn> = {
   unsupported: () => ({ key: '当前版本不支持自动更新' })
 }
 
+/**
+ * The one extra sentence the accessibility tree may hear about an update.
+ *
+ * `upd.message` is written by the main process for the log and the smoke
+ * run: an electron-updater exception (`ENOTFOUND`, a stack fragment, a path
+ * inside the app bundle) or a Chinese note about why this build cannot
+ * update. It belongs in the diagnostic tooltip, not in `aria-describedby` --
+ * a screen reader used to announce that raw text in whichever language the
+ * reader had not chosen. The `error` phase needs no description at all:
+ * `UPDATE_ERROR_LINE` has already classified the cause into the visible
+ * sentence, so repeating it would be the second announcement of one line.
+ */
+export function updateDetailKey(upd: UpdateState | null | undefined): string | null {
+  if (!upd?.message) return null
+  if (upd.phase === 'unsupported') {
+    return '自动更新只在打包安装后的版本可用，开发模式与演示模式不支持。'
+  }
+  return null
+}
+
 /** The line to show, or null when the phase has nothing to say. */
 export function updateLine(
   upd: UpdateState | null | undefined,

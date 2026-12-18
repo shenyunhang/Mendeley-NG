@@ -6,6 +6,7 @@ import { createLocalLibraryReader, type LocalLibraryRead, type ManualSyncError }
 import { raceWithTimeout, unresponsiveIpcError } from '../ipcTimeout'
 import { IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS, MANUAL_SYNC_TIMEOUT_MS } from '../timing'
 import { localCacheAnswer } from '../actionAnswer'
+import { boundedLocalRead } from '../boundedLocalRead'
 import { createSyncStatusPublisher } from '../syncStatusPush'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { syncIdleDelayMs } from '../syncLine'
@@ -219,9 +220,14 @@ export function useLibrary(
     // line, no annotation pass and no start-up PDF fetch.
     startupAlive.current = true
     let dead = false
-    window.api.appVersion()
-      .then((v) => { if (!dead) setVersion(v) })
-      .catch((e) => { if (!dead) ignoreFailure(FAILURE.appVersionCosmetic, e) })
+    // The version is cosmetic, but a channel that never answers used to keep
+    // this promise pending for the session with no named failure at all.
+    // The same short local ceiling as `hasToken` turns "never" into the
+    // existing ignore door and an empty version string.
+    void boundedLocalRead(
+      window.api.appVersion(), '',
+      (e) => { if (!dead) ignoreFailure(FAILURE.appVersionCosmetic, e) }
+    ).then((v) => { if (!dead) setVersion(v) })
     // `hasToken` gates the quiet start-up pull and the first-run entry. A
     // lost channel is not a rejection, so the existing `.catch(() => false)`
     // never ran and the gate stayed null for the session. The short local

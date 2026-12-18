@@ -257,7 +257,7 @@ describe('the virtualised answer follows the keyboard selection', () => {
     expect(results).toContain('const i = follower.current(indexById, selectedId)')
     const app = read('src/App.tsx')
     expect((app.match(/indexById=\{filteredIndex\}/g) ?? [])).toHaveLength(2)
-    expect((app.match(/new Map\(filtered\.map\(\(d, i\) => \[d\.id, i\]\)\)/g) ?? [])).toHaveLength(1)
+    expect((app.match(/documentIndexes\.rowNumbers\(filtered\)/g) ?? [])).toHaveLength(1)
   })
 })
 
