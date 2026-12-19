@@ -36,3 +36,94 @@ export function filterSortedLibrary(
   const ids = new Set(matched.map((d) => d.id))
   return sorted.filter((d) => ids.has(d.id))
 }
+
+/**
+ * The two large array answers are a cache, not a fresh derivation.
+ *
+ * `sortedAll` and `filtered` are handed to `memo(...)` panes and to the two
+ * windowed lists. A star toggle, a one-row metadata patch or a search push
+ * that answered the same matches gave `docs` a new array identity with every
+ * other row object reused, so both `useMemo`s rebuilt: an O(N log N) sort
+ * with a collator-backed comparator, then a whole-library filter, then a new
+ * array identity for every downstream pane. The id maps in
+ * `documentIndexes.ts` already hold still in that case; these two arrays did
+ * not.
+ *
+ * The rule is identity, not equality of fields. A row whose object changed
+ * must produce a new answer, otherwise a pane would be handed the stale Doc
+ * that the previous render had. Only when every element is the same object
+ * in the same place may the *same array* be returned, which is what React's
+ * memo compares. `sortedLibrary` and `filterSortedLibrary` above are the
+ * reference walks, so order and membership cannot drift from the old wiring.
+ *
+ * Pure: no React, no Electron, no clock.
+ */
+
+export interface LibraryOrderCache {
+  /** The whole library in the current sort order. */
+  sorted(docs: readonly Doc[], sort: SortSpec): Doc[]
+  /** The matched rows, in the order `sorted` already has. */
+  filtered(sorted: readonly Doc[], matched: readonly Doc[]): Doc[]
+}
+
+function sameOrder(a: readonly Doc[], b: readonly Doc[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false
+  return true
+}
+
+function sameSort(a: SortSpec | null, b: SortSpec): boolean {
+  return !!a && a.key === b.key && a.dir === b.dir
+}
+
+interface OrderSlot {
+  rows: readonly Doc[] | null
+  sort: SortSpec | null
+  answer: Doc[] | null
+}
+
+interface FilterSlot {
+  sorted: readonly Doc[] | null
+  matched: readonly Doc[] | null
+  answer: Doc[] | null
+}
+
+export function createLibraryOrderCache(): LibraryOrderCache {
+  const order: OrderSlot = { rows: null, sort: null, answer: null }
+  const matches: FilterSlot = { sorted: null, matched: null, answer: null }
+  return {
+    sorted(docs, sort) {
+      if (order.answer && order.rows && sameOrder(order.rows, docs) && sameSort(order.sort, sort)) {
+        order.rows = docs
+        return order.answer
+      }
+      const next = sortedLibrary(docs, sort)
+      if (order.answer && sameOrder(order.answer, next)) {
+        order.rows = docs
+        order.sort = { key: sort.key, dir: sort.dir }
+        return order.answer
+      }
+      order.rows = docs
+      order.sort = { key: sort.key, dir: sort.dir }
+      order.answer = next
+      return next
+    },
+    filtered(sorted, matched) {
+      if (
+        matches.answer && matches.sorted && matches.matched &&
+        sameOrder(matches.sorted, sorted) && sameOrder(matches.matched, matched)
+      ) return matches.answer
+      const next = filterSortedLibrary(sorted, matched)
+      if (matches.answer && sameOrder(matches.answer, next)) {
+        matches.sorted = sorted
+        matches.matched = matched
+        return matches.answer
+      }
+      matches.sorted = sorted
+      matches.matched = matched
+      matches.answer = next
+      return next
+    }
+  }
+}

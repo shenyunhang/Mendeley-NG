@@ -1,0 +1,54 @@
+import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { atInputCap, clipInputText } from './inputCeiling'
+
+/**
+ * The three local filter boxes share one shape of input.
+ *
+ * Folder tree, trash and all-annotations each filter a local table with
+ * `normaliseQuery(value)` and `queryMatches`, and each had a `×` button as
+ * the only way to clear. On a keyboard, clearing meant holding Backspace for
+ * as long as the phrase or moving focus to that button; the global Escape
+ * chain either left the pane or dropped a selection, which is not what a
+ * reader with focus inside a filter box asked for.
+ *
+ * MAX_SEARCH_QUERY is the same cap the two corpus search channels use. These
+ * boxes never cross IPC, but their phrase still walks every folder name or
+ * every annotation row, and enters `pagingKey`/cache keys on the way; an
+ * unbounded paste is an unbounded needle for a synchronous local scan.
+ *
+ * Pure: no React, no Electron, no clock, no DOM event side effects. The
+ * caller decides whether to preventDefault or stopPropagation.
+ */
+
+export const PANE_FILTER_CAP = MAX_SEARCH_QUERY
+
+/** The shape of a keyboard event this rule needs, so fixed-input tests do
+ *  not have to construct a browser KeyboardEvent. */
+export interface PaneFilterKey {
+  key: string
+  repeat?: boolean
+  altKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+  shiftKey?: boolean
+  /** An IME composition owns Escape until it is finished. */
+  isComposing?: boolean
+}
+
+/** One Escape press clears one local filter. A repeat is the same press held
+ *  down, a shortcut with a modifier belongs to the window, and an active IME
+ *  composition uses Escape to cancel itself. */
+export function shouldClearPaneFilter(e: PaneFilterKey): boolean {
+  return e.key === 'Escape' && !e.repeat && !e.altKey && !e.ctrlKey &&
+    !e.metaKey && !e.shiftKey && !e.isComposing
+}
+
+/** `maxLength` on the DOM node is the first line; this is the second for a
+ *  restored value or an input method that delivers the value whole. */
+export function clipPaneFilterText(value: unknown): string {
+  return clipInputText(value, PANE_FILTER_CAP).text
+}
+
+export function paneFilterAtCap(value: unknown): boolean {
+  return atInputCap(value, PANE_FILTER_CAP)
+}
