@@ -26,8 +26,17 @@ export interface OpenPaper {
   preview: boolean
 }
 
-export function paperEntry(d: Doc, page: number | null, preview: boolean): OpenPaper {
-  return { id: d.id, doc: d, page, tab: d.localPdf ? 'pdf' : 'details', preview }
+/** `tab` is the pane the reader was looking at, passed by the caller when a
+ *  new paper is opened: choosing another reference keeps details on details
+ *  and PDF on PDF. The default is used when there is no previous pane to
+ *  carry over (restoring the tab bar after a restart), and follows the file. */
+export function paperEntry(
+  d: Doc,
+  page: number | null,
+  preview: boolean,
+  tab: 'pdf' | 'details' = d.localPdf ? 'pdf' : 'details'
+): OpenPaper {
+  return { id: d.id, doc: d, page, tab, preview }
 }
 
 /**

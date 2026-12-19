@@ -85,7 +85,7 @@ import {
   type ColKey,
   type SortKey
 } from './lib/columns'
-import { filterSortedLibrary, sortedLibrary } from './lib/libraryOrder'
+import { createLibraryOrderCache } from './lib/libraryOrder'
 import {
   DEFAULT_LEFT_W, DEFAULT_RIGHT_PCT, LEFT_MAX, LEFT_MIN, RIGHT_MAX, RIGHT_MIN
 } from './lib/panes'
@@ -146,7 +146,8 @@ import { createUpdateStatePublisher } from './lib/updateStatePush'
 import { createExportRunLife } from './lib/exportRunLife'
 import { extractIds } from './lib/pdfmeta'
 import { buildTree, byName } from './lib/tree'
-import { docForRef, docForUrl, idIndex, idIndexVersion } from './lib/refly'
+import { docForRef, docForUrl, idIndexVersion } from './lib/refly'
+import { createRefIndexCache } from './lib/refIndexCache'
 import { useConfig } from './lib/hooks/useConfig'
 import { useFullText } from './lib/hooks/useFullText'
 import { useUndo } from './lib/hooks/useUndo'
@@ -230,6 +231,8 @@ import { leaveViewEffects, libraryKeysActive, listKeysHaveOwner, viewOwnsEscape 
  *  allocates a fresh array every time, which is enough to make the haystacks,
  *  the sort keys and the whole search recompute for no reason. */
 const EMPTY_LIBRARY_DOCS: Doc[] = []
+/** One stable empty list for a selection with no folder membership. */
+const NO_FOLDER_IDS: string[] = []
 
 /** Whole sentence for the unsaved-notes banner, so both languages can name
  *  the same failure and the callback can clear either wording. */
@@ -285,6 +288,11 @@ export default function App() {
   const [refsRetry, setRefsRetry] = useState(0)
   const { selId, setSelId, pinned, setPinned, multi, setMulti, lastIdx } = useSelection()
   const [rightTab, setRightTab] = useState<'pdf' | 'details'>('details')
+  /** The last pane the reader chose, read when a new paper is opened so the
+   *  choice carries over to the next reference. A ref keeps `openPaper`
+   *  stable across tab switches instead of rebuilding every caller's props. */
+  const rightTabRef = useRef(rightTab)
+  rightTabRef.current = rightTab
   /** One tab per paper opened from a hit, a link or a list. The pane still
    *  renders a single reader; the tabs are what stop a new paper from
    *  closing the one already on screen. */
@@ -1492,12 +1500,15 @@ export default function App() {
    *  The comparator never looks at which other rows are present, so walking
    *  this order and keeping the matches gives exactly the list sorting
    *  `search.matched` used to give. See src/lib/libraryOrder.ts and the
-   *  per-key differential in tests/library-order.test.ts. */
-  const sortedAll = useMemo(() => sortedLibrary(docs, sort), [docs, sort])
+   *  per-key differential in tests/library-order.test.ts. Both answers are
+   *  cached by row identity: a star toggle or a search push whose matches
+   *  did not change hands the panes the same array, not just the same ids. */
+  const libraryOrder = useMemo(() => createLibraryOrderCache(), [])
+  const sortedAll = useMemo(() => libraryOrder.sorted(docs, sort), [docs, sort, libraryOrder])
 
   const filtered = useMemo(
-    () => filterSortedLibrary(sortedAll, search.matched),
-    [sortedAll, search.matched]
+    () => libraryOrder.filtered(sortedAll, search.matched),
+    [sortedAll, search.matched, libraryOrder]
   )
 
   /** One id → row-number map for the arrow keys, the table and the result
@@ -1683,7 +1694,7 @@ export default function App() {
   /** A single click opens a preview. The next single click replaces it, so
    *  walking through a result list never piles up tabs. */
   const openPaper = useCallback((d: Doc, page: number | null) => {
-    const entry = paperEntry(d, page, true)
+    const entry = paperEntry(d, page, true, rightTabRef.current)
     setOpenPapers((prev) => upsertPaper(prev, entry))
     activatePaper(entry)
   }, [activatePaper])
@@ -3886,8 +3897,11 @@ export default function App() {
    * are asked for one at a time — on hover, and per link on a page that is
    * being read — and a column of thirty links is thirty questions, which is
    * not something to answer by walking five thousand papers each time.
+   * The answer is cached by row identity: a new `docs` array holding the same
+   * rows no longer walks the library or changes the version the reader sees.
    */
-  const refIx = useMemo(() => idIndex(docs), [docs])
+  const refIndexCache = useMemo(() => createRefIndexCache(), [])
+  const refIx = useMemo(() => refIndexCache.index(docs), [docs, refIndexCache])
   /** A star toggle replaces one row in `docs`, so `refIx` is a new object but
    *  its answers are unchanged. Passing the lookup functions as `[refIx]`
    *  callbacks broke `memo(PdfViewer)` and invalidated the cached anchors of
@@ -4629,6 +4643,9 @@ export default function App() {
             onSelectSearch={applySearch}
             onDeleteSearch={deleteSearch}
             selected={folderId}
+            // The folders the selected paper belongs to, highlighted without
+            // changing which folder filters the list.
+            related={selected?.folder_uuids ?? NO_FOLDER_IDS}
             // picking a folder or "all" leaves the saved search
             onSelect={selectFolder}
             onDrop={dropOnFolder}

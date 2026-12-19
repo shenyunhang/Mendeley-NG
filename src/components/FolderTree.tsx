@@ -4,6 +4,7 @@ import { savedSearchTips } from '../lib/savedSearchTip'
 import { createFolderLabelCache } from '../lib/folderRowLabels'
 import { buildTree, isSelfOrDescendant } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
+import { PANE_FILTER_CAP, clipPaneFilterText, shouldClearPaneFilter } from '../lib/paneFilterInput'
 import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
 import { useI18n } from '../lib/i18nContext'
@@ -21,6 +22,10 @@ interface Props {
   counts: Map<string, number>
   total: number
   selected: string | null
+  /** Folders the currently selected paper belongs to. A weaker highlight than
+   *  `selected`, which names the folder filtering the list: showing where the
+   *  paper lives must not change what the list shows. */
+  related?: readonly string[]
   /** named filters, stored locally; Mendeley has no server-side equivalent */
   saved?: SavedSearch[]
   savedCounts?: Map<string, number>
@@ -68,6 +73,7 @@ export default memo(function FolderTree({
   counts,
   total,
   selected,
+  related,
   saved,
   savedCounts,
   activeSearch,
@@ -98,6 +104,7 @@ export default memo(function FolderTree({
   const [savedPage, setSavedPage] = useState<ResultPage>(() => firstPage(''))
 
   const tree = useMemo(() => buildTree(folders), [folders])
+  const relatedIds = useMemo(() => new Set(related ?? []), [related])
 
   const rows = useMemo(() => {
     const q = normaliseQuery(filter)
@@ -249,7 +256,17 @@ export default memo(function FolderTree({
           aria-label={t('筛选文件夹')}
           placeholder={t('筛选文件夹')}
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          maxLength={PANE_FILTER_CAP}
+          onChange={(e) => setFilter(clipPaneFilterText(e.target.value))}
+          // Escape clears this box only while there is something in it, so
+          // one press never also closes a sheet or leaves the pane.
+          onKeyDown={(e) => {
+            if (filter && shouldClearPaneFilter(e)) {
+              e.preventDefault()
+              e.stopPropagation()
+              setFilter('')
+            }
+          }}
         />
         {filter && (
           <button
@@ -297,6 +314,7 @@ export default memo(function FolderTree({
               className={
                 'folder-row' +
                 (selected === f.id ? ' sel' : '') +
+                (relatedIds.has(f.id) ? ' related' : '') +
                 (dragging ? ' drag' : '')
               }
               style={{ paddingLeft: `calc(var(--tree-indent) + ${depth} * var(--tree-step))` }}

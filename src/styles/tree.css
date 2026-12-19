@@ -20,6 +20,11 @@
   background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
+/* Which folders hold the selected paper. Weaker than the folder that filters
+   the list: an outline rather than a filled row, so the two can coexist. */
+.folder-row.related:not(.sel) {
+  box-shadow: inset 2px 0 0 var(--fg-dim);
+}
 .folder-row .name {
   /* A flex item defaults to min-width:auto, which refuses to shrink below
      its nowrap content. A folder name or a saved search can be arbitrarily

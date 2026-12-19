@@ -341,6 +341,12 @@ summary:focus-visible {
     outline: 1px solid Highlight;
     outline-offset: -1px;
   }
+  /* The related-folder mark is a dim inset shadow in the normal themes;
+     forced colours needs its own outline to stay visible at all. */
+  .folder-row.related:not(.sel) {
+    outline: 1px dashed GrayText;
+    outline-offset: -1px;
+  }
   /* The three PDF states keep their filled / hollow / small shapes, just
      with the reader's chosen system colours instead of theme tokens. */
   .pdf-dot { background: Highlight; }
