@@ -630,7 +630,6 @@
   .pdf-find input,
   .field-select,
   .source-link,
-  .technical-details > summary,
   .flag-row label {
     min-height: 44px;
   }

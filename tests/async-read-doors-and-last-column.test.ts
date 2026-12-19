@@ -237,7 +237,7 @@ describe('the details fold keeps the 8px rhythm in CSS', () => {
     expect(panel).toContain('className="field-select"')
     const css = read('src/styles/details.css')
     expect(css).toContain('.folder-chips + .field-select')
-    expect(css.slice(css.indexOf('.technical-details > div')).slice(0, 120)).toContain('margin-top: 8px')
+    expect(css.slice(css.indexOf('.technical-details > .technical-body')).slice(0, 120)).toContain('margin-top: 8px')
     expect(css).toContain('.technical-details .mini-btn')
   })
 })

@@ -255,7 +255,7 @@ describe('the fifth coarse-pointer pass covers the find row and the details pane
     expect(added).toContain('min-width: 44px;')
     for (const selector of [
       '.pdf-find input', '.field-select', '.source-link',
-      '.technical-details > summary', '.flag-row label'
+      '.flag-row label'
     ]) {
       expect(added).toContain(selector)
     }

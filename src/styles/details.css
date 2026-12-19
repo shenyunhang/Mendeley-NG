@@ -216,18 +216,10 @@
   font-size: var(--fs-sm);
   color: var(--fg-dim);
 }
-.technical-details > summary {
-  cursor: pointer;
+.technical-details > .technical-title {
   color: var(--fg-dim);
-  list-style-position: inside;
 }
-/* Same keyboard target as the guide's disclosure: shared focus ring from
-   base.css, and a visible answer to the press without changing the layout. */
-.technical-details > summary:hover,
-.technical-details > summary:active {
-  color: var(--fg);
-}
-.technical-details > div {
+.technical-details > .technical-body {
   overflow-wrap: anywhere;
   margin-top: 8px;
 }

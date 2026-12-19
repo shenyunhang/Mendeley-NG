@@ -772,11 +772,11 @@ export default memo(function DetailsPanel({
         </div>
 
         {/* A UUID and an absolute path are not part of deciding whether to
-            read a paper. They stay available, but behind a fold that says
-            what it holds, so the form above them reads as a form. */}
-        <details className="technical-details">
-          <summary>{t('文献编号与本地文件')}</summary>
-          <div className="dim-text small">
+            read a paper. They stay visible below the form instead of behind
+            a fold, so the identifier and path are always one glance away. */}
+        <div className="technical-details">
+          <div className="technical-title">{t('文献编号与本地文件')}</div>
+          <div className="technical-body dim-text small">
             id {doc.id}
             {doc.localPdf ? (
               <>
@@ -814,7 +814,7 @@ export default memo(function DetailsPanel({
               </>
             ) : null}
           </div>
-        </details>
+        </div>
       </div>
 
       {/* Outside `.details` on purpose: the full record stays on screen while

@@ -246,9 +246,8 @@ describe('coarse pointers and the accessibility tree reach the same actions', ()
   it('the native disclosures get the shared focus ring and a press answer', () => {
     expect(codeOnly(read('src/styles/base.css'))).toContain('summary:focus-visible')
     expect(read('src/styles/first-run.css')).toContain('.setup-tech summary:active')
-    expect(read('src/styles/details.css')).toContain('.technical-details > summary:active')
     expect(read('src/components/SetupGuide.tsx')).toContain('<summary>')
-    expect(read('src/components/DetailsPanel.tsx')).toContain('<summary>')
+    expect(read('src/components/DetailsPanel.tsx')).not.toContain('<details')
   })
 
   it('the three buttons that hold a door announce that they are busy', () => {
