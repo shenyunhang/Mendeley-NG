@@ -94,6 +94,10 @@ export async function runDemo() {
 
   const showDetails = async (step: string) => {
     await click(`${step}：找不到 demo-002 文献行`, '.table-wrap .row[data-id="demo-002"]')
+    // The right pane keeps the tab the reader last chose. The PDF step above
+    // leaves it on the reader, so ask for details explicitly instead of
+    // assuming a row click switches back.
+    await click(`${step}：找不到右栏详情标签`, '.pane-right .pane-head button', '详情')
     await waitFor(`${step}：demo-002 未显示已填的详情与笔记`, `
       const [title, authors, year, venue] = document.querySelectorAll('.pane-right .details .field input');
       return title?.value === 'A Small Study of Very Large Tables' && authors?.value.includes('Vermeer')
