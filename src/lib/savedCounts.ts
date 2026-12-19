@@ -1,6 +1,7 @@
 import type { SavedSearch } from '../../shared/types'
 import { normaliseQuery } from './searchScope'
 import { savedSearchMatches } from './savedSearch'
+import { sameAnswerMap } from './documentIndexes'
 
 /**
  * Sidebar counts for every saved search, from one walk over the library.
@@ -148,6 +149,7 @@ export interface SavedCountCounter {
  */
 export function createSavedCountCounter(): SavedCountCounter {
   const cache = new WeakMap<object, CachedAnswers>()
+  let lastAnswer: Map<string, number> | null = null
   return {
     counts<T extends DocLike>(input: CachedCountsInput<T>): Map<string, number> {
       const rules = prepareRules(input)
@@ -179,9 +181,17 @@ export function createSavedCountCounter(): SavedCountCounter {
           if (hit.answers[i]) totals[i] = (totals[i] ?? 0) + 1
         }
       }
-      return new Map<string, number>(
+      const next = new Map<string, number>(
         rules.map((r, i) => [r.id, totals[i] ?? 0] as [string, number])
       )
+      // `savedCounts` is a prop of `memo(FolderTree)`. Even when the walk
+      // above had nothing to change, returning a fresh Map with the same
+      // numbers repainted the 256-row tree window and re-ran its cache. The
+      // counter already answers per row from a WeakMap; hold the last answer
+      // and hand back that same Map when every badge is where it was.
+      if (lastAnswer && sameAnswerMap(lastAnswer, next)) return lastAnswer
+      lastAnswer = next
+      return next
     }
   }
 }

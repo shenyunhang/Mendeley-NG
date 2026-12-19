@@ -26,6 +26,7 @@ import {
 } from '../continuousGenerations'
 import { drawTextLayer } from '../pdftext'
 import { boundedPdfPageRead } from '../pdfPageCeiling'
+import { boundedRenderTask, isRenderCancelled } from '../renderTaskCeiling'
 import { mayCommitPaint } from '../continuousPaintAnswer'
 import { SIZE_BATCH_LANES, consecutiveBatches, runBatchLanes } from '../batchLanes'
 
@@ -219,9 +220,13 @@ export function useContinuousPages(o: {
       const task = pg.render({ canvasContext: ctx, viewport })
       contPending.current.set(n, task)
       try {
-        await task.promise
+        // `repaintVisible` only learns about a failed paint when this promise
+        // settles. A render that never answered kept the page in `contBusy`
+        // forever and never raised「第 N 页没能显示」with「重试绘制」, so the
+        // ceiling gives the existing failure path a neutral local error.
+        await boundedRenderTask(task)
       } catch (e) {
-        if ((e as { name?: string })?.name === 'RenderingCancelledException') return
+        if (isRenderCancelled(e)) return
         throw e
       } finally {
         contBusy.current.delete(n)

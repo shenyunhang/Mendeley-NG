@@ -33,7 +33,10 @@ describe('the reader releases a superseded loading task', () => {
   it('keeps the loading task and destroys it from the effect cleanup', () => {
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('const task = pdfjs.getDocument(')
-    expect(viewer).toContain('task.promise')
+    // The loading task's promise is now bounded by a named ceiling. It is
+    // still the same task object, and the ceiling only reads its `promise`.
+    expect(viewer).toContain('boundedRenderTask(task)')
+    expect(read('src/lib/renderTaskCeiling.ts')).toContain('task.promise')
     expect(viewer).toContain('void destroyLoadingTask(task)')
     // The old shape destroyed the proxy only after the promise resolved,
     // which left the parse itself running for every row clicked before it.

@@ -16,13 +16,19 @@ import { useI18n } from '../lib/i18nContext'
 export default memo(function StatusBar({
   upd,
   status,
-  onRestartUpdate
+  onRestartUpdate,
+  onRetryUpdate
 }: {
   upd: UpdateState | null
   status: SyncStatus | null
   /** Offered once the foreground restart card has been put aside with 稍后,
    *  so "later" still has a visible way back without opening settings. */
   onRestartUpdate?: () => void
+  /** Offered while the row reports a failed check or download. `updateIdleDelayMs`
+   *  deliberately keeps an error up until the reader acts, and the four error
+   *  sentences tell them to retry, so the row has to carry that command itself
+   *  instead of pointing at 更多 ▸ 检查更新 or the settings sheet. */
+  onRetryUpdate?: () => void
 }) {
   const t = useI18n()
   // A download pushes `percent` over and over while `status` has not moved;
@@ -89,6 +95,11 @@ export default memo(function StatusBar({
           {upd?.phase === 'downloaded' && onRestartUpdate && (
             <button className="status-restart" onClick={onRestartUpdate}>
               {t('重启并安装')}
+            </button>
+          )}
+          {upd?.phase === 'error' && onRetryUpdate && (
+            <button className="status-restart" onClick={onRetryUpdate}>
+              {t('重试')}
             </button>
           )}
         </div>

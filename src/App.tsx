@@ -4058,6 +4058,16 @@ export default function App() {
     () => updateInstallAnswer(window.api.installUpdate()),
     '安装更新', translator, setErr
   ), [translator])
+  /** The error line stays until the reader acts, so it needs its own command.
+   *  Its four sentences all say "retry", but the only ways to do that were
+   *  更多 ▸ 检查更新 or the settings sheet; the assertive row itself was a
+   *  dead end. One stable callback serves that row and the settings button;
+   *  `attempt` is the no-gate variant, but it still reports a failed check
+   *  on the shared error banner instead of failing silently. */
+  const retryUpdate = useCallback(() => void actionGuard.attempt('检查更新', async () => {
+    const r = await updateCheckAnswer(window.api.checkUpdate())
+    if (r?.error) setErr(friendlyError(r.error, translator('检查更新'), translator))
+  }), [translator])
 
   /** Ten more toolbar callbacks close over state that changes while typing —
    *  the export target, the view, the citation style — and are plain async
@@ -4545,6 +4555,7 @@ export default function App() {
         onRestartUpdate={
           !showUpdatePrompt && upd?.phase === 'downloaded' ? restartUpdate : undefined
         }
+        onRetryUpdate={upd?.phase === 'error' ? retryUpdate : undefined}
       />
       {showUpdatePrompt && (
         <UpdatePrompt
@@ -5279,10 +5290,7 @@ export default function App() {
           version={version}
           focus={setSec}
           upd={upd}
-          onCheckUpdate={() => void actionGuard.attempt('检查更新', async () => {
-            const r = await updateCheckAnswer(window.api.checkUpdate())
-            if (r?.error) setErr(friendlyError(r.error, translator('检查更新'), translator))
-          })}
+          onCheckUpdate={retryUpdate}
           onDownloadUpdate={() => void actionGuard.attempt('下载更新', async () => {
             const r = await updateDownloadAnswer(window.api.downloadUpdate())
             if (r?.error) setErr(friendlyError(r.error, translator('下载更新'), translator))

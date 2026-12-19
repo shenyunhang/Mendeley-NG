@@ -23,6 +23,7 @@
  */
 
 import type { Doc } from '../../shared/types'
+import { sameAnswerMap } from './documentIndexes'
 import { compactForComparison, foldSeparators } from './searchMatch'
 import { scopeHay, type SearchScope } from './searchScope'
 
@@ -50,6 +51,32 @@ export interface HayDerived {
   corpusVersion: number
 }
 
+/**
+ * Whether two builds gave the same answer, value for value.
+ *
+ * `build` walks the whole library on every call but reuses each row's forms
+ * object, so a star toggle, a no-op `setLib` or a flush that copied the rows
+ * without replacing one produces four new tables holding exactly the same
+ * strings. Those four identities are dependencies of the library search and
+ * of the saved-search badges: handing React new Maps there reruns two O(N)
+ * derivations and repaints the whole window for a click that changed nothing.
+ * Insertion order matters for the id maps because the panes read them in the
+ * order the library is in; the word set is only a membership gate.
+ *
+ * Pure, and exported so the identity rule can be tested against the old
+ * "always a fresh answer" model.
+ */
+export function sameHayDerived(a: HayDerived, b: HayDerived): boolean {
+  if (a === b) return true
+  if (a.corpusVersion !== b.corpusVersion) return false
+  if (!sameAnswerMap(a.haystack, b.haystack)) return false
+  if (!sameAnswerMap(a.foldedHay, b.foldedHay)) return false
+  if (!sameAnswerMap(a.compactFoldedHay, b.compactFoldedHay)) return false
+  if (a.corpusWords.size !== b.corpusWords.size) return false
+  for (const word of a.corpusWords) if (!b.corpusWords.has(word)) return false
+  return true
+}
+
 /** What one row's last computation depended on. */
 interface Cached {
   scope: SearchScope
@@ -73,6 +100,7 @@ export function createHayCache(): HayCache {
   let formVersion = 0
   let corpusVersion = 0
   let lastWords = new Set<string>()
+  let lastAnswer: HayDerived | null = null
 
   const formsFor = (d: Doc, scope: SearchScope, note?: string): HayForms => {
     const hit = cache.get(d)
@@ -107,8 +135,19 @@ export function createHayCache(): HayCache {
       // a star toggle takes this path only for one row, with identical words.
       if (corpusWords.size !== lastWords.size ||
           [...corpusWords].some((w) => !lastWords.has(w))) corpusVersion++
+      const next: HayDerived = {
+        haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion
+      }
+      // An unchanged answer keeps the identity the panes already memoised.
+      // The version gate must then compare against the word set the answer
+      // owns, which has exactly the same words as this build's set.
+      if (lastAnswer && sameHayDerived(lastAnswer, next)) {
+        lastWords = lastAnswer.corpusWords
+        return lastAnswer
+      }
       lastWords = corpusWords
-      return { haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion }
+      lastAnswer = next
+      return next
     }
   }
 }

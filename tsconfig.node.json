@@ -179,6 +179,7 @@
     "src/lib/refRegistry.ts",
     "src/lib/recentSearches.ts",
     "src/lib/renderGeneration.ts",
+    "src/lib/renderTaskCeiling.ts",
     "src/lib/resultPaging.ts",
     "src/lib/resetPress.ts",
     "src/lib/restoreBatch.ts",

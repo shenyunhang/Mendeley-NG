@@ -81,6 +81,7 @@ import { citeCardCopyText } from '../lib/citeCardText'
 import { createDocumentScope } from '../lib/documentScope'
 import { boundedPdfPageRead } from '../lib/pdfPageCeiling'
 import { boundedPageSize } from '../lib/pageSizeCeiling'
+import { boundedRenderTask, isRenderCancelled } from '../lib/renderTaskCeiling'
 import { mergeMeasuredSizes } from '../lib/continuousPaintAnswer'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { panePageForKey } from '../lib/readerKeyNavigation'
@@ -615,7 +616,11 @@ export default memo(function PdfViewer({
       url: window.api.pdfUrl(doc.localPdf),
       ...pdfFontOptionsFromUrl(document.baseURI)
     })
-    task.promise
+    // The loading task is a worker round trip with no ceiling of its own.
+    // A never-answering parse held「正在打开 PDF…」forever and never reached
+    // the catch below that offers「重试打开」; the neutral ceiling error takes
+    // the same path as a genuine open failure.
+    boundedRenderTask(task)
       .then(async (p) => {
         // Cleanup owns destruction now, including the document that arrived
         // after the reader had already moved on.
@@ -1216,9 +1221,9 @@ export default memo(function PdfViewer({
     const task = pg.render({ canvasContext: ctx, viewport })
     pending.current = task
     try {
-      await task.promise
+      await boundedRenderTask(task)
     } catch (e) {
-      if ((e as { name?: string })?.name === 'RenderingCancelledException') return
+      if (isRenderCancelled(e)) return
       throw e
     }
     if (!still()) return
@@ -1344,7 +1349,7 @@ export default memo(function PdfViewer({
   useEffect(() => {
     render().catch((e) => {
       // cancelling is a normal part of switching zoom, not a failure
-      if ((e as { name?: string })?.name === 'RenderingCancelledException') return
+      if (isRenderCancelled(e)) return
       console.warn('[mendeley-ng] render pdf:', failureDetail(e))
       setErr(describeActionFailure(e, t))
     })
@@ -2132,7 +2137,29 @@ export default memo(function PdfViewer({
             {t(importingToken ? '导入中…' : '导入授权文件后再下载')}
           </button>
         )}
-        {msg && <div className="pdf-msg" role="alert">{msg}</div>}
+        {/* The download and credential-import failures are the last pdf-msg
+            that could not be put aside. It stayed until the paper changed,
+            which on a failed download is the whole session, and it was the
+            only press surface in the well without a coarse 44px answer
+            area. The pane is not mounted on this branch, so dismissal does
+            not need to hand the caret to paneRef. */}
+        {msg && (
+          <div
+            className="pdf-msg"
+            role="alert"
+            tabIndex={0}
+            aria-label={msg}
+            onClick={() => setMsg(null)}
+            onKeyDown={(e) => {
+              if (!isActivationKey(e) && e.key !== 'Escape') return
+              e.preventDefault()
+              e.stopPropagation()
+              setMsg(null)
+            }}
+          >
+            {msg}
+          </div>
+        )}
       </div>
     )
   }

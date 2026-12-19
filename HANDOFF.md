@@ -4302,8 +4302,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   「重试绘制」永远不会出现。尺寸走 `boundedPageSize` 答 `null`，沿用了
   `mergeMeasuredSizes` / `sizeOf` 本就认的空尺寸，其余六处答中性错误，落进各自
   已有的 catch、`p.catch` 清理与失败横幅；迟到答案仍由 `Promise.race` 挂着处理器。
-  可见页的 `pg.render(...).promise` 不改：`pending.current?.cancel()` 在每次翻页与缩放
-  时是能到达 worker 的取消。
+  可见页的 `pg.render(...).promise` 那一轮不改：`pending.current?.cancel()` 在每次翻页与
+  缩放时是能到达 worker 的取消；后来补的自动天花板见下面「最后三条 worker 往返」一条。
 - **全部标注面板不再吃迟到的整表答案**：`src/lib/notesPaneAnswer.ts` 的
   `createNotesPaneSnapshot` / `notesPaneAnswer` 接进 `App.openNotes`，四处
   `setAnns` 统一先 `annsLive.current.publish(...)`。四条门（挂载读、写入后的合并读、
@@ -4312,6 +4312,42 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   先从新答案落进菜单，随后又被旧表打开面板，面板与菜单说法不一且一直保留到下次打开。
   现在当代答案同时拥有两处，迟到答案仍让面板打开但取 `annsLive` 里最新发布的数组。
   快照在 React 提交顺序之外，避免新答案的 `setAnns` 还没提交就到点的旧答案读到旧行。
+- **最后三条 worker 往返也各有一道命名上限**：`src/lib/renderTaskCeiling.ts` 的
+  `boundedRenderTask`（复用 `boundedPdfPageRead` 与 `PDF_PAGE_READ_TIMEOUT_MS`）和
+  `isRenderCancelled` 接进 `PdfViewer` 的 `getDocument` 加载任务、可见页 render 任务，
+  以及 `useContinuousPages.paintPage` 的连续列 render 任务；`render().catch` 与两处
+  catch 里的裸 `name === 'RenderingCancelledException'` 统一走纯规则。上一轮刻意留着
+  可见页任务，因为 `pending.current?.cancel()` 能在翻页与缩放时到达 worker，但那要读者
+  先做出一个动作：加载任务不答会永远停在「正在打开 PDF…」，可见任务不答则
+  `render().catch` 拿不到失败行与「重试打开」，连续列任务不答则 `finally` 释放不了
+  `contBusy` / `contPending`，`repaintVisible` 也永远画不出「第 N 页没能显示」与
+  「重试绘制」。天花板不能取消 worker，迟到答案仍由 `Promise.race` 挂着处理器，
+  代际门原样决定谁能落墨；三处答中性本地错误，走各自已有的失败路径。
+- **没有本地 PDF 时的失败行可以收起，触屏也有 44px**：下载失败与导入授权文件失败的
+  那条 `.pdf-msg` 原来既不能关也不能用键盘收起，只在切换文献时被清掉，而下载失败时
+  读者正没有理由切换文献；它还是窗格里唯一没有按到第 15 批 coarse 规则的按压面。
+  现在与阅读器里另一条可关闭状态行同形：`tabIndex={0}`、`aria-label={msg}`、
+  `onClick`、`isActivationKey(e) || Escape` 且 `stopPropagation`，因此自动命中已有的
+  `.pdf-msg[tabindex]` 指针、聚焦环与触屏 `min-height: 44px`。这一分支在 `.pdf-pane`
+  挂载前提前 return，所以刻意不把焦点交回 `paneRef`；`role="alert"` 仍是四条故障行之一。
+- **更新失败行自带「重试」**：`StatusBar` 新增可选 `onRetryUpdate`，`error` 相位在
+  `.status-restart` 上给出 `t('重试')`，复用已在第 1 批 coarse 里拿到 44px 的按钮样式。
+  `updateIdleDelayMs` 一直刻意让错误行留到读者动手，四句错误文案又都在叫人重试，
+  但行内原本只有 `downloaded` 相位的「重启并安装」，真正的重试藏在「更多 ▸ 检查更新」
+  或设置页。App 抽出一个稳定的 `retryUpdate` 给状态行与设置页共用，仍是
+  `actionGuard.attempt('检查更新', …)` + `updateCheckAnswer(window.api.checkUpdate())`
+  那条链，错误仍进 `setErr`；`restartUpdate` 与 `onRestartUpdate` 的接线逐字不变。
+- **两次「什么都没改」的整窗重绘被挡在答案对象之外**：`src/lib/haystacks.ts` 新增
+  `sameHayDerived`（三张 id Map 用 `documentIndexes.sameAnswerMap` 逐项带插入序比对，
+  词集按成员比，`corpusVersion` 单独比），`createHayCache().build` 在逐值相同的时候交回
+  上一份 `HayDerived`，并让 `lastWords` 继续指这份答案自己的词集以保住版本门。
+  `src/lib/savedCounts.ts` 用同一个 `sameAnswerMap` 在徽标数不变时交回上一份 Map。
+  一次复制了 `docs` 数组却没换任何行对象的写、`folderBatch` 的 `movedSet` 为空、
+  或一次只回显已有值的整行答复，原先会给 `search` / `savedCounts` 的四个依赖换新身份，
+  于是重跑两次 O(N) 派生并重画整窗；现在 `computeLibrarySearch`、`savedCounter` 的徽标
+  遍历与 `memo(FolderTree)` 的 `savedCounts` prop 都按身份跳过。
+  逐值答案与旧「总是新建」模型一致，行对象真被替换或词集真变了仍给新答案。
+  版本门、逐行 `formsFor` 与 `WeakMap` 缓存的形状都不动。
 
 ---
 

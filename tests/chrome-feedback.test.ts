@@ -53,8 +53,13 @@ describe('status lines are announced and do not pretend to be buttons', () => {
     expect(read('src/components/ImportView.tsx')).toContain('<div className="pdf-msg" role="status">')
     expect(read('src/components/AddByIdView.tsx'))
       .toContain('<div className="pdf-msg" role="status">{msg}</div>')
-    expect(read('src/components/PdfViewer.tsx'))
-      .toContain('<div className="pdf-msg" role="alert">{msg}</div>')
+    const failure = (read('src/components/PdfViewer.tsx')
+      .split('The download and credential-import failures')[1] ?? '').slice(0, 900)
+    expect(failure).toContain('role="alert"')
+    expect(failure).toContain('tabIndex={0}')
+    expect(failure).toContain('aria-label={msg}')
+    expect(failure).toContain('onClick={() => setMsg(null)}')
+    expect(failure).toContain('isActivationKey(e)')
   })
 
   it('only the dismissible banner gets the pointer and the hover ring', () => {
