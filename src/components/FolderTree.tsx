@@ -9,6 +9,7 @@ import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
 import { useI18n } from '../lib/i18nContext'
 import {
+  FOLDER_PAGE_SIZE,
   firstPage,
   nextPage,
   pagingKey,
@@ -100,7 +101,7 @@ export default memo(function FolderTree({
    *  row owns a twisty, two buttons and six event handlers.  Drawing the
    *  whole tree on every keystroke of the main search box was the last
    *  catalogue-sized list in the window without a paging rule. */
-  const [page, setPage] = useState<ResultPage>(() => firstPage(''))
+  const [page, setPage] = useState<ResultPage>(() => firstPage('', FOLDER_PAGE_SIZE))
   const [savedPage, setSavedPage] = useState<ResultPage>(() => firstPage(''))
 
   const tree = useMemo(() => buildTree(folders), [folders])
@@ -151,8 +152,8 @@ export default memo(function FolderTree({
   // rule the other catalogue-sized panes use: an effect would draw the old
   // full-sized window once before clearing it.
   const folderKey = pagingKey(filter, rows.length, collapsed.size)
-  const limit = shownLimit(page, folderKey, rows.length)
-  const more = nextPage(page, folderKey, rows.length)
+  const limit = shownLimit(page, folderKey, rows.length, FOLDER_PAGE_SIZE)
+  const more = nextPage(page, folderKey, rows.length, FOLDER_PAGE_SIZE)
   const shownRows = rows.slice(0, limit)
   const savedKey = pagingKey(filter, visibleSaved.length)
   const savedLimit = shownLimit(savedPage, savedKey, visibleSaved.length)
@@ -423,7 +424,9 @@ export default memo(function FolderTree({
         {more && (
           <div className="ft-more-pager" role="presentation">
             <button className="ft-empty-action" onClick={() => setPage(more)}>
-              {t('再显示 {n} 个文件夹…', { n: remainingCount(page, folderKey, rows.length) })}
+              {t('再显示 {n} 个文件夹…', {
+                n: remainingCount(page, folderKey, rows.length, FOLDER_PAGE_SIZE)
+              })}
             </button>
           </div>
         )}

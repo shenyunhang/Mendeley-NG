@@ -16,14 +16,20 @@
  *  large enough that the common answer needs no second click. */
 export const RESULT_PAGE_SIZE = 40
 
+/** The folder tree's own first window. A folder row is a name, a count and a
+ *  twisty, unlike a result card with up to four snippets, so the tree can
+ *  hold far more rows before the pager is worth showing. Kept separate from
+ *  RESULT_PAGE_SIZE so changing the tree never widens the hit panes. */
+export const FOLDER_PAGE_SIZE = 256
+
 export interface ResultPage {
   /** The query this window answers. A different key means a fresh first page. */
   key: string
   limit: number
 }
 
-export function firstPage(key: string): ResultPage {
-  return { key, limit: RESULT_PAGE_SIZE }
+export function firstPage(key: string, size = RESULT_PAGE_SIZE): ResultPage {
+  return { key, limit: size }
 }
 
 /** The identity of one answer, built from every control that changes it.
@@ -39,20 +45,20 @@ export function pagingKey(...parts: (string | number | boolean)[]): string {
 }
 
 /** How many rows belong on screen, clamped to the answer that arrived. */
-export function shownLimit(page: ResultPage, key: string, total: number): number {
-  const limit = page.key === key ? page.limit : RESULT_PAGE_SIZE
+export function shownLimit(page: ResultPage, key: string, total: number, size = RESULT_PAGE_SIZE): number {
+  const limit = page.key === key ? page.limit : size
   return Math.max(0, Math.min(limit, Math.max(0, total)))
 }
 
 /** The next window, or null when the reader can already see everything. */
-export function nextPage(page: ResultPage, key: string, total: number): ResultPage | null {
-  const shown = shownLimit(page, key, total)
+export function nextPage(page: ResultPage, key: string, total: number, size = RESULT_PAGE_SIZE): ResultPage | null {
+  const shown = shownLimit(page, key, total, size)
   if (shown >= total) return null
-  return { key, limit: Math.min(total, shown + RESULT_PAGE_SIZE) }
+  return { key, limit: Math.min(total, shown + size) }
 }
 
 /** What the "show more" press has to promise, without recomputing it at the
  *  call site (where it is easy to get off by one). */
-export function remainingCount(page: ResultPage, key: string, total: number): number {
-  return Math.max(0, total - shownLimit(page, key, total))
+export function remainingCount(page: ResultPage, key: string, total: number, size = RESULT_PAGE_SIZE): number {
+  return Math.max(0, total - shownLimit(page, key, total, size))
 }

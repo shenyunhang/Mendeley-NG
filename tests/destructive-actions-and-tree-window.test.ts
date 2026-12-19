@@ -11,7 +11,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { makeTranslator, translatedKeys } from '../src/lib/i18n'
-import { firstPage, nextPage, pagingKey, remainingCount, RESULT_PAGE_SIZE, shownLimit } from '../src/lib/resultPaging'
+import { FOLDER_PAGE_SIZE, firstPage, nextPage, pagingKey, remainingCount, RESULT_PAGE_SIZE, shownLimit } from '../src/lib/resultPaging'
 
 const read = (p: string): string =>
   fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
@@ -116,7 +116,9 @@ describe('the folder column draws a window too', () => {
     const src = tree()
     expect(src).toContain("from '../lib/resultPaging'")
     expect(src).toContain('const folderKey = pagingKey(filter, rows.length, collapsed.size)')
-    expect(src).toContain('const limit = shownLimit(page, folderKey, rows.length)')
+    expect(src).toContain('const limit = shownLimit(page, folderKey, rows.length, FOLDER_PAGE_SIZE)')
+    expect(src).toContain('nextPage(page, folderKey, rows.length, FOLDER_PAGE_SIZE)')
+    expect(src).toContain('firstPage(\'\', FOLDER_PAGE_SIZE)')
     expect(src).toContain('const shownRows = rows.slice(0, limit)')
     expect(src).toContain('const shownSaved = visibleSaved.slice(0, savedLimit)')
     expect(src).toContain('{shownRows.map(({ folder: f, depth }, i) => {')
@@ -135,6 +137,20 @@ describe('the folder column draws a window too', () => {
     expect(src).toContain('new Set(rows.slice(0, limit).map((r) => r.folder.id))')
     expect(src).toContain('rovingTreeId(activeSearch, selected, savedIds, shownFolderIds)')
     expect(src).not.toContain('rows.some((r) => r.folder.id === f.id)')
+  })
+
+  it('the folder tree has its own 256-row window and the hit panes keep 40', () => {
+    expect(FOLDER_PAGE_SIZE).toBe(256)
+    expect(RESULT_PAGE_SIZE).toBe(40)
+    const key = pagingKey('', 300, 0)
+    const first = firstPage(key, FOLDER_PAGE_SIZE)
+    expect(shownLimit(first, key, 300, FOLDER_PAGE_SIZE)).toBe(256)
+    expect(remainingCount(first, key, 300, FOLDER_PAGE_SIZE)).toBe(44)
+    expect(nextPage(first, key, 300, FOLDER_PAGE_SIZE)).toEqual({ key, limit: 300 })
+    // An answer change falls back to the caller's size, not the shared 40.
+    expect(shownLimit({ key, limit: 300 }, pagingKey('', 9, 0), 300, FOLDER_PAGE_SIZE))
+      .toBe(256)
+    expect(shownLimit(firstPage(key), key, 300)).toBe(40)
   })
 
   it('a changed answer resets at the shared page size', () => {
