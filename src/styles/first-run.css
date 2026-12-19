@@ -990,6 +990,16 @@
   .setup-auth button[type="submit"] {
     min-height: 44px;
   }
+  /* Twenty-ninth pass: the main search box is the one press surface that
+     still answers at the ~29px input base height. Its own row is already
+     44px tall (scope select, clear ×, toolbar buttons and menu items), so a
+     finger landing on the top or bottom edge of the field reaches empty
+     space instead of the caret. Height alone: .search-wrap > .search keeps
+     `flex: 1 1 auto; min-width: 0`, and the .has-clear ellipsis rhythm must
+     not gain a width floor. Mouse windows measure the same rectangles. */
+  .search-wrap > .search {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {

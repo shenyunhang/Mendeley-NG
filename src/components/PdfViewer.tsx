@@ -79,6 +79,8 @@ import {
 } from '../lib/citeTap'
 import { citeCardCopyText } from '../lib/citeCardText'
 import { createDocumentScope } from '../lib/documentScope'
+import { boundedPdfPageRead } from '../lib/pdfPageCeiling'
+import { boundedPageSize } from '../lib/pageSizeCeiling'
 import { mergeMeasuredSizes } from '../lib/continuousPaintAnswer'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { panePageForKey } from '../lib/readerKeyNavigation'
@@ -431,13 +433,18 @@ export default memo(function PdfViewer({
    *  that commit; without this the same page would be measured twice. */
   const measuredRef = useRef(new Set<number>())
 
-  /** Page size in PDF points, without any state of its own. */
+  /** Page size in PDF points, without any state of its own. The size table,
+   *  the annotation write queue and the continuous column's prefix sums all
+   *  wait on this read; a worker round trip that never answers must cost one
+   *  page's size, not the whole session's ability to sync highlights. */
   const measurePage = useCallback(
-    async (n: number): Promise<Size | null> => {
-      if (!pdf) return null
-      const pg = await pdf.getPage(n)
-      const vp = pg.getViewport({ scale: 1 })
-      return { w: vp.width, h: vp.height }
+    (n: number): Promise<Size | null> => {
+      if (!pdf) return Promise.resolve(null)
+      return boundedPageSize(async () => {
+        const pg = await pdf.getPage(n)
+        const vp = pg.getViewport({ scale: 1 })
+        return { w: vp.width, h: vp.height }
+      })
     },
     [pdf]
   )
@@ -618,7 +625,7 @@ export default memo(function PdfViewer({
         // the outline is cheap and lets a long paper be navigated by section,
         // which is the only way a 40-page PDF is usable at all
         try {
-          const o = await p.getOutline()
+          const o = await boundedPdfPageRead(() => p.getOutline())
           if (!dead && o?.length) setOutline(flattenOutline(o))
         } catch (e) {
           // A PDF without a valid outline is not an error worth showing, but
@@ -1067,19 +1074,26 @@ export default memo(function PdfViewer({
   }, [doc.localPdf])
 
   const renderTo = useCallback(
-    async (canvas: HTMLCanvasElement, n: number, s: number) => {
-      const pg = await pdf!.getPage(n)
-      const viewport = pg.getViewport({ scale: s })
-      const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
-      const pixels = bitmapPixelSize(viewport, dpr)
-      canvas.width = pixels.width
-      canvas.height = pixels.height
-      const ctx = canvas.getContext('2d')!
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, viewport.width, viewport.height)
-      await pg.render({ canvasContext: ctx, viewport }).promise
-      return viewport
-    },
+    (canvas: HTMLCanvasElement, n: number, s: number) =>
+      // One bounded chain of worker round trips: `PrefetchCache` keeps the
+      // key in its `busy` map until this promise settles, and `render()` waits
+      // on that same flight when the reader turns to the page being warmed.
+      // A stalled offscreen render has no cancel that reaches the worker, so
+      // without the ceiling the page in front of the reader stayed blank and
+      // the bitmap LRU kept one in-flight entry forever.
+      boundedPdfPageRead(async () => {
+        const pg = await pdf!.getPage(n)
+        const viewport = pg.getViewport({ scale: s })
+        const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
+        const pixels = bitmapPixelSize(viewport, dpr)
+        canvas.width = pixels.width
+        canvas.height = pixels.height
+        const ctx = canvas.getContext('2d')!
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.clearRect(0, 0, viewport.width, viewport.height)
+        await pg.render({ canvasContext: ctx, viewport }).promise
+        return viewport
+      }),
     [pdf]
   )
 
@@ -1130,7 +1144,7 @@ export default memo(function PdfViewer({
     const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
     const key = bitmapKey(page, scale, dpr)
     let cached = prefetch.current.peek(key)
-    const pg = await pdf.getPage(page)
+    const pg = await boundedPdfPageRead(() => pdf.getPage(page))
     if (!still()) return
     const viewport = pg.getViewport({ scale })
     // a bitmap only helps if it is already the right size; anything else
@@ -1487,14 +1501,19 @@ export default memo(function PdfViewer({
     const docAtStart = currentDocId.current
     const pdfAtStart = pdf
     try {
-      const dest =
-        typeof node.dest === 'string' ? await pdf.getDestination(node.dest) : node.dest
+      // Both resolution calls are worker round trips on one outline jump.
+      // Neither has a cancel; without the shared ceiling a broken named
+      // destination left the click with no answer and no explanation while
+      // the reader kept looking at the same page.
+      const idx = await boundedPdfPageRead(async () => {
+        const dest =
+          typeof node.dest === 'string' ? await pdf.getDestination(node.dest) : node.dest
+        const ref = Array.isArray(dest) ? dest[0] : null
+        if (!ref) return null
+        return await pdf.getPageIndex(ref)
+      })
       if (currentDocId.current !== docAtStart || pdfRef.current !== pdfAtStart) return
-      const ref = Array.isArray(dest) ? dest[0] : null
-      if (!ref) return
-      const idx = await pdf.getPageIndex(ref)
-      if (currentDocId.current !== docAtStart || pdfRef.current !== pdfAtStart) return
-      if (Number.isFinite(idx)) {
+      if (idx !== null && Number.isFinite(idx)) {
         setPage(idx + 1)
         // in continuous mode the column has to be moved as well; the page box
         // alone only labels the page, it does not bring it into view
@@ -2119,7 +2138,10 @@ export default memo(function PdfViewer({
   }
   if (err) {
     return (
-      <div className="empty">
+      // The retry button is already here; without a live region the reason
+      // for the failure is the one thing a screen reader never hears, while
+      // the other three fault lines in this viewer are announced.
+      <div className="empty" role="alert">
         <p>{t('PDF 打开失败。')}</p>
         <p className="sub">{err}</p>
         <button className="ft-empty-action" onClick={() => setOpenRetry((n) => n + 1)}>
@@ -2315,6 +2337,12 @@ export default memo(function PdfViewer({
             hint
           )}
         </span>
+        {/* A highlight landing is a few-seconds receipt with an undo button.
+            Announce it without turning the button into presentational text:
+            the flash line keeps its own hint geometry and title. */}
+        {justMade && (
+          <span className="sr-only" role="status">{t('已高亮')}</span>
+        )}
       </div>
 
       {/* Parsing a large PDF is several seconds on a cold disk. Until now the

@@ -40,6 +40,10 @@ interface Props {
   onCancel: () => void
   onBuild: () => void
   onClose: () => void
+  /** The last exit from a miss over a finished index: clear the word in the
+   *  main box and give the library table back, so a screen reader or a touch
+   *  reader landing on the miss sentence has a press of their own. */
+  onClearSearch: () => void
   /** The empty pane asks for a local PDF directory; open the sheet on the
    *  section that holds it instead of making the reader find "设置" first. */
   onOpenSettings: () => void
@@ -181,6 +185,7 @@ export default memo(function RefsView({
   onCancel,
   onBuild,
   onClose,
+  onClearSearch,
   onOpenSettings,
   onOpen,
   onContextMenu
@@ -369,7 +374,7 @@ export default memo(function RefsView({
           {!query.trim() ? (
             <div className="empty">{t('输入要找的词')}</div>
           ) : building ? (
-            <div className="empty">{t('正在建立索引，稍后就能搜「{query}」…', { query })}</div>
+            <div className="empty" role="status">{t('正在建立索引，稍后就能搜「{query}」…', { query })}</div>
           ) : searching ? (
             <div className="empty" role="status">{t('正在查找…')}</div>
           ) : !groups.length ? (
@@ -380,10 +385,18 @@ export default memo(function RefsView({
               </p>
               {/* An explanation of the search range is not an exit. When the
                   index has not covered the whole library, the same button the
-                  full-text pane offers is the one action that can widen it. */}
-              {status && status.indexed < status.total && (
+                  full-text pane offers is the one action that can widen it.
+                  Once every paper has been read, widening is no longer
+                  possible and the reader still needs a press: clear the word
+                  in the main box and give the library table back. The two
+                  other panes already end every terminal state in a button. */}
+              {status && status.indexed < status.total ? (
                 <button className="ft-empty-action" onClick={onBuild}>
                   {t('继续索引')}
+                </button>
+              ) : (
+                <button className="ft-empty-action" onClick={onClearSearch}>
+                  {t('清空搜索')}
                 </button>
               )}
             </div>

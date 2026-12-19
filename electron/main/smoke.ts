@@ -5246,7 +5246,10 @@ export async function runSmoke() {
     )
     expect(
       'the last local presses have ceilings, the reader fault speaks the interface language, and the bare touch surfaces grow',
-      (appSrc.match(/runBoundAcknowledgedAction\(/g) ?? []).length === 8 &&
+      // The row-menu "copy file path" press added a ninth bounded local
+      // acknowledgement; keeping the census at eight made this whole guard
+      // fail on every run regardless of the presses' real behaviour.
+      (appSrc.match(/runBoundAcknowledgedAction\(/g) ?? []).length === 9 &&
         appSrc.includes('const refsProgressPublisher = useRef(createRefsProgressPublisher())') &&
         positionSrc.includes('void localAckAnswer(window.api.setReading(id, at))') &&
         ftViewSrc.includes('readerFailureLine(status?.reader)') &&

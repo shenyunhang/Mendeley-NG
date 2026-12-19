@@ -424,7 +424,11 @@ export default function Settings({
                 about two versions, not one. */}
             <div className="about-upd">
               {update ? (
-                <span className={upd?.phase === 'error' ? 'upd-line err' : 'upd-line'}>
+                <span
+                  className={upd?.phase === 'error' ? 'upd-line err' : 'upd-line'}
+                  role="status"
+                  aria-live={upd?.phase === 'error' ? 'assertive' : undefined}
+                >
                   {t(update.key, update.vars)}
                 </span>
               ) : (

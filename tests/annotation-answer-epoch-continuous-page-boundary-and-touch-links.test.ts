@@ -115,8 +115,10 @@ describe('the newest annotation read owns the export menu snapshot', () => {
       app.indexOf('const openNotes = async () => {'),
       app.indexOf('const deleteAnnotation = async (mark: Annotation) => {')
     )
-    expect(notes).toContain('if (annEpoch.current.isCurrent(mine)) setAnns(all)')
-    expect(notes).toContain("setView({ kind: 'annotations', anns: all })")
+    expect(notes).toContain('annEpoch.current.isCurrent(mine), all, annsLive.current.read()')
+    expect(notes).toContain('if (pane.maySetAnns) setAnns(annsLive.current.publish(pane.rows))')
+    expect(notes).toContain("setView({ kind: 'annotations', anns: pane.rows })")
+    expect(notes).not.toContain("setView({ kind: 'annotations', anns: all })")
   })
 })
 

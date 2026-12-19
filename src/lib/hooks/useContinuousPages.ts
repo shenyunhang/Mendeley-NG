@@ -25,6 +25,7 @@ import {
   type PendingContinuousJump
 } from '../continuousGenerations'
 import { drawTextLayer } from '../pdftext'
+import { boundedPdfPageRead } from '../pdfPageCeiling'
 import { mayCommitPaint } from '../continuousPaintAnswer'
 import { SIZE_BATCH_LANES, consecutiveBatches, runBatchLanes } from '../batchLanes'
 
@@ -197,7 +198,11 @@ export function useContinuousPages(o: {
           alive.current,
           contCanvas.current.get(n) === canvas
         )
-      const pg = await pdf.getPage(n)
+      // `repaintVisible` only learns about a failed paint when this promise
+      // settles, and the「第 N 页没能显示」banner with「重试绘制」is its only
+      // way out. A getPage that never answered showed a blank page with no
+      // banner and no retry, because contBusy was claimed after the await.
+      const pg = await boundedPdfPageRead(() => pdf.getPage(n))
       if (!current()) return
       const viewport = pg.getViewport({ scale: s })
       const pixels = bitmapPixelSize(viewport, dpr)

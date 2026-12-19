@@ -747,7 +747,10 @@ export default memo(function DetailsPanel({
             />
             {t('已读')}
           </label>
-          <span className="dim-text small">
+          {/* The star / read / tag PATCH is the only busy state in this panel
+              whose line changes without a live region. The folder door below
+              already announces its own. */}
+          <span className="dim-text small" role="status">
             {flagsBusy ? t('保存中…') : t('标签 / 星标 / 已读都存在云端，跟着账号走')}
           </span>
         </div>

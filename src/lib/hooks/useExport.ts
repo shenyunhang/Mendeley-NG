@@ -145,8 +145,13 @@ export function useExport({
       // An Electron invoke has no clock of its own. Without a ceiling a lost
       // channel left 「正在停止…」 disabled for the rest of the run, with no
       // second chance to press stop and no explanation.
+      // `export:leaveCancel` only raises a stop flag in the main process.
+      // The default ceiling error carries the network marker, so a lost
+      // local channel used to tell the reader to check the connection for
+      // a button that never touches the network.
       await raceWithTimeout(
-        window.api.cancelLeaveLibrary(), EXPORT_LEAVE_CANCEL_TIMEOUT_MS
+        window.api.cancelLeaveLibrary(), EXPORT_LEAVE_CANCEL_TIMEOUT_MS,
+        () => unresponsiveIpcError(EXPORT_LEAVE_CANCEL_TIMEOUT_MS)
       )
     } catch (e) {
       if (runLife.current.mayReport()) setErr(friendlyError(e, t('导出失败'), t))

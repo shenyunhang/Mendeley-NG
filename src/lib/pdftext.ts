@@ -1,5 +1,6 @@
 import * as pdfjs from 'pdfjs-dist'
 import type { TextRun } from './pdfgeom'
+import { boundedPdfPageRead } from './pdfPageCeiling'
 
 /**
  * An invisible layer of one span per text run, laid out to match the glyphs.
@@ -21,7 +22,11 @@ export async function drawTextLayer(
   const layer = into ?? null
   if (!layer || (still && !still())) return
   layer.innerHTML = ''
-  const tc = await pg.getTextContent()
+  // `still()` only checks *after* the await; a worker that never answers
+  // leaves the single-page render generation or the continuous page's paint
+  // record claimed forever. The shared ceiling turns "never" into an error
+  // the existing catch paths already know how to retire and retry.
+  const tc = await boundedPdfPageRead(() => pg.getTextContent())
   if (still && !still()) return
   const spans: HTMLElement[] = []
   const wanted: number[] = []

@@ -106,7 +106,7 @@ describe('the reader only lets the newest draw touch shared layers', () => {
     const textLayer = read('src/lib/pdftext.ts')
     expect(textLayer).toContain('still?: () => boolean')
     expect(textLayer).toContain('if (!layer || (still && !still())) return')
-    expect(textLayer).toContain('const tc = await pg.getTextContent()')
+    expect(textLayer).toContain('const tc = await boundedPdfPageRead(() => pg.getTextContent())')
     expect(textLayer).toContain('if (still && !still()) return')
   })
 })

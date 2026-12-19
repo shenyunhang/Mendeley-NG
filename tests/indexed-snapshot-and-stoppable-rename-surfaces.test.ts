@@ -156,7 +156,10 @@ describe('the template rename has a stop that keeps the library honest', () => {
   it('the bar is outside the action gate, bounded and translated as whole sentences', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('const [renameRun, setRenameRun] = useState<RenameProgress | null>(null)')
-    expect(app).toContain('await raceWithTimeout(window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS)')
+    expect(app).toContain('window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS,')
+    // A local stop flag must not be reported as a network failure.
+    expect(app.slice(app.indexOf('const cancelRename = async () =>'), app.indexOf('const renameStep = async (')))
+      .toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
     expect(app).toContain('{renameRun && (')
     expect(app).toContain('onClick={() => void cancelRename()}')
     expect(app).toContain('r.stopped')

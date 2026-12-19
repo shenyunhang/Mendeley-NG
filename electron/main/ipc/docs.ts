@@ -121,7 +121,13 @@ export function registerDocsIpc() {
       // The queued write decides the row from its own fresh snapshot: a star
       // or tag edited while the restore was in flight lives in that row.
       const found = draft.docById(id)
-      doc = found ? { ...found, ...restored } : { ...restored }
+      // The cloud reply carries the whole row and usually echoes exactly the
+      // values the fresh snapshot already holds. An unconditional spread made
+      // `replaceDoc` count a write, and `libraryWriteChanged` then stringified
+      // and atomically renamed the entire twelve-megabyte library for a
+      // restore that changed nothing. `patchedRow` hands back the same row in
+      // that case; a real difference still merges into the fresh snapshot.
+      doc = patchedRow(found, restored)
       // Trashing never removes the local PDF, but a bare cloud record has no
       // localPdf. Match it by title the same way the bin list does, so the
       // restored paper opens offline on the first click again.

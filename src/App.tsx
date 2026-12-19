@@ -200,6 +200,7 @@ import { boundedCloudFollowUp } from './lib/cloudFollowUp'
 import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'
 import { readAnnotationTable } from './lib/annotationRead'
 import { createAnnotationAnswerEpoch } from './lib/annotationAnswer'
+import { createNotesPaneSnapshot, notesPaneAnswer } from './lib/notesPaneAnswer'
 import { editAnnotations } from './lib/editAnnotations'
 import { replaceScopedRows } from './lib/scopedAnnotationAnswer'
 import { resolveSelected, stepIndex } from './lib/selectedDoc'
@@ -607,7 +608,12 @@ export default function App() {
   ): Promise<FtStatus | null> => {
     const mine = statusReadEpoch.claim()
     try {
-      const answer = await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
+      // `ftStatus` reads the local index, not a cloud endpoint; the neutral
+      // ceiling keeps the failure banner from pointing at the connection.
+      const answer = await raceWithTimeout(
+        window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
       return ftStatusReadMayPublish(
         statusReadEpoch.isCurrent(mine),
         viewRef.current.view() === 'fulltext',
@@ -891,6 +897,9 @@ export default function App() {
    *  read the only one allowed to write this snapshot; `invalidate` on unmount
    *  blocks every pending answer at once. */
   const annEpoch = useRef(createAnnotationAnswerEpoch())
+  /** The rows the newest read published, outside React's commit order: an
+   *  older read that opens the notes pane must not hand it a stale table. */
+  const annsLive = useRef(createNotesPaneSnapshot<Annotation>([]))
   const refreshAnns = useCallback(() => {
     // A burst of writes is one answer, not one read per mark. The signal
     // carries no rows so a coalesced read always sees the newest table.
@@ -899,7 +908,7 @@ export default function App() {
       annRefreshTimer.current = null
       const mine = annEpoch.current.claim()
       void readAnnotationTable()
-        .then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(a ?? []) })
+        .then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(annsLive.current.publish(a ?? [])) })
         .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     }, ANNOTATION_REFRESH_DEBOUNCE_MS)
   }, [])
@@ -928,7 +937,7 @@ export default function App() {
     loadNotes()
     const mine = annEpoch.current.claim()
     readAnnotationTable()
-      .then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(a ?? []) })
+      .then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(annsLive.current.publish(a ?? [])) })
       .catch((e) => ignoreFailure(FAILURE.annotationCacheOptional, e))
     // Every preference write routes through writeConfig, which cannot reach
     // the error banner or the current language by itself. The reporters are
@@ -2405,7 +2414,13 @@ export default function App() {
     // channel left the undo with no failure line and no completed list.
     const back = await cloudActionAnswer(window.api.restoreDoc(d.id), IPC_CLOUD_ACTION_TIMEOUT_MS)
     if (collect) collect(d.id, back)
-    else setLib((l) => (l ? { ...l, docs: applyRestoredDocs(l.docs, new Map([[d.id, back]])) } : l))
+    // A restore answer that only echoes the row on screen owes no commit:
+    // `applyRestoredDocs` hands back the same array in that case.
+    else setLib((l) => {
+      if (!l) return l
+      const rows = applyRestoredDocs(l.docs, new Map([[d.id, back]]))
+      return rows === l.docs ? l : { ...l, docs: rows }
+    })
   }
 
   const readmit = async (d: Doc) => {
@@ -2436,7 +2451,11 @@ export default function App() {
       if (!pendingRestores.size) return
       const batch = new Map(pendingRestores)
       pendingRestores.clear()
-      setLib((l) => (l ? { ...l, docs: applyRestoredDocs(l.docs, batch) } : l))
+      setLib((l) => {
+        if (!l) return l
+        const rows = applyRestoredDocs(l.docs, batch)
+        return rows === l.docs ? l : { ...l, docs: rows }
+      })
     }
     let reason: unknown = null
     let ok = 0
@@ -2619,7 +2638,12 @@ export default function App() {
     if (!renameLife.current.mayReport()) return
     setRenameStopping(true)
     try {
-      await raceWithTimeout(window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS)
+      // The cancel only raises a local stop flag; the neutral ceiling keeps
+      // a lost channel from being reported as a network failure.
+      await raceWithTimeout(
+        window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
     } catch (e) {
       if (renameLife.current.mayReport()) {
         setErr(friendlyError(e, translator('停止改名失败'), translator))
@@ -3216,9 +3240,15 @@ export default function App() {
       const all = await readAnnotationTable()
       if (!viewRef.current.still(from)) return
       // The pane must open even if a newer read has meanwhile been claimed;
-      // only the export menu's shallow copy has to wait for that answer.
-      if (annEpoch.current.isCurrent(mine)) setAnns(all)
-      setView({ kind: 'annotations', anns: all })
+      // only the export menu's shallow copy has to wait for that answer, and
+      // the pane takes the rows that newer answer published instead of this
+      // older table. A highlight drawn during this read used to be missing
+      // from the pane while the export menu already knew about it.
+      const pane = notesPaneAnswer(
+        annEpoch.current.isCurrent(mine), all, annsLive.current.read()
+      )
+      if (pane.maySetAnns) setAnns(annsLive.current.publish(pane.rows))
+      setView({ kind: 'annotations', anns: pane.rows })
     } catch (e) {
       // A late failure belongs to the view that asked, not to whichever one
       // the reader moved on to while the annotation table was being read.
@@ -3293,7 +3323,7 @@ export default function App() {
       void readAnnotationTable()
         .then((fresh) => {
           if (!annEpoch.current.isCurrent(mine)) return
-          setAnns(fresh)
+          setAnns(annsLive.current.publish(fresh))
           setView((v) => (v.kind === 'annotations' ? { ...v, anns: fresh } : v))
         })
         .catch((e2) => ignoreFailure(FAILURE.annotationCacheOptional, e2))
@@ -4264,14 +4294,14 @@ export default function App() {
   const paneLive = useRef({
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
-    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation,
+    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation, clearSearch,
     setLib, restoreTrashed, purgeTrashed, purgeAllTrashed,
     dupeIgnores, setDupeIgnores, writeConfig
   })
   paneLive.current = {
     retrySearch, readFtStatus, setFtStat, askConfirm, buildIndex, clearIndex,
     cancelIndex, leaveView, openPaper, setView, onScope, setSetSec, setSettings,
-    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation,
+    retryRefs, cancelRefsBuild, buildRefs, deleteAnnotation, clearSearch,
     setLib, restoreTrashed, purgeTrashed, purgeAllTrashed,
     dupeIgnores, setDupeIgnores, writeConfig
   }
@@ -4286,6 +4316,7 @@ export default function App() {
     onRefsRetry: () => void
     onRefsCancel: () => void
     onRefsBuild: () => void
+    onRefsClearSearch: () => void
     onRefsClose: () => void
     onOpen: (d: Doc, page: number) => void
     onNotesClose: () => void
@@ -4348,6 +4379,13 @@ export default function App() {
     onRefsRetry: () => paneLive.current.retryRefs(),
     onRefsCancel: () => void paneLive.current.cancelRefsBuild(),
     onRefsBuild: () => void paneLive.current.buildRefs(),
+    onRefsClearSearch: () => {
+      // The same × path as the search box, plus the scope decision that
+      // brings the library table back instead of leaving the reader on an
+      // empty references pane with no word in the box.
+      paneLive.current.clearSearch()
+      paneLive.current.onScope('all')
+    },
     onRefsClose: () => {
       paneLive.current.setView(LIBRARY)
       paneLive.current.onScope('all')
@@ -4816,7 +4854,7 @@ export default function App() {
           <div className="pane-head">
             <span>{translator('文献')}</span>
             <span className="grow" />
-            <span className="pane-head-stat" title={pdfDir || undefined}>
+            <span className="pane-head-stat" role="status" title={pdfDir || undefined}>
               {pdfDir
                 ? translator('PDF：{dir}', { dir: clampTail(pdfDir, 42) })
                 : translator('未设置 PDF 目录')}
@@ -4852,7 +4890,7 @@ export default function App() {
           )}
           {multi.length > 1 && (
             <div className="batch-bar">
-              <span>{translator('已选 {n} 条', { n: multi.length })}</span>
+              <span role="status">{translator('已选 {n} 条', { n: multi.length })}</span>
               <select
                 value=""
                 onChange={(e) => {
@@ -5060,6 +5098,7 @@ export default function App() {
               onRetry={panes.onRefsRetry}
               onCancel={panes.onRefsCancel}
               onBuild={panes.onRefsBuild}
+              onClearSearch={panes.onRefsClearSearch}
               onClose={panes.onRefsClose}
               onOpenSettings={toggleSettings}
               onOpen={panes.onOpen}

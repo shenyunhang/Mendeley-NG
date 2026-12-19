@@ -487,7 +487,7 @@ export default memo(function FullTextView({
           {!query.trim() ? (
             <div className="empty">{t('输入要找的词')}</div>
           ) : searching ? (
-            <div className="empty">{t('正在查找「{query}」…', { query })}</div>
+            <div className="empty" role="status">{t('正在查找「{query}」…', { query })}</div>
           ) : !groups.length && failureText ? (
             // A broken lookup must not be explained as a limited index: the
             // advice to rebuild would destroy a perfectly good one.

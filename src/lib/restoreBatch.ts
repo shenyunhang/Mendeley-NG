@@ -16,6 +16,7 @@
  *
  * Pure: no React, no IPC, no clock.
  */
+import { patchedRow } from '../../shared/patchedRow'
 import type { Doc } from '../../shared/types'
 
 /** How many restored papers one library commit may carry. */
@@ -30,24 +31,36 @@ export function shouldFlushRestores(pending: number, every = RESTORE_FLUSH_EVERY
 
 /** Merge answered rows and append new ones. A row already in the library
  *  keeps its own fields under the answer's fields, matching the old
- *  `{ ...x, ...back }`; a paper that is not there yet is appended whole. */
+ *  `{ ...x, ...back }`; a paper that is not there yet is appended whole.
+ *
+ *  `trash:restore` answers with the whole row and usually just echoes the
+ *  fields already on screen. Unconditionally spreading it gave every flush
+ *  a new row object and therefore a new `docs` array, re-running the id
+ *  index, the search haystack, the sort and every `memo(...)` pane over the
+ *  whole library. `patchedRow` is the rule main and the single-restore path
+ *  already use: only values the answer really changed move, and a batch of
+ *  pure echoes hands back the very same array so `setLib` skips the commit.
+ */
 export function applyRestoredDocs(
-  docs: readonly Doc[],
+  docs: Doc[],
   restored: ReadonlyMap<string, Doc>
 ): Doc[] {
-  if (!restored.size) return docs.slice()
-  const out: Doc[] = new Array(docs.length)
+  if (!restored.size) return docs
+  let out: Doc[] | null = null
   const seen = new Set<string>()
   for (let i = 0; i < docs.length; i++) {
     const d = docs[i]!
     const back = restored.get(d.id)
-    if (back) {
-      out[i] = { ...d, ...back }
-      seen.add(d.id)
-    } else out[i] = d
+    if (!back) continue
+    seen.add(d.id)
+    const row = patchedRow(d, back)
+    if (row !== d && !out) out = docs.slice()
+    if (out) out[i] = row
   }
   for (const [id, back] of restored) {
-    if (!seen.has(id)) out.push(back)
+    if (seen.has(id)) continue
+    if (!out) out = docs.slice()
+    out.push(back)
   }
-  return out
+  return out ?? docs
 }

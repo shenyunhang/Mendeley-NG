@@ -198,7 +198,8 @@ describe('wiring, the touch pass and the recorded conventions', () => {
     expect(toolbar()).toContain('if (!p.statusReadEpoch.isCurrent(statusClaim)) return')
     expect(toolbar()).toContain('if (!belongsHere()) return')
     expect(toolbar()).toContain('if (belongsHere()) p.onErr(')
-    expect(toolbar()).toContain('raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)')
+    expect(toolbar()).toContain('window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,')
+    expect(toolbar()).toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
   })
 
   it('the document-switch reset covers both PATCH gates', () => {

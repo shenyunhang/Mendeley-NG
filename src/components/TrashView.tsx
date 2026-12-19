@@ -232,6 +232,15 @@ export default memo(function TrashView({
         {!rows.length && (
           <div className="empty">
             {deferredQuery ? t('没有匹配的文献') : t('回收站是空的')}
+            {/* An empty answer caused by the filter must not look like an
+                empty bin. The pane's × is the mouse shortcut; touch and
+                screen-reader users land on this sentence, so the way out
+                has to be here too, with the same `setQ('')` path. */}
+            {deferredQuery && (
+              <button className="ft-empty-action" onClick={() => setQ('')}>
+                {t('清空搜索')}
+              </button>
+            )}
           </div>
         )}
         {more && (

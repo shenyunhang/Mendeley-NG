@@ -31,7 +31,7 @@ import type { FtStatusReadEpoch } from '../lib/ftStatusRead'
 import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
-import { raceWithTimeout } from '../lib/ipcTimeout'
+import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
 import { userDialogAnswer } from '../lib/dialogAnswer'
 import { createTokenAnswerScope, tokenAnswerIntent, type TokenAnswerIntent } from '../lib/tokenAnswer'
 import { IPC_STATUS_TIMEOUT_MS } from '../lib/timing'
@@ -717,7 +717,12 @@ export default memo(function Toolbar(p: Props) {
             setStatusPending(true)
             const statusClaim = p.statusReadEpoch.claim()
             try {
-              const s = await raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)
+              // A local index status read has nothing to do with the
+              // network; the neutral ceiling answers "try again" instead.
+              const s = await raceWithTimeout(
+                window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,
+                () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+              )
               // The reader may have toggled straight back to the list. Both
               // the answer and the error belong to the view that asked.
               if (!belongsHere()) return

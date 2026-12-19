@@ -173,7 +173,8 @@ describe('one index, one paging key and one generation for late answers', () => 
     expect(block).toContain('const mine = annEpoch.current.claim()')
     expect(block).toContain('if (!annEpoch.current.isCurrent(mine)) return')
     expect(block).toContain('void readAnnotationTable()')
-    expect(app).toContain('.then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(a ?? []) })')
+    const landed = '.then((a) => { if (annEpoch.current.isCurrent(mine)) setAnns(annsLive.current.publish(a ?? [])) })'
+    expect(app).toContain(landed)
     expect(app).not.toContain('annGeneration')
   })
 

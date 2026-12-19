@@ -4240,6 +4240,78 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   与 `NotesView` / `AddByIdView` 同形补 `role="status"`，不改变省略号几何。
   `RefsView` 建索引条里被 `max-width: 40%` 截断的 `.ft-current` 用一份 `currentHint`
   同时喂可见文本与 `title`，和 `FullTextView` 的处理对齐。
+- **最后两处无上限的 pdf.js 页读取也各有一道命名上限**：`src/lib/findLanes.ts` 的
+  `readFindBatch` 用 `boundedPdfPageRead`（`PDF_PAGE_READ_TIMEOUT_MS`）包住每条泳道的
+  `read(n)`，`src/lib/pdftext.ts` 的 `drawTextLayer` 同样包住 `pg.getTextContent()`。
+  查找遍历的 `parallelInOrder` 会等在飞泳道、有序批消费者会等这一批，坏页不答时查找条
+  整场转圈且没有能伸到 worker 的取消；文本层的 `still()` 只在 await 之后检查，单页
+  渲染代次或连续页的 paint 记录同样被永久占住。上限把「永不答复」变成已有 catch
+  路径会退休并重试的一页空命中或一次错误，迟到答案仍由 `Promise.race` 挂着处理器，
+  其余三条页遍历早已共用这道上限。
+- **恢复文献的空答复不再整写库**：`electron/main/ipc/docs.ts` 的 `trash:restore` 改用
+  `shared/patchedRow.ts` 的 `patchedRow` 把云端整行答复合进写队列自己的新鲜快照。
+  云端答复通常只是回显快照已有的值，无条件展开会让 `replaceDoc` 记一次写，
+  `libraryWriteChanged` 随后 stringify 并原子改名整份十二兆字节的 `library.json`，
+  只为一次什么都没改的恢复；真有差异仍合进新鲜快照，标题匹配本地 PDF 的路径不变。
+- **剩下几条动态行与一处死胡同空态**：全文与参考文献两处「正在…」、标识符查询的失败行、
+  多选计数、设置页更新行分别补 `role="status"` / `role="alert"`（错误相位另给
+  `aria-live="assertive"`）；回收站筛选到空时，读屏与触屏的落点是那句「没有匹配的文献」，
+  出路却只有窗格的 ×，因此同处补 `.ft-empty-action` 的「清空搜索」走同一个 `setQ('')`。
+- **第二十九批 coarse 触控**：`.search-wrap > .search` 是主界面最后一个仍按约 29px
+  输入基准回答的按压面，而它所在的行早已是 44px（范围下拉、清除 ×、工具栏按钮与菜单项）。
+  只在触屏给 `min-height: 44px`，不加宽度下限，`.has-clear` 的省略号节奏与
+  `flex: 1 1 auto; min-width: 0` 不动，鼠标窗口量到的矩形不变。
+- **批量恢复的空答复也交回同一份行数组**：`src/lib/restoreBatch.ts` 的
+  `applyRestoredDocs` 改用 `shared/patchedRow.ts`，`App` 的单条撤销与八条一刷的
+  收尾都在 state updater 内比对 `rows === l.docs` 才提交。`trash:restore` 回的是整行
+  且通常只是回显屏幕已有的值，无条件展开会让每八条答复都给出新的行对象与新的 `docs`
+  数组，重跑 id 索引、检索 haystack、排序与整窗渲染；单条路径早有 `applyRestoreAnswer`
+  的同规则。真有差异仍合进当前行，新文献仍按 Map 插入顺序追加，逐值答案与旧
+  `some` / `map` 逐条模型一致，输入数组从不被改写。
+- **四个本地天花板不再说「连不上网络」**：`useExport.cancelLeave`、`App.cancelRename`、
+  `App.readFtStatus` 与 `Toolbar` 的全文入口都给 `raceWithTimeout` 显式传
+  `() => unresponsiveIpcError(ms)`。四个通道分别只抬高主进程的停止标志或读本地索引
+  状态，默认 `IpcTimeoutError` 的 `timeout` 标记会被 `actionFailure` 归进 network，
+  于是丢通道时给读者一句「检查连接」的错方向建议；中性错误落到「操作没能完成，请稍后
+  重试」，时长、`finally`、代际门与那条失败横幅逐字不变。
+- **最后三条动态状态行都能被读屏播报**：主文献窗格的 `.pane-head-stat` 会随「改目录」
+  换掉 PDF 目录，`DetailsPanel` 的 flags 行会在云端 PATCH 期间从说明切成「保存中…」，
+  `PdfViewer` 的高亮回执是几秒内带着「撤销」的唯一反馈；分别补 `role="status"` 与
+  一条 `sr-only role="status"`。回执里的按钮仍是真按钮，`.pdf-hint` 的 `title`、
+  省略号几何与 `.pdf-bar span` 的冒烟选择器都不动。
+- **参考文献搜不到时的最后一条出路**：`RefsView` 的「继续索引」按 `status.indexed <
+  status.total` 只在索引没建完时出现，而建完才是常见稳态；那支原来只有一段解释检索
+  范围的文字，没有任何按钮。现在同一处二选一给出「清空搜索」，复用已有词典键与
+  `.ft-empty-action`，走 `panes.onRefsClearSearch` → `paneLive.current.clearSearch()`
+  （与搜索框 × 同一条路径，含聚焦回输入框）再 `onScope('all')` 把文献表还给读者。
+  `paneLive` 的初始值与每帧刷新都带着 `clearSearch`，`RefsView` 仍只收固定 delegate，
+  没有内联箭头；`status && status.indexed < status.total` 与「继续索引」两条旧判据不变。
+- **PDF 打开失败的原因也要被播报**：`PdfViewer` 的 `if (err)` 分支早有「重试打开」按钮，
+  却是阅读器四条故障行里唯一没有 `role="alert"` 的一条，`<p className="sub">{err}</p>`
+  里的原因读屏用户完全听不到。只给外层 `.empty` 补 `role="alert"`，`<p>{t('PDF 打开失败。')}</p>`
+  逐字不变（界面语言一致性护栏按整串断言），鼠标窗口与冒烟量到的按钮矩形不变。
+- **阅读器里最后七处 worker 往返各有一道命名上限**：`src/lib/pageSizeCeiling.ts` 的
+  `boundedPageSize` 与既有的 `boundedPdfPageRead`（`PDF_PAGE_READ_TIMEOUT_MS`）接进
+  `PdfViewer.measurePage`、打开文档后的 `getOutline`、`renderTo` 的整条离屏预热链、
+  `render` 的可见页读取、`goTo` 的 `getDestination` + `getPageIndex` 两步，以及
+  `useContinuousPages.paintPage` 的 `getPage`。这些读取没有能伸到 worker 的取消：尺寸
+  不答会占住 `measurePage` 后面的 `posFor` 与 `usePdfAnnotations` 的写队列，让
+  `syncHeld` 整场为真、高亮不再落盘；离屏 `render` 不答会让 `PrefetchCache.busy`
+  的条目永不退休，读者翻到该页时 `await flight` 也跟着不答；连续列的 `getPage` 不答
+  则 `contBusy` 尚未认领、`repaintVisible` 的那对回调不到，于是「第 N 页没能显示」与
+  「重试绘制」永远不会出现。尺寸走 `boundedPageSize` 答 `null`，沿用了
+  `mergeMeasuredSizes` / `sizeOf` 本就认的空尺寸，其余六处答中性错误，落进各自
+  已有的 catch、`p.catch` 清理与失败横幅；迟到答案仍由 `Promise.race` 挂着处理器。
+  可见页的 `pg.render(...).promise` 不改：`pending.current?.cancel()` 在每次翻页与缩放
+  时是能到达 worker 的取消。
+- **全部标注面板不再吃迟到的整表答案**：`src/lib/notesPaneAnswer.ts` 的
+  `createNotesPaneSnapshot` / `notesPaneAnswer` 接进 `App.openNotes`，四处
+  `setAnns` 统一先 `annsLive.current.publish(...)`。四条门（挂载读、写入后的合并读、
+  打开面板、删除失败后的重读）仍由 `annEpoch` 判定谁能写导出菜单的浅快照，但旧写法
+  无论代际都把本次读捕获的 `all` 交给 `setView`，读面板的八秒窗口里画的一条高亮会
+  先从新答案落进菜单，随后又被旧表打开面板，面板与菜单说法不一且一直保留到下次打开。
+  现在当代答案同时拥有两处，迟到答案仍让面板打开但取 `annsLive` 里最新发布的数组。
+  快照在 React 提交顺序之外，避免新答案的 `setAnns` 还没提交就到点的旧答案读到旧行。
 
 ---
 

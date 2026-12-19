@@ -153,7 +153,9 @@ describe('an apply in flight cannot lose its own failure surface', () => {
 
   it('a status read that never answers is bounded and named in the banner', () => {
     const bar = read('src/components/Toolbar.tsx')
-    expect(bar).toContain('raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)')
+    expect(bar).toContain("import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'")
+    expect(bar).toContain('window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,')
+    expect(bar).toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
     expect(bar).toContain("p.onErr(friendlyError(e, t('索引状态读取失败'), t))")
     expect(bar).toContain("console.warn('[ft] status unavailable', failureDetail(e))")
     expect(keys.has('索引状态读取失败')).toBe(true)

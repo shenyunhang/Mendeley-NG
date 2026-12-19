@@ -115,7 +115,9 @@ describe('every full-text status entry shares one bounded reader', () => {
   it('the three call sites go through readFtStatus', () => {
     const source = app()
     expect(source).toContain('const readFtStatus = useCallback(')
-    expect(source).toContain('raceWithTimeout(window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS)')
+    expect(source).toContain('window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,')
+    expect(source.slice(source.indexOf('const readFtStatus'), source.indexOf('const buildRefs')))
+      .toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
     expect(source.match(/await readFtStatus\(\)|void readFtStatus\(\)/g) ?? []).toHaveLength(2)
     // The Settings refresh opts out of the view gate: it is the fourth door
     // into the same bounded reader, not a second unbounded read.

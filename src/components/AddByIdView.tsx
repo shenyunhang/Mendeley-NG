@@ -111,7 +111,7 @@ const FoundGroup = memo(function FoundGroup({
       </div>
       {f.error && (
         <div className="err">
-          <span className="err-text">{f.error}</span>
+          <span className="err-text" role="alert">{f.error}</span>
           <button
             className="mini-btn"
             disabled={busy || retrying !== null}
