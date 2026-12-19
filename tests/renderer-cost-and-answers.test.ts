@@ -248,12 +248,14 @@ describe('the three main lists are memoised and handed stable callbacks', () => 
     expect(source).not.toContain('onDrop={(fid, ids) =>')
   })
 
-  it('the table and result cards share named callbacks', () => {
+  it('the table, result cards and two hit panes share named callbacks', () => {
     const source = app()
     for (const name of ['onRowSelect', 'clearSelection', 'sortBy', 'moveCol', 'changeCols', 'applySearch', 'deleteSearch', 'openRowMenu', 'toggleStar']) {
       expect(source).toContain(`const ${name} = useCallback(`)
     }
-    expect((source.match(/onContextMenu=\{openRowMenu\}/g) ?? [])).toHaveLength(2)
+    // DocTable, SearchResults, FullTextView and RefsView all hand their
+    // right click to the same named handler.
+    expect((source.match(/onContextMenu=\{openRowMenu\}/g) ?? [])).toHaveLength(4)
     expect(source).toContain('onToggleStar={toggleStar}')
     expect(source).not.toContain('onToggleStar={(d) =>')
   })
