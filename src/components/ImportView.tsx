@@ -226,7 +226,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         <span className="grow" />
         {/* The tooltip is the whole line, so visible text and title are the
             same answer; a progress tick used to interpolate it twice. */}
-        <span className="pane-head-stat" title={headStat}>{headStat}</span>
+        <span className="pane-head-stat" title={headStat} role="status">{headStat}</span>
         {busy && (
           <button
             className="mini-btn"

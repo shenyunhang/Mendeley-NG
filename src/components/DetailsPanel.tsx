@@ -577,12 +577,13 @@ export default memo(function DetailsPanel({
             value={form.abstract}
             placeholder={t('这篇还没有摘要')}
             maxLength={MAX_NOTE_TEXT}
+            aria-describedby={atInputCap(form.abstract, MAX_NOTE_TEXT) ? 'abstract-cap-hint' : undefined}
             onChange={(e) =>
               setForm({ ...form, abstract: clipInputText(e.target.value, MAX_NOTE_TEXT).text })
             }
           />
           {atInputCap(form.abstract, MAX_NOTE_TEXT) && (
-            <span className="cap-hint" role="status">{capMessage}</span>
+            <span id="abstract-cap-hint" className="cap-hint" role="status">{capMessage}</span>
           )}
         </div>
         <div className="field-row">
@@ -715,11 +716,12 @@ export default memo(function DetailsPanel({
             placeholder={notes.status === 'error' ? t('笔记读取失败，未改动原文件') :
               notes.status !== 'ready' ? t('正在读取本地笔记…') : t('这篇讲了什么、要不要读、和哪篇相关…')}
             maxLength={MAX_NOTE_TEXT}
+            aria-describedby={atInputCap(notes.text(doc.id), MAX_NOTE_TEXT) ? 'notes-cap-hint' : undefined}
             onChange={(e) => notes.edit(doc.id, clipInputText(e.target.value, MAX_NOTE_TEXT).text)}
             onBlur={() => void notes.save(doc.id)}
           />
           {atInputCap(notes.text(doc.id), MAX_NOTE_TEXT) && (
-            <span className="cap-hint" role="status">{capMessage}</span>
+            <span id="notes-cap-hint" className="cap-hint" role="status">{capMessage}</span>
           )}
           {notes.status === 'error' && <button onClick={onLoadNotes}>{t('重新读取笔记')}</button>}
           {notes.failed(doc.id) && (

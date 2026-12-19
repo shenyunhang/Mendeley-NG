@@ -1,6 +1,7 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
+import { PANE_FILTER_CAP, clipPaneFilterText, shouldClearPaneFilter } from '../lib/paneFilterInput'
 import {
   createNoteRowLabelCache,
   noteRowStaticLabels,
@@ -291,7 +292,7 @@ function NotesView({
       <div className="pane-head">
         <span>{tr('全部标注')}</span>
         <span className="grow" />
-        <span className="pane-head-stat">
+        <span className="pane-head-stat" role="status">
           {tr('{n} 条 · {m} 篇', { n: rows.length, m: groups.length })}
         </span>
         <button className="pane-head-btn" onClick={onClose}>
@@ -304,7 +305,15 @@ function NotesView({
             aria-label={tr('在标注里筛选（笔记内容、篇名）')}
             placeholder={tr('在标注里筛选（笔记内容、篇名）')}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            maxLength={PANE_FILTER_CAP}
+            onChange={(e) => setQ(clipPaneFilterText(e.target.value))}
+            onKeyDown={(e) => {
+              if (q && shouldClearPaneFilter(e)) {
+                e.preventDefault()
+                e.stopPropagation()
+                setQ('')
+              }
+            }}
           />
           {q && (
             <button

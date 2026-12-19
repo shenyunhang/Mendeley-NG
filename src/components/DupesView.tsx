@@ -127,7 +127,7 @@ export default memo(function DupesView({
       <div className="pane-head">
         <span>{labels.paneTitle}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={headStat}>{headStat}</span>
+        <span className="pane-head-stat" title={headStat} role="status">{headStat}</span>
         {put.length > 0 && (
           <button
             className={'pane-head-btn' + (showIgnored ? ' primary' : '')}

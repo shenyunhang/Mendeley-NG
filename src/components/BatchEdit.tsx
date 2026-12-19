@@ -197,6 +197,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
               aria-label={t('值')}
               placeholder={def.placeholder ? t(def.placeholder) : undefined}
               maxLength={MAX_CLOUD_BODY_STRING}
+              aria-describedby={atCap ? 'be-cap-hint' : undefined}
               onChange={(e) => setVal(clipInputText(e.target.value, MAX_CLOUD_BODY_STRING).text)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void run()
@@ -206,7 +207,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
         </div>
         <div className="be-hint">{t(def.hint)}</div>
         {atCap && (
-          <div className="cap-hint be-cap-hint" role="status">
+          <div id="be-cap-hint" className="cap-hint be-cap-hint" role="status">
             {inputCapMessage(t, t('这段内容'), MAX_CLOUD_BODY_STRING)}
           </div>
         )}

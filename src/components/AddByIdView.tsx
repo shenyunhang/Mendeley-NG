@@ -451,7 +451,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
           </button>
         )}
         {found.length > 0 && (
-          <span className="pane-head-stat">
+          <span className="pane-head-stat" role="status">
             {t('已选 {n} 条', { n: picked.length })}
           </span>
         )}

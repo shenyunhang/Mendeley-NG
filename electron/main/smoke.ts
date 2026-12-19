@@ -6228,8 +6228,11 @@ export async function runSmoke() {
     const reasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      // The best-effort index status refresh is the sixteenth door.
-      reasons.length === 16 &&
+      // Five more named doors joined the sixteen: the optional reading
+      // position read, the optional reference list walk, the warmed bitmap
+      // chain, the PDF outline and the imported-PDF identifier scan. Each
+      // replaces a catch that used to say nothing about why it was safe.
+      reasons.length === 21 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -6305,13 +6308,17 @@ export async function runSmoke() {
     )
 
     // Value checks cannot prove the call sites were wired (164). Read back
-    // the five product files and count the named doors actually used; the
-    // test-cleanup site lives in this file and is checked separately.
+    // the seven product files that own a named door and count the doors
+    // actually used; the test-cleanup site lives in this file and is checked
+    // separately. The two newer modules are here for the same reason as the
+    // original five: every reason must be reachable from a real call site.
     const failureFiles = [
       'src/App.tsx',
       'src/components/PdfViewer.tsx',
       'src/lib/hooks/useLibrary.ts',
       'src/lib/hooks/usePdfAnnotations.ts',
+      'src/lib/hooks/usePdfRefs.ts',
+      'src/lib/pdfMetaIds.ts',
       'electron/main/fulltext.ts'
     ]
     const root = path.join(__dirname, '../..')
@@ -6321,7 +6328,7 @@ export async function runSmoke() {
       texts[f] = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null
     }
     expect(
-      'the five product files can be read from this checkout',
+      'the seven product files can be read from this checkout',
       failureFiles.every((f) => texts[f] !== null),
       { missing: failureFiles.filter((f) => texts[f] === null) }
     )
@@ -6341,8 +6348,11 @@ export async function runSmoke() {
       // best-effort index status reads (scope, empty state, panel retry)
       // have a named catch of their own. Building and clearing the index
       // answer a confirmation first, so their two async chains need the same
-      // named best-effort catch: the count is seventeen.
-      swallowed.length === 0 && ignores.length === 17 && reports.length === 7,
+      // named best-effort catch: the count was seventeen. The reader's
+      // optional outline, remembered-position and warmed-bitmap reads each
+      // got their own named door, and the two hook/library modules that own
+      // the last two optional reads joined the corpus: twenty-two ignores.
+      swallowed.length === 0 && ignores.length === 22 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -6357,7 +6367,12 @@ export async function runSmoke() {
       'testPdfCleanup',
       'pageMeasurementOptional',
       'renameStopAfterTimeout',
-      'indexStatusOptional'
+      'indexStatusOptional',
+      'readingPositionReadOptional',
+      'refListOptional',
+      'bitmapPrefetchOptional',
+      'pdfOutlineOptional',
+      'pdfMetaIdsOptional'
     ]
     const REPORT_KEYS = [
       'undoFolderRemove',

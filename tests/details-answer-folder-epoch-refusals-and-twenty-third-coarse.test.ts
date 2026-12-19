@@ -269,7 +269,7 @@ describe('wiring, dictionary, touch geometry and conventions', () => {
     const whitelist = read('tsconfig.node.json')
     expect(whitelist).toContain('"src/lib/folderAnswer.ts"')
     expect(whitelist).toContain('"src/lib/busyRefusal.ts"')
-    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 12000)
+    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 18000)
     expect(notes).toContain('applyDetailsAnswer')
     expect(notes).toContain('createFolderPressEpoch')
     expect(notes).toContain('pressRefusal')

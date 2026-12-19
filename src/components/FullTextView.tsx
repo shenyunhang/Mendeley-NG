@@ -11,6 +11,7 @@ import { NO_IDS } from '../lib/emptyIds'
 import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
 import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
+import type { RowMenuAnchor } from '../lib/contextMenuKey'
 import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'
 import { useI18n } from '../lib/i18nContext'
 import {
@@ -55,6 +56,8 @@ interface Props {
    *  down a scrolling box: the reader has been told which knob and still has
    *  to find it, which is the part they were already failing at. */
   onOpenSettings: () => void
+  /** The table's row menu, on a hit whose paper is still in the library. */
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
 }
 
 interface FullTextRowProps {
@@ -69,6 +72,7 @@ interface FullTextRowProps {
    *  a row through this prop. */
   openIds: ReadonlySet<string>
   onOpen: (d: Doc, page: number) => void
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
   onBuild: (rebuild: boolean) => void
   /** Stable for one query; the row does not need its own state updater. */
   onExpand: (id: string) => void
@@ -86,11 +90,15 @@ interface FullTextRowProps {
  * the head and the batch bar.
  */
 const FullTextRow = memo(function FullTextRow({
-  id, list, d, near, query, labels, openIds, onOpen, onBuild, onExpand
+  id, list, d, near, query, labels, openIds, onOpen, onContextMenu, onBuild, onExpand
 }: FullTextRowProps) {
   const shownHits = shownHitCount(openIds, id, list)
   return (
-    <div data-id={id} className="ft-row">
+    <div
+      data-id={id}
+      className="ft-row"
+      onContextMenu={d && onContextMenu ? (e) => onContextMenu(d, e) : undefined}
+    >
       <div
         className={'ft-title' + (d ? '' : ' is-gone')}
         role={d ? 'button' : undefined}
@@ -186,7 +194,8 @@ export default memo(function FullTextView({
   onBuild,
   onCancel,
   onClear,
-  onOpenSettings
+  onOpenSettings,
+  onContextMenu
 }: Props) {
   const t = useI18n()
   const failureText = error === null
@@ -294,7 +303,7 @@ export default memo(function FullTextView({
       <div className="pane-head">
         <span>{t('全文检索')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={indexStat}>
+        <span className="pane-head-stat" title={indexStat} role="status">
           {indexStat}
         </span>
         <button
@@ -533,6 +542,7 @@ export default memo(function FullTextView({
                   labels={labels}
                   openIds={openIds}
                   onOpen={onOpen}
+                  onContextMenu={onContextMenu}
                   onBuild={onBuild}
                   onExpand={onExpand}
                 />

@@ -1,6 +1,7 @@
 import { memo, useDeferredValue, useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { createTrashHayCache } from '../lib/trashHay'
+import { PANE_FILTER_CAP, clipPaneFilterText, shouldClearPaneFilter } from '../lib/paneFilterInput'
 import {
   createTrashHintCache,
   trashRowMetaLine,
@@ -173,7 +174,7 @@ export default memo(function TrashView({
       <div className="pane-head">
         <span>{t('回收站')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={headStat}>{headStat}</span>
+        <span className="pane-head-stat" title={headStat} role="status">{headStat}</span>
         {onPurgeAll && (
           <button
             className="danger pane-head-btn"
@@ -193,7 +194,15 @@ export default memo(function TrashView({
           aria-label={t('在回收站里筛选')}
           placeholder={t('在回收站里筛选')}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          maxLength={PANE_FILTER_CAP}
+          onChange={(e) => setQ(clipPaneFilterText(e.target.value))}
+          onKeyDown={(e) => {
+            if (q && shouldClearPaneFilter(e)) {
+              e.preventDefault()
+              e.stopPropagation()
+              setQ('')
+            }
+          }}
         />
         {q && (
           <button

@@ -1,3 +1,4 @@
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
 import { destroyLoadingTask } from './pdfTaskCleanup'
 import { PDF_META_SCAN_TIMEOUT_MS } from './timing'
@@ -98,10 +99,13 @@ export async function readPdfIds(
       () => unresponsiveIpcError(PDF_META_SCAN_TIMEOUT_MS),
       clock
     )
-  } catch {
+  } catch (e) {
     // A damaged, encrypted or unresponsive PDF is not a failed import: the
     // upload still has the bytes, and a record without an identifier is
-    // strictly better than dropping the file from the batch.
+    // strictly better than dropping the file from the batch. Name the
+    // swallowed read anyway, so a lane stalled on a 15s ceiling is countable
+    // instead of looking the same as a paper with no DOI on its first pages.
+    ignoreFailure(FAILURE.pdfMetaIdsOptional, e)
     return {}
   } finally {
     void destroyLoadingTask(task)

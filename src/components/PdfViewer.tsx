@@ -86,6 +86,8 @@ import { classifyActionFailure, describeActionFailure, failureDetail, friendlyEr
 import { localAckAnswer, runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { createClipboardGate } from '../lib/clipboardGate'
 import { useI18n } from '../lib/i18nContext'
+import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
+import { MAX_NOTE_TEXT, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import type { CiteMark } from '../lib/pdfrefs'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -271,6 +273,11 @@ export default memo(function PdfViewer({
   }) => Promise<boolean>
 }) {
   const t = useI18n()
+  /** Two boxes in here used to feed a full-document scan and a local write
+   *  door without knowing their caps. Both sentences come from the same
+   *  dictionary key the other capped boxes use. */
+  const findCapMessage = inputCapMessage(t, t('这段内容'), MAX_SEARCH_QUERY)
+  const noteCapMessage = inputCapMessage(t, t('这段内容'), MAX_NOTE_TEXT)
   /** Every deferred scroll or focus in here is a frame that belongs to this
    *  component.  Closing the reader while one is queued used to let it run
    *  against refs that no longer point at a mounted pane. */
@@ -613,8 +620,10 @@ export default memo(function PdfViewer({
         try {
           const o = await p.getOutline()
           if (!dead && o?.length) setOutline(flattenOutline(o))
-        } catch {
-          /* a PDF without a valid outline is not an error worth showing */
+        } catch (e) {
+          // A PDF without a valid outline is not an error worth showing, but
+          // a named ignored line keeps it distinguishable from a hung read.
+          if (!dead) ignoreFailure(FAILURE.pdfOutlineOptional, e)
         }
       })
       .catch((e) => {
@@ -657,8 +666,14 @@ export default memo(function PdfViewer({
       .then((m) => {
         if (!dead) resumeRef.current = m ?? {}
       })
-      .catch(() => {
-        if (!dead) resumeRef.current = {}
+      .catch((e) => {
+        // "No remembered position" is a legitimate answer; a timed-out read
+        // is not the same event. Name it so an audit can tell them apart,
+        // without turning an optional local read into a cloud-failure line.
+        if (!dead) {
+          ignoreFailure(FAILURE.readingPositionReadOptional, e)
+          resumeRef.current = {}
+        }
       })
       .finally(() => {
         if (!dead) setResumeReady(true)
@@ -1089,8 +1104,11 @@ export default memo(function PdfViewer({
     ;(async () => {
       await Promise.all([warm(p + 1, s), warm(p - 1, s)])
       await Promise.all([warm(p + 2, s), warm(p - 2, s)])
-    })().catch(() => {
-      /* a failed prefetch is invisible: the page just renders normally */
+    })().catch((e) => {
+      // A failed prefetch is invisible: the page just renders normally. It is
+      // still a named ignored line so a timed-out warm, a worker that never
+      // came up and a legitimately absent bitmap can be counted apart.
+      ignoreFailure(FAILURE.bitmapPrefetchOptional, e)
     })
   }
 
@@ -2377,9 +2395,11 @@ export default memo(function PdfViewer({
             aria-label={t('笔记…')}
             placeholder={t('笔记…')}
             value={note}
+            maxLength={MAX_NOTE_TEXT}
+            aria-describedby={atInputCap(note, MAX_NOTE_TEXT) ? 'pdf-note-cap-hint' : undefined}
             onChange={(e) => {
               noteDirty.current = true
-              setNoteDraft({ id: selected.id, text: e.target.value })
+              setNoteDraft({ id: selected.id, text: clipInputText(e.target.value, MAX_NOTE_TEXT).text })
             }}
             onBlur={commitNote}
             onKeyDown={(e) => {
@@ -2387,6 +2407,11 @@ export default memo(function PdfViewer({
             }}
             className="pdf-note-input"
           />
+          {atInputCap(note, MAX_NOTE_TEXT) && (
+            <span id="pdf-note-cap-hint" className="cap-hint sr-only" role="status">
+              {noteCapMessage}
+            </span>
+          )}
         </div>
       )}
 
@@ -2403,8 +2428,20 @@ export default memo(function PdfViewer({
             value={findQ}
             aria-label={t('在这篇 PDF 里查找…')}
             placeholder={t('在这篇 PDF 里查找…')}
-            onChange={(e) => setFindQ(e.target.value)}
+            // The same cap as the two corpus search channels: this phrase
+            // becomes a needle for `indexOf` over the whole text layer and
+            // for a page-by-page `getTextContent` walk.
+            maxLength={MAX_SEARCH_QUERY}
+            aria-describedby={atInputCap(findQ, MAX_SEARCH_QUERY) ? 'pdf-find-cap-hint' : undefined}
+            onChange={(e) => setFindQ(clipInputText(e.target.value, MAX_SEARCH_QUERY).text)}
           />
+          {atInputCap(findQ, MAX_SEARCH_QUERY) && (
+            // The find bar is a nowrap scrolling row: an sr-only status line
+            // keeps the buttons and the hit count exactly where they were.
+            <span id="pdf-find-cap-hint" className="cap-hint sr-only" role="status">
+              {findCapMessage}
+            </span>
+          )}
           <button
             disabled={!findHits.length}
             title={t('上一个 (Shift+Enter)')} aria-label={t('上一个匹配')}

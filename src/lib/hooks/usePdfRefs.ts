@@ -3,6 +3,7 @@ import type * as pdfjs from 'pdfjs-dist'
 import type { CiteMark, RefList } from '../pdfrefs'
 import { findRefList, marksOnPage } from '../pdfrefs'
 import { useLazyPdfPages } from './useLazyPdfPages'
+import { FAILURE, ignoreFailure } from '../../../shared/failures'
 
 /**
  * The references of the open paper, and the citations in its body.
@@ -46,7 +47,13 @@ export function usePdfRefs(o: {
     if (!pdf || !numPages) return
     let dead = false
     void (async () => {
-      const got = await findRefList(pdf, numPages, () => !dead).catch(() => null)
+      // "This paper has no readable reference list" and "the walk failed"
+      // used to return the same null. The reader gets the same quiet pane,
+      // but a named ignored line keeps the second case countable.
+      const got = await findRefList(pdf, numPages, () => !dead).catch((e) => {
+        if (!dead) ignoreFailure(FAILURE.refListOptional, e)
+        return null
+      })
       if (!dead) setList(got)
     })()
     return () => {

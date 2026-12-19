@@ -4191,6 +4191,55 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   界面决定的 `role="button"`，缩放后常不足 12px 高；与 `.cite-hot` 同用
   不可见 `::after` 撑到 44px，继承标注时的 `pointer-events: none`，
   半透明色块、纸面焦点环与鼠标窗口量到的矩形都不动。
+- **两份大数组答案也按行级身份交回同一个数组**：`src/lib/libraryOrder.ts` 的
+  `createLibraryOrderCache` 接进 `App` 的 `sortedAll` 与 `filtered`。原先一次
+  星标、一行元数据 patch、或答案不变的搜索推送都给 `docs` 新数组身份，于是
+  整库重排 O(N log N) 加一次全库筛选，再把新数组交给每个 `memo(...)` pane；
+  `documentIndexes.ts` 的两份 Map 早已会原地不动，两个数组没有跟上。规则只认
+  行对象身份与顺序，换了行对象必给新答案，绝不把旧 `Doc` 递给 pane；
+  `sortedLibrary` / `filterSortedLibrary` 仍是缓存必须逐值对照的参考实现。
+- **三个局部筛选框与两条阅读器输入共用同一套上限与清空键**：
+  `src/lib/paneFilterInput.ts` 的 `shouldClearPaneFilter` / `clipPaneFilterText` /
+  `PANE_FILTER_CAP`（即 `MAX_SEARCH_QUERY`）接进 `FolderTree` / `TrashView` /
+  `NotesView` 的筛选框，Escape 只在框里真有内容时清空并 `stopPropagation`，
+  空框仍把按键交给既有的浮层与视图链，一次按压不做两件事；`maxLength` 与纯
+  规则双层补上本地扫描的 needle 上限。`PdfViewer` 的 PDF 内查找框用
+  `MAX_SEARCH_QUERY`、标注笔记框用 `MAX_NOTE_TEXT`，都经 `clipInputText` 与
+  `atInputCap`，上限说明是 `sr-only` 的 `role="status"` 并经 `aria-describedby`
+  接回输入框，查找行与标注行的 nowrap 滚动几何不变；原本这两条通道分别喂
+  `findLayerRects` 的整层 `indexOf` 与 `annotationEdit` 的写入门，超长值要么在
+  主线程扫全本、要么到失焦才被通用失败句拒掉。
+- **两条可选失败各有具名理由**：`FAILURE.readingPositionReadOptional` 接
+  `PdfViewer.loadReading` 的 `.catch`，`FAILURE.refListOptional` 接
+  `usePdfRefs` 的 `findRefList(...).catch`；都走 `ignoreFailure` 而不是
+  `reportFailure`，因为「本来没有记住的位置」与「这篇没有可读的参考文献段」
+  是合法答案，写成云端失败行是错的文案，但静默吞掉让审计分不清超时与空答案。
+  `dead` 门、`resumeRef` 回退、`setList(null)` 与写回路径逐字不变。
+- **第二十八批 coarse 触控与几处无障碍收尾**：`.setup-auth button[type="submit"]`
+  是首启引导唯一推进流程的按压面，第九批的祖先选择器和第二十二批的两个凭据框
+  都覆盖不到它，只在触屏给 44px 高，不加宽度下限；`NotesView` 与 `AddByIdView`
+  的动态 `.pane-head-stat` 补 `role="status"`，`RefsView` 那句会被省略号截断的
+  状态改为 `headStat` 一份答案同时喂可见文本与 `title`；`BatchEdit` 与
+  `DetailsPanel` 三处 `cap-hint` 补唯一 `id` 与输入框的 `aria-describedby`，
+  焦点回到输入框时上限原因仍可被读屏播报，与 `AskDialog` / `Toolbar` 同形。
+- **最后一份大数组派生答案也按行级身份交回同一个对象**：`src/lib/refIndexCache.ts` 的
+  `createRefIndexCache` / `sameRefIndex` 接进 App 的 `refIx`。`docs` 只要换了数组身份，
+  原先就重走整库 DOI/arXiv 索引并由 `idIndexVersion` 再哈希两张 Map，尽管一行都没换；
+  `documentIndexes.ts` 与 `libraryOrder.ts` 早已按行身份不动。规则只认行对象身份，
+  重建后的两张 Map 必须键、插入顺序与所指向的 `Doc` 对象逐项相同才允许交回旧答案，
+  否则首篇带标识符的文献换成新行对象时会把旧 `Doc` 递给悬停与链接按钮；
+  `idIndex` 仍是缓存必须逐值对照的参考实现，`idIndexVersion(refIx)` 与代际门逐字不变。
+- **三处可选失败各有具名理由**：`FAILURE.bitmapPrefetchOptional` /
+  `pdfOutlineOptional` / `pdfMetaIdsOptional` 分别接 `warmAround` 的整条预热链、
+  `getOutline()` 与 `readPdfIds` 的兜底 `return {}`。都走 `ignoreFailure` 而不是
+  `reportFailure`，因为位图没预热、这篇没有目录、导入的 PDF 没有标识符都是合法答案，
+  但空 catch 会让卡在 15 秒上限的 worker 和「本来就没有」在审计里长得一样；
+  三处回答、销毁与释放语义逐字不变。
+- **剩下的动态状态行与截断说明都能被读屏读到**：全文、回收站、导入、合并重复四块
+  pane 的 `.pane-head-stat` 早有全句 `title`，但计数/进度/状态变化不播报；
+  与 `NotesView` / `AddByIdView` 同形补 `role="status"`，不改变省略号几何。
+  `RefsView` 建索引条里被 `max-width: 40%` 截断的 `.ft-current` 用一份 `currentHint`
+  同时喂可见文本与 `title`，和 `FullTextView` 的处理对齐。
 
 ---
 

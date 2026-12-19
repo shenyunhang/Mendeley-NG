@@ -13,6 +13,7 @@ import { NO_IDS } from '../lib/emptyIds'
 import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
 import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
+import type { RowMenuAnchor } from '../lib/contextMenuKey'
 import { TITLE_ORDER } from '../lib/columns'
 import type { Doc, RefHit } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
@@ -43,6 +44,9 @@ interface Props {
    *  section that holds it instead of making the reader find "设置" first. */
   onOpenSettings: () => void
   onOpen: (d: Doc, page: number) => void
+  /** The same row menu as the table and the search cards, for a hit whose
+   *  paper is still in the library. */
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
 }
 
 interface RefsRowProps {
@@ -54,6 +58,7 @@ interface RefsRowProps {
   labels: HitRowLabels
   openIds: ReadonlySet<string>
   onOpen: (d: Doc, page: number) => void
+  onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
   onBuild: () => void
   onExpand: (id: string) => void
 }
@@ -63,13 +68,18 @@ interface RefsRowProps {
  *  and their snippets are on screen; the two hit panels deliberately share
  *  their CSS and their paging rule, so they share this cost rule too. */
 const RefsRow = memo(function RefsRow({
-  id, hs, d, near, query, labels, openIds, onOpen, onBuild, onExpand
+  id, hs, d, near, query, labels, openIds, onOpen, onContextMenu, onBuild, onExpand
 }: RefsRowProps) {
   const shownHits = shownHitCount(openIds, id, hs)
   return (
     // Double clicking a hit reads the paper it belongs to, at the
     // page the single click already opened.
-    <div data-id={id} className="ft-row" {...READ_ON_DOUBLE_CLICK_PROPS}>
+    <div
+      data-id={id}
+      className="ft-row"
+      {...READ_ON_DOUBLE_CLICK_PROPS}
+      onContextMenu={d && onContextMenu ? (e) => onContextMenu(d, e) : undefined}
+    >
       <div
         className={'ft-title' + (d ? '' : ' is-gone')}
         role={d ? 'button' : undefined}
@@ -172,7 +182,8 @@ export default memo(function RefsView({
   onBuild,
   onClose,
   onOpenSettings,
-  onOpen
+  onOpen,
+  onContextMenu
 }: Props) {
   const t = useI18n()
   const groups = useMemo(() =>
@@ -212,21 +223,30 @@ export default memo(function RefsView({
   // forty papers and four snippets each are painted per page, so answering
   // them once per language keeps a query keystroke out of the dictionary.
   const labels = useMemo(() => hitRowLabels(t), [t])
+  // The head stat is the only `.pane-head-stat` here that carries a whole
+  // sentence, and the head has two buttons competing for width. One answer
+  // feeds both the visible (ellipsising) text and its full-string tooltip,
+  // so a narrow pane never swallows the reason the index is unavailable.
+  const headStat = status
+    ? t('已索引 {indexed} / {total} 篇', {
+        indexed: status.indexed,
+        total: status.total
+      })
+    : error
+      ? t('参考文献索引状态暂时读不到')
+      : t('正在读取索引状态…')
+  // The progress bar's short explanation is capped at 40% and ellipsised,
+  // while FullTextView's equivalent already carries a tooltip. One answer
+  // feeds both so a narrow pane keeps the whole reason on hover.
+  const currentHint = t('只读取每篇 PDF 末尾的参考文献段')
 
   return (
     <div className="pane pane-mid">
       <div className="pane-head">
         <span>{t('参考文献')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" role="status">
-          {status
-            ? t('已索引 {indexed} / {total} 篇', {
-                indexed: status.indexed,
-                total: status.total
-              })
-            : error
-              ? t('参考文献索引状态暂时读不到')
-              : t('正在读取索引状态…')}
+        <span className="pane-head-stat" title={headStat} role="status">
+          {headStat}
         </span>
         <button
           className="pane-head-btn"
@@ -251,7 +271,7 @@ export default memo(function RefsView({
               pct
             })}
           </span>
-          <span className="ft-current">{t('只读取每篇 PDF 末尾的参考文献段')}</span>
+          <span className="ft-current" title={currentHint}>{currentHint}</span>
           {/* The sentence above is for a screen reader (`role="status"` on the
               bar); this is the at-a-glance answer to "how far along is it".
               A native determinate bar also gives assistive tech the numbers
@@ -380,6 +400,7 @@ export default memo(function RefsView({
                   labels={labels}
                   openIds={openIds}
                   onOpen={onOpen}
+                  onContextMenu={onContextMenu}
                   onBuild={onBuild}
                   onExpand={onExpand}
                 />

@@ -747,6 +747,8 @@ const EN: Record<string, string> = {
   '按工具条上选的样式': 'Using the style chosen on the toolbar',
   '复制 BibTeX 条目': 'Copy BibTeX entry',
   '复制标题': 'Copy title',
+  '复制文件路径': 'Copy file path',
+  '这些没有本地 PDF': 'None of these has a local PDF',
   '这篇没有本地 PDF': 'This paper has no local PDF',
   '从这个文件夹里去掉，文献本身保留': 'Remove it from this folder; the paper itself is kept',
   '移出「{name}」': 'Remove from "{name}"',
@@ -754,6 +756,7 @@ const EN: Record<string, string> = {
   // The counted labels are built from a base plus a suffix at the call site,
   // so the call-site scan cannot see them. They belong here explicitly.
   '复制引文（{n} 条）': 'Copy citation ({n})',
+  '复制文件路径（{n} 条）': 'Copy file paths ({n})',
   '取消星标（{n} 条）': 'Remove star ({n})',
   '加星标（{n} 条）': 'Add star ({n})',
   '标为已读（{n} 条）': 'Mark as read ({n})',
@@ -1251,6 +1254,7 @@ const EN: Record<string, string> = {
   '复制 DOI': 'Copy DOI',
   '打开原文 ↗': 'Open the source ↗',
   '复制 DOI 失败': 'Copy DOI failed',
+  '复制文件路径失败': 'Copy file path failed',
   '打开原文失败': 'Open the source failed',
   '这篇没有 DOI': 'This paper has no DOI',
   // Shortcut help: the list now matches the handlers in both contexts

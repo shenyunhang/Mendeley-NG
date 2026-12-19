@@ -253,8 +253,11 @@ describe('the four input boxes share the ceiling and its visible sentence', () =
     const details = read('src/components/DetailsPanel.tsx')
     expect(details.match(/maxLength=\{MAX_NOTE_TEXT\}/g) ?? []).toHaveLength(2)
     expect(details.match(/clipInputText\(e\.target\.value, MAX_NOTE_TEXT\)\.text/g) ?? []).toHaveLength(2)
-    expect(details.match(/atInputCap\(/g) ?? []).toHaveLength(2)
-    expect(details).toContain('className="cap-hint" role="status"')
+    // Two fields each ask atInputCap twice: once for the visible hint and
+    // once for aria-describedby, so focus returning to the input is told why.
+    expect(details.match(/atInputCap\(/g) ?? []).toHaveLength(4)
+    expect(details).toContain('id="abstract-cap-hint" className="cap-hint" role="status"')
+    expect(details).toContain('id="notes-cap-hint" className="cap-hint" role="status"')
     const batch = read('src/components/BatchEdit.tsx')
     expect(batch).toContain('maxLength={MAX_CLOUD_BODY_STRING}')
     expect(batch).toContain('clipInputText(e.target.value, MAX_CLOUD_BODY_STRING).text')

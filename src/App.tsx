@@ -3457,7 +3457,7 @@ export default function App() {
   })
   const rowMenuItems = useMemo<RowMenuItem[]>(() => {
     const list = menuList
-    const { starred, unread, dois, inFolder, localPdf } = menuFacts
+    const { starred, unread, dois, inFolder, localPdf, localPdfs } = menuFacts
     const many = list.length > 1
     // The count belongs in the translated sentence, not glued onto its end:
     // "复制引文（3 条）" is not a dictionary key, so the whole menu stayed
@@ -3498,6 +3498,21 @@ export default function App() {
         run: () => void runBoundAcknowledgedAction(
           () => window.api.copyText(dois.map((x) => x.id).join('\n')),
           '复制 DOI 失败', translator, setErr
+        )
+      },
+      // Paths are copied for the whole selection, one per line in the order
+      // the rows were selected. The count is the number of files that will
+      // actually land on the clipboard, not the size of the selection: a
+      // batch of three with two PDFs must not claim to copy three paths.
+      {
+        label: localPdfs.length > 1
+          ? translator('复制文件路径（{n} 条）', { n: localPdfs.length })
+          : translator('复制文件路径'),
+        disabled: !localPdfs.length,
+        title: localPdfs.length ? localPdfs.join('\n') : translator('这些没有本地 PDF'),
+        run: () => void runBoundAcknowledgedAction(
+          () => window.api.copyText(localPdfs.join('\n')),
+          '复制文件路径失败', translator, setErr
         )
       },
       {
@@ -4700,6 +4715,7 @@ export default function App() {
             onCancel={panes.onFtCancel}
             onOpenSettings={panes.onFtOpenSettings}
             onOpen={panes.onOpen}
+            onContextMenu={openRowMenu}
           />
         ) : view.kind === 'annotations' ? (
           <NotesView
@@ -5047,6 +5063,7 @@ export default function App() {
               onClose={panes.onRefsClose}
               onOpenSettings={toggleSettings}
               onOpen={panes.onOpen}
+              onContextMenu={openRowMenu}
             />
           ) : query.trim() ? (
             <SearchResults

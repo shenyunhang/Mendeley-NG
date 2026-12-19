@@ -40,7 +40,8 @@ function legacyFacts(list: Doc[], folderId?: string) {
     .filter((x): x is DoiLink => x !== null)
   const inFolder = !!folderId && list.some((d) => (d.folder_uuids ?? []).includes(folderId))
   const localPdf = list.length === 1 ? list[0]?.localPdf : undefined
-  return { starred, unread, dois, inFolder, localPdf }
+  const localPdfs = list.map((d) => d.localPdf).filter((p): p is string => !!p)
+  return { starred, unread, dois, inFolder, localPdf, localPdfs }
 }
 
 describe('one pass answers everything the row menu describes', () => {
@@ -96,6 +97,16 @@ describe('one pass answers everything the row menu describes', () => {
   it('a batch never offers a single local PDF', () => {
     expect(rowMenuFacts([doc('a', { localPdf: 'a.pdf' }), doc('b', { localPdf: 'b.pdf' })], undefined).localPdf)
       .toBeUndefined()
+  })
+
+  it('the batch copy keeps paths in order and skips papers without a file', () => {
+    const list = [
+      doc('a', { localPdf: 'C:/papers/a.pdf' }),
+      doc('b'),
+      doc('c', { localPdf: 'C:/papers/c.pdf' })
+    ]
+    expect(rowMenuFacts(list).localPdfs).toEqual(['C:/papers/a.pdf', 'C:/papers/c.pdf'])
+    expect(rowMenuFacts(list).localPdf).toBeUndefined()
   })
 
   it('the App holds the list and its facts on stable identities', () => {

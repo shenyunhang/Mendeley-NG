@@ -149,10 +149,13 @@ describe('the last local presses have one short neutral ceiling', () => {
     clock.tick()
   })
 
-  it('App wires the bounded action into the eight unbounded presses', () => {
+  it('App wires the bounded action into the nine unbounded presses', () => {
     const app = read('src/App.tsx')
     expect(app).toContain("import { runBoundAcknowledgedAction } from './lib/localAckAnswer'")
-    expect((app.match(/runBoundAcknowledgedAction\(/g) ?? []).length).toBe(8)
+    // The ninth press is "copy file paths" on the row menu: like the other
+    // clipboard actions it answers only with an ack, so it needs the same
+    // short neutral ceiling instead of a channel that can stay silent.
+    expect((app.match(/runBoundAcknowledgedAction\(/g) ?? []).length).toBe(9)
     expect(app).toContain('() => window.api.deferUpdate(),')
     expect(app).toContain('onChangelog={() => void runBoundAcknowledgedAction(')
     expect(app).toContain('const copied = await runBoundAcknowledgedAction(')

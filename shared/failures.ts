@@ -37,7 +37,12 @@ export const FAILURE = {
   startupAnnotationSync: 'start-up annotation sync is best effort',
   startupPdfSync: 'start-up PDF download is best effort',
   renameStopAfterTimeout: 'rename stop after a lost channel was not delivered',
-  indexStatusOptional: 'a best-effort index status refresh is optional'
+  indexStatusOptional: 'a best-effort index status refresh is optional',
+  readingPositionReadOptional: 'remembered reading positions could not be read',
+  refListOptional: 'the reference list walk is optional',
+  bitmapPrefetchOptional: 'a warmed bitmap ahead of the reader is optional',
+  pdfOutlineOptional: 'a PDF without a readable outline is optional',
+  pdfMetaIdsOptional: 'identifiers from an imported PDF are optional'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

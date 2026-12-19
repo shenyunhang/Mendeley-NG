@@ -979,6 +979,18 @@
     position: absolute;
     inset: -16px -8px;
   }
+  /* Twenty-eighth pass: the one form that submits the first-run guide. The
+     ninth pass grew the guide's hint and action buttons and the twenty-second
+     pass grew both credential boxes in this same <form>, but the submit
+     button is a direct child of .setup-auth and matches none of those
+     ancestor selectors. It is the only control that moves the reader past
+     the one screen a touch user cannot fall back to a mouse on, and it was
+     still the ~29px base height. Height alone: .setup-auth wraps at narrow
+     widths, and a width floor would change that rhythm. Mouse windows
+     measure the same rectangles as before. */
+  .setup-auth button[type="submit"] {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 620px) {
