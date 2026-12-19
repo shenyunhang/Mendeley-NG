@@ -375,8 +375,14 @@ describe('one pass answers exactly what three passes answered', () => {
     // order built once per sort change, so App no longer calls sortKeyFor or
     // compareSortKeys at all. The comparison itself is unchanged and still
     // asserted in refactor-regression.test.ts.
-    expect(app).toContain('sortedLibrary(docs, sort)')
-    expect(app).toContain('filterSortedLibrary(sortedAll, search.matched)')
+    // Both derivations now go through the row-identity answer cache in the
+    // same pure module. The old `sortedLibrary(docs, sort)` and
+    // `filterSortedLibrary(sortedAll, search.matched)` calls no longer hold
+    // in App.tsx: a star toggle used to hand every pane a new array with the
+    // same rows. The comparison and the reference walks are unchanged and
+    // asserted in tests/library-order.test.ts.
+    expect(app).toContain('libraryOrder.sorted(docs, sort)')
+    expect(app).toContain('libraryOrder.filtered(sortedAll, search.matched)')
     expect(app).not.toContain('search.matched.map((d) => ({ d, k: sortKeyFor(d, key) }))')
   })
 })

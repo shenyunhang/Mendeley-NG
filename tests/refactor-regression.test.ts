@@ -344,8 +344,12 @@ describe('the sort rule has one owner', () => {
     // them on every key. `sortKeyFor` and `compareSortKeys` now live behind
     // the one pure module, so those two strings correctly disappear from
     // App.tsx; the comparison rule itself is asserted below.
-    expect(app).toContain('sortedLibrary(docs, sort)')
-    expect(app).toContain('filterSortedLibrary(sortedAll, search.matched)')
+    // The two `useMemo`s now ask the answer cache in the same pure module:
+    // `libraryOrder.sorted(...)` / `libraryOrder.filtered(...)`. The old
+    // direct calls disappeared because an unchanged answer must hand the
+    // memoised panes the same array object; the sort rule itself is intact.
+    expect(app).toContain('libraryOrder.sorted(docs, sort)')
+    expect(app).toContain('libraryOrder.filtered(sortedAll, search.matched)')
     expect(app).not.toContain('search.matched.map((d) => ({ d, k: sortKeyFor(d, key) }))')
     expect(app).not.toContain('(a.v < b.v ? -1 : 1) * dir')
     expect(app).not.toContain('sortKeys.get(a.id)')
