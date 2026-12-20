@@ -46,6 +46,10 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
  */
 export const SHORTCUT_ACCESSIBLE_KEYS = {
   find: 'Control+F',
+  // The identifier pane's own textarea owns this one; advertising it on the
+  // button was the only machine-readable copy the sheet had, and a button
+  // with focus never answers Ctrl/⌘+Enter.
+  runIdentifier: 'Control+Enter',
   copyCitation: 'Control+Shift+C',
   smallerFont: 'Control+-',
   largerFont: 'Control+='

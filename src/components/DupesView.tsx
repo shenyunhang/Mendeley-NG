@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
 import type { Doc } from '../../shared/types'
 import { pickKeeper, type DupeGroup } from '../lib/dupes'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
@@ -293,6 +294,7 @@ export default memo(function DupesView({
             </button>
           </div>
         )}
+        <ResultCapHint total={listedGroups.length} shown={limit} t={t} />
       </div>
     </div>
   )

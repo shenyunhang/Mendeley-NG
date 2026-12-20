@@ -1,3 +1,5 @@
+import { bitmapBudgetDropCount, bitmapCacheDecision } from './bitmapBudget'
+
 /**
  * Bitmaps of neighbouring pages, kept so a page turn paints immediately
  * instead of waiting for pdf.js.
@@ -28,6 +30,12 @@ interface PrefetchSnapshot {
   warm: string[]
 }
 
+/** Optional byte rule for a value. Without it the cache counts entries only. */
+export interface PrefetchBudget<T> {
+  maxBytes: number
+  costOf: (value: T) => number
+}
+
 /**
  * A render that outlived the paper it was started for.  Thrown on the promise
  * the caller is holding so that every waiter — the warm ring, a page turn
@@ -54,8 +62,17 @@ export class PrefetchCache<T> {
 
   constructor(
     private readonly max = 6,
-    private readonly onStamp: (s: PrefetchSnapshot) => void = () => {}
+    private readonly onStamp: (s: PrefetchSnapshot) => void = () => {},
+    private readonly budget?: PrefetchBudget<T>
   ) {}
+
+  private cost(value: T): number {
+    return this.budget ? this.budget.costOf(value) : 0
+  }
+
+  private costs(): number[] {
+    return [...this.done.values()].map((v) => this.cost(v))
+  }
 
   /** The finished bitmap for `key`, if there is one. */
   peek(key: string): T | undefined {
@@ -95,6 +112,13 @@ export class PrefetchCache<T> {
     const p = draw().then((c) => {
       if (gen !== this.generation) throw new StaleFlight(key)
       this.busy.delete(key)
+      // A canvas larger than the whole budget is still handed to whoever
+      // joined this flight: refusing to *cache* it must not make a page turn
+      // go blank. It just never takes a slot from the neighbours.
+      if (bitmapCacheDecision(this.cost(c), this.budget?.maxBytes ?? 0) === 'skip') {
+        this.stamp()
+        return c
+      }
       this.done.set(key, c)
       this.evict()
       this.stamp()
@@ -124,8 +148,16 @@ export class PrefetchCache<T> {
     this.busy.clear()
   }
 
-  /** Drop the least recently used entries until the cache fits again. */
+  /** Drop the least recently used entries until the cache fits both budgets. */
   private evict() {
+    const costs = this.costs()
+    const used = costs.reduce((a, b) => a + b, 0)
+    const forBytes = bitmapBudgetDropCount(costs, used, this.budget?.maxBytes ?? 0)
+    for (let i = 0; i < forBytes; i++) {
+      const oldest = this.done.keys().next().value
+      if (oldest === undefined) return
+      this.done.delete(oldest)
+    }
     while (this.done.size > this.max) {
       const oldest = this.done.keys().next().value
       if (oldest === undefined) return

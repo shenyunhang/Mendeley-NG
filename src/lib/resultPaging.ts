@@ -1,3 +1,5 @@
+import { RESULT_MAX_SHOWN, capShownLimit } from './resultCap'
+
 /**
  * A window over a long result list, as a pure rule.
  *
@@ -44,21 +46,25 @@ export function pagingKey(...parts: (string | number | boolean)[]): string {
   return parts.join('\u0000')
 }
 
-/** How many rows belong on screen, clamped to the answer that arrived. */
+/** How many rows belong on screen, clamped to the answer and to the
+ *  shared ceiling. Ten panes call this, so the cap lives in one rule. */
 export function shownLimit(page: ResultPage, key: string, total: number, size = RESULT_PAGE_SIZE): number {
   const limit = page.key === key ? page.limit : size
-  return Math.max(0, Math.min(limit, Math.max(0, total)))
+  return capShownLimit(limit, total)
 }
 
-/** The next window, or null when the reader can already see everything. */
+/** The next window, or null when the reader can see everything or has
+ *  reached the ceiling. The pager's replacement is explained by the pane's
+ *  own status line, not by a button that promises nothing. */
 export function nextPage(page: ResultPage, key: string, total: number, size = RESULT_PAGE_SIZE): ResultPage | null {
   const shown = shownLimit(page, key, total, size)
-  if (shown >= total) return null
-  return { key, limit: Math.min(total, shown + size) }
+  if (shown >= total || shown >= RESULT_MAX_SHOWN) return null
+  return { key, limit: Math.min(total, shown + size, RESULT_MAX_SHOWN) }
 }
 
 /** What the "show more" press has to promise, without recomputing it at the
- *  call site (where it is easy to get off by one). */
+ *  call site (where it is easy to get off by one). At the ceiling this is
+ *  zero, because no further press can reveal another row. */
 export function remainingCount(page: ResultPage, key: string, total: number, size = RESULT_PAGE_SIZE): number {
-  return Math.max(0, total - shownLimit(page, key, total, size))
+  return Math.max(0, Math.min(total, RESULT_MAX_SHOWN) - shownLimit(page, key, total, size))
 }

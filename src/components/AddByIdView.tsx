@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { alreadyHave, buildCandidateIndex, type CandidateIndex } from '../lib/candidateDuplicates'
 import { candidateMetaLine, candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels'
@@ -14,6 +15,7 @@ import { createCatalogProgressPublisher, type CatalogProgress } from '../lib/cat
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { inputCapMessage } from '../lib/inputCeiling'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 
 interface Props {
   docs: Doc[]
@@ -504,6 +506,9 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
           }}
           maxLength={MAX_ID_PASTE_TEXT}
           aria-describedby={atCap ? 'paste-cap-hint' : undefined}
+          // The shortcut sheet advertises this key on the button's tooltip;
+          // the textarea is what actually answers it, so it owns the name.
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.runIdentifier}
           rows={3}
           // The instruction and two examples live in the placeholder, which
           // disappears on the first keystroke. A real accessible name keeps
@@ -580,6 +585,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             </button>
           </div>
         )}
+        <ResultCapHint total={found.length} shown={limit} t={t} />
       </div>
     </div>
   )

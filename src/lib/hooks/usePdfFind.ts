@@ -8,6 +8,7 @@ import { findInPage } from '../pdffind'
 import { BoundedPageTextCache, textRunChars } from '../pageTextCache'
 import { shouldPublishFindHits } from '../findPublish'
 import { createFindPublishBeat } from '../findPublishBeat'
+import { appendFindHits } from '../findHitCap'
 import { rememberRecentSearch } from '../recentSearches'
 import { FIND_LANES, findWalkBatches, readFindBatch } from '../findLanes'
 import { consumeOrderedBatches } from '../orderedBatchLanes'
@@ -265,7 +266,9 @@ export function usePdfFind(o: {
           batch.forEach((n, i) => {
             const hits = rows[i]
             if (!hits?.length) return
-            all.push(...hits)
+            // The walk still visits every page, but the answer it holds,
+            // copies and draws stops at one named ceiling.
+            appendFindHits(all, hits)
             beat.note(hits.length)
             // The marks are on the page now. Waiting for the last page to
             // open the bar left blue highlights with nothing naming their

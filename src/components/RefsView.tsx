@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import {
   firstPage,
@@ -434,6 +435,7 @@ export default memo(function RefsView({
                   </button>
                 </div>
               )}
+              <ResultCapHint total={groups.length} shown={limit} t={t} />
             </>
           )}
         </div>

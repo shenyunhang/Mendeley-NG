@@ -171,8 +171,10 @@ describe('saved-search badges come from one walk over the library', () => {
     // The near-match gate is now derived from one walk over the haystack,
     // not one `allowNearFor(haystack.values(), …)` per saved search.
     const src = read('src/lib/savedCounts.ts')
-    expect(src).toContain('for (const hay of input.haystack.values())')
-    expect(src).toContain('const pending = new Set(')
+    const gate = read('src/lib/allowNearCache.ts')
+    expect(gate).toContain('for (const hay of haystack.values())')
+    expect(gate).toContain('const pending = new Set(')
+    expect(src).toContain('createAllowNearCache')
     expect(src).not.toContain('allowNearFor(haystack.values()')
     expect(app()).toContain('corpusWords, compactFoldedHay')
   })

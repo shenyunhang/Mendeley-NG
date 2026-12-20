@@ -31,6 +31,7 @@ import {
   type ZoomMode
 } from '../lib/pdfgeom'
 import { PrefetchCache } from '../lib/pdfcache'
+import { BITMAP_CACHE_MAX_BYTES, bitmapBytes } from '../lib/bitmapBudget'
 import { destroyLoadingTask } from '../lib/pdfTaskCleanup'
 import { noteForSelection, pendingNoteFlush, type NoteDraft } from '../lib/annotationNote'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../lib/bitmapPixelSize'
@@ -49,6 +50,8 @@ import { createRefRegistry, type RefRegistry } from '../lib/refRegistry'
 import { continuousPageBox, sameContinuousPage } from '../lib/continuousPageFacts'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
+import { findCountLine as answerFindCountLine } from '../lib/findHitCap'
+import ResultCapHint from './ResultCapHint'
 import { SIZE_MEASURE_BATCH, useContinuousPages } from '../lib/hooks/useContinuousPages'
 import { SIZE_BATCH_LANES, pageGroupBatches, runBatchLanes } from '../lib/batchLanes'
 import { pageInWindow } from '../lib/pageWindow'
@@ -1085,6 +1088,14 @@ export default memo(function PdfViewer({
       d.pfSize = String(s.size)
       d.pfKeys = s.keys.join(',')
       d.pfWarm = s.warm.join(',')
+    }, {
+      // Six canvases were bounded only by count. At MAX_SCALE and a high
+      // device pixel ratio one of them is already ~279 MB of RGBA, so the
+      // neighbour cache also needs a byte rule. The key, fits() and the
+      // diagnostics above are untouched: an oversized canvas simply never
+      // takes a slot, and its flight still paints the page that joined it.
+      maxBytes: BITMAP_CACHE_MAX_BYTES,
+      costOf: (c) => bitmapBytes(c)
     })
   )
 
@@ -1339,7 +1350,7 @@ export default memo(function PdfViewer({
   const findCountLine = findBusy || findPending
     ? t('查找中…')
     : findHits.length
-      ? t('第 {at} 个匹配 · 共 {total} 个', { at: findAt + 1, total: findHits.length })
+      ? answerFindCountLine(t, findAt + 1, findHits.length)
       : findQ.trim().length >= MIN_FIND_QUERY_LENGTH
         ? t('无匹配')
         : ''
@@ -2639,7 +2650,16 @@ export default memo(function PdfViewer({
             )}
             {side === 'anns' && !annsByPage.length && !loadFailed && (
               <div className="empty" style={{ padding: '0.4rem 0.6rem' }}>
-                {t('这篇还没有标注')}
+                {/* A terminal state should end in a press. Closing the side
+                    pane hands the caret back to the page, where dragging over
+                    text is what actually creates the first highlight. */}
+                <p>{t('这篇还没有标注')}</p>
+                <button
+                  className="ft-empty-action"
+                  onClick={() => { setSide('none'); paneRef.current?.focus() }}
+                >
+                  {t('回到页面，拖选文字即可高亮')}
+                </button>
               </div>
             )}
             {more && (
@@ -2649,6 +2669,7 @@ export default memo(function PdfViewer({
                 </button>
               </div>
             )}
+            <ResultCapHint total={sideCount} shown={limit} t={t} />
           </div>
         )}
         {!continuous ? (

@@ -1,4 +1,12 @@
 import { memo, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
+import {
+  FOLDER_NAME_CAP,
+  FOLDER_RENAME_CAP_HINT_ID,
+  clipFolderName,
+  folderNameAtCap,
+  folderNameCapMessage
+} from '../lib/folderNameCap'
 import type { Folder, SavedSearch } from '../../shared/types'
 import { savedSearchTips } from '../lib/savedSearchTip'
 import { createFolderLabelCache } from '../lib/folderRowLabels'
@@ -103,6 +111,10 @@ export default memo(function FolderTree({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  // F2 editing has its own ceiling, the one the naming dialogs already use.
+  // A separate name keeps this hint from being confused with the filter's.
+  const renameAtCap = folderNameAtCap(draft)
+  const renameCapMessage = useMemo(() => folderNameCapMessage(t), [t])
   /** A library can carry hundreds of folders and saved searches, and each
    *  row owns a twisty, two buttons and six event handlers.  Drawing the
    *  whole tree on every keystroke of the main search box was the last
@@ -393,12 +405,18 @@ export default memo(function FolderTree({
               </span>
 
               {editing === f.id ? (
+                <>
                 <input
                   className="rename"
                   autoFocus
                   aria-label={rowLabels.renameLabel}
+                  // The dialog that named this folder stopped at MAX_DIALOG_TEXT;
+                  // the inline box has to stop there too, or a long paste is
+                  // refused at the cloud door with a generic failure line.
+                  maxLength={FOLDER_NAME_CAP}
+                  aria-describedby={renameAtCap ? FOLDER_RENAME_CAP_HINT_ID : undefined}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => setDraft(clipFolderName(e.target.value).text)}
                   onBlur={() => commitRename(f.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') commitRename(f.id)
@@ -406,6 +424,15 @@ export default memo(function FolderTree({
                   }}
                   onClick={(e) => e.stopPropagation()}
                 />
+                {renameAtCap && (
+                  // sr-only keeps the tree row's grid and touch targets as
+                  // they were; role=status says the whole ceiling sentence.
+                  <span id={FOLDER_RENAME_CAP_HINT_ID} className="cap-hint sr-only" role="status">
+                    {t('已达上限')}
+                    <span className="sr-only">{renameCapMessage}</span>
+                  </span>
+                )}
+                </>
               ) : (
                 <span className="name">{f.name}</span>
               )}
@@ -448,6 +475,7 @@ export default memo(function FolderTree({
             </button>
           </div>
         )}
+        <ResultCapHint total={rows.length} shown={limit} t={t} />
 
         {shownSaved.length ? (
           <>
@@ -491,6 +519,7 @@ export default memo(function FolderTree({
                 </button>
               </div>
             )}
+            <ResultCapHint total={visibleSaved.length} shown={savedLimit} t={t} />
           </>
         ) : null}
 

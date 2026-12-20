@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
 import type { Doc } from '../../shared/types'
 import { entryToBody, type Entry } from '../lib/import'
 import type { Translator } from '../lib/i18n'
@@ -345,6 +346,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
             </button>
           </div>
         )}
+        <ResultCapHint total={entries.length} shown={limit} t={t} />
       </div>
     </div>
   )

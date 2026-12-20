@@ -2,6 +2,7 @@ import type { SavedSearch } from '../../shared/types'
 import { normaliseQuery } from './searchScope'
 import { savedSearchMatches } from './savedSearch'
 import { sameAnswerMap } from './documentIndexes'
+import { createAllowNearCache, scanPendingQueries } from './allowNearCache'
 
 /**
  * Sidebar counts for every saved search, from one walk over the library.
@@ -58,8 +59,16 @@ interface Rule<T extends DocLike> {
 }
 
 /** Shared by the reference walk and the cached counter, so the two cannot
- *  drift on normalisation, folder expansion or the near-match gate. */
-function prepareRules<T extends DocLike>(input: CountsInput<T>): Rule<T>[] {
+ *  drift on normalisation, folder expansion or the near-match gate. The
+ *  optional `pendingFor` is a cache of that one haystack walk; without it
+ *  the reference walk is used verbatim. */
+function prepareRules<T extends DocLike>(
+  input: CountsInput<T>,
+  pendingFor: (
+    haystack: ReadonlyMap<string, string>,
+    queries: readonly string[]
+  ) => ReadonlySet<string> = scanPendingQueries
+): Rule<T>[] {
   const rules = input.saved.map((s) => {
     // One normalisation per saved search, shared by the haystack gate and
     // the per-paper predicate below. Passing it through `options.q` keeps
@@ -86,11 +95,7 @@ function prepareRules<T extends DocLike>(input: CountsInput<T>): Rule<T>[] {
    *  was exactly the case that matters: a saved query matching nothing then
    *  went on to try a near match on every paper. One walk with a shrinking
    *  set of still-possible queries gives the same booleans. */
-  const pending = new Set(rules.filter((r) => !!r.q).map((r) => r.q))
-  for (const hay of input.haystack.values()) {
-    if (!pending.size) break
-    for (const q of pending) if (hay.includes(q)) pending.delete(q)
-  }
+  const pending = pendingFor(input.haystack, rules.map((r) => r.q))
   for (const r of rules) r.options.allowNear = !!r.q && pending.has(r.q)
   return rules
 }
@@ -149,10 +154,11 @@ export interface SavedCountCounter {
  */
 export function createSavedCountCounter(): SavedCountCounter {
   const cache = new WeakMap<object, CachedAnswers>()
+  const nearGate = createAllowNearCache()
   let lastAnswer: Map<string, number> | null = null
   return {
     counts<T extends DocLike>(input: CachedCountsInput<T>): Map<string, number> {
-      const rules = prepareRules(input)
+      const rules = prepareRules(input, nearGate.pendingFor)
       const shape = rules.map((r) => [
         r.id,
         r.q,

@@ -4598,6 +4598,68 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   仍是 124 次，稀疏词降到实际有变化的拍数。
   `countFindPublishes` 是同一规则的无 pdf.js 对照，三份发布链源码串护栏
   已同步到新形状。
+- **六张位图除条目数外还有一道字节预算**：`src/lib/bitmapBudget.ts` 的
+  `BITMAP_CACHE_MAX_BYTES`（256 MB）、`bitmapBytes`、`bitmapCacheDecision`
+  与 `bitmapBudgetDropCount` 以可选的 `PrefetchBudget<T>` 接进
+  `pdfcache.ts`，`PdfViewer` 只传 `costOf: (c) => bitmapBytes(c)`。
+  `MAX_SCALE = 6` 配高 dpr 时一张信纸页约 279 MB RGBA，六张接近 1.6 GB；
+  现在单张超过整份预算的画布不占槽，但 `warm` 仍把画布交给等在 flight
+  上的翻页，所以 refusing to cache 不会让页面空白；总额超预算先淘汰最旧
+  条目。`fits()`、`bitmapKey`、`pfSize/pfKeys/pfWarm`、两次 `.stamp()` 与
+  不传预算的泛型缓存逐字不变，冒烟与 `renderer-pure` 的旧断言无需改。
+- **保存搜索徽标的近匹配门只按 haystack 身份重扫**：
+  `src/lib/allowNearCache.ts` 的 `distinctQueries` / `allowNearShape` /
+  `scanPendingQueries` / `createAllowNearCache` 接进 `savedCounts.ts` 的
+  `prepareRules(input, pendingFor = scanPendingQueries)`，counter 传
+  `nearGate.pendingFor`。此前改文件夹名、增删保存搜索、切 scope 都会让
+  `haystack` 身份不变却重跑全语料的 `String.includes` 以得到同一个布尔向量；
+  现在只有 haystack 换了 Map 对象或去重后的查询集变了才重扫。
+  `countSavedSearches` 仍走原样参考实现，行级 WeakMap 答案与
+  `sameAnswerMap` 逐字不变；两份过期源码串护栏改指新模块。
+- **五处短复制按压成功时给一句回执**：`src/lib/copyReceipt.ts` 的
+  `copyReceiptLine` 与 `copyReceiptAfter` 接进 App 的三条右键菜单与
+  `DetailsPanel` 的两枚按钮。菜单按完即关、屏幕无变化，原先只有失败行，
+  用户得切到别处粘贴才能确认剪贴板；现在成功答案在 `.pdf-msg
+  role="status"` 或详情的 `.meta-note role="status"` 上说一句整句词典键，
+  计数是真正写进去的值数而不是选区大小（路径按压本来就知道只有部分行
+  有本地 PDF）。`runBoundAcknowledgedAction` 的九处与五处调用、失败行、
+  短上限与忙碌门逐字不变，`copyReceiptAfter` 只加一层 `.then`，迟到答案
+  仍有处理器；`tests/i18n.test.ts` 的整句键与 `translatedKeys()` 同步。
+- **笔记失败态播报、标注空态以按压收尾**：`src/lib/notesStatusLine.ts` 的
+  `notesStatusAnnouncement(status, failed, t)` 让 `DetailsPanel` 的 `.field`
+  多一条 `.sr-only role="status"`；读失败优先于待保存、再优于正在读取，
+  恢复按钮留在 live region 外，避免一次变化播两遍。`PdfViewer` 标注侧栏
+  的「这篇还没有标注」补一枚 `.ft-empty-action` 的「回到页面，拖选文字
+  即可高亮」，接已有的 `setSide('none')` 与 `paneRef.current?.focus()`；
+  两处都沿用第二十四/二十五批 coarse 的 44px 回答区，未加触控批次。
+- **篇内查找的命中数组有一道上界，计数行也照实说**：`src/lib/findHitCap.ts` 的
+  `MAX_FIND_HITS`（2000）、`appendFindHits` 与 `findCountLine` 接进
+  `usePdfFind.runFind` 的一次追加和 `PdfViewer` 的 `findCountLine`。此前高频词在千页
+  PDF 里让 `all` 无界增长，每八页复制一次 `[...all]`，并连带重建 `findHitsByPage`
+  与逐页蓝框；现在遍历、批次预读、`beat.note(hits.length)`、`s.publish([...all])`、
+  `s.finish(all)` 与首个命中开栏逐字不变，只是数组不再长过 2000。到顶时计数行改说
+  「只显示前 2000 个」，不把截断的答案报成全篇总数；整句是词典键，`title`
+  与 `role="status"` 仍能读到全句。真机冒烟有两条纯判据分别按固定输入核对
+  这两道上限，不靠回读产品源码串。
+- **十处「显示更多」共用一道硬上限，分页末尾有一句解释**：
+  `src/lib/resultCap.ts` 的 `RESULT_MAX_SHOWN`（512）/`capShownLimit`/
+  `resultCapReached`/`resultCapLine` 接进 `resultPaging.ts` 的 `shownLimit`、
+  `nextPage`、`remainingCount`，十个调用组件一行都不用改。到达上限时 `nextPage`
+  返回 `null`、`remainingCount` 归零，新增的 `ResultCapHint` 在十个 pane 的分页器
+  旁各补一条 `.cap-hint role="status"`，说明收窄条件能看得更全；按钮数量、
+  44px 回答区与 `.ft-more-pager` 的形状不变。文件夹树的两扇窗口与树内
+  F2 改名框也共用这条规则。
+- **F2 改名框与命名对话框共用上限**：`src/lib/folderNameCap.ts` 的
+  `FOLDER_NAME_CAP`（`MAX_DIALOG_TEXT`）、`clipFolderName`、`folderNameAtCap`、
+  `folderNameCapMessage` 接进 `FolderTree` 的 `<input className="rename">`，
+  补 `maxLength`、`aria-describedby` 与一条 `.cap-hint sr-only role="status"`。
+  此前长粘贴到 `folder:patch` 才被 `isCloudPatchAllowed` 拒掉，只剩一句通用
+  失败行而名字静默不变；筛选框的 `capMessage`、树行栅格与触控热区逐字不变。
+- **Ctrl/⌘+Enter 的可访问名归真正接它的控件**：`shortcutHelp.ts` 的
+  `SHORTCUT_ACCESSIBLE_KEYS.runIdentifier`（`Control+Enter`）接到
+  `AddByIdView` 的 textarea 的 `aria-keyshortcuts`。此前只有「查询」按钮的
+  `title` 提到这个键，而 handler 挂在输入框上；按钮 `title`、键盘门、
+  `MAX_ID_PASTE_TEXT` 与设置页快捷键表逐字不变。
 
 ---
 
@@ -4708,7 +4770,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 | `usePdfFind.textCache` 全本 `TextRun[]` | `usePdfFind.ts:74`、`pdffind.ts:86-95` | 64 页 / 200 万字符 LRU（`pageTextCache.ts`） | 已封顶；超出预算的单页不缓存 |
 | 逐页链接与引文标记的 `values` + 两份 `ReactNode` 树 | `useLazyPdfPages.ts:34`、`PdfViewer.tsx:1687,1939` | 当前页 ±24 页窗口（`lazyPageValues.ts`） | 已封顶；离开窗口的页由 `ensure` 重读 |
 | `annCache` + `annHeadCache` 两份解析 | `store.ts:654-701, 1047-1086` | IPC 2 万行 | 活跃 |
-| 位图缓存 6 个 canvas | `pdfcache.ts:44-58`、`PdfViewer.tsx:1037` | 条目有界、像素无界（`MAX_SCALE=6 × dpr`） | 活跃 |
+| 位图缓存 6 个 canvas | `pdfcache.ts:44-58`、`PdfViewer.tsx:1037` | 6 条目 + 256 MB 字节预算（`bitmapBudget.ts`） | 已封顶；超预算的画布不入缓存，飞行中的翻页仍拿到画布 |
 | 瞬时 `doc:importPdf` Buffer | `ipc/docs.ts:253-268`、`ipcInputCaps.ts:126` | 256 MB × `IMPORT_LANES=3` | 峰值 |
 
 已有硬上界的项不优先：库表 `overscan: 24`（`DocTable.tsx:287-292`）、结果卡 `overscan: 12`（`SearchResults.tsx:248-253`）、连续列窗口 ±3（`pageWindow.ts:18`）、位图 LRU 6。
@@ -4721,12 +4783,14 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - ~~`blob` 空闲淘汰~~ 已落地：`shared/corpusIdle.ts` 的十分钟钟接进 `fulltext.ts`，主机只持一枚 `unref` 定时器，读命中与填满都重新装甲，作废仍走唯一的 `invalidateCorpus()` 门；建索引或在飞读只重装甲，不碰 `corpusGeneration`。不动搜索算法；代价是空闲后首次搜索重读 367 MB（libuv 异步，数百 ms 量级）。
 - ~~`refsindex.ts` 只存 `text`~~ 已落地：`shared/refHay.ts` 的 `createRefHay(normaliseQuery)` 以 entry 对象为键算一次归一化副本，精确与近似两条扫描共用；`hay?: string` 的可选判定保留，旧缓存照常加载，常驻文本与每次 checkpoint 的写入量都减半。
 - ~~`usePdfFind.textCache` 加页级/字节上限~~ 已落地：`pageTextCache.ts` 的 LRU 双预算，`findInPage` 签名改为 `PageTextStore`，`scan.cancel()` 语义与 smoke 的 `findHits` / `findPages` 断言不变。
-- 位图缓存从 6 条目改字节预算或给 `dpr` 封顶（`pdfcache.ts:56,128-134`、`bitmapPixelSize.ts:32-37`、`pdfgeom.ts:80-82,158`）；必须同步 `fits()`（`PdfViewer.tsx:1121-1122`）、`bitmapKey` 与 smoke 的 `pfSize/pfKeys/pfWarm`。
+- ~~位图缓存从 6 条目改字节预算~~ 已落地：`src/lib/bitmapBudget.ts` 的 `BITMAP_CACHE_MAX_BYTES` 以可选 `PrefetchBudget<T>` 接进 `pdfcache.ts`，`PdfViewer` 传 `costOf`。选字节预算而不是给 `dpr` 封顶，正好避开改动 `fits()`、`bitmapKey` 与 smoke 的 `pfSize/pfKeys/pfWarm`；代价是极高缩放下邻居位图立刻被淘汰，翻页走普通 render。
 
 **阶段 2，需产品决策或改动面大**：
 - 默认有限页：`DEFAULT_FT_PAGES` 由 0 改 3（约 60 MB，`fulltext.ts:108`）会作废已有索引并限制全文搜索答案，属产品决策。
 - 不缓存整串、按 `sortedEntries` 分段读：要重写 `ftSearchSteps` 的 `indexOf`（`:1296, 1322, 1354`）与 `snippetAroundWithOffset`（`:1223`）；`shared/fulltextRules.ts:38-41` 明确偏移是 UTF-16 code unit 而文件是 UTF-8 字节，不可换算，`docAt` / `pageOf` 依赖前者。
-- 其余：精简 `haystacks.ts` 的 3 个 O(N) Map 与每行词数组、去掉 `usePdfFind.ts:258` 每次发布 `[...all]` 的复制、给「显示更多」加硬上限（`resultPaging.ts:48-52` 的 `limit` 无上限）、合并两份标注解析（会碰到 `store.ts:1040-1045` 刻意保持的纯度契约）、`library:load` / `annotations:load` 改分页或按 doc 窄门。
+- ~~篇内查找命中数组封顶~~ 已落地：`src/lib/findHitCap.ts` 的 `MAX_FIND_HITS` 与 `appendFindHits` 接进 `usePdfFind`，`s.publish([...all])` 原文保留、复制成本从 O(N) 变 O(cap)，`findCountLine` 把到顶的答案如实说成「只显示前 2000 个」。密集词仍每八页发布一次，但发布的是同一份短数组。
+- ~~「显示更多」加硬上限~~ 已落地：`src/lib/resultCap.ts` 的 `RESULT_MAX_SHOWN` 接进 `resultPaging`，`ResultCapHint` 在十个 pane 末尾各补一句上限说明；代价是极宽的答案停在 512 行，要看更后面得收窄条件。
+- 其余：精简 `haystacks.ts` 的 3 个 O(N) Map 与每行词数组、合并两份标注解析（会碰到 `store.ts:1040-1045` 刻意保持的纯度契约）、`library:load` / `annotations:load` 改分页或按 doc 窄门。
 
 ### 10.5 验收口径与 caveat
 

@@ -218,6 +218,7 @@ import { useExport } from './lib/hooks/useExport'
 import { EXPORT_BUSY_TITLE, EXPORT_FORMAT_LABEL, exportFormatTitle } from './lib/exportFormatTitles'
 import { clampTail, clampText } from './lib/textClamp'
 import { useFlashMessage } from './lib/hooks/useFlashMessage'
+import { copyReceiptAfter } from './lib/copyReceipt'
 import { rememberRecentSearch, RECENT_SEARCH_SETTLE_MS } from './lib/recentSearches'
 import { LIBRARY, viewAfterReadingToggle, type View } from './lib/view'
 import { leaveViewEffects, libraryKeysActive, listKeysHaveOwner, viewOwnsEscape } from './lib/viewKeys'
@@ -2390,6 +2391,11 @@ export default function App() {
     clear: clearBatch
   } = useFlashMessage()
 
+  /** The citation press and the three row-menu clipboard presses share one
+   *  short visible duration, so the named constant keeps one call site. */
+  const flashCopyReceipt = (line: string) =>
+    flashBatch(line, CITATION_COPIED_MESSAGE_VISIBLE_MS)
+
   const { undo, undoing, pushUndo, doUndo, undoRef } = useUndo((e) =>
     setErr(friendlyError(e, translator('撤销失败'), translator))
   )
@@ -3519,9 +3525,16 @@ export default function App() {
       },
       {
         label: translator('复制标题'),
-        run: () => void runBoundAcknowledgedAction(
-          () => window.api.copyText(list.map((d) => d.title ?? '').join('\n')),
-          '复制失败', translator, setErr
+        // The menu closes on the press, so a silent success leaves the reader
+        // wondering whether the clipboard changed. One sentence on the batch
+        // line, only for the answer that actually worked.
+        run: () => void copyReceiptAfter(
+          runBoundAcknowledgedAction(
+            () => window.api.copyText(list.map((d) => d.title ?? '').join('\n')),
+            '复制失败', translator, setErr
+          ),
+          'titles', list.length, translator,
+          flashCopyReceipt
         )
       },
       // The identifier people actually paste into a message or a citation
@@ -3532,9 +3545,13 @@ export default function App() {
         label: translator('复制 DOI'),
         disabled: !dois.length,
         title: dois.length ? dois.map((x) => x.id).join('\n') : translator('这篇没有 DOI'),
-        run: () => void runBoundAcknowledgedAction(
-          () => window.api.copyText(dois.map((x) => x.id).join('\n')),
-          '复制 DOI 失败', translator, setErr
+        run: () => void copyReceiptAfter(
+          runBoundAcknowledgedAction(
+            () => window.api.copyText(dois.map((x) => x.id).join('\n')),
+            '复制 DOI 失败', translator, setErr
+          ),
+          'dois', dois.length, translator,
+          flashCopyReceipt
         )
       },
       // Paths are copied for the whole selection, one per line in the order
@@ -3547,9 +3564,15 @@ export default function App() {
           : translator('复制文件路径'),
         disabled: !localPdfs.length,
         title: localPdfs.length ? localPdfs.join('\n') : translator('这些没有本地 PDF'),
-        run: () => void runBoundAcknowledgedAction(
-          () => window.api.copyText(localPdfs.join('\n')),
-          '复制文件路径失败', translator, setErr
+        run: () => void copyReceiptAfter(
+          runBoundAcknowledgedAction(
+            () => window.api.copyText(localPdfs.join('\n')),
+            '复制文件路径失败', translator, setErr
+          ),
+          // The count is the number of files that will land on the clipboard,
+          // not the size of the selection; see the label above.
+          'paths', localPdfs.length, translator,
+          flashCopyReceipt
         )
       },
       {
@@ -3677,11 +3700,10 @@ export default function App() {
       '复制失败', translator, setErr
     )
     if (!copied) return
-    flashBatch(
+    flashCopyReceipt(
       list.length > 1
         ? translator('已复制 {n} 条引文', { n: list.length })
-        : translator('已复制引文：{text}', { text: text.split('\n')[0] }),
-      CITATION_COPIED_MESSAGE_VISIBLE_MS
+        : translator('已复制引文：{text}', { text: text.split('\n')[0] })
     )
   }
   // The menu's items are memoised above, so their actions read the newest

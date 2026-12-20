@@ -14,6 +14,8 @@ import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
+import { copyReceiptAfter } from '../lib/copyReceipt'
+import { notesStatusAnnouncement } from '../lib/notesStatusLine'
 import CopyValueButton from './CopyValueButton'
 import { DOC_TYPES } from '../lib/doctypes'
 import { docTypeOptions } from '../lib/docTypeOptions'
@@ -734,6 +736,11 @@ export default memo(function DetailsPanel({
           {atInputCap(notes.text(doc.id), MAX_NOTE_TEXT) && (
             <span id="notes-cap-hint" className="cap-hint" role="status">{capMessage}</span>
           )}
+          {/* The buttons below are the recovery path, not the announcement:
+              a placeholder change and a button appearing are both silent. */}
+          <span className="sr-only" role="status">
+            {notesStatusAnnouncement(notes.status, notes.failed(doc.id), t)}
+          </span>
           {notes.status === 'error' && <button onClick={onLoadNotes}>{t('重新读取笔记')}</button>}
           {notes.failed(doc.id) && (
             <button onClick={() => void notes.save(doc.id)}>{t('笔记未保存，重试')}</button>
@@ -800,11 +807,15 @@ export default memo(function DetailsPanel({
               className="mini-btn"
               title={t('把这篇文献的编号复制到剪贴板')}
               onClick={() =>
-                void runBoundAcknowledgedAction(
-                  () => window.api.copyText(doc.id),
-                  '复制文献编号失败',
-                  t,
-                  onErr
+                void copyReceiptAfter(
+                  runBoundAcknowledgedAction(
+                    () => window.api.copyText(doc.id),
+                    '复制文献编号失败',
+                    t,
+                    onErr
+                  ),
+                  'documentId', 1, t,
+                  (line) => setMsg({ text: line, kind: 'ok' })
                 )
               }
             >
@@ -846,11 +857,15 @@ export default memo(function DetailsPanel({
                 <button
                   className="mini-btn"
                   onClick={() =>
-                    void runBoundAcknowledgedAction(
-                      () => window.api.copyText(doc.localPdf!),
-                      '复制文件路径失败',
-                      t,
-                      onErr
+                    void copyReceiptAfter(
+                      runBoundAcknowledgedAction(
+                        () => window.api.copyText(doc.localPdf!),
+                        '复制文件路径失败',
+                        t,
+                        onErr
+                      ),
+                      'paths', 1, t,
+                      (line) => setMsg({ text: line, kind: 'ok' })
                     )
                   }
                   title={t('把这个 PDF 的完整路径复制到剪贴板')}

@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
 import { type Doc, type FtHit, type FtStatus } from '../../shared/types'
 import { shownSkipCount } from '../../shared/skipSample'
 import { budgetWords, fullTextStatusLines } from '../lib/fullTextStatusLines'
@@ -566,6 +567,7 @@ export default memo(function FullTextView({
                   </button>
                 </div>
               )}
+              <ResultCapHint total={groups.length} shown={limit} t={t} />
             </>
           )}
         </div>

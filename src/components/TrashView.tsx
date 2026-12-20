@@ -1,4 +1,5 @@
 import { memo, useDeferredValue, useMemo, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
 import type { Doc } from '../../shared/types'
 import { createTrashHayCache } from '../lib/trashHay'
 import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
@@ -267,6 +268,7 @@ export default memo(function TrashView({
             </button>
           </div>
         )}
+        <ResultCapHint total={rows.length} shown={limit} t={t} />
       </div>
     </div>
   )

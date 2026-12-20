@@ -231,6 +231,17 @@
   border-bottom: 1px solid var(--sep);
 }
 
+/* The pager's last line, when a shared ceiling replaces the button. It keeps
+   the answer area's 8px rhythm and the same separator, so a capped pane does
+   not end in an unaligned strip of text. The colour and type come from
+   .cap-hint; this rule only places it. */
+.ft-cap-hint {
+  display: block;
+  text-align: center;
+  padding: 8px 12px 14px;
+  border-bottom: 1px solid var(--sep);
+}
+
 /* papers the last run could not index: a short row under the header, because
    "5237 / 5245" without names is the difference between knowing the word is
    not there and knowing it is in a scan nobody can read */

@@ -1,4 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import ResultCapHint from './ResultCapHint'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
 import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
@@ -467,6 +468,7 @@ function NotesView({
             </button>
           </div>
         )}
+        <ResultCapHint total={groups.length} shown={limit} t={tr} />
       </div>
     </div>
   )

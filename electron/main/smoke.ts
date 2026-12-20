@@ -212,6 +212,12 @@ import {
 } from '../../src/lib/pageWalk'
 import { ORDERED_BATCH_LANES } from '../../src/lib/orderedBatchLanes'
 import { createZoomWheelSchedule, zoomWheelFactor } from '../../src/lib/zoomWheelSchedule'
+// Two ceilings the resident-memory pass left open: the find bar's hit array
+// and the ten "show more" windows. Both rules are pure, so a real run checks
+// them with fixed inputs instead of reading the product source back as text.
+import { MAX_FIND_HITS, appendFindHits } from '../../src/lib/findHitCap'
+import { RESULT_MAX_SHOWN, capShownLimit, resultCapReached } from '../../src/lib/resultCap'
+import { firstPage, nextPage, remainingCount, shownLimit } from '../../src/lib/resultPaging'
 // A fixed citation card measured once stays at its old coordinates when the
 // window changes. The placement rule takes its viewport as an argument so a
 // resize can be checked by handing it a smaller one, rather than resizing a
@@ -5776,6 +5782,47 @@ export async function runSmoke() {
       'a cancelled pinch frame leaves no late scale write',
       pending.size === 0 && applied.length === 1,
       { pending: pending.size, writes: applied.length }
+    )
+  }
+
+  // A common word in a long paper used to grow the only unbounded array in
+  // the renderer and copy it on every publish beat. The cap is checked with a
+  // page answer far larger than the ceiling, and with a second one after it.
+  {
+    const all: number[] = []
+    const huge = Array.from({ length: MAX_FIND_HITS * 2 }, (_, i) => i)
+    const first = appendFindHits(all, huge)
+    const second = appendFindHits(all, [MAX_FIND_HITS, MAX_FIND_HITS + 1])
+    expect(
+      'a dense find holds the first ceiling hits and no more',
+      first === MAX_FIND_HITS && second === 0 && all.length === MAX_FIND_HITS &&
+        all[0] === 0 && all[all.length - 1] === MAX_FIND_HITS - 1,
+      { first, second, held: all.length }
+    )
+  }
+
+  // Ten panes share one "show more" window. Pressing it until the end must
+  // stop at the shared ceiling, with no next press and no remainder that
+  // promises rows the pager will never draw.
+  {
+    const key = 'the'
+    let page = firstPage(key)
+    let presses = 0
+    for (;;) {
+      const more = nextPage(page, key, 5000)
+      if (!more) break
+      page = more
+      presses += 1
+      if (presses > 50) break
+    }
+    const shown = shownLimit(page, key, 5000)
+    expect(
+      'a wide answer window ends at the shared ceiling with an honest remainder',
+      shown === RESULT_MAX_SHOWN && presses <= 50 &&
+        resultCapReached(5000, shown) &&
+        remainingCount(page, key, 5000) === 0 &&
+        capShownLimit(1000, 900) === RESULT_MAX_SHOWN,
+      { shown, presses, remainder: remainingCount(page, key, 5000) }
     )
   }
 
