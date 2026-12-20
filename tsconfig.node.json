@@ -99,6 +99,7 @@
     "src/lib/findLayerMeasure.ts",
     "src/lib/findLanes.ts",
     "src/lib/findPublish.ts",
+    "src/lib/findPublishBeat.ts",
     "src/lib/findScan.ts",
     "src/lib/flash.ts",
     "src/lib/focusTrap.ts",

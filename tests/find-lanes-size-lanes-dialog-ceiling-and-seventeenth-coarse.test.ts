@@ -305,7 +305,7 @@ describe('the wiring, the whitelist and the handoff', () => {
     expect(find).toContain('await consumeOrderedBatches(')
     expect(find).toContain('findWalkBatches(numPages),')
     expect(find).toContain('() => s.alive(),')
-    expect(find).toContain('if (shouldPublishFindHits(n, numPages)) s.publish([...all])')
+    expect(find).toContain('if (beat.shouldPublish(shouldPublishFindHits(n, numPages))) s.publish([...all])')
     expect(find).toContain('if (queryDriven.current && !openedBar) {')
     expect(find).not.toContain('for (let n = 1; n <= numPages; n++)')
     const block = find.slice(find.indexOf('const runFind ='), find.indexOf('// a query is worth a scan'))

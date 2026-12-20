@@ -11,6 +11,7 @@ import { isRefHead } from '../../src/lib/refly'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { normaliseQuery } from '../../src/lib/searchScope'
 import { bumpForEntrySet, cachedCount, type VersionedCount } from '../../shared/refsIndexVersion'
+import { createRefHay } from '../../shared/refHay'
 import {
   MAX_NEAR_WORDS,
   fullTextQueryWords,
@@ -83,7 +84,9 @@ interface RefEntry {
   /** 1-based page the References heading was found on; 0 when there is none. */
   page: number
   /** Normalised copy of `text` used for matching and for cutting snippets.
-   *  Optional so caches written before this field existed still load. */
+   *  No longer written: `refHay` derives it once per row object instead of
+   *  keeping the prose twice in memory and twice in every checkpoint.
+   *  Optional so caches written before the copy was retired still load. */
   hay?: string
 }
 
@@ -102,6 +105,11 @@ const emptyCache = (): RefsCache => ({ version: 1, entries: {} })
  * a test module) loads it from disk once; a build refreshes it in place.
  */
 let cache: RefsCache | null = null
+
+/** One normalised copy per entry object, not per keystroke. A build replaces
+ *  whole entries, so the WeakMap key is the same invalidation rule the other
+ *  two cached answers use; an old cache with a stored `hay` is read as is. */
+const refHay = createRefHay(normaliseQuery)
 
 /** Every write to the entry contents bumps `entriesVersion`. The cached key
  *  order only changes when the *set* of ids changes, so it follows its own
@@ -573,7 +581,7 @@ export async function buildRefsIndex(
           // Cache the empty result too, so a paper with no list is not re-read
           // on every run; the reason travels back in `skipped`.
           entrySetVersion = bumpForEntrySet(entrySetVersion, d.id in c.entries)
-          c.entries[d.id] = { mtime, size: st.size, text: '', hay: '', page: got.page }
+          c.entries[d.id] = { mtime, size: st.size, text: '', page: got.page }
           entriesVersion++
           reason = `${d.id}: 未找到 References`
         } else {
@@ -582,7 +590,6 @@ export async function buildRefsIndex(
             mtime,
             size: st.size,
             text: got.text,
-            hay: normaliseQuery(got.text),
             page: got.page
           }
           entriesVersion++
@@ -666,9 +673,9 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
     // Matching and slicing both happen on a normalised copy. Taking the
     // offset from a lower-cased string and cutting the original breaks on
     // characters whose lower case is longer (U+0130); folding whitespace on
-    // the fly would shift every hit after the first one. Entries written
-    // before `hay` existed fall back to normalising their stored text.
-    const hay = e.hay ?? normaliseQuery(e.text)
+    // the fly would shift every hit after the first one. A row computes that
+    // copy once and keeps it for the life of the row object.
+    const hay = refHay(e)
     let from = 0
     let perDoc = 0
     while (hits.length < MAX_HITS && perDoc < MAX_HITS_PER_DOC) {
@@ -710,7 +717,7 @@ export function* searchRefsSteps(query: string): Generator<void, RefHit[], void>
     if (++nearScanned % CHUNK_DOCS === 0) yield
     const e = c.entries[docId]!
     if (!e.text) continue
-    const hay = e.hay ?? normaliseQuery(e.text)
+    const hay = refHay(e)
     if (!anchors.some((a) => hay.includes(a))) continue
     const near = nearIn(hay)
     if (!near || !near.length) continue

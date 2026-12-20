@@ -5314,6 +5314,39 @@ export async function runSmoke() {
         appSrc.includes('localAckAnswer(window.api.copyText('),
       {}
     )
+    const idleSrc = fs.readFileSync(
+      path.join(filesRoot, 'shared/corpusIdle.ts'),
+      'utf8'
+    )
+    const corpusSrc = fs.readFileSync(
+      path.join(filesRoot, 'electron/main/fulltext.ts'),
+      'utf8'
+    )
+    const refHaySrc = fs.readFileSync(
+      path.join(filesRoot, 'shared/refHay.ts'),
+      'utf8'
+    )
+    const refsIndexSrc = fs.readFileSync(
+      path.join(filesRoot, 'electron/main/refsindex.ts'),
+      'utf8'
+    )
+    const beatSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/findPublishBeat.ts'),
+      'utf8'
+    )
+    expect(
+      'the corpus retires after an idle clock, reference rows hold one normalised copy and find boundaries publish only changed answers',
+      idleSrc.includes('export const CORPUS_IDLE_MS = 10 * 60 * 1000') &&
+        corpusSrc.includes('corpusIdleTimer.unref?.()') &&
+        corpusSrc.includes('if (!corpusIdle.expired(busy, reading !== null)) {') &&
+        refHaySrc.includes('new WeakMap<object, string>()') &&
+        refsIndexSrc.includes('const refHay = createRefHay(normaliseQuery)') &&
+        !refsIndexSrc.includes('hay: normaliseQuery(got.text)') &&
+        beatSrc.includes('let dirty = false') &&
+        findSrc.includes('beat.note(hits.length)') &&
+        findSrc.includes('if (beat.shouldPublish(shouldPublishFindHits(n, numPages))) s.publish([...all])'),
+      {}
+    )
     const protocolSrc = fs.readFileSync(
       path.join(filesRoot, 'electron/main/index.ts'), 'utf8'
     )

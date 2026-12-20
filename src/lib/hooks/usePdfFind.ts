@@ -7,6 +7,7 @@ import type { FindHit, TextRun } from '../pdfgeom'
 import { findInPage } from '../pdffind'
 import { BoundedPageTextCache, textRunChars } from '../pageTextCache'
 import { shouldPublishFindHits } from '../findPublish'
+import { createFindPublishBeat } from '../findPublishBeat'
 import { rememberRecentSearch } from '../recentSearches'
 import { FIND_LANES, findWalkBatches, readFindBatch } from '../findLanes'
 import { consumeOrderedBatches } from '../orderedBatchLanes'
@@ -247,6 +248,7 @@ export function usePdfFind(o: {
       }
       const s = scan.current!.start(needle, docEpoch.current)
       const all: FindHit[] = []
+      const beat = createFindPublishBeat()
       let openedBar = false
       await consumeOrderedBatches(
         findWalkBatches(numPages),
@@ -264,6 +266,7 @@ export function usePdfFind(o: {
             const hits = rows[i]
             if (!hits?.length) return
             all.push(...hits)
+            beat.note(hits.length)
             // The marks are on the page now. Waiting for the last page to
             // open the bar left blue highlights with nothing naming their
             // word for as long as a hundred-page walk takes — the very thing
@@ -275,8 +278,9 @@ export function usePdfFind(o: {
               setFindOpen(true)
             }
             // `finish` owns the last page's answer, so publishing it too
-            // would be one render for nothing.
-            if (shouldPublishFindHits(n, numPages)) s.publish([...all])
+            // would be one render for nothing. A boundary with no new hit
+            // since the last one has the same answer as the screen already.
+            if (beat.shouldPublish(shouldPublishFindHits(n, numPages))) s.publish([...all])
           })
           return false
         }

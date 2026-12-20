@@ -221,7 +221,7 @@ describe('wiring, layout and interaction guards', () => {
     expect(app).not.toContain("docs: l.docs.some((x) => x.id === d.id)")
     const find = read('src/lib/hooks/usePdfFind.ts')
     expect(find).toContain("import { shouldPublishFindHits } from '../findPublish'")
-    expect(find).toContain('if (shouldPublishFindHits(n, numPages)) s.publish([...all])')
+    expect(find).toContain('if (beat.shouldPublish(shouldPublishFindHits(n, numPages))) s.publish([...all])')
     expect(find).toContain('if (queryDriven.current && !openedBar) {')
   })
 

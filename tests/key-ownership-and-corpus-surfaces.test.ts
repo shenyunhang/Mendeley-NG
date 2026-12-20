@@ -209,7 +209,7 @@ describe('a corpus read belongs to the generation it started in', () => {
     expect(src).toContain('const current = () => corpusReadIsCurrent(corpusGeneration, startedAt)')
     expect(src).toContain('if (!current()) return blob ?? \'\'')
     expect(src).toContain('invalidateCorpusGeneration(corpusGeneration)')
-    expect((src.match(/invalidateCorpus\(\)/g) ?? [])).toHaveLength(7)
+    expect((src.match(/invalidateCorpus\(\)/g) ?? [])).toHaveLength(8)
     expect(src).toContain('await Promise.all([textAsync(), loadMetaAsync()])')
   })
 

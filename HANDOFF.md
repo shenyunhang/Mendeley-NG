@@ -4570,6 +4570,34 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `sample` 放进 `<select>` 的 `title`，`aria-label` 仍是短名，原生
   `<option title>` 保留不动。列头的 24px 宽轨道不动：触屏已有 44px 高，
   借右侧 20px 会盖住相邻列头的排序命中区。
+- **全文语料有一道空闲退场钟**：`shared/corpusIdle.ts` 的
+  `CORPUS_IDLE_MS`（十分钟）、`corpusIdleShouldEvict` 与 `createCorpusIdle`
+  接进 `fulltext.ts`。`blob` 是一整串、没有字节预算，实测首次 `ft:search`
+  后 728 MB V8 堆一直留到关窗或重建索引。现在主机只有一枚定时器：
+  `keepCorpusAlive()` 在同步 / 异步读命中、异步读填满与重新装甲时都重设
+  同一枚 `unref` 钟，`invalidateCorpus()` 仍是唯一的作废门并 `retire()`；
+  钟到点时先问 `expired(busy, reading !== null)`，建索引或在飞读只重装甲，
+  不碰读者已经捕获的 `corpusGeneration`。下一次查询走原样的
+  `fsp.readFile` 异步读，不改搜索算法、不改偏移表，也不拿首次搜索延迟换峰值。
+  `tests/key-ownership-and-corpus-surfaces.test.ts` 的 `invalidateCorpus()`
+  字面调用计数随这第八处调用改为 8。
+- **参考文献只存一份正文，归一化按行对象算一次**：`shared/refHay.ts` 的
+  `createRefHay(normalise)` 接进 `refsindex.ts`。此前每条 entry 同时写
+  `text` 与 `hay = normaliseQuery(text)`，常驻内存和每次 checkpoint 的
+  `references.json` 都翻倍。现在写入只留 `text`，精确扫描与近似兜底两处
+  共用 `const hay = refHay(e)`，WeakMap 以 entry 对象为键：build 整对象替换
+  天然就是失效规则，旧缓存里带 `hay` 的行按原值读回，`isEntry` 的可选判定
+  与 `version: 1` 都不动，所以旧索引无需重建。别把 `normaliseQuery` 换成
+  别的实现或改成按 `entriesVersion` 清表，否则行对象复用时会拿到过期副本。
+- **查找边界只在答案变了的时候提交**：`src/lib/findPublishBeat.ts` 的
+  `createFindPublishBeat` 与 `countFindPublishes` 接进 `usePdfFind.runFind`。
+  `shouldPublishFindHits` 每八页开一个发布槽，旧写法不管这八页有没有新命中
+  都复制整份 `all` 并让整个阅读器重渲染；千页论文里只在三页出现的词也要
+  付 124 次相同答案。`beat.note(hits.length)` 记脏、`shouldPublish(boundary)`
+  消费一次，边界规则、首个命中开栏与 `finish` 的最终答案逐字不变，密集词
+  仍是 124 次，稀疏词降到实际有变化的拍数。
+  `countFindPublishes` 是同一规则的无 pdf.js 对照，三份发布链源码串护栏
+  已同步到新形状。
 
 ---
 
@@ -4662,7 +4690,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 | `library.json` | 12.47 MB，5763 docs / 131 folders | 解析实测 |
 | `fulltext.json`（偏移/元数据） | 2.56 MB | 文件 |
 
-语料含非 ASCII，V8 用双字节串，367.6 MB UTF-8 约合 728 MB 堆。`electron/main/fulltext.ts:176` 的 `blob` 由 `:478-487 text()` / `:496-520 textAsync()` 一次装入，无字节上限、无 LRU、无 TTL，只在 `:133, 274, 468, 977, 1141, 1175` 的 `invalidateCorpus()` 清空；首次 `ft:search` 后常驻到关窗或重建索引。默认 `DEFAULT_FT_PAGES = FULL_TEXT_ALL_PAGES = 0`（`shared/types.ts:323,327`），即全文而非有限页。
+语料含非 ASCII，V8 用双字节串，367.6 MB UTF-8 约合 728 MB 堆。`electron/main/fulltext.ts` 的 `blob` 由 `text()` / `textAsync()` 一次装入，没有字节上限也没有 LRU；现在有一道 `CORPUS_IDLE_MS` 空闲退场钟（见 §8.11），十分钟内没有查询就经唯一的 `invalidateCorpus()` 门释放，下次查询再异步读回，其余作废点不变。默认 `DEFAULT_FT_PAGES = FULL_TEXT_ALL_PAGES = 0`（`shared/types.ts`），即全文而非有限页。
 
 ### 10.2 两个结构性缺口
 
@@ -4690,8 +4718,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 **阶段 0，先测量**：`perf.ts` 的 summary 加主进程 `process.memoryUsage()` 与 `app.getAppMetrics()`（按进程），渲染侧用 CDP `Performance.getMetrics`，`smoke.ts:8264` 附近的 `src()` 补 span / wrapper / canvas 计数。没有基线不评估收益，也不判断 GC 后是否回落。
 
 **阶段 1，低风险且收益可证**：
-- `blob` 空闲淘汰：在唯一的 `invalidateCorpus()` 门（`:183-186`）加空闲 TTL 或最近使用时间，复用 `corpusGeneration`（`:180`）与 `textAsync` 的代次检查（`:499-508`）。不动搜索算法；代价是下次首次搜索重读 367 MB（libuv 异步，数百 ms 量级）。
-- `refsindex.ts:581-587` 只存 `text`，`:671` / `:713` 已有 `e.hay ?? normaliseQuery(e.text)` 回退，直接砍掉约一半常驻文本。
+- ~~`blob` 空闲淘汰~~ 已落地：`shared/corpusIdle.ts` 的十分钟钟接进 `fulltext.ts`，主机只持一枚 `unref` 定时器，读命中与填满都重新装甲，作废仍走唯一的 `invalidateCorpus()` 门；建索引或在飞读只重装甲，不碰 `corpusGeneration`。不动搜索算法；代价是空闲后首次搜索重读 367 MB（libuv 异步，数百 ms 量级）。
+- ~~`refsindex.ts` 只存 `text`~~ 已落地：`shared/refHay.ts` 的 `createRefHay(normaliseQuery)` 以 entry 对象为键算一次归一化副本，精确与近似两条扫描共用；`hay?: string` 的可选判定保留，旧缓存照常加载，常驻文本与每次 checkpoint 的写入量都减半。
 - ~~`usePdfFind.textCache` 加页级/字节上限~~ 已落地：`pageTextCache.ts` 的 LRU 双预算，`findInPage` 签名改为 `PageTextStore`，`scan.cancel()` 语义与 smoke 的 `findHits` / `findPages` 断言不变。
 - 位图缓存从 6 条目改字节预算或给 `dpr` 封顶（`pdfcache.ts:56,128-134`、`bitmapPixelSize.ts:32-37`、`pdfgeom.ts:80-82,158`）；必须同步 `fits()`（`PdfViewer.tsx:1121-1122`）、`bitmapKey` 与 smoke 的 `pfSize/pfKeys/pfWarm`。
 

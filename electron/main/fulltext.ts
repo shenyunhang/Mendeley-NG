@@ -11,6 +11,7 @@ import {
   invalidateCorpusGeneration,
   makeCorpusGeneration
 } from '../../shared/corpusGeneration'
+import { CORPUS_IDLE_MS, createCorpusIdle } from '../../shared/corpusIdle'
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -179,9 +180,44 @@ let blob: string | null = null
  *  put its old answer back into `blob` after the invalidation. */
 const corpusGeneration = makeCorpusGeneration()
 
+/**
+ * The corpus is one string with no byte budget: on the measured library it
+ * holds 728 MB of V8 heap from the first query until a build or a budget
+ * change voids it, which may never happen in an idle window. One idle clock
+ * and one timer give the heap back after a named period of no use. The next
+ * query reads the file off the event loop exactly as the first one did.
+ */
+const corpusIdle = createCorpusIdle(() => Date.now(), CORPUS_IDLE_MS)
+let corpusIdleTimer: ReturnType<typeof setTimeout> | null = null
+
+/** A hit, a fill and a re-arm all go through here, so there is only ever one
+ *  timer and no stale deadline can void a corpus a reader is still using. */
+function keepCorpusAlive(): void {
+  if (corpusIdleTimer !== null) clearTimeout(corpusIdleTimer)
+  corpusIdleTimer = setTimeout(onCorpusIdle, corpusIdle.touch())
+  corpusIdleTimer.unref?.()
+}
+
+/** The timer's only job is to ask the idle rule and then use the one
+ *  invalidation door. A build or a read in flight owns the generation the
+ *  reader captured, so it re-arms instead of voiding that answer. */
+function onCorpusIdle(): void {
+  corpusIdleTimer = null
+  if (!corpusIdle.expired(busy, reading !== null)) {
+    keepCorpusAlive()
+    return
+  }
+  invalidateCorpus()
+}
+
 /** The one door for dropping the cached corpus. */
 function invalidateCorpus() {
   invalidateCorpusGeneration(corpusGeneration)
+  if (corpusIdleTimer !== null) {
+    clearTimeout(corpusIdleTimer)
+    corpusIdleTimer = null
+  }
+  corpusIdle.retire()
   blob = null
 }
 let building = false
@@ -475,14 +511,19 @@ async function applyDeferred(): Promise<boolean> {
   return wasClear
 }
 
-/** The whole corpus, lower-cased, loaded once and kept. */
+/** The whole corpus, lower-cased, loaded once and kept until the idle clock
+ *  says the window has stopped searching. */
 function text(): string {
-  if (blob != null) return blob
+  if (blob != null) {
+    keepCorpusAlive()
+    return blob
+  }
   try {
     blob = fs.readFileSync(dataFile(), 'utf8')
   } catch {
     blob = ''
   }
+  keepCorpusAlive()
   return blob
 }
 
@@ -494,7 +535,10 @@ function text(): string {
  *  never the shared cache. */
 let reading: Promise<string> | null = null
 async function textAsync(): Promise<string> {
-  if (blob != null) return blob
+  if (blob != null) {
+    keepCorpusAlive()
+    return blob
+  }
   if (!reading) {
     const startedAt = corpusGeneration.value
     const current = () => corpusReadIsCurrent(corpusGeneration, startedAt)
@@ -505,11 +549,13 @@ async function textAsync(): Promise<string> {
         // new offset table would attribute hits to the wrong papers.
         if (!current()) return blob ?? ''
         if (blob == null) blob = s
+        keepCorpusAlive()
         return blob ?? s
       })
       .catch(() => {
         if (!current()) return ''
         if (blob == null) blob = ''
+        keepCorpusAlive()
         return blob ?? ''
       })
       .finally(() => {

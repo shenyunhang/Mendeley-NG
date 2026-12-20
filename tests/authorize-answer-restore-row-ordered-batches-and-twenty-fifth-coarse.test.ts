@@ -352,7 +352,8 @@ describe('the wiring, whitelist, CSS and conventions are in the project', () => 
     expect(find).toContain('await consumeOrderedBatches(')
     expect(find).toContain('findWalkBatches(numPages),')
     expect(find).toContain("import { consumeOrderedBatches } from '../orderedBatchLanes'")
-    expect(find).toContain('if (shouldPublishFindHits(n, numPages)) s.publish([...all])')
+    expect(find).toContain('if (beat.shouldPublish(shouldPublishFindHits(n, numPages))) s.publish([...all])')
+    expect(find).toContain('beat.note(hits.length)')
   })
 
   it('the twenty-fifth coarse pass grows only the two bare press surfaces', () => {
