@@ -47,6 +47,9 @@ interface Props {
   /** The empty pane asks for a local PDF directory; open the sheet on the
    *  section that holds it instead of making the reader find "设置" first. */
   onOpenSettings: () => void
+  /** The first screen names a box that lives in the toolbar. Give the reader
+   *  the caret there instead of an empty pane with no press. */
+  onFocusSearch: () => void
   onOpen: (d: Doc, page: number) => void
   /** The same row menu as the table and the search cards, for a hit whose
    *  paper is still in the library. */
@@ -187,6 +190,7 @@ export default memo(function RefsView({
   onClose,
   onClearSearch,
   onOpenSettings,
+  onFocusSearch,
   onOpen,
   onContextMenu
 }: Props) {
@@ -372,7 +376,12 @@ export default memo(function RefsView({
       ) : (
         <div className="ft-list">
           {!query.trim() ? (
-            <div className="empty">{t('输入要找的词')}</div>
+            <div className="empty">
+              {t('输入要找的词')}
+              <button className="ft-empty-action" onClick={onFocusSearch}>
+                {t('聚焦搜索框')}
+              </button>
+            </div>
           ) : building ? (
             <div className="empty" role="status">{t('正在建立索引，稍后就能搜「{query}」…', { query })}</div>
           ) : searching ? (

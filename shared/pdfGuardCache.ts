@@ -29,3 +29,25 @@ export function pdfGuardCacheHit<A>(
   if (!cache || cache.lib !== lib || cache.pdfDir !== pdfDir) return null
   return cache.allowed
 }
+
+/** An answer that depends on the snapshot alone, with no directory to name. */
+export interface IdentityCache<A> {
+  lib: unknown
+  allowed: A
+}
+
+/**
+ * `mendeley://pdf` asks for the normalised set of every `localPdf` path on
+ * each range request. That answer depends only on the library snapshot; the
+ * protocol handler has no configured directory of its own. The one-second TTL
+ * it used to keep rebuilt the whole set once a second for no new information
+ * and refused a just-attached PDF for up to a second. Identity is fresher:
+ * every write refills the snapshot cache with a new object.
+ */
+export function identityCacheHit<A>(
+  cache: IdentityCache<A> | null | undefined,
+  lib: unknown
+): A | null {
+  if (!cache || cache.lib !== lib) return null
+  return cache.allowed
+}

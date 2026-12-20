@@ -56,6 +56,10 @@ interface Props {
    *  down a scrolling box: the reader has been told which knob and still has
    *  to find it, which is the part they were already failing at. */
   onOpenSettings: () => void
+  /** The first screen says 输入要找的词 but the box it means lives in the
+   *  toolbar. One press puts the caret there instead of leaving an empty pane
+   *  with no next step. */
+  onFocusSearch: () => void
   /** The table's row menu, on a hit whose paper is still in the library. */
   onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
 }
@@ -195,6 +199,7 @@ export default memo(function FullTextView({
   onCancel,
   onClear,
   onOpenSettings,
+  onFocusSearch,
   onContextMenu
 }: Props) {
   const t = useI18n()
@@ -485,7 +490,14 @@ export default memo(function FullTextView({
       {status?.indexed ? (
         <div className="ft-list">
           {!query.trim() ? (
-            <div className="empty">{t('输入要找的词')}</div>
+            <div className="empty">
+              {t('输入要找的词')}
+              {/* The word belongs to the toolbar box, not to this pane. The
+                  other terminal states here all end in a press. */}
+              <button className="ft-empty-action" onClick={onFocusSearch}>
+                {t('聚焦搜索框')}
+              </button>
+            </div>
           ) : searching ? (
             <div className="empty" role="status">{t('正在查找「{query}」…', { query })}</div>
           ) : !groups.length && failureText ? (

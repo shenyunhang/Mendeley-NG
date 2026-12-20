@@ -284,8 +284,14 @@ describe('the four input boxes share the ceiling and its visible sentence', () =
 describe('contrast, touch and discoverability use the shared answers', () => {
   it('the sorted column label uses the text token, the underline keeps the ring token', () => {
     const table = read('src/components/DocTable.tsx')
+    const css = read('src/styles/table.css')
     expect(table).toContain("color: sort.key === c.sort ? 'var(--accent-text)' : 'var(--fg-dim)'")
-    expect(table).toContain("'inset 0 -2px 0 var(--accent)'")
+    // The underline belongs to a class now: an inline boxShadow overrode
+    // the shared :focus-visible ring on every sortable header.
+    expect(table).toContain("' col-sorted'")
+    expect(table).not.toContain('boxShadow: sort.key')
+    expect(css).toContain('inset 0 -2px 0 var(--accent)')
+    expect(css).toContain('.col-head > div.col-sorted[tabindex]:focus-visible')
   })
 
   it('the eighth coarse pass raises the update card buttons alone', () => {

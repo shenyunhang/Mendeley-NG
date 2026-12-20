@@ -109,7 +109,8 @@ describe('the second pass keeps the same visual language', () => {
     // The static chrome moved out of inline styles so the theme tokens can
     // reach it; only the sorted-column underline stays dynamic.
     expect(css.slice(css.indexOf('.col-head {')).split('}')[0]).toContain('background: var(--panel-head)')
-    expect(table).toContain("boxShadow: sort.key === c.sort ? 'inset 0 -2px 0 var(--accent)'")
+    expect(table).toContain("' col-sorted'")
+    expect(css).toContain('.col-head > div.col-sorted {')
     expect(css).toContain('.col-head > div:hover')
   })
 

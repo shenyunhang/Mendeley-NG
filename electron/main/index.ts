@@ -24,39 +24,40 @@ import { runDemo } from './demo'
 import { runPerf } from './perf'
 import { loadConfig, loadLibrarySnapshot } from './store'
 import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
+import { identityCacheHit, type IdentityCache } from '../../shared/pdfGuardCache'
 import type { SystemTheme } from '../../shared/types'
 
-/**
- * The papers whose PDFs live outside `pdfDir` are the only reason the
- * protocol handler ever has to read library.json.  Remember them briefly:
- * pdf.js asks for the same file more than once, and a full library is several
- * megabytes.  A newly attached paper still appears within a second.
- */
-const KNOWN_PDF_TTL_MS = 1000
 /** One local read has no business holding a pdf.js range request forever. */
 const PDF_SERVE_TIMEOUT_MS = 30_000
-let knownPdfs = { at: 0, keys: new Set<string>() }
-/** The same brief cache for the root. pdf.js asks for several chunks per
- *  page, and every one of those used to read config.json synchronously. */
-let pdfRootCache = { at: 0, dir: '' }
+/**
+ * The papers whose PDFs live outside `pdfDir` are the only reason the
+ * protocol handler ever has to read library.json. pdf.js asks for the same
+ * file several times, and a full library is several megabytes. A one-second
+ * TTL used to rebuild the normalised Set of thousands of resolved paths once
+ * a second on the main process, synchronously, in front of every other IPC.
+ * `loadLibrarySnapshot()` is stamp-checked and returns the very same object
+ * until the file changes, and every write refills it, so identity is both the
+ * cheaper and the fresher rule: a just-attached PDF is served immediately.
+ */
+let knownPdfs: IdentityCache<ReadonlySet<string>> | null = null
+/** The config read is already stamp-checked, so the root needs no TTL of its
+ *  own either; a settings change now takes effect on the next range request. */
 function knownPdfRoot(): string {
-  const now = Date.now()
-  if (now - pdfRootCache.at < KNOWN_PDF_TTL_MS) return pdfRootCache.dir
   const dir = loadConfig().pdfDir
-  pdfRootCache = { at: now, dir: typeof dir === 'string' ? dir : '' }
-  return pdfRootCache.dir
+  return typeof dir === 'string' ? dir : ''
 }
 
 function knownLocalPdfs(): ReadonlySet<string> {
-  const now = Date.now()
-  if (now - knownPdfs.at < KNOWN_PDF_TTL_MS) return knownPdfs.keys
+  const lib = loadLibrarySnapshot()
+  const hit = identityCacheHit(knownPdfs, lib)
+  if (hit) return hit
   const keys = new Set(
-    (loadLibrarySnapshot()?.docs ?? [])
+    (lib?.docs ?? [])
       .map((d) => d.localPdf)
       .filter((p): p is string => typeof p === 'string' && p.length > 0)
       .map((p) => pdfPathKey(p))
   )
-  knownPdfs = { at: now, keys }
+  knownPdfs = { lib, allowed: keys }
   return keys
 }
 

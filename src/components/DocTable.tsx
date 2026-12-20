@@ -432,11 +432,17 @@ export default memo(function DocTable({
           <div
             key={c.key}
             data-col={c.key}
-            className={moveKey === c.key ? 'col-moving' : undefined}
+            className={
+              (moveKey === c.key ? 'col-moving' : '') +
+              (c.sort && sort.key === c.sort ? ' col-sorted' : '')
+            }
             role="columnheader"
             aria-sort={c.sort && sort.key === c.sort ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
-            // The CSS already gives this header a focus ring; a column that
-            // can be clicked to sort has to be a tab stop and answer Enter.
+            // The shared `[tabindex]:focus-visible` ring in base.css is an
+            // outline-shadow. An inline `boxShadow: none` used to beat it,
+            // so a keyboard reader landing on a sortable header saw only the
+            // same faint hover wash as a mouse. The sorted underline now
+            // lives in a class and the focus rule keeps both signals.
             tabIndex={c.sort ? 0 : undefined}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget || !c.sort) return
@@ -460,9 +466,8 @@ export default memo(function DocTable({
               // keeps it above WCAG AA on the light header wells, while the
               // underline below stays the brighter --accent border colour.
               color: sort.key === c.sort ? 'var(--accent-text)' : 'var(--fg-dim)',
-              // the sorted column gets a quiet underline instead of relying
-              // on colour alone to carry the state
-              boxShadow: sort.key === c.sort ? 'inset 0 -2px 0 var(--accent)' : 'none',
+              // the sorted column's quiet underline is .col-sorted in
+              // table.css, so the shared focus ring is never overwritten
               cursor: c.sort ? 'pointer' : 'default'
             }}
             title={labels?.title ?? ''}

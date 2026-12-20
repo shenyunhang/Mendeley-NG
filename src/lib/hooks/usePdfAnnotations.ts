@@ -97,7 +97,14 @@ export function usePdfAnnotations(o: {
    *  before the loader because a failed read is only worth reporting while
    *  the reader is still mounted. */
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => {
+    // React 18 StrictMode mounts, cleans up and mounts the same instance
+    // again with its refs intact. A cleanup-only effect left `alive` false
+    // for the second mount, so every highlight answer and the failed-read
+    // retry line were silently dropped while the writes still reached disk.
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
 
   /**
    * The one read behind a generation guard. Built once and kept in a ref, as

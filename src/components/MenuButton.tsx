@@ -168,7 +168,17 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
         {label} ▾
       </button>
       {open && (
-        <div className="menu-pop" role="menu" ref={pop} style={spot ?? undefined} onKeyDown={onMenuKey}>
+        <div
+          className="menu-pop"
+          role="menu"
+          // A menu without a name announces only "menu", so a reader cannot
+          // tell which group of commands the choices belong to. The opener's
+          // label is already a plain dictionary word with no ▾ in it.
+          aria-label={label}
+          ref={pop}
+          style={spot ?? undefined}
+          onKeyDown={onMenuKey}
+        >
           {items.map((it, i) =>
             it.sep ? (
               <div key={'s' + i} className="menu-sep" role="separator" />

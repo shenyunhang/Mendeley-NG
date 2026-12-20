@@ -4348,6 +4348,45 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   遍历与 `memo(FolderTree)` 的 `savedCounts` prop 都按身份跳过。
   逐值答案与旧「总是新建」模型一致，行对象真被替换或词集真变了仍给新答案。
   版本门、逐行 `formsFor` 与 `WeakMap` 缓存的形状都不动。
+- **PDF 协议守卫与 perf 计时环不再按秒整库重建**：`electron/main/index.ts` 的
+  `knownLocalPdfs()` 原来靠一秒 TTL 记住 `localPdf` 路径集，pdf.js 每页几次 range
+  请求里只要隔了一秒，第一个请求就在主进程同步走完整份库快照、对几千条路径做
+  `path.resolve` 与大小写折叠，还让刚挂上的 PDF 最长一秒被判 `403`。现在
+  `shared/pdfGuardCache.ts` 的 `identityCacheHit` 按 `loadLibrarySnapshot()` 的对象身份
+  复用答案：快照带纳秒戳检查、每次写库都换身份，所以身份既是更便宜也是更新鲜的规则。
+  `knownPdfRoot()` 去掉同一道 TTL，直接读已带戳检查的 `loadConfig()`，改 PDF 目录后
+  下一次请求就生效；`roots: [knownPdfRoot()]` 与 `knownSet: knownLocalPdfs()` 的接线不变。
+  `electron/main/ipc/timing.ts` 的 `--perf` 记录改用 `shared/timingRing.ts` 的定长槽位环，
+  满环后每次 `push` 覆盖最旧槽并移动 head，不再做 `slice(-MAX_RECORDS)` 的四千元素复制；
+  那次复制恰好发生在量 `totalMs` 的 `.then` 里，既抬高读数又压住同轮 IPC。
+  `getIpcTimings()` 仍按最旧到最新给数组，`summariseIpcTimings()` 的显式列表口径不动。
+- **三处 StrictMode 清理后复用的存活标志会复活**：`usePdfAnnotations`、`AddByIdView`
+  与 `ImportView` 原来都只有 cleanup-only 的 effect，React 18 StrictMode 首次挂载
+  随即清理、第二次挂载复用同一批 ref，`alive` 便永久为 `false`。高亮写回的答复与
+  失败重试行、两百条标识符整批查询、导入进度与完成横幅和忙碌复位全部被静默丢掉，
+  而主进程那边的写照样发生。三处改成 setup 里 `alive.current = true`（两处另把
+  `stopRef.current` 复位），与 `useFullText` 和 `exportRunLife.revive()` 同一形状；
+  真正的卸载仍按原规则置 `false` 并抬起停止位。
+- **导入预览的两个批量选择答案**：`src/lib/importSelection.ts` 的 `allImportable` 与
+  `sameImportSelection` 接进 `ImportView` 的「全选」/「取消选择」两枚 `mini-btn`。
+  几千条 BibTeX 里只想导入两条，原先必须逐页逐行取消勾选；`全选` 沿用初始选择的
+  规则，已判重复与已落盘的条目不进选择，返回数组保持索引顺序，导入池的顺序语义与
+  「只有失败项留在选择里」的收尾都不变。两个 delegate 与 `toggle` 一样只建一次，
+  答案没变时交回同一个 `picked`，不惹整窗重绘。词典键 `全选不会勾选已判为重复的条目`
+  只进 tooltip，屏幕阅读器听到的按钮名仍是短词。
+- **两个检索面板首屏各有一次可点的出路**：`FullTextView` 与 `RefsView` 的
+  `输入要找的词` 是进入面板后的默认屏幕，却说的是工具栏里的输入框；现在各补一枚
+  `聚焦搜索框` 按钮，接 `panes.onFocusSearch` 把焦点与选区交给 `searchRef`。
+  `AddByIdView` 的「回到输入框」是既有范式，其余终态本来都以按钮收尾。新按钮用
+  `ft-empty-action`，与 `mini-btn` 一样已由第二十四/二十五批 coarse 触控规则给到
+  44px 触屏高度，鼠标窗口测到的矩形不变。
+- **下拉菜单有名字，排序列头留得住焦点环**：`MenuButton` 的 `role="menu"` 补
+  `aria-label={label}`，`label` 本来就是不含 `▾` 的纯词典词，五个使用点都不用改。
+  `DocTable` 排序下划线由内联 `boxShadow` 换成 `table.css` 的 `.col-sorted`；内联值
+  的优先级压过 `base.css` 的 `[tabindex]:focus-visible` 环，键盘落到可排序列头时只剩
+  与 hover 相同的低对比底色，而组件注释还写着「CSS 已经给了焦点环」。
+  `.col-head > div.col-sorted[tabindex]:focus-visible` 同时保留 2px 环与下划线，
+  高对比模式下 `base.css` 的 `outline: Highlight` 仍接管。
 
 ---
 

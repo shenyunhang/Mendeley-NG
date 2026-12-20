@@ -115,6 +115,7 @@
     "src/lib/importDuplicateIndex.ts",
     "src/lib/importPdfBatch.ts",
     "src/lib/importRowLabels.ts",
+    "src/lib/importSelection.ts",
     "src/lib/importText.ts",
     "src/lib/indexCommand.ts",
     "src/lib/inputCeiling.ts",

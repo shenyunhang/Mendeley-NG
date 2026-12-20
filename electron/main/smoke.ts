@@ -5291,6 +5291,46 @@ export async function runSmoke() {
         coarseSrc.includes('.err > button:not(.err-close) {'),
       {}
     )
+    const protocolSrc = fs.readFileSync(
+      path.join(filesRoot, 'electron/main/index.ts'), 'utf8'
+    )
+    const timingSrc = fs.readFileSync(
+      path.join(filesRoot, 'electron/main/ipc/timing.ts'), 'utf8'
+    )
+    const importPaneSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/ImportView.tsx'), 'utf8'
+    )
+    const addByIdSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/AddByIdView.tsx'), 'utf8'
+    )
+    const annHookSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/hooks/usePdfAnnotations.ts'), 'utf8'
+    )
+    const refsViewSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/RefsView.tsx'), 'utf8'
+    )
+    const menuSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/MenuButton.tsx'), 'utf8'
+    )
+    const docTableSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/DocTable.tsx'), 'utf8'
+    )
+    expect(
+      'the pdf guard trusts snapshot identity, the perf ring allocates once, the last alive refs revive and the first screens have an exit',
+      protocolSrc.includes('identityCacheHit(knownPdfs, lib)') &&
+        timingSrc.includes('createTimingRing<IpcTimingRecord>(MAX_RECORDS)') &&
+        timingSrc.includes('records.toArray()') &&
+        annHookSrc.includes('alive.current = true') &&
+        addByIdSrc.includes('aliveRef.current = true') &&
+        importPaneSrc.includes('aliveRef.current = true') &&
+        importPaneSrc.includes('allImportable(entries.length, skip, importedSet)') &&
+        ftViewSrc.includes('onClick={onFocusSearch}') &&
+        refsViewSrc.includes('onClick={onFocusSearch}') &&
+        appSrc.includes('onFocusSearch={panes.onFocusSearch}') &&
+        menuSrc.includes('aria-label={label}') &&
+        docTableSrc.includes('col-sorted'),
+      {}
+    )
   }
 
   // Links and citation markers each walked every page of a continuous PDF

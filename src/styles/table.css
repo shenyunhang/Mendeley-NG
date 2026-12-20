@@ -110,6 +110,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The sorted column gets a quiet underline instead of relying on colour
+   alone to carry the state. This used to be an inline `boxShadow`, which
+   outranked every stylesheet rule: `:focus-visible` in base.css paints its
+   ring with the same property, so a tab stop on a sortable header had only
+   the low-contrast hover wash to show where the keyboard was. The explicit
+   focus rule keeps the underline and the 2px ring together; its specificity
+   has to beat `[tabindex]:focus-visible:not(.splitter):not(.pdf-pane)`. */
+.col-head > div.col-sorted {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.col-head > div.col-sorted[tabindex]:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring), inset 0 -2px 0 var(--accent);
+}
 .col-head > div:focus-visible {
   background: var(--hover);
 }

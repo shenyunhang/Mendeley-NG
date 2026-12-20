@@ -19,6 +19,7 @@ import { useI18n } from '../lib/i18nContext'
 import { candidateTypeLabel } from '../lib/candidateLabels'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
+import { allImportable, sameImportSelection } from '../lib/importSelection'
 
 interface Props {
   entries: Entry[]
@@ -110,7 +111,15 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
   // through 「停止」 or 「关闭」. Only the close button used to raise the
   // cooperative flag, so those paths kept writing to the cloud after the
   // preview was gone.
-  useEffect(() => () => { aliveRef.current = false; stopRef.current = true }, [])
+  useEffect(() => {
+    // React 18 StrictMode reuses the refs after its first cleanup. Without
+    // revive, the preview answered `null` to every progress tick, completion
+    // banner, error line and busy reset on the second mount, while the import
+    // pool itself kept writing to the cloud with no way to see or stop it.
+    aliveRef.current = true
+    stopRef.current = false
+    return () => { aliveRef.current = false; stopRef.current = true }
+  }, [])
   /** One normalising walk over the library, then one O(1) lookup per entry.
    *  Building the sets inside the state initialiser used to repeat the whole
    *  library once per entry, on the main thread, before the first row drew. */
@@ -145,6 +154,19 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
       setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i])),
     []
   )
+  /** The two bulk answers are stable delegates, like `toggle`: a progress
+   *  tick must not hand the memoised rows a new callback. Both are no-ops on
+   *  a selection that already says the same thing, so a press on 全选 right
+   *  after the preview opened does not redraw the whole window. */
+  const selectAll = useCallback(() => {
+    setPicked((p) => {
+      const next = allImportable(entries.length, skip, importedSet)
+      return sameImportSelection(p, next) ? p : next
+    })
+  }, [entries.length, skip, importedSet])
+  const selectNone = useCallback(() => {
+    setPicked((p) => (p.length ? [] : p))
+  }, [])
   /** Fixed words and the one sentence that belongs to an entry identity. */
   const labels = useMemo(() => importRowLabels(t), [t])
   const labelFor = useMemo(() => createImportEntryLabelCache(), [])
@@ -227,6 +249,25 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         {/* The tooltip is the whole line, so visible text and title are the
             same answer; a progress tick used to interpolate it twice. */}
         <span className="pane-head-stat" title={headStat} role="status">{headStat}</span>
+        {/* A whole reference file is preselected. Without these two presses,
+            importing two papers out of thousands meant unticking every row
+            through every page. 全选 keeps the initial rule: duplicates and
+            entries that already landed stay out of the selection. */}
+        <button
+          className="mini-btn"
+          disabled={busy}
+          title={t('全选不会勾选已判为重复的条目')}
+          onClick={selectAll}
+        >
+          {t('全选')}
+        </button>
+        <button
+          className="mini-btn"
+          disabled={busy || !picked.length}
+          onClick={selectNone}
+        >
+          {t('取消选择')}
+        </button>
         {busy && (
           <button
             className="mini-btn"

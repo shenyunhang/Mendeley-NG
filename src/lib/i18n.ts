@@ -1329,6 +1329,10 @@ const EN: Record<string, string> = {
   '开发者工具': 'Developer Tools',
   '全屏': 'Full Screen',
   '前置全部窗口': 'Bring All to Front',
+  // The import preview's bulk selection tells a touch and screen-reader user
+  // why 全选 does not tick every visible row.
+  '全选不会勾选已判为重复的条目':
+    'Select All does not tick entries already judged duplicates',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

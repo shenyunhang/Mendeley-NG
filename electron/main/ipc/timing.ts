@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks'
 import { ipcMain } from 'electron'
+import { createTimingRing } from '../../../shared/timingRing'
 
 /**
  * How long an IPC handler kept the main process to itself.
@@ -25,7 +26,10 @@ export interface IpcTimingRecord {
 }
 
 const MAX_RECORDS = 4000
-let records: IpcTimingRecord[] = []
+/** One fixed set of slots, reused for the life of the process. A growing
+ *  array trimmed by `slice(-MAX_RECORDS)` on every push copied 4,000 records
+ *  inside the very callback that was measuring the IPC's `totalMs`. */
+const records = createTimingRing<IpcTimingRecord>(MAX_RECORDS)
 let installed = false
 
 function round(n: number) {
@@ -34,7 +38,6 @@ function round(n: number) {
 
 function push(channel: string, syncMs: number, settled: IpcTimingRecord['settled'], totalMs: number) {
   records.push({ channel, syncMs: round(syncMs), totalMs: round(totalMs), settled })
-  if (records.length > MAX_RECORDS) records = records.slice(-MAX_RECORDS)
 }
 
 /**
@@ -73,11 +76,11 @@ export function installIpcTiming() {
 }
 
 export function getIpcTimings(): IpcTimingRecord[] {
-  return records.slice()
+  return records.toArray()
 }
 
 export function resetIpcTimings() {
-  records = []
+  records.clear()
 }
 
 interface IpcTimingSummary {
@@ -115,7 +118,7 @@ export function slowestIpc(
   return top.map((r) => ({ channel: r.channel, syncMs: r.syncMs, settled: r.settled }))
 }
 
-export function summariseIpcTimings(list: readonly IpcTimingRecord[] = records): IpcTimingSummary {
+export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTimings()): IpcTimingSummary {
   const byChannel: IpcTimingSummary['byChannel'] = {}
   let blockedMs = 0
   let worstBlockMs = 0

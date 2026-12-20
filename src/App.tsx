@@ -4327,6 +4327,8 @@ export default function App() {
     onRefsCancel: () => void
     onRefsBuild: () => void
     onRefsClearSearch: () => void
+    /** The two search panes' first screen points at the toolbar box. */
+    onFocusSearch: () => void
     onRefsClose: () => void
     onOpen: (d: Doc, page: number) => void
     onNotesClose: () => void
@@ -4395,6 +4397,10 @@ export default function App() {
       // empty references pane with no word in the box.
       paneLive.current.clearSearch()
       paneLive.current.onScope('all')
+    },
+    onFocusSearch: () => {
+      searchRef.current?.focus()
+      searchRef.current?.select()
     },
     onRefsClose: () => {
       paneLive.current.setView(LIBRARY)
@@ -4763,6 +4769,7 @@ export default function App() {
             onClear={panes.onFtClear}
             onCancel={panes.onFtCancel}
             onOpenSettings={panes.onFtOpenSettings}
+            onFocusSearch={panes.onFocusSearch}
             onOpen={panes.onOpen}
             onContextMenu={openRowMenu}
           />
@@ -5112,6 +5119,7 @@ export default function App() {
               onClearSearch={panes.onRefsClearSearch}
               onClose={panes.onRefsClose}
               onOpenSettings={toggleSettings}
+              onFocusSearch={panes.onFocusSearch}
               onOpen={panes.onOpen}
               onContextMenu={openRowMenu}
             />

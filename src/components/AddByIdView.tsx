@@ -226,9 +226,17 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
    *  flag and the alive flag are set on unmount, so a close ends the batch at
    *  the next await instead of after the last network round trip. */
   const aliveRef = useRef(true)
-  useEffect(() => () => {
-    aliveRef.current = false
-    stopRef.current = true
+  useEffect(() => {
+    // React 18 StrictMode reuses the refs after its first cleanup. Without
+    // revive, the identifier pool read `!aliveRef.current` as "stop" on the
+    // second mount and never started a lookup, while the button stayed at
+    // 「查询中…」 because the finally branch also refused to unlock it.
+    aliveRef.current = true
+    stopRef.current = false
+    return () => {
+      aliveRef.current = false
+      stopRef.current = true
+    }
   }, [])
   const close = () => {
     stopRef.current = true

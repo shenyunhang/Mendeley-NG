@@ -21,8 +21,14 @@ describe('closing the identifier pane ends the batch', () => {
     const view = read('src/components/AddByIdView.tsx')
     expect(view).toContain("import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'")
     expect(view).toContain('const aliveRef = useRef(true)')
-    expect(view).toContain('useEffect(() => () => {')
-    expect(view).toMatch(/aliveRef\.current = false\s+stopRef\.current = true\s+}, \[\]\)/)
+    // StrictMode reuses the refs after the first cleanup, so the effect now
+    // has a setup that revives both flags as well as a cleanup that stops the
+    // two loops. The cleanup's order and the `}, [])` shape stay put.
+    expect(view).toContain('useEffect(() => {')
+    expect(view).toContain('aliveRef.current = true')
+    expect(view).toContain('stopRef.current = false')
+    expect(view).toMatch(/aliveRef\.current = false\s+stopRef\.current = true\s+\}\s+\}, \[\]\)/)
+    expect(view.indexOf('aliveRef.current = true')).toBeLessThan(view.indexOf('aliveRef.current = false'))
     expect(view).toContain('const close = () => {')
     expect(view).toContain('onClick={close}')
     // The lanes ask both flags before pulling a new index, so a close ends
