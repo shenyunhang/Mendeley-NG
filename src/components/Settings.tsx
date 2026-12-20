@@ -3,7 +3,7 @@ import type { FtStatus, Language, SkyMode, Theme, UpdateState } from '../../shar
 import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
 import { LANGUAGE_LABEL, SKY_MODE_LABEL } from '../lib/i18n'
 import { pendingBudgetChange } from '../lib/pageBudgetCommit'
-import { shortcutRows } from '../lib/shortcutHelp'
+import { SHORTCUT_ACCESSIBLE_KEYS, shortcutRows } from '../lib/shortcutHelp'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateActionFor } from '../lib/updateAction'
 import { updateLine } from '../lib/updateText'
@@ -269,11 +269,21 @@ export default function Settings({
         </div>
         <div className="set-row">
           <span className="set-key">{t('字号')}</span>
-          <button onClick={() => onFont(fontSize - 1)} title={t('缩小界面字号')} aria-label={t('缩小界面字号')}>
+          <button
+            onClick={() => onFont(fontSize - 1)}
+            title={t('缩小界面字号')}
+            aria-label={t('缩小界面字号')}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.smallerFont}
+          >
             A−
           </button>
           <span className="set-val" role="status" aria-live="polite">{fontSize}px</span>
-          <button onClick={() => onFont(fontSize + 1)} title={t('放大界面字号')} aria-label={t('放大界面字号')}>
+          <button
+            onClick={() => onFont(fontSize + 1)}
+            title={t('放大界面字号')}
+            aria-label={t('放大界面字号')}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.largerFont}
+          >
             A＋
           </button>
           <span className="set-note">{t('只影响界面，不影响 PDF 的清晰度')}</span>

@@ -282,10 +282,6 @@ export function usePdfAnnotations(o: {
     return a.page === n ? a.rects : []
   }
 
-  /** Annotations that belong on page `n`. */
-  const annsOn = (n: number) =>
-    anns.filter((a) => (a.pos?.length ? a.pos.some((p) => p.page === n) : a.page === n))
-
   /** Positions for `a` in PDF points, deriving them from rects if needed. */
   const posFor = async (a: Annotation): Promise<PdfPos[]> => {
     if (a.pos && a.pos.length) return a.pos
@@ -587,7 +583,6 @@ export function usePdfAnnotations(o: {
     justMade,
     setJustMade,
     rectsFor,
-    annsOn,
     commitHighlight,
     undoHighlight,
     syncCloud,

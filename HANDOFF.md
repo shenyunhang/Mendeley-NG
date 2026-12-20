@@ -4523,6 +4523,54 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   零遗留 claim」，仍不是可以空过的断言；另补一条捏合合并规则与取消帧的真机纯判据，
   逐值对照旧的逐事件连乘。
 
+- **全库词集判定不再先展开成大数组**：`src/lib/haystacks.ts` 的
+  `corpusWordsChanged` 接进 `createHayCache().build` 的版本门。旧写法
+  `[...corpusWords].some(...)` 每次 `docs` 换身份就分配一份与语料词集等大的
+  数组再全走一遍，只为问「有没有旧答案没见过的词」，而星标、单行 patch、
+  导入 flush 都走这条最热的路径；新规则先比大小，`for...of` 遇到第一个新词
+  就停。大小不同仍要升版本（词消失也会改变近配门），`sameHayDerived` 的
+  四表逐值比对与「答案不变交回同一对象」逐字不变。
+- **参考文献尾部的累积改按页分块**：`createRefListDecider` 的 `later`
+  换成 `laterPages: string[][]`。旧写法每走一页 `unshift(...rows)`，把此前
+  六十页累积的每一行整体后移，倒着找 `References` 这条门禁路径因此是
+  O(页数² × 行数) 的纯数组搬移；现每页只复制自己的行，遇到标题才把分块
+  按倒序展平一次交给 `parse`，`parse` 看到的行序列、首个可信标题、命中页
+  与条目逐值同旧模型。`findRefList` 的泳道批读、两批预读与 `alive()` 不变。
+- **整条参考文献页遍历有具名上限**：`timing.ts` 的
+  `REF_LIST_WALK_TIMEOUT_MS`（四个 `PDF_PAGE_READ_TIMEOUT_MS`）经
+  `raceWithTimeout` 包住 `pdfrefs.ts` 的 `consumeOrderedBatches` 整条链。此前
+  只有每页 15 秒与每批泳道有钟，一条慢慢答而非不答的 worker 链可以让
+  `lastPage` 一直为 0、所有 `[n]` 标记静默不出且没有任何可查的失败行；
+  到点由 `usePdfRefs` 既有的 `FAILURE.refListOptional` 具名忽略，天花板不
+  取消在飞读取，`Promise.race` 仍给迟到答案挂处理器。
+- **文件夹子树集合只跟着自己的输入走**：`App` 的 `folderIds` 从
+  `computeLibrarySearch` 的 `useMemo` 里提到自己的 `useMemo([folderId, tree])`。
+  选中根文件夹时这是几百个 id，原先每个按键、每次筛选与每次进度推送都重建
+  一次；搜索答案与门控逐值不变，依赖表里由 `folderIds` 顶替 `folderId` 与
+  `tree`。同源收口还有两处：`paneDelegates.onNotesCopy` 自己用
+  `localAckAnswer` 带上那道短上限，`NotesView` 的失败行与剪贴板门照旧；
+  `usePdfAnnotations` 与 `PdfViewer` 删掉早已被 `annsByPageNumber` 取代的
+  `annsOn` 全表过滤闭包，免得后来者把按页索引退化回 O(页数 × 标注数)。
+- **查找栏记住刚关掉的那个词**：`usePdfFind` 用
+  `rememberRecentSearch` 在 `closeFind` 与换文献的 effect 里把当前词收进
+  一份至多 12 条、大小写不敏感、超过 120 字不收的会话历史，`findTerm` ref
+  让 `closeFind` 不必把 `findQ` 加进依赖而重装全局键盘监听；`PdfViewer`
+  补 `<datalist id="pdf-find-history">` 与 `list`，与主搜索框同用原生建议
+  表，不进 Esc 栈、不加浮层。`setFindQ('')` 与「不留无主蓝框」的理由不变；
+  输入框的 `title` 复用同一句「聚焦后按 ↓ 选最近用过的搜索词」。命中计数
+  抽成一份 `findCountLine` 同时喂可见文本与 `title`，`DupesView` 的
+  `.pane-head-stat` 与其余 pane 同形补 `title={rowStat}`。
+- **单条引文与四处快捷键**：引用卡 `.cite-row` 补 `CopyValueButton`，`value`
+  走 `citeCardCopyText([it])`，与整卡复制同一个 `[n]` 前缀、同一道短上限、
+  失败行与「已复制」回执；`.cite-tx` 补全句 `title`，`.cite-row .copy-value`
+  只居中不换几何，触屏仍由第一批 `button.mini-btn` 的 44px 回答区覆盖。
+  `shortcutHelp.ts` 的 `SHORTCUT_ACCESSIBLE_KEYS` 是快捷键表的机器可读副本，
+  `Toolbar` 的搜索框与复制引文、`Settings` 的字号加减各补
+  `aria-keyshortcuts`；`cite.ts` 的 `citeStyleHint` 把当前样式的 label 与
+  `sample` 放进 `<select>` 的 `title`，`aria-label` 仍是短名，原生
+  `<option title>` 保留不动。列头的 24px 宽轨道不动：触屏已有 44px 高，
+  借右侧 20px 会盖住相邻列头的排序命中区。
+
 ---
 
 ## 9. 当前的取舍与边界

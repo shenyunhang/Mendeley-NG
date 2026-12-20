@@ -342,7 +342,9 @@ describe('the wiring, whitelist, CSS and conventions are in the project', () => 
 
   it('both reader walks consume ordered read-ahead batches', () => {
     const refs = read('src/lib/pdfrefs.ts')
-    expect(refs).toContain('await consumeOrderedBatches(')
+    expect(refs).toContain('await raceWithTimeout(')
+    expect(refs).toContain('consumeOrderedBatches(')
+    expect(refs).toContain('REF_LIST_WALK_TIMEOUT_MS')
     expect(refs).toContain('refListBatches(numPages),')
     expect(refs).toContain('decider.push(pages[i]!, rows[i] ?? [])')
     expect(refs).toContain('await pause()')

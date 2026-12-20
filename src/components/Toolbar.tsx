@@ -15,7 +15,8 @@ import FilterMenu from './FilterMenu'
 import TitleBar, { TitleBarControls } from './TitleBar'
 import MenuButton, { type MenuItem } from './MenuButton'
 import SortMenu from './SortMenu'
-import { citeStyleOptions, isCiteStyle, type CiteStyle } from '../lib/cite'
+import { citeStyleHint, citeStyleOptions, isCiteStyle, type CiteStyle } from '../lib/cite'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { duplicateGroupsFor } from '../lib/duplicateScan'
 import { EXPORT_FORMAT_LABEL, exportFormatTitle } from '../lib/exportFormatTitles'
 import type { Entry } from '../lib/import'
@@ -179,6 +180,7 @@ export default memo(function Toolbar(p: Props) {
   // Three labels that only change with the language, not with the query that
   // re-renders this bar on every keystroke.
   const citeOptions = useMemo(() => citeStyleOptions(t), [t])
+  const citeHint = useMemo(() => citeStyleHint(t, p.citeStyle), [t, p.citeStyle])
   const scopeChoices = useMemo(() => scopeOptions(t), [t])
   const searchTitle = useMemo(() => searchBoxTitle(t), [t])
   /** The main process refuses a query past MAX_SEARCH_QUERY and answers with
@@ -515,6 +517,7 @@ export default memo(function Toolbar(p: Props) {
           onClick={() => p.onCopyCitation()}
           disabled={!p.target.length}
           title={t('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}
         >
           {t('复制引文')}
         </button>
@@ -525,7 +528,7 @@ export default memo(function Toolbar(p: Props) {
             if (!isCiteStyle(s)) return
             p.onCiteStyle(s)
           }}
-          title={t('引文样式')}
+          title={citeHint}
           aria-label={t('引文样式')}
         >
           {citeOptions.map((c) => (
@@ -648,6 +651,7 @@ export default memo(function Toolbar(p: Props) {
           // Without this the accessible name is the long two-sentence title,
           // which is a description of what is searched, not a label.
           aria-label={t('搜索文献')}
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}
           placeholder={
             p.view.kind === 'fulltext'
               ? t('搜索 PDF 正文（默认读完整篇）  (Ctrl+F)')

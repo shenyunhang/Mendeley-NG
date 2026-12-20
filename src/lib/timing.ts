@@ -178,6 +178,16 @@ export const PDF_META_SCAN_TIMEOUT_MS = 15000
  *  and one ceiling for the whole bounded chain of reads behind one page. */
 export const PDF_PAGE_READ_TIMEOUT_MS = 15000
 
+/** The whole backwards walk for a paper's reference list. Each *page* has
+ *  the ceiling above and each batch is a bounded pool, but the chain of up
+ *  to sixty pages had no ceiling of its own: two batches are read ahead at
+ *  once, so a worker that answers slowly rather than never could keep the
+ *  walk alive for a quarter of an hour with `lastPage` still at zero, no
+ *  `[n]` markers and nothing on screen saying why. Four page ceilings are
+ *  enough for a real appendix, and the reader's named ignored failure line
+ *  makes the stall countable instead of silent. */
+export const REF_LIST_WALK_TIMEOUT_MS = 60000
+
 /** A phrase scan over the whole corpus is real work and gets more room than a
  *  status read, but it is still bounded: a lost channel on either local index
  *  used to leave its pane at "正在查找…" with no retry button at all. */

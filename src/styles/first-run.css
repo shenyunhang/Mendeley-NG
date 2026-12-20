@@ -449,6 +449,14 @@
   padding: 4px 8px;
   font-size: var(--fs-sm);
 }
+/* The row's second command is the shared mini-btn, so it already carries
+   the first coarse pass's 44px answer area. Baseline alignment is right for
+   the number and the reference text, not for a button beside a wrapped
+   entry; centring it keeps the two commands on one line at any wrap depth. */
+.cite-row .copy-value {
+  align-self: center;
+  flex: none;
+}
 /* The card's own commands sit above the entries rather than in another
    column: a long reference is already a wide line, and a third flex item
    would squeeze the text that the card exists to show. They share the

@@ -67,25 +67,40 @@ export interface RefListDecider {
 /**
  * The incremental decision, kept separate from the reads.
  *
- * `later` holds every line from the pages already walked, in reading order.
- * The first `References` heading going backwards is the one the reader means;
- * a heading in an appendix nearer the front is not the paper's list. A
- * heading whose run of entries is too short is not trusted either, so its
- * lines join `later` exactly as any other page's lines do.
+ * `laterPages` holds one line array per page already walked, in backwards
+ * walk order. The first `References` heading going backwards is the one the
+ * reader means; a heading in an appendix nearer the front is not the paper's
+ * list. A heading whose run of entries is too short is not trusted either,
+ * so its lines join the tail exactly as any other page's lines do.
+ *
+ * The old `later` array kept the newest page first and used
+ * `unshift(...rows)` on every page, shifting every line already accumulated:
+ * sixty pages of a long appendix cost O(pages² × lines) of pure array
+ * movement on the job that gates every `[n]` marker. Storing the pages as
+ * chunks makes accumulation O(lines on this page); only a real heading
+ * pays for one flattened answer, replayed from the last chunk backwards so
+ * `parse` sees exactly the same line sequence as before.
  */
 export function createRefListDecider(
   parse: (lines: string[]) => Map<number, string> = parseRefEntries,
   isHead: (line: string) => boolean = isRefHead
 ): RefListDecider {
-  const later: string[] = []
+  const laterPages: string[][] = []
   return {
     push(page, rows) {
       const at = rows.findIndex(isHead)
       if (at >= 0) {
-        const entries = parse([...rows.slice(at + 1), ...later])
+        const lines: string[] = []
+        for (let i = at + 1; i < rows.length; i++) lines.push(rows[i]!)
+        for (let p = laterPages.length - 1; p >= 0; p--) {
+          for (const line of laterPages[p]!) lines.push(line)
+        }
+        const entries = parse(lines)
         if (entries.size >= 3) return { entries, page }
       }
-      later.unshift(...rows)
+      const chunk: string[] = []
+      for (const line of rows) chunk.push(line)
+      laterPages.push(chunk)
       return null
     }
   }

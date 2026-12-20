@@ -45,6 +45,25 @@ export function citeStyleOptions(
   return CITE_STYLES.map((c) => ({ key: c.key, label: t(c.label), sample: c.sample }))
 }
 
+/**
+ * The picker's whole-value tooltip.
+ *
+ * The one thing that distinguishes 「作者（年份）」 from 「完整条目」 is the
+ * sample, and it used to sit only on the native `<option>`'s `title`.
+ * Chromium does not render tooltips for options, a `<select>` popup is not
+ * in the document tree the touch tooltip walks, and the option cannot take
+ * keyboard focus, so neither a finger nor a screen reader could reach the
+ * example. The current style's answer goes on the `<select>` itself: the
+ * same visible label, its sample, and the dictionary key for the control's
+ * name. `aria-label` stays the short name so the accessible name does not
+ * grow a whole citation on every language change.
+ */
+export function citeStyleHint(t: (text: string) => string, style: CiteStyle): string {
+  const def = CITE_STYLES.find((c) => c.key === style)
+  if (!def) return t('引文样式')
+  return t('引文样式') + ': ' + t(def.label) + ' · ' + def.sample
+}
+
 const trim = (s?: string | null) => (s ?? '').trim()
 
 const CJK = /[\u3400-\u9fff]/

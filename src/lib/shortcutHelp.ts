@@ -34,6 +34,23 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
   ['双击一条文献', '打开阅读视图']
 ]
 
+/**
+ * The same keys in the notation `aria-keyshortcuts` announces.
+ *
+ * A shortcut written only in a placeholder disappears as soon as the box
+ * has text, and a shortcut written only in the settings sheet is something
+ * a keyboard reader has to already know to look for. These four are the
+ * ones attached to a control that can actually receive focus; the sheet's
+ * rows stay the human-readable source, and this object is the machine
+ * readable one so the two can be checked against each other in a test.
+ */
+export const SHORTCUT_ACCESSIBLE_KEYS = {
+  find: 'Control+F',
+  copyCitation: 'Control+Shift+C',
+  smallerFont: 'Control+-',
+  largerFont: 'Control+='
+} as const
+
 /** The key column is hardware notation except the last row, which names a
  *  gesture. Only that one goes through the translator. */
 export function shortcutRows(t: Translator): [string, string][] {

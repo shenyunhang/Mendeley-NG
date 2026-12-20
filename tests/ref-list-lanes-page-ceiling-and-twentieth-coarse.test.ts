@@ -304,7 +304,9 @@ describe('one ceiling on a pdf.js page read', () => {
 describe('wiring and interface guards', () => {
   it('the reference walk reads batches but decides in backwards order', () => {
     const src = read('src/lib/pdfrefs.ts')
-    expect(src).toContain('await consumeOrderedBatches(')
+    expect(src).toContain('await raceWithTimeout(')
+    expect(src).toContain('consumeOrderedBatches(')
+    expect(src).toContain('REF_LIST_WALK_TIMEOUT_MS')
     expect(src).toContain('refListBatches(numPages),')
     expect(src).toContain('const decider = createRefListDecider()')
     expect(src).toContain('(pages) => readRefListBatch(pages, async (n) => {')
@@ -336,6 +338,7 @@ describe('wiring and interface guards', () => {
     expect(tsconfig).toContain('"src/lib/pdfPageCeiling.ts"')
     expect(tsconfig).toContain('"src/lib/refListLanes.ts"')
     expect(read('src/lib/timing.ts')).toContain('export const PDF_PAGE_READ_TIMEOUT_MS = 15000')
+    expect(read('src/lib/timing.ts')).toContain('export const REF_LIST_WALK_TIMEOUT_MS = 60000')
     const handoff = read('HANDOFF.md')
     expect(handoff).toContain('最后一条串行页遍历')
     expect(handoff).toContain('第二十批 coarse 触控')

@@ -1,10 +1,12 @@
 import * as pdfjs from 'pdfjs-dist'
 import type { Rect } from './pdfgeom'
 import { boundedPdfPageRead } from './pdfPageCeiling'
+import { raceWithTimeout, unresponsiveIpcError } from './ipcTimeout'
 import { pageText, rectsForRange } from './pdffind'
 import { consumeOrderedBatches } from './orderedBatchLanes'
 import { createRefListDecider, readRefListBatch, refListBatches } from './refListLanes'
 import { linesOf, markersIn } from './refly'
+import { REF_LIST_WALK_TIMEOUT_MS } from './timing'
 
 /**
  * Where the references of a paper are, and where its citations are.
@@ -57,28 +59,37 @@ export async function findRefList(
 ): Promise<RefList | null> {
   const decider = createRefListDecider()
   let found: RefList | null = null
-  await consumeOrderedBatches(
-    refListBatches(numPages),
-    alive,
-    (pages) => readRefListBatch(pages, async (n) => {
-      const pg = await pdf.getPage(n)
-      const tc = await pg.getTextContent()
-      return linesOf(pageText(tc.items as unknown[])).map((l) => l.text)
-    }),
-    async (pages, rows) => {
-      for (let i = 0; i < pages.length; i++) {
-        if (!alive()) return true
-        const hit = decider.push(pages[i]!, rows[i] ?? [])
-        if (hit) {
-          found = hit
-          return true
+  // The chain has its own ceiling as well as the per-page one. A ceiling
+  // cannot cancel the reads — `Promise.race` keeps a handler on the late
+  // answer — but `alive()` still gates the in-flight batch and the caller
+  // turns the rejection into the named ignored line and an empty tail, so a
+  // slow worker can no longer hold every citation marker hostage forever.
+  await raceWithTimeout(
+    consumeOrderedBatches(
+      refListBatches(numPages),
+      alive,
+      (pages) => readRefListBatch(pages, async (n) => {
+        const pg = await pdf.getPage(n)
+        const tc = await pg.getTextContent()
+        return linesOf(pageText(tc.items as unknown[])).map((l) => l.text)
+      }),
+      async (pages, rows) => {
+        for (let i = 0; i < pages.length; i++) {
+          if (!alive()) return true
+          const hit = decider.push(pages[i]!, rows[i] ?? [])
+          if (hit) {
+            found = hit
+            return true
+          }
         }
+        // One turn per batch rather than per page: the reads of a batch are
+        // already off the main thread, so four turns of it are not needed.
+        await pause()
+        return false
       }
-      // One turn per batch rather than per page: the reads of a batch are
-      // already off the main thread, so four turns of it are not needed.
-      await pause()
-      return false
-    }
+    ),
+    REF_LIST_WALK_TIMEOUT_MS,
+    () => unresponsiveIpcError(REF_LIST_WALK_TIMEOUT_MS)
   )
   return found
 }

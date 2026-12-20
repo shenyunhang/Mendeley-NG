@@ -156,7 +156,7 @@ import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
 import { runAcknowledgedAction } from './lib/openAction'
-import { runBoundAcknowledgedAction } from './lib/localAckAnswer'
+import { localAckAnswer, runBoundAcknowledgedAction } from './lib/localAckAnswer'
 import { runStoppableBatch } from './lib/stoppableBatch'
 import {
   IMPORT_PDF_FLUSH_EVERY,
@@ -1442,6 +1442,15 @@ export default function App() {
     ? describeSyncFailure(err.reason, docs.length, translator) : null
 
   const tree = useMemo(() => buildTree(folders), [folders])
+  /** Which ids the selected folder stands for is a function of the tree and
+   *  the selection, not of the search word. Building the Set inside the
+   *  search memo made every keystroke, filter change and progress tick
+   *  rebuild a few hundred ids that had not changed. The panes' own
+   *  subtrees already follow this rule; the search gate is the last one. */
+  const folderIds = useMemo(
+    () => (folderId ? new Set(tree.subtree.get(folderId) ?? [folderId]) : null),
+    [folderId, tree]
+  )
   /** The multi-select folder menu is visible while the reader types in the
    *  search box. Sorting folders is independent of the query, so it belongs
    *  in one memo instead of an array copy and a collator pass per keystroke. */
@@ -1483,9 +1492,7 @@ export default function App() {
         docs,
         query: deferredQuery,
         filters,
-        folderIds: folderId
-          ? new Set(tree.subtree.get(folderId) ?? [folderId])
-          : null,
+        folderIds,
         haystack,
         foldedHay,
         compactFoldedHay,
@@ -1494,10 +1501,9 @@ export default function App() {
       }),
     [
       docs,
-      folderId,
+      folderIds,
       deferredQuery,
       filters,
-      tree,
       haystack,
       foldedHay,
       compactFoldedHay,
@@ -4422,12 +4428,16 @@ export default function App() {
       paneLive.current.openPaper(d, page)
     },
     onNotesDelete: (a: Annotation) => void paneLive.current.deleteAnnotation(a),
+    // The delegate itself owns the short ceiling, so a second caller of this
+    // stable pane delegate cannot get a channel with no clock on it. The
+    // NotesView caller keeps its own failure line and clipboard gate; this
+    // adds no second report, only the same neutral local deadline.
     onNotesCopy: (a: Annotation, d: Doc | undefined) =>
-      window.api.copyText(
+      localAckAnswer(window.api.copyText(
         [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
           .filter(Boolean)
           .join('\n')
-      ),
+      )),
     onAddClose: () => paneLive.current.setView(LIBRARY),
     onAddAdded: (created: Doc[]) => appendCreated(created, paneLive.current.setLib),
     onImportClose: () => paneLive.current.setView(LIBRARY),

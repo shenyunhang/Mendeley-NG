@@ -161,11 +161,14 @@ export default memo(function DupesView({
           // honest about an empty array: do not render a group with no keeper.
           if (!keeper) return null
           const gone = isIgnored(g)
+          // One answer for the visible count and its whole-value tooltip, the
+          // same shape as the other panes' .pane-head-stat.
+          const rowStat = counts.rows(g.docs.length)
           return (
             <div key={g.key} className={'dupe-group' + (gone ? ' dupe-gone' : '')}>
               <div className="dupe-head">
                 <span className="badge">{labels.reasons[g.reason]}</span>
-                <span className="pane-head-stat">{counts.rows(g.docs.length)}</span>
+                <span className="pane-head-stat" title={rowStat}>{rowStat}</span>
                 {g.reason === 'title' && (
                   <span className="pane-warn" title={titleOnlyWarn}>{titleOnlyWarn}</span>
                 )}

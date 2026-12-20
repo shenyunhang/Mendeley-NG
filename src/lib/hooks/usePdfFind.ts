@@ -7,6 +7,7 @@ import type { FindHit, TextRun } from '../pdfgeom'
 import { findInPage } from '../pdffind'
 import { BoundedPageTextCache, textRunChars } from '../pageTextCache'
 import { shouldPublishFindHits } from '../findPublish'
+import { rememberRecentSearch } from '../recentSearches'
 import { FIND_LANES, findWalkBatches, readFindBatch } from '../findLanes'
 import { consumeOrderedBatches } from '../orderedBatchLanes'
 import {
@@ -67,6 +68,19 @@ export function usePdfFind(o: {
 
   const [findOpen, setFindOpen] = useState(false)
   const [findQ, setFindQ] = useState('')
+  /** The last few words looked for, kept per reading session and offered by
+   *  the box's own native suggestion list. A term that took some finding is
+   *  worth one press to find again — the library's search box already says
+   *  so, and the reader's own Ctrl+F box was the one place that forgot the
+   *  word as soon as Escape closed it. `rememberRecentSearch` is the same
+   *  bounded, case-insensitive, settled-term rule, so a phrase pasted into
+   *  the find bar cannot turn the dropdown into a second result list. */
+  const [findRecent, setFindRecent] = useState<string[]>([])
+  /** `closeFind` is a stable callback used by the window keydown listener;
+   *  it reads the word through a ref rather than taking `findQ` into its
+   *  dependencies and reinstalling the listener on every keystroke. */
+  const findTerm = useRef('')
+  findTerm.current = findQ
   const [answer, setAnswer] = useState<ScanAnswer<string, FindHit> | null>(null)
   const [findAt, setFindAt] = useState(0)
 
@@ -102,6 +116,9 @@ export function usePdfFind(o: {
   useEffect(() => {
     textCache.current.clear()
     scan.current?.cancel()
+    // Changing the paper closes the bar too, but the word is still worth
+    // keeping: the same term often has to be checked in the next paper.
+    setFindRecent((prev) => rememberRecentSearch(prev, findTerm.current))
     setFindQ('')
     setFindAt(0)
     setFindOpen(false)
@@ -134,6 +151,7 @@ export function usePdfFind(o: {
     // the find box itself owned it: Escape pressed over the article, or a
     // note box that happens to be focused, must not be moved.
     const returning = !!paneRef.current && findInput.current === document.activeElement
+    setFindRecent((prev) => rememberRecentSearch(prev, findTerm.current))
     setFindQ('')
     setFindAt(0)
     setFindOpen(false)
@@ -388,6 +406,7 @@ export function usePdfFind(o: {
     setFindOpen,
     findQ,
     setFindQ,
+    findRecent,
     findHits,
     findAt,
     setFindAt,

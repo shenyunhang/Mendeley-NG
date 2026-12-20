@@ -77,6 +77,30 @@ export function sameHayDerived(a: HayDerived, b: HayDerived): boolean {
   return true
 }
 
+/**
+ * Whether this build's word set differs from the one the last answer owns.
+ *
+ * `build` runs on every `docs` identity change, so this gate is on the
+ * hottest path in the library: a star toggle, a one-row patch or a flush
+ * that copied the rows without replacing one all land here. The old shape
+ * spread the set into an equally large array just to ask `some`, paying one
+ * more allocation and one more full walk over a corpus-wide word set for a
+ * question a `for...of` can answer while it stops at the first new word.
+ * The size check stays: a word that disappeared must bump the version too,
+ * because the near-match gate reads membership of the *current* corpus.
+ *
+ * Pure, and exported so the version rule can be tested answer for answer
+ * against the old spread-and-some model.
+ */
+export function corpusWordsChanged(
+  next: ReadonlySet<string>,
+  previous: ReadonlySet<string>
+): boolean {
+  if (next.size !== previous.size) return true
+  for (const word of next) if (!previous.has(word)) return true
+  return false
+}
+
 /** What one row's last computation depended on. */
 interface Cached {
   scope: SearchScope
@@ -133,8 +157,7 @@ export function createHayCache(): HayCache {
       // The word set is what gates near matches in `queryMatches`. Compare
       // it with the previous build rather than bumping on every recompute:
       // a star toggle takes this path only for one row, with identical words.
-      if (corpusWords.size !== lastWords.size ||
-          [...corpusWords].some((w) => !lastWords.has(w))) corpusVersion++
+      if (corpusWordsChanged(corpusWords, lastWords)) corpusVersion++
       const next: HayDerived = {
         haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion
       }

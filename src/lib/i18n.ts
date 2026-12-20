@@ -323,6 +323,7 @@ const EN: Record<string, string> = {
     'The PDF folder could not be read, so the links to your local PDFs are unchanged. Check the folder permissions or the network drive connection, then choose the folder again in Settings.',
   '关掉这条提示': 'Dismiss this message',
   '复制这条提示': 'Copy this message',
+  '复制这条引文': 'Copy this citation',
   // ---- updater status lines: updateLine now returns a key + vars ----
   '检查更新…（当前 {current}）': 'Checking for updates… (current {current})',
   '检查更新…': 'Checking for updates…',

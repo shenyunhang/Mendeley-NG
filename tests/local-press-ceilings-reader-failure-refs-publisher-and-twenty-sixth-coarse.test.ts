@@ -151,7 +151,7 @@ describe('the last local presses have one short neutral ceiling', () => {
 
   it('App wires the bounded action into the nine unbounded presses', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain("import { runBoundAcknowledgedAction } from './lib/localAckAnswer'")
+    expect(app).toContain("import { localAckAnswer, runBoundAcknowledgedAction } from './lib/localAckAnswer'")
     // The ninth press is "copy file paths" on the row menu: like the other
     // clipboard actions it answers only with an ack, so it needs the same
     // short neutral ceiling instead of a channel that can stay silent.

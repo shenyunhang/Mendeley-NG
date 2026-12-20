@@ -320,7 +320,7 @@ describe('states are stated, not inferred from colour or a stale answer', () => 
     expect(hook).toContain('findPending,')
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('findPending,')
-    expect(viewer).toContain('{findBusy || findPending')
+    expect(viewer).toContain('const findCountLine = findBusy || findPending')
     expect(viewer).toContain('findQ.trim().length >= MIN_FIND_QUERY_LENGTH')
     expect(viewer).toContain("import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'")
     expect(MIN_FIND_QUERY_LENGTH).toBe(2)

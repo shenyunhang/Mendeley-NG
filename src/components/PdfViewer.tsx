@@ -79,6 +79,7 @@ import {
   type CiteTapController
 } from '../lib/citeTap'
 import { citeCardCopyText } from '../lib/citeCardText'
+import CopyValueButton from './CopyValueButton'
 import { createDocumentScope } from '../lib/documentScope'
 import { boundedPdfPageRead } from '../lib/pdfPageCeiling'
 import { boundedPageSize } from '../lib/pageSizeCeiling'
@@ -563,7 +564,6 @@ export default memo(function PdfViewer({
     justMade,
     setJustMade,
     rectsFor,
-    annsOn,
     commitHighlight,
     undoHighlight,
     syncCloud,
@@ -1314,6 +1314,7 @@ export default memo(function PdfViewer({
     setFindOpen,
     findQ,
     setFindQ,
+    findRecent,
     findHits,
     findAt,
     findBusy,
@@ -1330,6 +1331,18 @@ export default memo(function PdfViewer({
     paneRef,
     onJump: reveal
   })
+
+  /** One answer for the hit count and its full-value tooltip. The find row
+   *  scrolls sideways on a narrow pane, and a nowrap status line clipped
+   *  there used to be the one count a touch or keyboard reader could not
+   *  read in full. */
+  const findCountLine = findBusy || findPending
+    ? t('查找中…')
+    : findHits.length
+      ? t('第 {at} 个匹配 · 共 {total} 个', { at: findAt + 1, total: findHits.length })
+      : findQ.trim().length >= MIN_FIND_QUERY_LENGTH
+        ? t('无匹配')
+        : ''
 
   const { links } = usePdfLinks({
     pdf,
@@ -1577,7 +1590,8 @@ export default memo(function PdfViewer({
   const annsByPageNumber = useMemo(() => {
     const m = new Map<number, Annotation[]>()
     for (const a of anns) {
-      // The same rule as annsOn: a positioned mark can span several pages.
+      // The same rule the old per-page filter used: a positioned mark can
+      // span several pages, so it belongs in every one of those buckets.
       for (const n of annotationPages(a)) {
         const arr = m.get(n) ?? []
         arr.push(a)
@@ -2510,11 +2524,21 @@ export default memo(function PdfViewer({
           has to learn about this row. */}
       {findOpen && (
         <div className="pdf-find">
+          {/* A native suggestion list, like the library's search box: it
+              follows the input's own focus and keyboard, adds no layer to
+              the Esc stack, and is invisible when there is no history. */}
+          <datalist id="pdf-find-history">
+            {findRecent.map((term) => (
+              <option key={term} value={term} />
+            ))}
+          </datalist>
           <input
             ref={findInput}
             value={findQ}
+            list="pdf-find-history"
             aria-label={t('在这篇 PDF 里查找…')}
             placeholder={t('在这篇 PDF 里查找…')}
+            title={t('聚焦后按 ↓ 选最近用过的搜索词')}
             // The same cap as the two corpus search channels: this phrase
             // becomes a needle for `indexOf` over the whole text layer and
             // for a page-by-page `getTextContent` walk.
@@ -2543,14 +2567,8 @@ export default memo(function PdfViewer({
           >
             ↓
           </button>
-          <span className="find-count" role="status">
-            {findBusy || findPending
-              ? t('查找中…')
-              : findHits.length
-                ? t('第 {at} 个匹配 · 共 {total} 个', { at: findAt + 1, total: findHits.length })
-                : findQ.trim().length >= MIN_FIND_QUERY_LENGTH
-                  ? t('无匹配')
-                  : ''}
+          <span className="find-count" role="status" title={findCountLine}>
+            {findCountLine}
           </span>
           <button
             title={t('关闭 (Esc)')}
@@ -2748,7 +2766,19 @@ export default memo(function PdfViewer({
           {cite.items.map((it, i) => (
             <div key={i} className="cite-row">
               <span className="cite-no">[{it.n}]</span>
-              <span className="cite-tx">{it.text}</span>
+              <span className="cite-tx" title={it.text}>{it.text}</span>
+              {/* One marker can name several entries, but a draft usually
+                  wants just one of them. The card-wide button copies the
+                  whole list; this press takes the single line beside it,
+                  with the same numbered prefix and the same short ceiling,
+                  failure line and 「已复制」 receipt as every other value
+                  on screen. */}
+              <CopyValueButton
+                value={citeCardCopyText([it])}
+                label="复制这条引文"
+                failure="复制失败"
+                onErr={setMsg}
+              />
               {it.doc && (
                 <button
                   className="cite-open"

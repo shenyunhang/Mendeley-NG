@@ -5288,9 +5288,30 @@ export async function runSmoke() {
     expect(
       'the two page walks consume read-ahead batches in order and the error banner grows on touch',
       findSrc.includes('await consumeOrderedBatches(') &&
-        refListSrc.includes('await consumeOrderedBatches(') &&
+        refListSrc.includes('await raceWithTimeout(') &&
+        refListSrc.includes('consumeOrderedBatches(') &&
+        refListSrc.includes('() => unresponsiveIpcError(REF_LIST_WALK_TIMEOUT_MS)') &&
         refListSrc.includes('decider.push(pages[i]!, rows[i] ?? [])') &&
         coarseSrc.includes('.err > button:not(.err-close) {'),
+      {}
+    )
+    const haySrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/haystacks.ts'),
+      'utf8'
+    )
+    const lanesSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/lib/refListLanes.ts'),
+      'utf8'
+    )
+    expect(
+      'the word gate stops early, the reference tail is stored per page and the find box keeps its word',
+      haySrc.includes('if (corpusWordsChanged(corpusWords, lastWords)) corpusVersion++') &&
+        !haySrc.includes('[...corpusWords].some(') &&
+        lanesSrc.includes('const laterPages: string[][] = []') &&
+        lanesSrc.includes('laterPages.push(chunk)') &&
+        !lanesSrc.includes('later.unshift(') &&
+        findSrc.includes('rememberRecentSearch(prev, findTerm.current)') &&
+        appSrc.includes('localAckAnswer(window.api.copyText('),
       {}
     )
     const protocolSrc = fs.readFileSync(
