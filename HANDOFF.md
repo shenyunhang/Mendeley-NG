@@ -323,10 +323,12 @@ electron/main/
   store.ts / pdfindex.ts / pdfname.ts  本地缓存、文件名匹配、命名模板
   fulltext.ts / ftops.ts 正文索引与驱动层
   refsindex.ts           参考文献索引
+  citationCounts.ts      本地被引次数表（按来源分槽，不写回云端）
+  citationCountSources.ts  OpenAlex / Semantic Scholar 匿名 DOI 取数
   updater.ts / demo.ts / perf.ts  自更新与两种开发期运行模式
   smoke.ts              冒烟入口：窗口、快照、共享 expect、收尾与配置恢复都留在这里
   smoke-*.ts            六个纯 Node 断言块 + smoke-ctx.ts 的共享类型，静态 import
-  ipc/                  library / system / docs / marks / refs / files，按域注册
+  ipc/                  library / system / docs / marks / refs / files / citationCounts，按域注册
   ipc/timing.ts         仅 --perf 装的 ipcMain.handle 计时，量主进程侧耗时
 electron/preload/index.ts  contextBridge，按 Api 契约暴露白名单方法
 src/
@@ -714,6 +716,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   arXiv id 一律走 `export.arxiv.org`。`/catalog` 拒绝匿名请求，按 DOI 添加时先传
   bearer，没 token 就降级到 Crossref。`/catalog` 会把标题改成句首大写，所以 DOI 解析
   用 Crossref 与 catalog 并行取再合并，重叠字段以 Crossref 为准。
+- `/catalog?view=stats` 的 `reader_count` 是「把这篇加入 Mendeley 库的用户数」，不是被引次数，官方字段表里没有 citation count。三家**免注册**来源各自回答一个数，统计范围不同，绝不能合成一个：Crossref 单条 `/works/{DOI}` 自带 `is-referenced-by-count`（列表路由 `/works` 要把它写进 `select`），只统计已缴存参考文献的 Crossref 注册文献；OpenAlex `https://api.openalex.org/works/doi:{DOI}?select=doi,cited_by_count` 匿名可读 `cited_by_count`；Semantic Scholar `https://api.semanticscholar.org/graph/v1/paper/DOI:{DOI}?fields=citationCount` 匿名可读 `citationCount`（匿名共享限流，429 / 404 都算「没回答」，不是 0）。Google Scholar 没有官方 API，`robots.txt` 禁止 `/scholar` 自动访问；第三方 SERP 代理要注册付费，不算免注册方法。
+- `MetaCandidate.citationCount` 不进 `patch`（`doc:patch` 的 body 发往云端）；`meta:lookup` 用缓存里规范化过的 DOI 与 `lookup(doc)` **并行**问 `fetchAnonymousCitationCounts()`，再把 `from === 'crossref-doi'` 那条和两家答案一起交给 `recordCitationCounts()` 一次入队写盘，推 `citationCounts:changed` 时带 `entries: CitationCountEntry[]`。`citationCounts.json` 是 v2：`docId -> source -> entry`，v1 单条 Crossref 表自动迁进 `crossref` 槽；缺某个来源不动它，绝不覆盖成 0。全量同步会整行替换缓存，所以这个数不能挂在 `Doc` 上；`citation_count` 列与排序从 `primaryCitationCount()` 派生的独立 map 读（优先级 Crossref → OpenAlex → Semantic Scholar，让旧表继续显示原来的数），未记录的排在最后；详情面板按 `CITATION_COUNT_SOURCES` 逐条列出各来源数值，悬停给各自口径与读取时间。界面显示位置、触发时机与英文文案见 §8.3。
 - `GET /documents?modified_since=` 与 `?sort=created&order=desc` 可用；
   `/deleted_documents` 是 404，`GET /trash` 是删除通道，每次同步（含增量）都取它的
   id 集合对账；彻底删除要 `DELETE /trash/{id}`。
@@ -907,10 +911,27 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   排序；默认方向按键定，方向写成文字不只用箭头。
 - **比较规则只有一份**：`columns.ts` 的 `sortKeyFor()` / `compareSortKeys()`，
   `App.tsx` 预计算键之后也调它，不再内联 `(a.v < b.v ? -1 : 1) * dir`。
-  `sortKeyFor` 只对 `year` 标 `missing`（`created` 的空串仍按旧规则排最前，
-  `starred` 的 0 是真实值不是缺失）。缺失年份在**两个方向都排最后**，
+  `sortKeyFor` 只对 `year` 与 `citation_count` 标 `missing`（`created` 的空串仍按旧规则
+  排最前，`starred` 的 0 是真实值不是缺失；`!citationCounts?.has(d.id)` 是「本机没
+  记过」，不是 0 次被引）。缺失年份与没有被引记录的文献都在**两个方向都排最后**，
   所以这一支比较不能乘 `dir`；`tests/renderer-pure.test.ts` 把旧表达式逐行抄进
   测试做了逐值对照，并单独证明差异真实存在，`refactor-regression.test.ts` 锁住接线。
+  `ColumnDef.text` 的第三参数、`sortKeyFor` / `compareDocs` / `sortedLibrary` /
+  `LibraryOrderCache.sorted` 的第三参数都是同一个 `ReadonlyMap<string, number>`：
+  列文本与排序都不读 `Doc`，而是读 App 由独立本地表派生的 `citationCountValues`。
+- **「被引」列默认不勾，一个数进列表、三个数进详情**：`columns.ts` 的
+  `citation_count` 列宽 72px / `min: 56`，文本取 `citationCounts?.get(d.id)`，没记录显示
+  `—`；排序菜单里的 key 是「被引次数」，方向文案「少的在前 / 多的在前」，默认
+  `SORT_DEFAULT_DIR = -1`（多的在前）。列表里那一个数由 App 的 `primaryCitationCount()`
+  从 `CitationCountsTable` 按 `CITATION_COUNT_PRIORITY`（Crossref → OpenAlex →
+  Semantic Scholar）取，让 P0 的单来源表迁到 v2 后仍显示原来的数；各来源自己的数只在
+  `DetailsPanel` 的 `.citation-counts` 块逐行列出（按 `CITATION_COUNT_SOURCES`，数值用
+  `font-variant-numeric: tabular-nums`，缺一个显示「未查询」），每行 `title` 由
+  `citationCountTitle()` 给该来源的统计范围与读取时间，块标题悬停写明三个数不能直接
+  比较。整块只读、不属于 `form`，不会点亮「保存到云端」。写入时机是 `meta:lookup`
+  （详情面板「查 Crossref 与 arXiv 补全」），写完推 `citationCounts:changed` 带 `entries`
+  数组当场刷新；启动时 `loadCitationCounts()` 读回已有表，没有全库自动刷新。
+  英文界面「被引」「被引次数」同为 `Cited by`，「未查询」为 `Not looked up`。
 - 工具条一行放不下靠 `.toolbar > .search` 的 `min-width` 让步（其余
   `flex: 0 0 auto`），别压扁按钮。
 - **记住的三栏宽度不等于窄窗口里看得见的宽度**：`clampLeft` / `clampRight` 只在
@@ -1655,9 +1676,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   首份语料用 `fs.promises.readFile` 读，新查询在下一片放弃旧扫描，渲染层的
   `LatestSearch` 本来就会丢掉过期答案。`tests/async-search-parity.test.ts`
   逐个查询对两个驱动的命中逐值比，并证明 generator 确实 yield、事件循环确实空闲。
-- **排序不跟着按键走**。`src/lib/libraryOrder.ts` 按 `[docs, sort]` 把全库排一次，
+- **排序不跟着按键走**。`src/lib/libraryOrder.ts` 按 `[docs, sort, counts]` 把全库排一次
+  （`OrderSlot.counts` 是被引数 map 的身份，新 map 会触发重排），
   按键只按这个顺序过滤 `search.matched`；比较规则与子集无关、`sort` 稳定，
-  所以答案与旧写法逐值相同（`tests/library-order.test.ts` 覆盖七个键、两个方向、
+  所以答案与旧写法逐值相同（`tests/library-order.test.ts` 覆盖八个键、两个方向、
   二十四组子集，并先证明探测器抓得到错误顺序）。`App.tsx` 不再 import
   `sortKeyFor` / `compareSortKeys`，两处源码串护栏已随接线一起改。
 - **切行要销毁 pdf.js 的 loading task**。`PdfViewer` 的 effect 只在 `doc.localPdf`
@@ -4694,6 +4716,12 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都还留在入口：它们共享闭包状态或依赖源码串计数，拆之前要先给这些依赖解耦。
   新增子模块只能用静态 import，且必须与 `smoke.ts` 同级，否则产物里多一层目录
   会让 `__dirname` 定位的 preload / renderer / 仓库根全部失效。
+- 被引次数只在详情面板点「查 Crossref 与 arXiv 补全」时按篇取回并落本地表，启动时读回
+  已有记录；**没有全库批量刷新，也不会随同步更新**，所以一篇没点过补全的文献，列表
+  显示「—」、详情三行都显示「未查询」并不是故障。三家匿名来源统计范围不同，
+  数值并列展示而不合并，列表只按优先级取其中一个；要更高额度、cursor paging 或
+  稳定的批量能力需要用户自带 OpenAlex / Semantic Scholar API key，目前没有配置项。
+  Google Scholar 无官方 API 且禁止自动抓取，不在可接入范围内。
 - `src/styles.css` 只按顺序列出 `src/styles/` 全部分片的 `@import`，规则逐字留在分片里。
   顺序就是层叠顺序：改动时先按顺序拼接与 `HEAD` 逐字节比对，别为了归类去重排。
   `starfield.css` 用库视图 `.body:not(.reading)` 的局部堆叠上下文，将唯一的

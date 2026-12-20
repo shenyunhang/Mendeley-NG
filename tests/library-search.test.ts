@@ -381,7 +381,7 @@ describe('one pass answers exactly what three passes answered', () => {
     // in App.tsx: a star toggle used to hand every pane a new array with the
     // same rows. The comparison and the reference walks are unchanged and
     // asserted in tests/library-order.test.ts.
-    expect(app).toContain('libraryOrder.sorted(docs, sort)')
+    expect(app).toContain('libraryOrder.sorted(docs, sort, citationCountValues)')
     expect(app).toContain('libraryOrder.filtered(sortedAll, search.matched)')
     expect(app).not.toContain('search.matched.map((d) => ({ d, k: sortKeyFor(d, key) }))')
   })

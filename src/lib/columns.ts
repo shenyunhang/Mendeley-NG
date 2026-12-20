@@ -13,6 +13,7 @@ export type ColKey =
   | 'year'
   | 'source'
   | 'citation_key'
+  | 'citation_count'
   | 'tags'
   | 'read'
   | 'type'
@@ -25,6 +26,7 @@ export type SortKey =
   | 'year'
   | 'source'
   | 'citation_key'
+  | 'citation_count'
   | 'starred'
   | 'created'
 
@@ -38,6 +40,7 @@ export const SORT_KEYS: SortKey[] = [
   'year',
   'source',
   'citation_key',
+  'citation_count',
   'starred',
   'created'
 ]
@@ -63,6 +66,7 @@ export const SORT_LABEL: Record<SortKey, string> = {
   year: '年份',
   source: '发表处',
   citation_key: '引用键',
+  citation_count: '被引次数',
   starred: '星标',
   created: '添加时间'
 }
@@ -75,6 +79,7 @@ export const SORT_DIR_TEXT: Record<SortKey, [string, string]> = {
   year: ['旧的在前', '新的在前'],
   source: ['A → Z', 'Z → A'],
   citation_key: ['A → Z', 'Z → A'],
+  citation_count: ['少的在前', '多的在前'],
   starred: ['没星的在前', '有星的在前'],
   created: ['最早添加的在前', '最近添加的在前']
 }
@@ -92,6 +97,7 @@ export const SORT_DEFAULT_DIR: Record<SortKey, 1 | -1> = {
   year: -1,
   source: 1,
   citation_key: 1,
+  citation_count: -1,
   starred: -1,
   created: -1
 }
@@ -110,7 +116,13 @@ export const TITLE_ORDER = new Intl.Collator(undefined, {
 
 /** What one document sorts on under one key.  Numbers and strings never mix
  *  within a key, so the comparison below can stay a plain `<`. */
-export function sortValue(d: Doc, key: SortKey): string | number {
+export function sortValue(
+  d: Doc,
+  key: SortKey,
+  /** Only the citation-count column needs a value the cloud record does not
+   *  carry. It is passed in so this module stays pure and testable. */
+  citationCounts?: ReadonlyMap<string, number>
+): string | number {
   if (key === 'authors') {
     const a = d.authors?.[0]
     return ((a?.last_name ?? '') + ' ' + (a?.first_name ?? '')).trim().toLowerCase()
@@ -118,6 +130,7 @@ export function sortValue(d: Doc, key: SortKey): string | number {
   if (key === 'title') return (d.title ?? '').toLowerCase()
   if (key === 'source') return (d.source ?? '').toLowerCase()
   if (key === 'citation_key') return (d.citation_key ?? '').toLowerCase()
+  if (key === 'citation_count') return citationCounts?.get(d.id) ?? 0
   if (key === 'starred') return d.starred ? 1 : 0
   // ISO strings compare correctly as strings, and a paper with no date
   // sorting first is the least surprising place for it
@@ -135,8 +148,18 @@ interface SortKeyForDoc {
   missing: boolean
 }
 
-export function sortKeyFor(d: Doc, key: SortKey): SortKeyForDoc {
-  return { value: sortValue(d, key), missing: key === 'year' && !d.year }
+export function sortKeyFor(
+  d: Doc,
+  key: SortKey,
+  citationCounts?: ReadonlyMap<string, number>
+): SortKeyForDoc {
+  return {
+    value: sortValue(d, key, citationCounts),
+    // "No answer" is not zero citations. A paper with no recorded count
+    // belongs at the end whichever way the reader turned the column.
+    missing: (key === 'year' && !d.year) ||
+      (key === 'citation_count' && !citationCounts?.has(d.id))
+  }
 }
 
 /**
@@ -162,11 +185,12 @@ export function compareDocs(
   a: Doc,
   b: Doc,
   key: SortKey,
-  dir: 1 | -1
+  dir: 1 | -1,
+  citationCounts?: ReadonlyMap<string, number>
 ): number {
   return compareSortKeys(
-    sortKeyFor(a, key),
-    sortKeyFor(b, key),
+    sortKeyFor(a, key, citationCounts),
+    sortKeyFor(b, key, citationCounts),
     dir,
     a.title ?? '',
     b.title ?? ''
@@ -187,7 +211,7 @@ export interface ColumnDef {
    *  these are interface words rather than reader data: "no PDF", "unread",
    *  "untitled" and "et al." have to change with the interface language
    *  while titles, authors and tags must never be looked up. */
-  text: (d: Doc, t: Translator) => string
+  text: (d: Doc, t: Translator, citationCounts?: ReadonlyMap<string, number>) => string
   /** only these two are not plain text: one is a toggle, one is a dot */
   kind?: 'star' | 'pdf'
 }
@@ -223,6 +247,19 @@ export const COLUMNS: ColumnDef[] = [
   { key: 'year', label: '年份', track: '56px', sort: 'year', text: (d) => (d.year == null ? '' : String(d.year)) },
   { key: 'source', label: '发表处', track: '1.3fr', sort: 'source', text: (d) => d.source ?? '' },
   { key: 'citation_key', label: 'Key', track: '1.1fr', sort: 'citation_key', text: (d) => d.citation_key ?? '' },
+  {
+    key: 'citation_count',
+    label: '被引',
+    track: '72px',
+    min: 56,
+    sort: 'citation_count',
+    // '—' means no count has been recorded on this machine, not zero. The
+    // details pane says where an answer came from and when it was read.
+    text: (d, _t, counts) => {
+      const n = counts?.get(d.id)
+      return n === undefined ? '—' : String(n)
+    }
+  },
   { key: 'tags', label: '标签', track: '1.1fr', text: (d) => (d.tags ?? []).join(', ') },
   { key: 'read', label: '已读', track: '52px', text: (d, t) => (d.read === false ? t('未读') : t('已读')) },
   { key: 'type', label: '类型', track: '0.8fr', text: (d) => d.type ?? '' },

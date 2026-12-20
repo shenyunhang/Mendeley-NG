@@ -1,3 +1,4 @@
+import { registerCitationCountsIpc } from './citationCounts'
 import { registerDocsIpc } from './docs'
 import { registerFilesIpc, registerFullTextIpc } from './files'
 import { registerLibraryIpc } from './library'
@@ -29,6 +30,7 @@ export function registerIpc(demoMode: boolean) {
   registerLibraryIpc(demoMode)
   registerSystemIpc(demoMode)
   registerRefsIpc()
+  registerCitationCountsIpc()
   if (demoMode) {
     // 走真实本地处理器，不注册云端批注、附件下载或元数据查询。
     registerFullTextIpc()

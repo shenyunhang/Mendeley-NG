@@ -1,6 +1,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DocumentNotes } from '../lib/documentNotes'
-import type { Doc, Folder, MetaCandidate } from '../../shared/types'
+import {
+  CITATION_COUNT_SOURCES,
+  type CitationCountEntry,
+  type CitationCountSource,
+  type CitationCountsForDocument,
+  type Doc,
+  type Folder,
+  type MetaCandidate
+} from '../../shared/types'
 import { shortDate } from '../../shared/shortDate'
 import {
   createDocumentScope,
@@ -37,8 +45,36 @@ import { MAX_NOTE_TEXT } from '../../shared/ipcInputCaps'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { pressRefusal } from '../lib/busyRefusal'
 
+/** Service names, not translatable interface words. */
+const CITATION_COUNT_SOURCE_LABEL: Record<CitationCountSource, string> = {
+  crossref: 'Crossref',
+  openalex: 'OpenAlex',
+  'semantic-scholar': 'Semantic Scholar'
+}
+
+/** One hover sentence per source: the three answers are not the same
+ *  measurement, so the tooltip says what each one actually counted. */
+function citationCountTitle(
+  source: CitationCountSource,
+  answer: CitationCountEntry | undefined,
+  t: Translator
+): string {
+  if (!answer) return t('点「查 Crossref 与 arXiv 补全」后会记录这篇的被引次数')
+  const time = new Date(answer.fetchedAt).toLocaleString()
+  switch (source) {
+    case 'crossref':
+      return t('Crossref 的被引次数，只统计已缴存参考文献的 Crossref 注册文献；读取于 {time}', { time })
+    case 'openalex':
+      return t('OpenAlex 的被引次数，按其引用图谱统计；读取于 {time}', { time })
+    default:
+      return t('Semantic Scholar 的被引次数，按其语料统计；读取于 {time}', { time })
+  }
+}
+
 interface Props {
   doc: Doc
+  /** From the local citation-counts table, never from the cloud row. */
+  citationCounts?: CitationCountsForDocument
   folders: Folder[]
   onSaved: (d: Doc) => void
   onToggleFolder: (folderId: string, has: boolean) => Promise<void>
@@ -86,6 +122,7 @@ function textToAuthors(s: string): { first_name?: string; last_name?: string }[]
  *  the difference between a 20ms and a 65ms keystroke with the pane open. */
 export default memo(function DetailsPanel({
   doc,
+  citationCounts,
   folders,
   onSaved,
   onToggleFolder,
@@ -571,6 +608,33 @@ export default memo(function DetailsPanel({
               title={doc.created ?? ''}
             />
           </div>
+        </div>
+        {/* Read-only, and deliberately not part of `form`: three anonymous
+            services answer different measurements, kept in their own slots
+            of a local table because Mendeley's record has no such field.
+            A source that did not answer says '未查询', never 0. */}
+        <div className="citation-counts">
+          <div
+            className="citation-counts__head"
+            title={t('三个来源的统计范围不同，数值不能直接比较')}
+          >
+            {t('被引次数')}
+          </div>
+          {CITATION_COUNT_SOURCES.map((source) => {
+            const answer = citationCounts?.[source]
+            return (
+              <div
+                className="citation-counts__row"
+                key={source}
+                title={citationCountTitle(source, answer, t)}
+              >
+                <span>{CITATION_COUNT_SOURCE_LABEL[source]}</span>
+                <span className="citation-counts__value">
+                  {answer ? String(answer.count) : t('未查询')}
+                </span>
+              </div>
+            )
+          })}
         </div>
         {/* The abstract sits here and not at the bottom of the panel, where
             it used to be behind the tags, the note and the two switches.

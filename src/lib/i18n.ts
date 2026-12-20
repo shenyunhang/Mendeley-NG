@@ -274,6 +274,21 @@ const EN: Record<string, string> = {
   '出处': 'Source',
   '关键词': 'Keywords',
   '引用键': 'Citation key',
+  '被引': 'Cited by',
+  '被引次数': 'Cited by',
+  '少的在前': 'Fewest first',
+  '多的在前': 'Most first',
+  '未查询': 'Not looked up',
+  '三个来源的统计范围不同，数值不能直接比较':
+    'The three sources cover different corpora; these numbers are not directly comparable',
+  'Crossref 的被引次数，只统计已缴存参考文献的 Crossref 注册文献；读取于 {time}':
+    'Crossref cited-by count, covering only Crossref-registered works with deposited references; read {time}',
+  'OpenAlex 的被引次数，按其引用图谱统计；读取于 {time}':
+    'OpenAlex cited-by count from its citation graph; read {time}',
+  'Semantic Scholar 的被引次数，按其语料统计；读取于 {time}':
+    'Semantic Scholar cited-by count from its corpus; read {time}',
+  '点「查 Crossref 与 arXiv 补全」后会记录这篇的被引次数':
+    'Look up this paper with Crossref and arXiv to record its cited-by count',
   '添加时间': 'Date added',
   '作者': 'Authors',
   '标签': 'Tags',

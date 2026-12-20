@@ -4,7 +4,11 @@ import fs from 'node:fs'
 const fsp = fs.promises
 
 import { ensureClient } from '../library'
+import { recordCitationCounts } from '../citationCounts'
+import { fetchAnonymousCitationCounts, isCitationLookupDoi } from '../citationCountSources'
 import { lookup, resolveIdentifier } from '../lookup'
+import { getWin } from '../window'
+import { documentDoi } from '../../../src/lib/documentSourceLinks'
 import { matchPdfFiles, parseName, readPdfNames } from '../pdfindex'
 import { pdfNameFor } from '../pdfname'
 import { indexAdded } from '../ftops'
@@ -23,7 +27,7 @@ import {
   MAX_EXPORT_PATH_LENGTH,
   MAX_SEARCH_QUERY
 } from '../../../shared/ipcInputCaps'
-import type { Doc } from '../../../shared/types'
+import type { CitationCountEntry, Doc } from '../../../shared/types'
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
     // Both shapes become one cloud request body and then one merged row in the
@@ -236,7 +240,43 @@ export function registerDocsIpc() {
     // returns.
     const doc = libraryDocById(docId)
     if (!doc) return []
-    return lookup(doc)
+    // The cached DOI is enough to ask OpenAlex and Semantic Scholar; neither
+    // depends on the Crossref answer, so all requests run at once and a slow
+    // source costs its own timeout instead of adding to the pane's wait.
+    const cachedDoi = documentDoi(doc)?.id
+    const fetchedAt = new Date().toISOString()
+    const [candidates, anonymousCounts] = await Promise.all([
+      lookup(doc),
+      isCitationLookupDoi(cachedDoi)
+        ? fetchAnonymousCitationCounts(cachedDoi, fetchedAt)
+        : Promise.resolve<CitationCountEntry[]>([])
+    ])
+    // Only the DOI-matched candidate describes THIS document. The title
+    // candidates are other people's works, so their counts must never be
+    // written under docId. Crossref's own DOI is the exact identifier its
+    // count belongs to; the cached one is a fallback for a response that
+    // omitted it.
+    const own = candidates.find((c) => c.from === 'crossref-doi')
+    const doi = own?.patch.identifiers?.doi ?? cachedDoi
+    const answers: CitationCountEntry[] = [...anonymousCounts]
+    if (isCitationLookupDoi(doi) && own?.citationCount !== undefined) {
+      answers.push({ count: own.citationCount, source: 'crossref', doi, fetchedAt })
+    }
+    if (answers.length) {
+      try {
+        // One queued write for every answer from this lookup, each under its
+        // own source. A missing source is left alone, not cleared.
+        const recorded = await recordCitationCounts(docId, answers)
+        if (recorded.length) {
+          getWin()?.webContents.send('citationCounts:changed', { docId, entries: recorded })
+        }
+      } catch (e) {
+        // The candidate list is still an answer even if this disk write
+        // failed; the name goes to the log, not to the reader's error line.
+        console.warn('[mendeley-ng] could not record the citation counts:', String(e))
+      }
+    }
+    return candidates
   })
 
   /** Add a paper by pasting a DOI, an arXiv id or a title.  Mendeley's catalogue

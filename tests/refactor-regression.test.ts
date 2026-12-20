@@ -348,13 +348,13 @@ describe('the sort rule has one owner', () => {
     // `libraryOrder.sorted(...)` / `libraryOrder.filtered(...)`. The old
     // direct calls disappeared because an unchanged answer must hand the
     // memoised panes the same array object; the sort rule itself is intact.
-    expect(app).toContain('libraryOrder.sorted(docs, sort)')
+    expect(app).toContain('libraryOrder.sorted(docs, sort, citationCountValues)')
     expect(app).toContain('libraryOrder.filtered(sortedAll, search.matched)')
     expect(app).not.toContain('search.matched.map((d) => ({ d, k: sortKeyFor(d, key) }))')
     expect(app).not.toContain('(a.v < b.v ? -1 : 1) * dir')
     expect(app).not.toContain('sortKeys.get(a.id)')
     const order = read('src/lib/libraryOrder.ts')
-    expect(order).toContain('sortKeyFor(d, sort.key)')
+    expect(order).toContain('sortKeyFor(d, sort.key, citationCounts)')
     expect(order).toContain('compareSortKeys(a.k, b.k, sort.dir')
   })
 

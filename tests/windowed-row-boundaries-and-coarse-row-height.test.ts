@@ -154,7 +154,7 @@ describe('each windowed list has one memoised row', () => {
     }
     expect(results()).toContain('style={resultCardStyle(size, start)}')
     expect(table()).toContain('gridTemplateColumns: COLS')
-    expect(table()).toContain('const text = c.text(d, t)')
+    expect(table()).toContain('const text = c.text(d, t, citationCounts)')
   })
 
   it('the result card keeps its truncation tooltips and listbox contract', () => {

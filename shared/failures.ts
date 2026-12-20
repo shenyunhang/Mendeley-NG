@@ -24,6 +24,7 @@
 export const FAILURE = {
   notesOptional: 'notes are optional at startup',
   annotationCacheOptional: 'annotation cache is optional at startup',
+  citationCountsOptional: 'citation counts are optional at startup',
   appVersionCosmetic: 'app version is cosmetic',
   workerCleanupTimedOut: 'worker cleanup after a timed-out parse',
   workerCleanup: 'worker cleanup after a parse',

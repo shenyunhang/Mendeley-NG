@@ -19,8 +19,12 @@ interface SortSpec {
   dir: 1 | -1
 }
 
-export function sortedLibrary(docs: readonly Doc[], sort: SortSpec): Doc[] {
-  const rows = docs.map((d) => ({ d, k: sortKeyFor(d, sort.key) }))
+export function sortedLibrary(
+  docs: readonly Doc[],
+  sort: SortSpec,
+  citationCounts?: ReadonlyMap<string, number>
+): Doc[] {
+  const rows = docs.map((d) => ({ d, k: sortKeyFor(d, sort.key, citationCounts) }))
   rows.sort((a, b) =>
     compareSortKeys(a.k, b.k, sort.dir, a.d.title ?? '', b.d.title ?? '')
   )
@@ -60,8 +64,14 @@ export function filterSortedLibrary(
  */
 
 export interface LibraryOrderCache {
-  /** The whole library in the current sort order. */
-  sorted(docs: readonly Doc[], sort: SortSpec): Doc[]
+  /** The whole library in the current sort order. `citationCounts` is an
+   *  identity input like `docs`: a newly recorded count changes the order of
+   *  the citation-count column even when no document object changed. */
+  sorted(
+    docs: readonly Doc[],
+    sort: SortSpec,
+    citationCounts?: ReadonlyMap<string, number>
+  ): Doc[]
   /** The matched rows, in the order `sorted` already has. */
   filtered(sorted: readonly Doc[], matched: readonly Doc[]): Doc[]
 }
@@ -80,6 +90,7 @@ function sameSort(a: SortSpec | null, b: SortSpec): boolean {
 interface OrderSlot {
   rows: readonly Doc[] | null
   sort: SortSpec | null
+  counts: ReadonlyMap<string, number> | undefined
   answer: Doc[] | null
 }
 
@@ -90,22 +101,28 @@ interface FilterSlot {
 }
 
 export function createLibraryOrderCache(): LibraryOrderCache {
-  const order: OrderSlot = { rows: null, sort: null, answer: null }
+  const order: OrderSlot = { rows: null, sort: null, counts: undefined, answer: null }
   const matches: FilterSlot = { sorted: null, matched: null, answer: null }
   return {
-    sorted(docs, sort) {
-      if (order.answer && order.rows && sameOrder(order.rows, docs) && sameSort(order.sort, sort)) {
+    sorted(docs, sort, citationCounts) {
+      if (
+        order.answer && order.rows &&
+        sameOrder(order.rows, docs) && sameSort(order.sort, sort) &&
+        order.counts === citationCounts
+      ) {
         order.rows = docs
         return order.answer
       }
-      const next = sortedLibrary(docs, sort)
+      const next = sortedLibrary(docs, sort, citationCounts)
       if (order.answer && sameOrder(order.answer, next)) {
         order.rows = docs
         order.sort = { key: sort.key, dir: sort.dir }
+        order.counts = citationCounts
         return order.answer
       }
       order.rows = docs
       order.sort = { key: sort.key, dir: sort.dir }
+      order.counts = citationCounts
       order.answer = next
       return next
     },

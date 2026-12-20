@@ -10,6 +10,8 @@
 import type {
   Annotation,
   AppConfig,
+  CitationCountEntry,
+  CitationCountsTable,
   CloudAnnotation,
   DialogFilterLabels,
   Doc,
@@ -159,6 +161,13 @@ export interface Api {
   openRefFiles: (labels?: DialogFilterLabels) => Promise<PickedImportFiles>
   lookupMeta: (docId: string) => Promise<MetaCandidate[]>
   resolveIdentifier: (value: string) => Promise<MetaCandidate[]>
+  /** The local table of inbound citation counts, keyed by document id and
+   *  then by source: Crossref, OpenAlex, Semantic Scholar. */
+  loadCitationCounts: () => Promise<CitationCountsTable>
+  /** Every answer one lookup recorded for this document, under its source. */
+  onCitationCountsChanged: (
+    cb: (change: { docId: string; entries: CitationCountEntry[] }) => void
+  ) => () => void
   importPdf: (
     name: string,
     bytes: ArrayBuffer,

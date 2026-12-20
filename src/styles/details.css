@@ -60,6 +60,31 @@
 .field-row > .field--pages {
   flex: 0 1 84px;
 }
+/* The three anonymous cited-by answers measure different things. They sit
+   under their own names in one compact list instead of being merged into a
+   single number in the row of editable fields above. */
+.citation-counts {
+  margin: 9px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.citation-counts__head {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--fg-dim);
+  margin-bottom: 4px;
+}
+.citation-counts__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  padding: 1px 0;
+}
+.citation-counts__value {
+  font-variant-numeric: tabular-nums;
+}
 /* Folder chips are a list of removable names, not a grid of fixed boxes. */
 .folder-chips {
   display: flex;

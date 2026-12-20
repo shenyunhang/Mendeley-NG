@@ -29,10 +29,12 @@ const en = makeTranslator('en')
 
 describe('the last interface words in the table are translated', () => {
   it('column text takes a translator and the table passes its own', () => {
-    expect(read('src/lib/columns.ts')).toContain('text: (d: Doc, t: Translator) => string')
+    expect(read('src/lib/columns.ts')).toContain(
+      'text: (d: Doc, t: Translator, citationCounts?: ReadonlyMap<string, number>) => string'
+    )
     expect(read('src/lib/columns.ts')).toContain("d.file_attached ? t('云端有 PDF，本地还没有') : t('无 PDF')")
     expect(read('src/lib/columns.ts')).toContain("t('{name} 等', { name: firstAuthor(d) })")
-    expect(read('src/components/DocTable.tsx')).toContain('const text = c.text(d, t)')
+    expect(read('src/components/DocTable.tsx')).toContain('const text = c.text(d, t, citationCounts)')
     expect(read('src/components/DocTable.tsx')).not.toMatch(/c\.text\(d\)/)
   })
 

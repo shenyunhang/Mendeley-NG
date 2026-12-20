@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   Annotation,
   AppConfig,
+  CitationCountEntry,
+  CitationCountsTable,
   CloudAnnotation,
   DialogFilterLabels,
   Doc,
@@ -211,6 +213,15 @@ const api: Api = {
     ipcRenderer.invoke('meta:lookup', docId) as Promise<MetaCandidate[]>,
   resolveIdentifier: (value: string) =>
     ipcRenderer.invoke('meta:resolve', value) as Promise<MetaCandidate[]>,
+  loadCitationCounts: () =>
+    ipcRenderer.invoke('citationCounts:load') as Promise<CitationCountsTable>,
+  onCitationCountsChanged: (
+    cb: (change: { docId: string; entries: CitationCountEntry[] }) => void
+  ) => {
+    const h = (_e: unknown, change: { docId: string; entries: CitationCountEntry[] }) => cb(change)
+    ipcRenderer.on('citationCounts:changed', h)
+    return () => ipcRenderer.removeListener('citationCounts:changed', h)
+  },
   importPdf: (
     name: string,
     bytes: ArrayBuffer,

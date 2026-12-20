@@ -47,6 +47,9 @@ interface Props {
   fontSize: number
   /** which columns to show, in order */
   cols: ColKey[]
+  /** Local Crossref citation counts by document id. This is not on `Doc`:
+   *  the citation-count column reads it instead of the cached cloud row. */
+  citationCounts?: ReadonlyMap<string, number>
   /** Widths the reader has dragged to, in CSS px, keyed by column.  Only the
    *  columns that were dragged are in here; the rest keep the track their
    *  definition gives them. */
@@ -83,6 +86,7 @@ interface RowProps {
   picked: boolean
   multi: string[]
   t: Translator
+  citationCounts?: ReadonlyMap<string, number>
   onSelect: (d: Doc, index: number, mod: { shift: boolean; add: boolean }) => void
   onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
   onToggleStar: (d: Doc) => void
@@ -101,7 +105,7 @@ interface RowProps {
  * reason.
  */
 const DocRow = memo(function DocRow({
-  d, defs, COLS, index, size, start, selected, picked, multi, t,
+  d, defs, COLS, index, size, start, selected, picked, multi, t, citationCounts,
   onSelect, onContextMenu, onToggleStar
 }: RowProps) {
   return (
@@ -178,7 +182,7 @@ const DocRow = memo(function DocRow({
       }}
     >
       {defs.map((c, ci) => {
-        const text = c.text(d, t)
+        const text = c.text(d, t, citationCounts)
         const cellRole = { role: 'gridcell' as const, 'aria-colindex': ci + 1 }
         if (c.kind === 'star') {
           // One label for the visible tooltip and the accessible
@@ -261,6 +265,7 @@ export default memo(function DocTable({
   multi,
   fontSize,
   cols,
+  citationCounts,
   colWidths,
   onColWidth,
   onColMove,
@@ -570,6 +575,7 @@ export default memo(function DocTable({
                   picked={multiSet.has(d.id)}
                   multi={multi}
                   t={t}
+                  citationCounts={citationCounts}
                   onSelect={onSelect}
                   onContextMenu={onContextMenu}
                   onToggleStar={onToggleStar}

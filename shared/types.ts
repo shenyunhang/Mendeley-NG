@@ -141,6 +141,62 @@ export interface MetaCandidate {
   score: number
   title: string
   patch: Partial<Doc>
+  /** Crossref's inbound citation count for this candidate. It deliberately
+   *  stays OUT of `patch`: a candidate is applied with `doc:patch`, and
+   *  Mendeley has no citation-count field, so the value is recorded in the
+   *  local citation-count table instead of being sent to the cloud. */
+  citationCount?: number
+}
+
+/** Sources that answer an inbound citation count without any account, API key
+ *  or OAuth token. Google Scholar has no official API; Mendeley's
+ *  `view=stats` needs a token and answers `reader_count`, a different
+ *  quantity, so neither belongs here. */
+export const CITATION_COUNT_SOURCES = ['crossref', 'openalex', 'semantic-scholar'] as const
+export type CitationCountSource = (typeof CITATION_COUNT_SOURCES)[number]
+
+/**
+ * Which answer the column draws and sorts on when a paper has several.
+ * Crossref stays first so a table written by the earlier single-source
+ * version keeps showing exactly the number it showed before; the details
+ * pane lists every source with its own number and moment.
+ */
+export const CITATION_COUNT_PRIORITY: readonly CitationCountSource[] = CITATION_COUNT_SOURCES
+
+/**
+ * One locally cached inbound citation count. Mendeley's `reader_count` (users
+ * who saved the paper) is a different quantity; these are citation counts:
+ * Crossref's `is-referenced-by-count`, OpenAlex's `cited_by_count`, and
+ * Semantic Scholar's `citationCount`. The three are not comparable with each
+ * other, so the source travels with the number.
+ *
+ * A changing, third-party number does not belong on `Doc`: a full sync
+ * replaces every cached row with its cloud answer.
+ */
+export interface CitationCountEntry {
+  count: number
+  source: CitationCountSource
+  doi: string
+  /** ISO timestamp of the response that supplied the count. */
+  fetchedAt: string
+}
+
+/** One paper's answers, keyed by source. A missing key means "no answer yet",
+ *  which is not the same as zero citations. */
+export type CitationCountsForDocument = Partial<Record<CitationCountSource, CitationCountEntry>>
+export type CitationCountsTable = Record<string, CitationCountsForDocument>
+
+/** The one answer the list column and its sort key use. Pure so the renderer
+ *  and the main process agree without duplicating the order. */
+export function primaryCitationCount(
+  counts: CitationCountsForDocument | undefined
+): CitationCountEntry | undefined {
+  if (!counts) return undefined
+  for (const source of CITATION_COUNT_PRIORITY) {
+    const entry = counts[source]
+    if (entry) return entry
+  }
+  return undefined
 }
 
 /**

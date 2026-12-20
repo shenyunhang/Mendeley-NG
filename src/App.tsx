@@ -17,7 +17,8 @@ import type {
   RefHit,
   SavedSearch,
   SavedView,
-  UpdateState
+  UpdateState,
+  CitationCountsTable
 } from '../shared/types'
 import {
   AUTH_CANCELLED_MESSAGE,
@@ -25,7 +26,8 @@ import {
   DEFAULT_PDF_TEMPLATE,
   MAX_SAVED_SEARCHES,
   MAX_SAVED_VIEWS,
-  PROJECT_URL
+  PROJECT_URL,
+  primaryCitationCount
 } from '../shared/types'
 import { clampFullTextPages, formatFullTextPageBudget } from '../shared/fullTextPages'
 import {
@@ -400,6 +402,22 @@ export default function App() {
     configHydrated,
     restoredOpenPapers
   } = useConfig()
+  /** Inbound citation counts live in their own local table, not on `Doc`,
+   *  keyed by source so the three anonymous answers stay distinct. A count
+   *  is recorded when the details pane finishes a metadata lookup; without
+   *  that lookup the column says '—' rather than inventing a zero. */
+  const [citationCounts, setCitationCounts] = useState<CitationCountsTable>({})
+  /** The column and the citation-count sort need numbers only. One source
+   *  is chosen by the shared priority rule; their identity must stay still
+   *  between unrelated App renders. */
+  const citationCountValues = useMemo(() => {
+    const out = new Map<string, number>()
+    for (const [id, counts] of Object.entries(citationCounts)) {
+      const primary = primaryCitationCount(counts)
+      if (primary) out.set(id, primary.count)
+    }
+    return out
+  }, [citationCounts])
   /** One translator for the whole window. App owns it so the root component
    *  can translate its own labels without sitting below its own provider;
    *  children receive the same one through context. Declared before anything
@@ -963,6 +981,16 @@ export default function App() {
     const onFocus = () => reloadNotes()
     window.addEventListener('focus', onFocus)
     const offAnns = window.api.onAnnotationsChanged(refreshAnns)
+    window.api.loadCitationCounts()
+      .then((counts) => setCitationCounts(counts))
+      .catch((e) => ignoreFailure(FAILURE.citationCountsOptional, e))
+    const offCounts = window.api.onCitationCountsChanged(({ docId, entries }) => {
+      setCitationCounts((prev) => {
+        const row = { ...(prev[docId] ?? {}) }
+        for (const entry of entries) row[entry.source] = entry
+        return { ...prev, [docId]: row }
+      })
+    })
     updateStatePublisher.current.reset()
     const offUpd = window.api.onUpdateState((s) => {
       if (updateStatePublisher.current.shouldPublish(s)) setUpd(s)
@@ -994,6 +1022,7 @@ export default function App() {
       setConfigWriteReporter(null)
       setFailureSink(null)
       offAnns()
+      offCounts()
       offUpd()
     }
   }, [loadNotes, reloadNotes, refreshAnns])
@@ -1521,7 +1550,10 @@ export default function App() {
    *  cached by row identity: a star toggle or a search push whose matches
    *  did not change hands the panes the same array, not just the same ids. */
   const libraryOrder = useMemo(() => createLibraryOrderCache(), [])
-  const sortedAll = useMemo(() => libraryOrder.sorted(docs, sort), [docs, sort, libraryOrder])
+  const sortedAll = useMemo(
+    () => libraryOrder.sorted(docs, sort, citationCountValues),
+    [docs, sort, citationCountValues, libraryOrder]
+  )
 
   const filtered = useMemo(
     () => libraryOrder.filtered(sortedAll, search.matched),
@@ -5215,6 +5247,7 @@ export default function App() {
               indexById={filteredIndex}
               fontSize={fontSize}
               cols={cols}
+              citationCounts={citationCountValues}
               colWidths={colWidths}
               onColWidth={setColWidth}
               onColMove={moveCol}
@@ -5342,6 +5375,7 @@ export default function App() {
           ) : rightTab === 'details' ? (
             <DetailsPanel
               doc={selected}
+              citationCounts={citationCounts[selected.id]}
               folders={folders}
               onSaved={detailsSaved}
               onTrash={detailsTrash}

@@ -3,6 +3,7 @@ import { acceptable, norm, ratio } from '../../shared/text'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { personNames, splitPersonName } from '../../src/lib/splitPersonName'
+import { documentDoi } from '../../src/lib/documentSourceLinks'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -42,6 +43,17 @@ interface CrItem {
   URL?: string
   type?: string
   abstract?: string
+  /** Inbound citation count from Crossref's Cited-by service. Present on the
+   *  single-work route without asking, and on /works only if `select` names
+   *  it. Kept off `fromCrossref`'s patch: see MetaCandidate.citationCount. */
+  'is-referenced-by-count'?: number
+}
+
+/** A finite, non-negative count. Anything else is "no answer", not zero: a
+ *  paper with a broken field must not look like an uncited paper. */
+function citationCountOf(it: CrItem): number | undefined {
+  const n = it['is-referenced-by-count']
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined
 }
 
 function fromCrossref(it: CrItem): Partial<Doc> {
@@ -101,12 +113,19 @@ async function crossrefByDoi(doi: string): Promise<Candidate | null> {
   )) as { message?: CrItem } | null
   if (!j?.message?.title?.[0]) return null
   const patch = fromCrossref(j.message)
-  return { from: 'crossref-doi', score: 1, title: patch.title ?? '', patch }
+  const citationCount = citationCountOf(j.message)
+  return {
+    from: 'crossref-doi',
+    score: 1,
+    title: patch.title ?? '',
+    patch,
+    ...(citationCount !== undefined ? { citationCount } : {})
+  }
 }
 
 async function crossrefByTitle(title: string, year?: number | null): Promise<Candidate[]> {
   const u =
-    'https://api.crossref.org/works?rows=5&select=DOI,title,author,issued,container-title,publisher,volume,issue,page,URL,type&query.bibliographic=' +
+    'https://api.crossref.org/works?rows=5&select=DOI,title,author,issued,container-title,publisher,volume,issue,page,URL,type,is-referenced-by-count&query.bibliographic=' +
     encodeURIComponent(title) +
     (year ? '&filter=from-pub-date:' + year + '-01-01,until-pub-date:' + year + '-12-31' : '')
   const j = (await getJson(u)) as { message?: { items?: CrItem[] } } | null
@@ -119,7 +138,14 @@ async function crossrefByTitle(title: string, year?: number | null): Promise<Can
     // already have one and the candidate has one too.
     const y = it.issued?.['date-parts']?.[0]?.[0]
     if (year && y && Math.abs(y - year) > 1) continue
-    out.push({ from: 'crossref', score: ratio(title, t), title: t, patch: fromCrossref(it) })
+    const citationCount = citationCountOf(it)
+    out.push({
+      from: 'crossref',
+      score: ratio(title, t),
+      title: t,
+      patch: fromCrossref(it),
+      ...(citationCount !== undefined ? { citationCount } : {})
+    })
   }
   return out.sort((a, b) => b.score - a.score)
 }
@@ -320,7 +346,8 @@ async function resolveDoi(
       from: cr ? 'crossref-doi' : 'catalog',
       score: 1,
       title: (merged.title ?? cat[0].title) as string,
-      patch: merged
+      patch: merged,
+      ...(cr?.citationCount !== undefined ? { citationCount: cr.citationCount } : {})
     }
   ]
 }
@@ -349,7 +376,11 @@ export async function resolveIdentifier(
 
 /** Everything worth trying for one document, best first. */
 export async function lookup(doc: Doc): Promise<Candidate[]> {
-  const doi = doc.identifiers?.doi ?? doc.doi
+  // The cached record can carry the DOI as a doi.org URL or a `doi: ` string,
+  // and the single-work route wants a bare DOI. One rule with the details
+  // pane's source links, so a paper whose identifier is a link still gets
+  // its own Crossref answer instead of a 404 on the encoded URL.
+  const doi = documentDoi(doc)?.id ?? doc.identifiers?.doi ?? doc.doi
   // The three sources do not depend on each other. They used to be awaited
   // one after another, so opening the details pane of a paper with a DOI
   // paid the sum of three network latencies before the first candidate

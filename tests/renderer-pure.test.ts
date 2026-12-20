@@ -233,8 +233,9 @@ describe('citeKey: the citation-key stem is shared by paste and export', () => {
 })
 
 describe('columns: sort, columns and widths are normalised by one registry', () => {
-  it('SORT_KEYS lists exactly the seven sortable keys and the default is year descending', () => {
-    expect(SORT_KEYS).toHaveLength(7)
+  it('SORT_KEYS lists exactly the eight sortable keys and the default is year descending', () => {
+    expect(SORT_KEYS).toHaveLength(8)
+    expect(SORT_KEYS).toContain('citation_count')
     expect(DEFAULT_SORT).toEqual({ key: 'year', dir: -1 })
   })
 

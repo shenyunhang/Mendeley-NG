@@ -24,3 +24,6 @@ Thumbs.db
 
 # invented library and screenshots-in-progress for `npm run demo`
 .demo/
+
+# WorkBuddy workspace data: daily logs, reorg backups and local test scratch
+.workbuddy/
