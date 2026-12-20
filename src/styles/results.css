@@ -282,6 +282,13 @@
   background: none;
   opacity: 1;
 }
+/* Every failure with a plain-string reason now has a bounded copy press,
+   so the banner is a flex row with two controls. The text keeps its wrap
+   and the button keeps its own width rather than being squeezed beside a
+   long reason. On coarse pointers the shared 44px height applies here. */
+.err .copy-value {
+  flex: 0 0 auto;
+}
 /* A references fault sits above the results rather than replacing them.
    It is one line with one thing to do, and the technical text is a tooltip. */
 .refs-error {

@@ -4,7 +4,10 @@
  * A saved search is a virtual folder: its name is what the reader chose, but
  * the conditions it restores are what actually decide which papers appear.
  * The tooltip names those conditions in the interface language, then the
- * reader's own query word exactly as it was typed.
+ * reader's own query word exactly as it was typed. The name comes first: the
+ * row's own label is ellipsised in a narrow sidebar, so a title made only of
+ * conditions left the one thing the reader had actually chosen unreachable
+ * by hover, by the touch tooltip and by the keyboard.
  *
  * The rule used to live inside `FolderTree`'s `shownSaved.map`, so every
  * visible row rebuilt a `keys` array, translated every filter and joined the
@@ -16,10 +19,10 @@ import type { SavedSearch } from '../../shared/types'
 import { FILTER_LABEL, type ListFilter } from './filters'
 import type { Translator } from './i18n'
 
-/** Byte-for-byte the string the old inline `searchTip` built. */
+/** The old inline `searchTip`, plus the reader's own name for the row. */
 export function savedSearchTip(s: SavedSearch, t: Translator): string {
   const keys = s.filters?.length ? s.filters : s.starred ? ['star'] : []
-  return [s.query, ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
+  return [s.name, s.query, ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
     .filter(Boolean)
     .join(' · ')
 }

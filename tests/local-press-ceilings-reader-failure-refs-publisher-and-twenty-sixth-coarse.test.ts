@@ -174,7 +174,7 @@ describe('the last local presses have one short neutral ceiling', () => {
       expect(src, file).toContain("from '../lib/localAckAnswer'")
       expect(src, file).not.toContain("from '../lib/openAction'")
     }
-    expect((read('src/components/DetailsPanel.tsx').match(/runBoundAcknowledgedAction\(/g) ?? []).length).toBe(3)
+    expect((read('src/components/DetailsPanel.tsx').match(/runBoundAcknowledgedAction\(/g) ?? []).length).toBe(5)
     expect((read('src/components/TrashedDocPanel.tsx').match(/runBoundAcknowledgedAction\(/g) ?? []).length).toBe(2)
     expect((read('src/components/PdfViewer.tsx').match(/runBoundAcknowledgedAction\(/g) ?? []).length).toBe(2)
     const notes = read('src/components/NotesView.tsx')

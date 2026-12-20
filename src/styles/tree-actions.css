@@ -189,6 +189,20 @@ button.danger:hover:not(:disabled) {
   padding: 4px 8px;
   font-size: var(--fs-sm);
 }
+/* DOI, arXiv id and the paper id are values a reader may need to carry out
+   of the bin. The copy command sits on the same row, and a long identifier
+   wraps rather than pushing the button off the panel. */
+.trash-doc-value,
+.trash-doc-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.trash-doc-value > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .trash-doc-id {
   margin-top: 10px;
   font-size: var(--fs-sm);

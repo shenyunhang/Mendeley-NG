@@ -25,6 +25,7 @@ import { describeActionFailure } from '../lib/actionFailure'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { useI18n } from '../lib/i18nContext'
 import { MAX_CLOUD_CREDENTIAL_LENGTH } from '../../shared/ipcInputCaps'
+import { clipInputText, inputCapMessage } from '../lib/inputCeiling'
 
 interface Props {
   /** which thing is missing; one at a time, because three problems at once
@@ -172,8 +173,9 @@ export default function SetupGuide({
                 spellCheck={false}
                 autoComplete="off"
                 maxLength={MAX_CLOUD_CREDENTIAL_LENGTH}
+                aria-describedby={atCap ? 'setup-cred-cap-hint' : undefined}
                 value={id}
-                onChange={(e) => setId(e.target.value)}
+                onChange={(e) => setId(clipInputText(e.target.value, MAX_CLOUD_CREDENTIAL_LENGTH).text)}
               />
               <input
                 className="setup-id"
@@ -184,8 +186,9 @@ export default function SetupGuide({
                 spellCheck={false}
                 autoComplete="off"
                 maxLength={MAX_CLOUD_CREDENTIAL_LENGTH}
+                aria-describedby={atCap ? 'setup-cred-cap-hint' : undefined}
                 value={secret}
-                onChange={(e) => setSecret(e.target.value)}
+                onChange={(e) => setSecret(clipInputText(e.target.value, MAX_CLOUD_CREDENTIAL_LENGTH).text)}
               />
               <button
                 type="submit"
@@ -197,8 +200,14 @@ export default function SetupGuide({
               </button>
             </form>
             {atCap && (
-              <p className="setup-err" role="status">
+              <p id="setup-cred-cap-hint" className="setup-err" role="status">
                 {t('输入框只收这两个值本身。如果粘贴了整页内容，请只保留对应的那一串字符。')}
+                {/* The visible line explains what went wrong; the described
+                    value names the ceiling itself for a screen reader that
+                    has reached either of the two fields. */}
+                <span className="sr-only">
+                  {inputCapMessage(t, t('这段内容'), MAX_CLOUD_CREDENTIAL_LENGTH)}
+                </span>
               </p>
             )}
             {err && <p className="setup-err" role="alert">{err}</p>}

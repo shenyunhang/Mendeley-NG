@@ -1,7 +1,8 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
-import { PANE_FILTER_CAP, clipPaneFilterText, shouldClearPaneFilter } from '../lib/paneFilterInput'
+import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
+import { inputCapMessage } from '../lib/inputCeiling'
 import {
   createNoteRowLabelCache,
   noteRowStaticLabels,
@@ -183,6 +184,10 @@ function NotesView({
 }: Props) {
   const tr = useI18n()
   const [q, setQ] = useState('')
+  /** A pasted phrase that reaches the cap silently lost its tail. The box
+   *  now says so in words, in the interface language. */
+  const atCap = paneFilterAtCap(q)
+  const capMessage = useMemo(() => inputCapMessage(tr, tr('筛选词'), PANE_FILTER_CAP), [tr])
   const [onlyNotes, setOnlyNotes] = useState(false)
   // A library can carry thousands of highlights. The typed character has to
   // land in the box on this frame; grouping and sorting the answer can wait
@@ -231,6 +236,13 @@ function NotesView({
     }
     return [...m.values()].sort((a, b) => b.rows.length - a.rows.length)
   }, [rows])
+
+  /** One answer feeds the ellipsising status line and its tooltip, so the
+   *  clipped text is always recoverable without widening the pane head. */
+  const headStat = useMemo(
+    () => tr('{n} 条 · {m} 篇', { n: rows.length, m: groups.length }),
+    [tr, rows.length, groups.length]
+  )
 
   // The same window the full-text and references panels use: a reader who
   // highlighted their way through five thousand papers should not pay for
@@ -292,8 +304,8 @@ function NotesView({
       <div className="pane-head">
         <span>{tr('全部标注')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" role="status">
-          {tr('{n} 条 · {m} 篇', { n: rows.length, m: groups.length })}
+        <span className="pane-head-stat" title={headStat} role="status">
+          {headStat}
         </span>
         <button className="pane-head-btn" onClick={onClose}>
           {tr('返回库')}
@@ -306,6 +318,7 @@ function NotesView({
             placeholder={tr('在标注里筛选（笔记内容、篇名）')}
             value={q}
             maxLength={PANE_FILTER_CAP}
+            aria-describedby={atCap ? 'notes-filter-cap-hint' : undefined}
             onChange={(e) => setQ(clipPaneFilterText(e.target.value))}
             onKeyDown={(e) => {
               if (q && shouldClearPaneFilter(e)) {
@@ -315,6 +328,17 @@ function NotesView({
               }
             }}
           />
+          {atCap && (
+            <span
+              id="notes-filter-cap-hint"
+              className="cap-hint search-cap-hint"
+              role="status"
+              title={capMessage}
+            >
+              {tr('已达上限')}
+              <span className="sr-only">{capMessage}</span>
+            </span>
+          )}
           {q && (
             <button
               className="search-clear"

@@ -29,8 +29,12 @@ interface Props {
   x: number
   y: number
   /** The heading, e.g. how many rows the actions will apply to. Already
-   *  rendered text: it can be a paper title, which is the reader's data. */
+   *  rendered text: it can be a paper title, which is the reader's data.
+   *  Kept whole for the tooltip and the touch tooltip. */
   head?: string
+  /** The clipped version for the 208px card. Without it the tooltip used to
+   *  repeat the ellipsis, so a long title was unreadable on every surface. */
+  headLabel?: string
   /** Labels and tooltips are translated by the caller. A paper title or a
    *  file path must never pass through the translator: a title that happens
    *  to equal a dictionary key would come back rewritten. */
@@ -54,7 +58,7 @@ const W = ROW_MENU_WIDTH
  * same pure rules as the toolbar dropdown now drive it, and Escape gives the
  * focus back to the row that was right-clicked.
  */
-export default function RowMenu({ x, y, head, items, onClose }: Props) {
+export default function RowMenu({ x, y, head, headLabel, items, onClose }: Props) {
   const t = useI18n()
   const ref = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -194,7 +198,7 @@ export default function RowMenu({ x, y, head, items, onClose }: Props) {
     >
       {/* A menu owns menuitems and separators; the title steps out of the
           owned-children contract, same as the toolbar dropdown's note. */}
-      {head && <div className="row-menu-head" title={head} role="presentation">{head}</div>}
+      {head && <div className="row-menu-head" title={head} role="presentation">{headLabel ?? head}</div>}
       {items.map((it, i) =>
         it.sep ? (
           <div key={'s' + i} className="row-menu-sep" role="separator" />

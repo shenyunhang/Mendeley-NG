@@ -1264,23 +1264,59 @@ describe('pageWalk: ordered reads published in bounded batches', () => {
     expect(h.claimed.size).toBe(0)
   })
 
-  it('a page claimed while an earlier batch was in flight is not read twice', async () => {
+  it('reads two batches ahead but publishes them in page order', async () => {
     const h = host()
-    const d = deferred<number[]>()
+    const d1 = deferred<number[]>()
+    const d9 = deferred<number[]>()
     const readPages: number[] = []
     const pw = createPageWalk<number>(h.api)
     const p = pw.walk(PAGE_BATCH_SIZE + 1, (n) => {
       readPages.push(n)
-      return n === 1 ? d.promise : Promise.resolve([n])
+      if (n === 1) return d1.promise
+      if (n === PAGE_BATCH_SIZE + 1) return d9.promise
+      return Promise.resolve([n])
     })
-    // Batch two has not started; claim page 9 on behalf of another walk.
-    h.claimed.add(9)
-    d.resolve([1])
+    // The second batch does not wait for the first one's worker round trips.
+    expect(readPages).toContain(PAGE_BATCH_SIZE + 1)
+    expect(new Set(readPages).size).toBe(readPages.length)
+    expect(h.published).toHaveLength(0)
+    // Its answer lands early, but its publish waits for the earlier batch.
+    d9.resolve([PAGE_BATCH_SIZE + 1])
+    await Promise.resolve()
+    expect(h.published).toHaveLength(0)
+    d1.resolve([1])
     await p
-    expect(h.published).toHaveLength(1)
+    expect(h.published).toHaveLength(2)
     expect(Object.keys(h.published[0])).toHaveLength(PAGE_BATCH_SIZE)
-    expect(readPages).not.toContain(9)
-    h.claimed.delete(9)
+    expect(Object.keys(h.published[1])).toEqual(['9'])
+    expect(h.claimed.size).toBe(0)
+  })
+
+  it('a page claimed before a later batch starts is not read twice', async () => {
+    const h = host()
+    const d1 = deferred<number[]>()
+    const d9 = deferred<number[]>()
+    const readPages: number[] = []
+    const pw = createPageWalk<number>(h.api)
+    const p = pw.walk(PAGE_BATCH_SIZE * 2 + 1, (n) => {
+      readPages.push(n)
+      if (n === 1) return d1.promise
+      if (n === PAGE_BATCH_SIZE + 1) return d9.promise
+      return Promise.resolve([n])
+    })
+    // Two workers hold the first two batches; the third has not claimed yet.
+    h.claimed.add(PAGE_BATCH_SIZE * 2 + 1)
+    d1.resolve([1])
+    await Promise.resolve()
+    d9.resolve([PAGE_BATCH_SIZE + 1])
+    await p
+    expect(readPages).not.toContain(PAGE_BATCH_SIZE * 2 + 1)
+    expect(h.published).toHaveLength(2)
+    expect(Object.keys(h.published[0])).toHaveLength(PAGE_BATCH_SIZE)
+    expect(Object.keys(h.published[1])).toHaveLength(PAGE_BATCH_SIZE)
+    // The caller's own claim stays theirs; this walk only releases its own.
+    expect(h.claimed.size).toBe(1)
+    h.claimed.delete(PAGE_BATCH_SIZE * 2 + 1)
     expect(h.claimed.size).toBe(0)
   })
 

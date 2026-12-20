@@ -243,7 +243,7 @@ const EN: Record<string, string> = {
     'Cannot be undone; the cloud record is deleted too',
   '这条在回收站里。恢复之后才能编辑、归入文件夹或同步。':
     'This paper is in the trash. Restore it before editing, filing or syncing.',
-  '文献 id：{id}': 'Paper id: {id}',
+  '文献编号：{id}': 'Paper ID: {id}',
   '返回列表': 'Back to list',
   '复制列表': 'Copy list',
   '复制': 'Copy',
@@ -322,6 +322,7 @@ const EN: Record<string, string> = {
   'PDF 目录读不出来，本地 PDF 的对应关系保持原样。请检查目录权限或网络盘连接，再到设置里重选一次目录。':
     'The PDF folder could not be read, so the links to your local PDFs are unchanged. Check the folder permissions or the network drive connection, then choose the folder again in Settings.',
   '关掉这条提示': 'Dismiss this message',
+  '复制这条提示': 'Copy this message',
   // ---- updater status lines: updateLine now returns a key + vars ----
   '检查更新…（当前 {current}）': 'Checking for updates… (current {current})',
   '检查更新…': 'Checking for updates…',
@@ -748,6 +749,9 @@ const EN: Record<string, string> = {
   '复制 BibTeX 条目': 'Copy BibTeX entry',
   '复制标题': 'Copy title',
   '复制文件路径': 'Copy file path',
+  '复制文献编号': 'Copy paper ID',
+  '把这篇文献的编号复制到剪贴板': 'Copy this paper ID to the clipboard',
+  '把这个 PDF 的完整路径复制到剪贴板': 'Copy the full path of this PDF to the clipboard',
   '这些没有本地 PDF': 'None of these has a local PDF',
   '这篇没有本地 PDF': 'This paper has no local PDF',
   '从这个文件夹里去掉，文献本身保留': 'Remove it from this folder; the paper itself is kept',
@@ -1255,6 +1259,7 @@ const EN: Record<string, string> = {
   '打开原文 ↗': 'Open the source ↗',
   '复制 DOI 失败': 'Copy DOI failed',
   '复制文件路径失败': 'Copy file path failed',
+  '复制文献编号失败': 'Copy paper ID failed',
   '打开原文失败': 'Open the source failed',
   '这篇没有 DOI': 'This paper has no DOI',
   // Shortcut help: the list now matches the handlers in both contexts
@@ -1304,6 +1309,7 @@ const EN: Record<string, string> = {
   '此字段有未保存的改动': 'This field has unsaved changes',
   // The renderer half of the IPC input ceilings.
   '搜索词': 'Search term',
+  '筛选词': 'Filter term',
   '这段内容': 'This text',
   '已达上限': 'At the limit',
   '{what}最多 {n} 个字符，超出的部分已省略':
@@ -1333,6 +1339,22 @@ const EN: Record<string, string> = {
   // why 全选 does not tick every visible row.
   '全选不会勾选已判为重复的条目':
     'Select All does not tick entries already judged duplicates',
+  // One press surface for values that were visible but could not be taken:
+  // source addresses, BibTeX keys, identifiers, paths and settings values.
+  '复制来源链接': 'Copy the source link',
+  '把这个来源链接的完整地址复制到剪贴板':
+    'Copy the full address of this source link to the clipboard',
+  '复制引用键': 'Copy the citation key',
+  '把引用键复制到剪贴板': 'Copy the citation key to the clipboard',
+  '复制 arXiv 编号': 'Copy the arXiv ID',
+  '把这个 arXiv 编号复制到剪贴板': 'Copy this arXiv ID to the clipboard',
+  '复制 PDF 目录': 'Copy the PDF folder',
+  '把当前 PDF 目录的完整路径复制到剪贴板':
+    'Copy the full path of the current PDF folder',
+  '复制命名模板': 'Copy the naming template',
+  '把当前命名模板复制到剪贴板': 'Copy the current naming template',
+  '复制版本号': 'Copy the version number',
+  '把版本号复制到剪贴板': 'Copy the version number to the clipboard',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

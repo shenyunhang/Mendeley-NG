@@ -4,7 +4,8 @@ import { savedSearchTips } from '../lib/savedSearchTip'
 import { createFolderLabelCache } from '../lib/folderRowLabels'
 import { buildTree, isSelfOrDescendant } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
-import { PANE_FILTER_CAP, clipPaneFilterText, shouldClearPaneFilter } from '../lib/paneFilterInput'
+import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
+import { inputCapMessage } from '../lib/inputCeiling'
 import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
 import { useI18n } from '../lib/i18nContext'
@@ -93,6 +94,11 @@ export default memo(function FolderTree({
    *  filter or dragging over a row does not re-interpolate them. */
   const labels = useMemo(() => createFolderLabelCache(), [])
   const [filter, setFilter] = useState('')
+  /** The DOM cap stops ordinary typing, but a paste that lands at the limit
+   *  used to lose the rest without a word. The hint is a status line, so a
+   *  screen reader hears the whole sentence rather than just 「已达上限」. */
+  const atCap = paneFilterAtCap(filter)
+  const capMessage = useMemo(() => inputCapMessage(t, t('筛选词'), PANE_FILTER_CAP), [t])
   const [dragOver, setDragOver] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<string | null>(null)
@@ -258,6 +264,7 @@ export default memo(function FolderTree({
           placeholder={t('筛选文件夹')}
           value={filter}
           maxLength={PANE_FILTER_CAP}
+          aria-describedby={atCap ? 'folder-filter-cap-hint' : undefined}
           onChange={(e) => setFilter(clipPaneFilterText(e.target.value))}
           // Escape clears this box only while there is something in it, so
           // one press never also closes a sheet or leaves the pane.
@@ -269,6 +276,17 @@ export default memo(function FolderTree({
             }
           }}
         />
+        {atCap && (
+          <span
+            id="folder-filter-cap-hint"
+            className="cap-hint search-cap-hint"
+            role="status"
+            title={capMessage}
+          >
+            {t('已达上限')}
+            <span className="sr-only">{capMessage}</span>
+          </span>
+        )}
         {filter && (
           <button
             className="search-clear"

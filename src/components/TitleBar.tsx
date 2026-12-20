@@ -4,6 +4,7 @@ import { useI18n } from '../lib/i18nContext'
 import { failureDetail } from '../lib/actionFailure'
 import { boundedLocalRead } from '../lib/boundedLocalRead'
 import { localAckAnswer } from '../lib/localAckAnswer'
+import { createThemeAnswer } from '../lib/themeAnswer'
 
 /** Window controls answer with a boolean and sit over the drag region. A
  *  plain browser preview has no preload bridge, so an uncaught rejection
@@ -50,6 +51,12 @@ export function TitleBarControls() {
   useEffect(() => {
     let dead = false
     let off: (() => void) | undefined
+    // The push is a live answer and the read is a one-shot answer. The read
+    // is an IPC round trip of up to eight seconds; a press that maximized the
+    // window in that time used to be undone when the older `false` landed, and
+    // the glyph stayed wrong until the next maximize/unmaximize. This is the
+    // same live-versus-one-shot rule `useConfig` uses for the OS appearance.
+    const answer = createThemeAnswer<boolean>()
     try {
       // The glyph has to match the real window from the first frame. A lost
       // channel used to leave it wrong until the next maximize/unmaximize
@@ -57,12 +64,23 @@ export function TitleBarControls() {
       void boundedLocalRead(
         window.api.windowMaximized(), false,
         (e) => console.warn('[mendeley-ng] window state read:', failureDetail(e))
-      ).then((v) => { if (!dead) setMaximized(v) })
-      off = window.api.onWindowMaximized(setMaximized)
+      ).then((v) => {
+        if (!dead) {
+          const accepted = answer.read(v)
+          // `false` is a real answer, so a null check rather than a truthy one.
+          if (accepted !== null) setMaximized(accepted)
+        }
+      })
+      off = window.api.onWindowMaximized((v) => {
+        if (!dead) {
+          answer.observe()
+          setMaximized(v)
+        }
+      })
     } catch {
       /* a plain browser preview has no preload bridge */
     }
-    return () => { dead = true; off?.() }
+    return () => { dead = true; answer.dispose(); off?.() }
   }, [])
 
   const toggle = () => windowCommand(() => window.api.windowToggleMaximize())

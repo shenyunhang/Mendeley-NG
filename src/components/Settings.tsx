@@ -7,6 +7,7 @@ import { shortcutRows } from '../lib/shortcutHelp'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateActionFor } from '../lib/updateAction'
 import { updateLine } from '../lib/updateText'
+import CopyValueButton from './CopyValueButton'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { useVeilArm } from '../lib/hooks/useVeilArm'
@@ -30,6 +31,9 @@ interface Props {
   syncBusy: boolean
   /** A full pull asked for from the section that explains what syncing does. */
   onFullResync: () => void
+  /** A failed clipboard write needs the same actionable line as every other
+   *  short local command. The sheet has no error banner of its own. */
+  onErr: (message: string) => void
   /** Full-text index state, shown rather than described: whether the index
    *  exists is the one thing that decides whether the page budget matters. */
   ft: FtStatus | null
@@ -98,6 +102,7 @@ export default function Settings({
   onSyncOnStart,
   onSyncPdfsOnSync,
   onFullResync,
+  onErr,
   onFtPages
 }: Props) {
   const t = useI18n()
@@ -267,7 +272,7 @@ export default function Settings({
           <button onClick={() => onFont(fontSize - 1)} title={t('缩小界面字号')} aria-label={t('缩小界面字号')}>
             A−
           </button>
-          <span className="set-val">{fontSize}px</span>
+          <span className="set-val" role="status" aria-live="polite">{fontSize}px</span>
           <button onClick={() => onFont(fontSize + 1)} title={t('放大界面字号')} aria-label={t('放大界面字号')}>
             A＋
           </button>
@@ -280,6 +285,17 @@ export default function Settings({
           <span className="set-path" title={pdfDir || t('未设置')}>
             {pdfDir || t('未设置')}
           </span>
+          {/* These two values are clipped to the sheet's width. The folder is
+              needed in a file manager and the template in a rename script,
+              and 选择… / 修改… both change the setting instead of copying it. */}
+          {pdfDir && (
+            <CopyValueButton
+              value={pdfDir}
+              failure="复制失败"
+              label="把当前 PDF 目录的完整路径复制到剪贴板"
+              onErr={onErr}
+            />
+          )}
           <button onClick={onPickPdfDir}>{t('选择…')}</button>
         </div>
         <div className="set-row">
@@ -287,6 +303,12 @@ export default function Settings({
           <span className="set-path" title={nameTemplate || DEFAULT_PDF_TEMPLATE}>
             {nameTemplate || DEFAULT_PDF_TEMPLATE}
           </span>
+          <CopyValueButton
+            value={nameTemplate || DEFAULT_PDF_TEMPLATE}
+            failure="复制失败"
+            label="把当前命名模板复制到剪贴板"
+            onErr={onErr}
+          />
           <button onClick={() => { commit(); onNameTemplate() }}>{t('修改…')}</button>
         </div>
         <div className="set-note">
@@ -414,7 +436,16 @@ export default function Settings({
         <div className="about">
           <img className="about-logo" src={logoUrl} alt="" width={56} height={56} />
           <div>
-            <div>Mendeley NG {version}</div>
+            <div>
+              Mendeley NG {version}
+              {/* A bug report needs the exact build, not a retyped one. */}
+              <CopyValueButton
+                value={version}
+                failure="复制失败"
+                label="把版本号复制到剪贴板"
+                onErr={onErr}
+              />
+            </div>
             <div className="set-note">
               {t('Mendeley Desktop 1.19.8 的替代品，本地优先，高 DPI 原生正常。')}
             </div>

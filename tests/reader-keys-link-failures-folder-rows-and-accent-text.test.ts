@@ -233,7 +233,9 @@ describe('accent-coloured text clears 4.5:1 on every light press surface', () =>
     expect(primary).toContain('color: var(--accent-text)')
     expect(css('layout').slice(css('layout').indexOf('.toolbar > .reading-button {')).split('}')[0]!)
       .toContain('color: var(--accent-text)')
-    expect(css('details').slice(css('details').indexOf('.source-link {')).split('}')[0]!)
+    // .source-link-row .source-link is a separate flex rule added earlier;
+    // anchor on the line start so the contrast check reads the real rule.
+    expect(css('details').slice(css('details').indexOf('\n.source-link {')).split('}')[0]!)
       .toContain('color: var(--accent-text)')
     const results = css('results')
     expect(results.slice(results.lastIndexOf('.badge {')).split('}')[0]!)

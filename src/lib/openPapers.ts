@@ -1,4 +1,5 @@
 import type { Doc } from '../../shared/types'
+import { MAX_OPEN_PAPERS } from '../../shared/pathPolicy'
 
 /**
  * One paper the reader has opened, kept as a tab in the right pane.
@@ -62,7 +63,20 @@ export function pinPaper(list: OpenPaper[], id: string): OpenPaper[] {
  *    not append a second tab.
  * The order is the order the papers were opened, which is what makes the
  * tab bar stable while the reader moves between them.
+ *
+ * The bar is also bounded by the same cap config validation enforces. The
+ * renderer used to append forever while `safeConfigPatch` refused an
+ * `openPaperIds` array longer than 50 as one invalid key: the 51st tab
+ * looked fine on screen, then the whole bar disappeared on the next launch.
+ * Keeping the most recent cap-sized suffix makes what is drawn and what is
+ * persisted the same answer.
  */
+function capped(list: OpenPaper[]): OpenPaper[] {
+  return list.length <= MAX_OPEN_PAPERS
+    ? list
+    : list.slice(list.length - MAX_OPEN_PAPERS)
+}
+
 export function upsertPaper(list: OpenPaper[], entry: OpenPaper): OpenPaper[] {
   const at = list.findIndex((p) => p.id === entry.id)
   if (at >= 0) {
@@ -78,7 +92,7 @@ export function upsertPaper(list: OpenPaper[], entry: OpenPaper): OpenPaper[] {
       return next
     }
   }
-  return [...list, entry]
+  return capped([...list, entry])
 }
 
 export function removePaper(list: OpenPaper[], id: string): OpenPaper[] {
@@ -123,7 +137,10 @@ export function restoreOpenPapers(
   const byId = new Map(docs.map((d) => [d.id, d]))
   const seen = new Set<string>()
   const list: OpenPaper[] = []
-  for (const id of ids) {
+  // Config validation refuses a longer array as one key; a hand-edited file
+  // or an older caller should still get the first cap-sized prefix rather
+  // than a bar of thousands of DOM nodes.
+  for (const id of ids.slice(0, MAX_OPEN_PAPERS)) {
     if (!id || seen.has(id)) continue
     const doc = byId.get(id)
     if (!doc) continue
@@ -142,8 +159,12 @@ export function openPaperConfigFor(
   list: readonly OpenPaper[],
   activeId: string | null
 ): { openPaperIds: string[]; activePaperId: string } {
+  const openPaperIds = list.slice(-MAX_OPEN_PAPERS).map((p) => p.id)
   return {
-    openPaperIds: list.map((p) => p.id),
-    activePaperId: list.some((p) => p.id === activeId) ? activeId ?? '' : ''
+    openPaperIds,
+    // The active id must be one of the ids actually written. A list handed
+    // in from an older caller could still exceed the cap, and naming a tab
+    // that config validation dropped would restore the wrong paper.
+    activePaperId: activeId && openPaperIds.includes(activeId) ? activeId : ''
   }
 }

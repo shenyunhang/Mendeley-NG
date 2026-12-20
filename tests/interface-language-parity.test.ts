@@ -196,7 +196,9 @@ describe('the trash browser speaks the interface language and answers the keyboa
     expect(css.slice(css.indexOf('.trash-list .trash-row button {')).slice(0, 160))
       .toContain('min-height: 26px')
     expect(css).toContain('.trash-doc-actions {')
-    expect(css.slice(css.indexOf('.trash-doc-id {')).slice(0, 160)).toContain('color: var(--fg-dim)')
+    // The copy-value row added an earlier .trash-doc-id rule for flex layout;
+    // the colour still belongs to the later, original rule.
+    expect(css.slice(css.lastIndexOf('.trash-doc-id {')).slice(0, 160)).toContain('color: var(--fg-dim)')
   })
 })
 

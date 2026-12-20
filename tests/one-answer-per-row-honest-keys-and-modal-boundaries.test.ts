@@ -63,19 +63,19 @@ const saved: SavedSearch[] = [
     filters: ['cloud', 'unfiled'] }
 ]
 
-/** The exact inline `searchTip` that used to live in FolderTree. */
-function oldSearchTip(s: SavedSearch, t: Translator): string {
+/** The inline `searchTip` rule, prefixed by the row's own readable name. */
+function expectedTip(s: SavedSearch, t: Translator): string {
   const keys = s.filters?.length ? s.filters : s.starred ? ['star'] : []
-  return [s.query, ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
+  return [s.name, s.query, ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
     .filter(Boolean)
     .join(' · ')
 }
 
 describe('one tooltip per saved search, not one per paint', () => {
-  it('answers exactly as the old inline rule in both languages', () => {
+  it('names the row and then answers the inline rule in both languages', () => {
     for (const [name, t] of languages) {
       for (const s of saved) {
-        expect(savedSearchTip(s, t), `${name} / ${s.id}`).toBe(oldSearchTip(s, t))
+        expect(savedSearchTip(s, t), `${name} / ${s.id}`).toBe(expectedTip(s, t))
       }
     }
     expect(savedSearchTip(saved[2], en)).toContain('No local PDF')
@@ -87,7 +87,7 @@ describe('one tooltip per saved search, not one per paint', () => {
     expect(table.size).toBe(saved.length)
     const afterBuild = counted.calls()
     for (const s of saved) {
-      expect(table.get(s.id)).toBe(oldSearchTip(s, en))
+      expect(table.get(s.id)).toBe(expectedTip(s, en))
     }
     expect(counted.calls()).toBe(afterBuild)
     expect(table.get('missing')).toBeUndefined()

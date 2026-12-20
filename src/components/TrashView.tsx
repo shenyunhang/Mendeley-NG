@@ -1,7 +1,8 @@
 import { memo, useDeferredValue, useMemo, useState } from 'react'
 import type { Doc } from '../../shared/types'
 import { createTrashHayCache } from '../lib/trashHay'
-import { PANE_FILTER_CAP, clipPaneFilterText, shouldClearPaneFilter } from '../lib/paneFilterInput'
+import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
+import { inputCapMessage } from '../lib/inputCeiling'
 import {
   createTrashHintCache,
   trashRowMetaLine,
@@ -138,6 +139,10 @@ export default memo(function TrashView({
 }: Props) {
   const t = useI18n()
   const [q, setQ] = useState('')
+  /** Reaching the ceiling is worth one sentence: a paste into the bin's
+   *  filter used to lose its tail with no explanation at all. */
+  const atCap = paneFilterAtCap(q)
+  const capMessage = useMemo(() => inputCapMessage(t, t('筛选词'), PANE_FILTER_CAP), [t])
   // A bin can hold years of deletions. Drawing it is windowed to 40 rows,
   // so the folded hay is cached per row object instead of being rebuilt for
   // every row on every key. The box answers the key on this frame and the
@@ -195,6 +200,7 @@ export default memo(function TrashView({
           placeholder={t('在回收站里筛选')}
           value={q}
           maxLength={PANE_FILTER_CAP}
+          aria-describedby={atCap ? 'trash-filter-cap-hint' : undefined}
           onChange={(e) => setQ(clipPaneFilterText(e.target.value))}
           onKeyDown={(e) => {
             if (q && shouldClearPaneFilter(e)) {
@@ -204,6 +210,17 @@ export default memo(function TrashView({
             }
           }}
         />
+        {atCap && (
+          <span
+            id="trash-filter-cap-hint"
+            className="cap-hint search-cap-hint"
+            role="status"
+            title={capMessage}
+          >
+            {t('已达上限')}
+            <span className="sr-only">{capMessage}</span>
+          </span>
+        )}
         {q && (
           <button
             className="search-clear"

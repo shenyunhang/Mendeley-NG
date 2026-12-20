@@ -76,6 +76,23 @@
   gap: 0.3rem;
   margin-top: 0.35rem;
 }
+/* Each address keeps its own row, and the button that copies it sits beside
+   the anchor rather than inside it. The address column keeps the ellipsis;
+   only the small command is held at its intrinsic width. */
+.source-link-row {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.source-link-row .source-link {
+  flex: 1 1 auto;
+}
+.source-link-row .copy-value {
+  flex: 0 0 auto;
+}
 .source-link {
   display: inline-flex;
   /* One field per row: with four or more sources, side-by-side chips would

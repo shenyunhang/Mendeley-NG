@@ -14,6 +14,7 @@ import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
+import CopyValueButton from './CopyValueButton'
 import { DOC_TYPES } from '../lib/doctypes'
 import { docTypeOptions } from '../lib/docTypeOptions'
 import { parsePersonNames } from '../lib/splitPersonName'
@@ -378,26 +379,36 @@ export default memo(function DetailsPanel({
     () =>
       sourceLinks.length ? (
         sourceLinks.map((link, index) => (
-          <a
-            key={`${link.origin}-${index}`}
-            className="source-link"
-            href={link.url}
-            title={link.url}
-            onClick={(e) => {
-              e.preventDefault()
-              void runBoundAcknowledgedAction(
-                () => window.api.openExternal(link.url),
-                '打开链接失败',
-                t,
-                onErr
-              )
-            }}
-          >
-            <span className="source-link-kind" title={link.label}>
-              {t(sourceLinkKind(link.origin))}
-            </span>
-            <span className="source-link-url">{link.url}</span>
-          </a>
+          <span className="source-link-row" key={`${link.origin}-${index}`}>
+            <a
+              className="source-link"
+              href={link.url}
+              title={link.url}
+              onClick={(e) => {
+                e.preventDefault()
+                void runBoundAcknowledgedAction(
+                  () => window.api.openExternal(link.url),
+                  '打开链接失败',
+                  t,
+                  onErr
+                )
+              }}
+            >
+              <span className="source-link-kind" title={link.label}>
+                {t(sourceLinkKind(link.origin))}
+              </span>
+              <span className="source-link-url">{link.url}</span>
+            </a>
+            {/* The anchor owns the press that opens the address; the copy
+                button is a sibling so a nested interactive control cannot
+                swallow that press or confuse the accessible tree. */}
+            <CopyValueButton
+              value={link.url}
+              failure="复制失败"
+              label="把这个来源链接的完整地址复制到剪贴板"
+              onErr={onErr}
+            />
+          </span>
         ))
       ) : (
         <span className="source-links-empty">{t('暂无来源链接')}</span>
@@ -780,7 +791,25 @@ export default memo(function DetailsPanel({
         <div className="technical-details">
           <div className="technical-title">{t('文献编号与本地文件')}</div>
           <div className="technical-body dim-text small">
-            id {doc.id}
+            {t('文献编号：{id}', { id: doc.id })}
+            <br />
+            {/* The two hardest strings to retype are also the two a reader
+                most often needs elsewhere. Both presses go through the same
+                bounded clipboard door as the right-click menu. */}
+            <button
+              className="mini-btn"
+              title={t('把这篇文献的编号复制到剪贴板')}
+              onClick={() =>
+                void runBoundAcknowledgedAction(
+                  () => window.api.copyText(doc.id),
+                  '复制文献编号失败',
+                  t,
+                  onErr
+                )
+              }
+            >
+              {t('复制文献编号')}
+            </button>
             {doc.localPdf ? (
               <>
                 <br />
@@ -813,6 +842,20 @@ export default memo(function DetailsPanel({
                   title={t('用系统默认的 PDF 程序打开，例如 Edge 或 Acrobat')}
                 >
                   {t('用系统程序打开')}
+                </button>{' '}
+                <button
+                  className="mini-btn"
+                  onClick={() =>
+                    void runBoundAcknowledgedAction(
+                      () => window.api.copyText(doc.localPdf!),
+                      '复制文件路径失败',
+                      t,
+                      onErr
+                    )
+                  }
+                  title={t('把这个 PDF 的完整路径复制到剪贴板')}
+                >
+                  {t('复制文件路径')}
                 </button>
               </>
             ) : null}
@@ -913,6 +956,7 @@ const CandidateRow = memo(function CandidateRow({
   onApply
 }: CandidateRowProps) {
   const label = candidateRowLabel(saving, t, c.title)
+  const meta = candidateRowMeta(c.patch)
   return (
     <div
       className="cand-row"
@@ -931,7 +975,7 @@ const CandidateRow = memo(function CandidateRow({
       <span className="t" title={c.title}>
         {c.title}
       </span>
-      <span className="n">{candidateRowMeta(c.patch)}</span>
+      <span className="n" title={meta}>{meta}</span>
       <span className="badge">{candidateSourceLabel(c.from, t)}</span>
       <span className="badge">{candidateScoreLabel(c.score, t)}</span>
     </div>

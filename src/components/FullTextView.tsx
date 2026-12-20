@@ -414,7 +414,7 @@ export default memo(function FullTextView({
           </button>
         </div>
       ) : !building && status?.reader ? (
-        <div className="empty">
+        <div className="empty" role="status">
           {/* A reader that will not start is one fact about the install, not
               five thousand facts about five thousand PDFs.  Every document
               fails the same way, so the visible line says that in the

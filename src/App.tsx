@@ -138,6 +138,7 @@ import StatusBar from './components/StatusBar'
 import Toolbar from './components/Toolbar'
 import UpdatePrompt from './components/UpdatePrompt'
 import { PaneBoundary } from './components/PaneBoundary'
+import CopyValueButton from './components/CopyValueButton'
 import TouchTooltip from './components/TouchTooltip'
 import { CHROME_BOUNDARY_SCOPES, paneScope } from './lib/paneRecovery'
 import { updateIdleDelayMs } from './lib/updateText'
@@ -1777,7 +1778,7 @@ export default function App() {
    *  selection must not erase which paper the tab bar brings back, so the
    *  last id that actually belonged to a tab is kept separately. */
   const activePaperId = useRef('')
-  // Tabs are persisted and have no upper bound, so the whole array used to be
+  // Tabs are persisted and bounded by MAX_OPEN_PAPERS, but the array was
   // walked on every render of the window — each keystroke of the search box,
   // each progress tick of a sync. One identity set follows the list itself.
   const openPaperIds = useMemo(() => new Set(openPapers.map((p) => p.id)), [openPapers])
@@ -4001,6 +4002,18 @@ export default function App() {
     void writeConfig({ pdfContinuous: next })
   }, [pdfContinuous])
 
+  /** The toolbar, the status row and the memoised reader are always on
+   *  screen, so their callbacks are made once. An inline arrow here rebuilt
+   *  all three on every keystroke and on every index-progress message,
+   *  including the toolbar's menu arrays and the status row's live region.
+   *  The state setters they close over are stable, so only the values they
+   *  read are dependencies. It sits above `reader` because the reader's
+   *  no-PDF well hands this same press to the settings sheet. */
+  const toggleSettings = useCallback(() => {
+    setSettings((v) => !v)
+    setSetSec(null)
+  }, [setSettings, setSetSec])
+
   const reader = selected ? (
     <PdfViewer
       doc={selected}
@@ -4021,28 +4034,24 @@ export default function App() {
       linkDoc={linkDocFor}
       linkVersion={linkVersion}
       onOpenDoc={readerOpenDoc}
+      onOpenSettings={toggleSettings}
     />
   ) : null
 
   /** Ask once, not once per ternary branch: an open row menu used to do
-   *  several full-library searches in the very same render. */
+   *  several full-library searches in the very same render. The heading is
+   *  the whole title so its tooltip, the touch tooltip and the copy of the
+   *  string that a screen reader can reach stay complete; only the visible
+   *  label is clipped, because the card is 208px wide. */
   const menuHead = (() => {
     if (!menu) return ''
     const targets = menuList
     return targets.length > 1
       ? translator('{n} 条选中', { n: targets.length })
-      : clampText(docsById.get(menu.docId)?.title ?? '', 40)
+      : docsById.get(menu.docId)?.title ?? ''
   })()
+  const headLabel = menu ? clampText(docsById.get(menu.docId)?.title ?? '', 40) : ''
 
-  /** The toolbar and status row are always on screen, so their callbacks are
-   *  made once. An inline arrow here rebuilt both of them on every keystroke
-   *  and on every index-progress message, including the toolbar's menu arrays
-   *  and the status row's live region. The state setters they close over are
-   *  stable, so only the values they read are dependencies. */
-  const toggleSettings = useCallback(() => {
-    setSettings((v) => !v)
-    setSetSec(null)
-  }, [setSettings, setSetSec])
   const selectCiteStyle = useCallback((s: CiteStyle) => {
     setCiteStyle(s)
     void writeConfig({ citeStyle: s })
@@ -4596,6 +4605,20 @@ export default function App() {
               {translator('重试同步')}
             </button>
           ))}
+          {/* Most failures put a plain string here — a local library read,
+              an update check, an annotation write, a PDF import. Only sync
+              failures have a retry button, so the rest used to offer nothing
+              but a close × with a sentence the reader may need to paste into
+              a bug report. One bounded copy press gives every one of them an
+              actionable next step without guessing which action failed. */}
+          {typeof err === 'string' && (
+            <CopyValueButton
+              value={err}
+              failure="复制失败"
+              label="复制这条提示"
+              onErr={setErr}
+            />
+          )}
           {/*
             The one banner that stays.  The others clear themselves after a
             couple of seconds, which is right for "copied" and wrong for a
@@ -4670,6 +4693,17 @@ export default function App() {
             <span className="badge" title={selected.title ?? ''}>
               {clampText(selected.title ?? translator('无标题'), 60)}
             </span>
+            {/* In the whole-window reader the table is gone, so this clipped
+                badge is the only title on screen. Copying it used to require
+                leaving the reader and finding the row in the list. */}
+            {selected.title && (
+              <CopyValueButton
+                value={selected.title}
+                failure="复制失败"
+                label="复制标题"
+                onErr={setErr}
+              />
+            )}
           </div>
           <PaneBoundary scope={'reader:' + (selected?.id ?? '')}>{reader}</PaneBoundary>
         </div>
@@ -5245,9 +5279,20 @@ export default function App() {
             </button>
             <span className="grow" />
             {selected?.citation_key && (
-              <span className="badge" title={selected.citation_key}>
-                {clampText(selected.citation_key, 60)}
-              </span>
+              <>
+                <span className="badge" title={selected.citation_key}>
+                  {clampText(selected.citation_key, 60)}
+                </span>
+                {/* A BibTeX key is the value a reader pastes into LaTeX. The
+                    clipped badge could only be hovered, and 复制引文 wraps it
+                    in \cite{}, so the raw key had no press of its own. */}
+                <CopyValueButton
+                  value={selected.citation_key}
+                  failure="复制失败"
+                  label="把引用键复制到剪贴板"
+                  onErr={setErr}
+                />
+              </>
             )}
           </div>
           <PaneBoundary scope={rightTab + ':' + (selected?.id ?? '')}>
@@ -5298,6 +5343,7 @@ export default function App() {
           version={version}
           focus={setSec}
           upd={upd}
+          onErr={setErr}
           onCheckUpdate={retryUpdate}
           onDownloadUpdate={() => void actionGuard.attempt('下载更新', async () => {
             const r = await updateDownloadAnswer(window.api.downloadUpdate())
@@ -5380,6 +5426,7 @@ export default function App() {
           x={menu.x}
           y={menu.y}
           head={menuHead}
+          headLabel={menuList.length > 1 ? undefined : headLabel}
           items={rowMenuItems}
           onClose={() => setMenu(null)}
         />

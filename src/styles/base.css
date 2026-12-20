@@ -271,6 +271,13 @@ button.mini-btn {
   min-height: 26px;
   font-size: var(--fs-sm);
 }
+/* The one shared copy button sits beside a clipped value in a pane head, a
+   read-only field and a settings row. Its label must keep its own width so
+   the ellipsis on the value next to it stays honest. */
+button.copy-value {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 
 input,
 select,

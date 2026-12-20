@@ -235,6 +235,14 @@ export const IMPORT_READ_BYTES_TIMEOUT_MS = IPC_LOCAL_WRITE_TIMEOUT_MS
  *  that never answers still has to release the button and show a retry. */
 export const IPC_INDEX_COMMAND_TIMEOUT_MS = IPC_LOCAL_WRITE_TIMEOUT_MS
 
+/** The quiet start-up marks pass is bounded in the main process by
+ *  STARTUP_MARKS_DEADLINE_MS (one full manual pull), but the renderer's
+ *  invoke has no clock and nothing on screen waits for it: a lost channel
+ *  used to leave the best-effort pass neither done nor failed, with its
+ *  skipped-paper diagnostic never reaching the console. Thirty seconds of
+ *  margin lets the main process's own deadline name the cause first. */
+export const STARTUP_MARKS_ANSWER_MS = MANUAL_SYNC_TIMEOUT_MS + 30000
+
 /** One ceiling for a whole manual annotation sync. The run holds the paper's
  *  write queue while it pulls the cloud copy, asks for a file hash and pushes
  *  every local-only highlight on three lanes. Each request has its own

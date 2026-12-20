@@ -296,7 +296,7 @@ describe('the wiring, the dictionary and the sixteenth coarse pass', () => {
     expect(added).toContain('.cite-hot::after {')
     expect(added).toContain("content: '';")
     expect(added).toContain('position: absolute;')
-    expect(added).toContain('inset: -10px -8px;')
+    expect(added).toContain('inset: -16px -8px;')
     expect(added.indexOf('/* Fifteenth pass')).toBe(-1)
     // The hover ring, focus ring and active tint stay mouse/keyboard rules.
     expect(css).toContain('.cite-hot:hover {')

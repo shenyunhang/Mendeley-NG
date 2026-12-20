@@ -482,9 +482,13 @@ export default memo(function Toolbar(p: Props) {
           the front of the bar. The button is a toggle: from the reader the
           very same press goes back to the table, so it stays enabled there
           even when no PDF is attached any more. */}
+      {/* Colour alone cannot say that the whole window is in a mode. The
+          same press also goes back to the table, so `aria-pressed` is the
+          state a screen reader needs to hear while the label stays put. */}
       <button
         className={'reading-button' + (p.view.kind === 'reader' ? ' primary' : '')}
         onClick={p.onRead}
+        aria-pressed={p.view.kind === 'reader'}
         disabled={p.view.kind !== 'reader' && !p.canRead}
         title={
           p.view.kind === 'reader'

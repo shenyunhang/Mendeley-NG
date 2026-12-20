@@ -1,6 +1,7 @@
 import * as pdfjs from 'pdfjs-dist'
 import type { FindHit, Rect, Size, TextRun } from './pdfgeom'
 import { mergeRectsIntoLines } from './rectLines'
+import type { PageTextStore } from './pageTextCache'
 
 /**
  * Finding a word inside a PDF.
@@ -74,12 +75,14 @@ export const rectsForRange = (
 /**
  * Every occurrence of `needle` on page `n`, in reading order.
  *
- * `cache` is the page's text once it has been pulled, so a second query never
- * asks pdf.js for the same page twice.
+ * `cache` is the page's text once it has been pulled, so a second query
+ * usually does not ask pdf.js for the same page twice. It is a bounded LRU
+ * store in the reader: a bare Map held every page of the book in the
+ * renderer for as long as the paper stayed open.
  */
 export async function findInPage(
   pdf: pdfjs.PDFDocumentProxy,
-  cache: Map<number, TextRun[]>,
+  cache: PageTextStore<TextRun[]>,
   n: number,
   needle: string
 ): Promise<FindHit[]> {

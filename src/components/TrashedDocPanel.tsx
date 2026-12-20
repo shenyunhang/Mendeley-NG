@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { Doc } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
+import CopyValueButton from './CopyValueButton'
 import { candidateTypeLabel } from '../lib/candidateLabels'
 import { detailsAuthorsText, detailsDoi } from '../lib/detailsForm'
 
@@ -68,20 +69,41 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
         {doi && (
           <div className="field">
             <label>DOI</label>
-            <div>{doi}</div>
+            {/* The bin is read-only: restoring just to reach the row menu's
+                copy action is one cloud write the reader should not need. */}
+            <div className="trash-doc-value">
+              <span title={doi}>{doi}</span>
+              <CopyValueButton value={doi} failure="复制 DOI 失败" label="复制 DOI" onErr={onErr} />
+            </div>
           </div>
         )}
         {arxiv && (
           <div className="field">
             <label>arXiv</label>
-            <div>{arxiv}</div>
+            <div className="trash-doc-value">
+              <span title={arxiv}>{arxiv}</span>
+              <CopyValueButton
+                value={arxiv}
+                failure="复制失败"
+                label="把这个 arXiv 编号复制到剪贴板"
+                onErr={onErr}
+              />
+            </div>
           </div>
         )}
         {doc.localPdf && (
           <div className="field">
             <label>{t('本地 PDF')}</label>
-            <div className="trash-doc-pdf">{doc.localPdf}</div>
+            <div className="trash-doc-pdf" title={doc.localPdf}>
+              {doc.localPdf}
+            </div>
             <div className="trash-doc-actions">
+              <CopyValueButton
+                value={doc.localPdf}
+                failure="复制文件路径失败"
+                label="把这个 PDF 的完整路径复制到剪贴板"
+                onErr={onErr}
+              />{' '}
               <button
                 className="pane-head-btn"
                 onClick={() =>
@@ -112,7 +134,13 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
           </div>
         )}
         <div className="trash-doc-id">
-          {t('文献 id：{id}', { id: doc.id })}
+          {t('文献编号：{id}', { id: doc.id })}
+          <CopyValueButton
+            value={doc.id}
+            failure="复制文献编号失败"
+            label="把这篇文献的编号复制到剪贴板"
+            onErr={onErr}
+          />
         </div>
       </div>
       <div className="meta-actions">

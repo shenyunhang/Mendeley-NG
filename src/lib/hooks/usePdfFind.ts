@@ -5,6 +5,7 @@ import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
 import type { FindHit, TextRun } from '../pdfgeom'
 import { findInPage } from '../pdffind'
+import { BoundedPageTextCache, textRunChars } from '../pageTextCache'
 import { shouldPublishFindHits } from '../findPublish'
 import { FIND_LANES, findWalkBatches, readFindBatch } from '../findLanes'
 import { consumeOrderedBatches } from '../orderedBatchLanes'
@@ -69,9 +70,11 @@ export function usePdfFind(o: {
   const [answer, setAnswer] = useState<ScanAnswer<string, FindHit> | null>(null)
   const [findAt, setFindAt] = useState(0)
 
-  /** Text runs of every page already pulled, so a second query never asks
-   *  pdf.js for the same page twice.  Thrown away on a document change. */
-  const textCache = useRef(new Map<number, TextRun[]>())
+  /** Text runs of the recently read pages, so a second query usually does
+   *  not ask pdf.js for the same page twice. Bounded by page count and by
+   *  characters: a full-book Map kept every run of a thousand-page PDF in
+   *  the renderer until the paper changed. Thrown away on a document change. */
+  const textCache = useRef(new BoundedPageTextCache<TextRun[]>(textRunChars))
   const findInput = useRef<HTMLInputElement>(null)
 
   /** The word the answer belongs to. The scan and this key must use the same

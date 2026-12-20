@@ -181,7 +181,10 @@ const MAX_CONFIG_TEXT = 500
 const MAX_CONFIG_LIST_ITEMS = 64
 const MAX_CONFIG_IGNORE_GROUPS = 1000
 const MAX_WINDOW_COORDINATE = 100_000
-const MAX_OPEN_PAPERS = 50
+/** The saved tab bar and the cloud id cap are one number. Exporting it lets
+ *  the renderer refuse to build a tab bar that config validation would later
+ *  reject whole, instead of silently dropping every tab on the next launch. */
+export const MAX_OPEN_PAPERS = 50
 /** The saved-id cap and the cloud-id cap are one number, so a paper a view
  *  can name is a paper the cloud channels can act on. */
 const MAX_PAPER_ID_LENGTH = MAX_CLOUD_ID_LENGTH

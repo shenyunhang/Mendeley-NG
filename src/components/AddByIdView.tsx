@@ -13,6 +13,7 @@ import { CATALOG_LANES, runCatalogLanes } from '../lib/catalogLanes'
 import { createCatalogProgressPublisher, type CatalogProgress } from '../lib/catalogProgress'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
+import { inputCapMessage } from '../lib/inputCeiling'
 
 interface Props {
   docs: Doc[]
@@ -445,7 +446,11 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
         <span>{t('按标识符添加')}</span>
         <span className="grow" />
         {progress && (
-          <span className="pane-head-stat" role="status">
+          <span
+            className="pane-head-stat"
+            title={t('{done} / {total}', { done: progress.done, total: progress.total })}
+            role="status"
+          >
             {t('{done} / {total}', { done: progress.done, total: progress.total })}
           </span>
         )}
@@ -459,7 +464,11 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
           </button>
         )}
         {found.length > 0 && (
-          <span className="pane-head-stat" role="status">
+          <span
+            className="pane-head-stat"
+            title={t('已选 {n} 条', { n: picked.length })}
+            role="status"
+          >
             {t('已选 {n} 条', { n: picked.length })}
           </span>
         )}
@@ -494,6 +503,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             void resolve()
           }}
           maxLength={MAX_ID_PASTE_TEXT}
+          aria-describedby={atCap ? 'paste-cap-hint' : undefined}
           rows={3}
           // The instruction and two examples live in the placeholder, which
           // disappears on the first keystroke. A real accessible name keeps
@@ -515,11 +525,18 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             {progress?.phase === 'resolve' ? t('查询中…') : t('查询')}
           </button>
           {atCap ? (
-            <span className="cand-hint" role="status">
+            <span id="paste-cap-hint" className="cand-hint" role="status">
               {t('粘贴的内容太长了，输入框只收下了前面一部分；分几次粘贴就行。')}
+              <span className="sr-only">
+                {inputCapMessage(t, t('这段内容'), MAX_ID_PASTE_TEXT)}
+              </span>
             </span>
           ) : remaining > 0 ? (
-            <span className="pane-head-stat" role="status">
+            <span
+              className="pane-head-stat"
+              title={t('还剩 {n} 条没查', { n: remaining })}
+              role="status"
+            >
               {t('还剩 {n} 条没查', { n: remaining })}
             </span>
           ) : (

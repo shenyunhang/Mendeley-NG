@@ -210,6 +210,8 @@ import {
   PAGE_BATCH_SIZE,
   type PageWalkHost
 } from '../../src/lib/pageWalk'
+import { ORDERED_BATCH_LANES } from '../../src/lib/orderedBatchLanes'
+import { createZoomWheelSchedule, zoomWheelFactor } from '../../src/lib/zoomWheelSchedule'
 // A fixed citation card measured once stays at its old coordinates when the
 // window changes. The placement rule takes its viewport as an argument so a
 // resize can be checked by handing it a smaller one, rather than resizing a
@@ -5584,16 +5586,20 @@ export async function runSmoke() {
     // The trailing publish is new: prove it cannot resurrect a walk that was
     // killed while it still held an unflushed batch. A dead flag raised on
     // the fifth read of a four-lane batch lets the other lanes finish their
-    // pages, but no batch may be published and the next batch must not start.
-    // Eight reads with no write means the batch really was pending, so this
-    // assertion is not one that passes simply because there was nothing there.
+    // pages, but no batch may be published and no third batch may start.
+    // The walk now keeps two planned batches in the air, so the batch after
+    // the dying one may already have been read when the flag goes up: the
+    // bound is the read-ahead width, not the old single batch of eight reads.
+    // At least eight reads with no write means the batch really was pending,
+    // so this is not a check that passes because there was nothing there.
     const deadWalk = makeHost({ deadAt: 5 })
     await createPageWalk<string>(deadWalk.host).walk(12, deadWalk.read)
     expect(
       'a dead walk drops its pending batch instead of publishing on the way out',
-      deadWalk.events.filter((e) => e.startsWith('read:')).length === PAGE_BATCH_SIZE &&
+      deadWalk.events.filter((e) => e.startsWith('read:')).length >= PAGE_BATCH_SIZE &&
+        deadWalk.events.filter((e) => e.startsWith('read:')).length <=
+          PAGE_BATCH_SIZE * ORDERED_BATCH_LANES &&
         deadWalk.writes.length === 0 &&
-        !deadWalk.events.includes('read:9') &&
         deadWalk.busy.size === 0,
       {
         reads: deadWalk.events.filter((e) => e.startsWith('read:')),
@@ -5654,8 +5660,9 @@ export async function runSmoke() {
     expect(
       'a walk killed mid-page stops before publishing anything else',
       killed.writes.length === 0 &&
-        killed.events.filter((e) => e.startsWith('read:')).length === PAGE_BATCH_SIZE &&
-        !killed.events.includes('read:9') &&
+        killed.events.filter((e) => e.startsWith('read:')).length >= PAGE_BATCH_SIZE &&
+        killed.events.filter((e) => e.startsWith('read:')).length <=
+          PAGE_BATCH_SIZE * ORDERED_BATCH_LANES &&
         killed.busy.size === 0,
       {
         writes: killed.writes.length,
@@ -5680,6 +5687,41 @@ export async function runSmoke() {
       'every claimed page is released, including one whose read failed',
       claims === 11 && releases === claims && paired.busy.size === 0,
       { claims, releases, busy: paired.busy.size }
+    )
+  }
+
+  // A trackpad pinch arrives as a burst of Ctrl + wheel events. Every one
+  // used to write `scale`, repaint the reader and re-anchor the cursor; the
+  // coalescing rule answers the whole frame with one exponentially equal
+  // write. The old per-event loop is the control, and a cancelled frame
+  // proves the short timer does not outlive the pane it belongs to.
+  {
+    let seq = 0
+    const pending = new Map<number, () => void>()
+    const applied: number[] = []
+    const wheel = createZoomWheelSchedule(
+      (run) => { const id = ++seq; pending.set(id, run); return id },
+      (id) => { pending.delete(id) },
+      (sum) => { applied.push(sum) }
+    )
+    for (let i = 0; i < 100; i++) wheel.push(i % 2 ? -3 : 5)
+    const runs = [...pending.values()]
+    pending.clear()
+    for (const run of runs) run()
+    const framed = clampScale(1.6 * zoomWheelFactor(applied[0] ?? 0))
+    let old = 1.6
+    for (let i = 0; i < 100; i++) old = clampScale(old * Math.exp(-(i % 2 ? -3 : 5) * 0.002))
+    expect(
+      'a hundred-event pinch is one scale write with the same answer',
+      runs.length === 1 && applied.length === 1 && Math.abs(framed - old) < 1e-9,
+      { frames: runs.length, writes: applied.length, framed, old }
+    )
+    wheel.push(30)
+    wheel.dispose()
+    expect(
+      'a cancelled pinch frame leaves no late scale write',
+      pending.size === 0 && applied.length === 1,
+      { pending: pending.size, writes: applied.length }
     )
   }
 

@@ -19,6 +19,14 @@
  * Pure: no React, no IPC, no clock.
  */
 
+/** How many distinct paper-and-folder pairs keep their last press number.
+ *  App owns one epoch for its whole life, and a Map of `(docId, folderId)`
+ *  keys would otherwise grow with every chip the reader ever pressed. Map
+ *  iterates in insertion order, so the oldest entry is the least recently
+ *  claimed pair; an answer for an evicted pair is stale by definition and
+ *  must not write its row. */
+export const FOLDER_PRESS_EPOCH_KEYS = 256
+
 export interface FolderPressEpoch {
   claim: (docId: string, folderId: string) => number
   isCurrent: (docId: string, folderId: string, at: number) => boolean
@@ -28,13 +36,24 @@ function pressKey(docId: string, folderId: string): string {
   return JSON.stringify([docId, folderId])
 }
 
-export function createFolderPressEpoch(): FolderPressEpoch {
+export function createFolderPressEpoch(
+  cap = FOLDER_PRESS_EPOCH_KEYS
+): FolderPressEpoch {
   const latest = new Map<string, number>()
   let seq = 0
   return {
     claim: (docId, folderId) => {
       seq += 1
-      latest.set(pressKey(docId, folderId), seq)
+      const key = pressKey(docId, folderId)
+      // Re-claiming a pair moves it to the end, so a long-lived chip does
+      // not get evicted just because other chips were pressed since.
+      latest.delete(key)
+      latest.set(key, seq)
+      const room = Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 0
+      if (room > 0 && latest.size > room) {
+        const oldest = latest.keys().next()
+        if (!oldest.done) latest.delete(oldest.value)
+      }
       return seq
     },
     isCurrent: (docId, folderId, at) => latest.get(pressKey(docId, folderId)) === at

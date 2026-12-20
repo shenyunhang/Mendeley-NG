@@ -126,6 +126,7 @@
     "src/lib/lazyPages.ts",
     "src/lib/linkDestLanes.ts",
     "src/lib/lazyPageScope.ts",
+    "src/lib/lazyPageValues.ts",
     "src/lib/latestSearch.ts",
     "src/lib/librarySearch.ts",
     "src/lib/librarySnapshot.ts",
@@ -155,6 +156,7 @@
     "src/lib/pageSizeCeiling.ts",
     "src/lib/pageWindow.ts",
     "src/lib/parallelInOrder.ts",
+    "src/lib/pageTextCache.ts",
     "src/lib/pageWalk.ts",
     "src/lib/paneFilterInput.ts",
     "src/lib/paneRecovery.ts",
@@ -205,6 +207,7 @@
     "src/lib/shortcutHelp.ts",
     "src/lib/snippetMarks.ts",
     "src/lib/splitPersonName.ts",
+    "src/lib/startupMarksAnswer.ts",
     "src/lib/stoppableBatch.ts",
     "src/lib/syncLine.ts",
     "src/lib/syncStatusPush.ts",
@@ -227,6 +230,7 @@
     "src/lib/virtualSelection.ts",
     "src/lib/workerCount.ts",
     "src/lib/viewGeneration.ts",
-    "src/lib/viewKeys.ts"
+    "src/lib/viewKeys.ts",
+    "src/lib/zoomWheelSchedule.ts"
   ]
 }

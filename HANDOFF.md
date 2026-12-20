@@ -4387,6 +4387,141 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   与 hover 相同的低对比底色，而组件注释还写着「CSS 已经给了焦点环」。
   `.col-head > div.col-sorted[tabindex]:focus-visible` 同时保留 2px 环与下划线，
   高对比模式下 `base.css` 的 `outline: Highlight` 仍接管。
+- **第三条页遍历的批间等待也走小泳道**：`src/lib/pageWalk.ts` 的 `createPageWalk`
+  用 `orderedBatchLanes.ts` 的 `consumeOrderedBatches` 把最多两批放在飞，答案写进
+  预分配槽位、按批序消费。连续页的链接与引文标记原本一批八个页读完才起下一批，
+  每页两三次 pdf.js worker 往返首尾相接；批内四泳道、一批一次 publish、保序发布、
+  坏页回空数组与 `isDead` 门都不变。另两条页遍历（参考文献列表、在 PDF 里查找）
+  早已用同一条小泳道。claim 放在 worker 真正起批时、而不是做计划时，另一路 `ensure`
+  仍能在该页被读前拿走它；死门或失败泳道同样在 `finally` 里释放自己认领的页。
+- **窗口最大化的一次性读不再盖掉更新的推送**：`TitleBar.tsx` 的
+  `onWindowMaximized` 是活答案、`windowMaximized()` 是八秒的一次性读，原先只有
+  `dead` 一道门；启动那几秒里按了最大化，迟到读会把旧的 `false` 写回，字形直到
+  下一次切换才对。改用 `themeAnswer.ts` 的 `createThemeAnswer<boolean>`，与
+  `useConfig` 处理系统外观同形；`false` 是合法答案，落地必须用 `!== null` 判。
+- **启动标注同步的最后一条无上限通道**：`src/lib/startupMarksAnswer.ts` 的
+  `startupMarksAnswer` 与 `timing.ts` 的 `STARTUP_MARKS_ANSWER_MS` 接进
+  `useLibrary` 的 `syncAnnotationsAtStart()`。主进程的 `STARTUP_MARKS_DEADLINE_MS`
+  只管自己的整段 pass，renderer 的 invoke 没有时钟；丢通道时这条 fire-and-forget
+  链既不落地也不失败，连 `skippedTotal` 的具名诊断都拿不到。多出的 30 秒余量让
+  主进程先说出更具体的原因，中性 `unresponsiveIpcError` 不把本地通道说成网络故障；
+  `Promise.race` 仍给迟到答案挂处理器，`ignoreFailure(FAILURE.startupAnnotationSync)`
+  与冒烟依赖的那一次调用点逐字不变。
+- **三个本地筛选框也有上限说明**：`paneFilterInput.ts` 早导出 `paneFilterAtCap`，
+  却只有纯单测没有调用者；`FolderTree`、`NotesView`、`TrashView` 三处输入框现在用
+  它接 `aria-describedby` 与 `role="status"` 的 `.cap-hint`，复用工具栏与单行对话框
+  的整句词典键和新增的「筛选词」。粘贴到 `PANE_FILTER_CAP` 的尾巴原先静默丢失。
+  三处 `.pane-head-stat` 补与可见文本同源的 `title`，省略号里被切掉的句子仍可读。
+- **文献编号与本地路径各有一键复制**：`DetailsPanel` 的「文献编号与本地文件」区
+  原先只有「在文件夹中显示」「用系统程序打开」，UUID 与绝对路径这两串最难手抄、
+  又最常被拿到别处用的值只能靠选中复制。新增两枚 `mini-btn` 走
+  `runBoundAcknowledgedAction` + `window.api.copyText`，与行菜单的「复制文件路径」
+  共用词典键和失败键，丢通道时同样有短上限与可操作的失败行。
+- **第三十批 coarse 触控**：印刷页上的 `.pdf-link` 只有一行文字高，第十批让 `↗`
+  与「库内」徽标在触屏常显，却没放大按压面；`::after` 已被徽标占用，隐形回答区
+  放 `::before`，沿用第十六批 `.cite-hot` 的 `inset` 并继承标注时层的
+  `pointer-events: none`。`.technical-details .mini-btn` 是最后一组约 29px 的小命令，
+  只给 44px 高度，不加宽度下限，`.technical-body` 的换行与鼠标矩形不变。
+- **看得见却拿不到的值统一走一枚有界复制按钮**：`src/components/CopyValueButton.tsx`
+  把 `runBoundAcknowledgedAction`、`window.api.copyText`、`sr-only role="status"` 的
+  「已复制」回执与卸载时清掉的回执定时器收成一处，接进来源链接、引用键徽标、
+  全窗阅读标题、回收站详情的 DOI / arXiv / 路径 / 编号、设置页的 PDF 目录 /
+  命名模板 / 版本号。这些值都被省略号裁过，全文只在 `title` 里；原先要拿走它们
+  只能手抄，或从回收站先恢复一篇再回库里右键。翻译器取自 context，失败键与
+  `label` 都是词典键，英文界面不会冒中文；按钮是 `button.mini-btn`，第一批 coarse
+  的 44 × 44 与 `base.css` 的 `:focus-visible` 环天然覆盖，不新增触控批次。
+  来源链接的复制是 `<a>` 的兄弟而不是子节点，避免嵌套交互元素吞掉打开动作。
+- **标签栏与配置校验收在同一道具名上限下**：`shared/pathPolicy.ts` 导出
+  `MAX_OPEN_PAPERS`，`openPapers.ts` 的 `upsertPaper` 只留最近的 cap 个标签、
+  `restoreOpenPapers` 取前 cap 个 id、`openPaperConfigFor` 也按同一后缀写盘并让
+  `activePaperId` 只从真正写出的 id 里挑。此前 `upsertPaper` 无限追加，而
+  `safeConfigPatch` 对超过 50 个的 `openPaperIds` 整键丢弃，第 51 个标签在屏上
+  看着正常、下次启动整条标签栏消失；现在画出来的与存下来的永远是同一份答案，
+  标签 DOM 节点数也有上界。
+- **PDF 查找的文本缓存有两道具名预算**：`src/lib/pageTextCache.ts` 的
+  `BoundedPageTextCache` 以 `FIND_TEXT_CACHE_PAGES=64` 与
+  `FIND_TEXT_CACHE_CHARS=2000000` 做 LRU，`textRunChars` 注入字符代价；
+  `pdffind.findInPage` 的第二个参数改为 `PageTextStore<TextRun[]>` 接口（普通 Map
+  仍满足），`usePdfFind` 用新缓存替掉裸 `new Map()`。一次 Ctrl+F 走的是按页序的
+  一趟扫描，旧 Map 却把整本书每一页的 `TextRun[]` 留在渲染进程直到换文献；
+  `scan.cancel()` 语义、命中答案与 `smoke` 的 `findHits` / `findPages` 判据不变。
+  单页成本超过整个预算时该页不缓存、下次重读，不会为了一页挤掉其余全部页。
+- **阅读模式的状态不靠颜色说，进度行的整句不靠播报说**：`Toolbar` 的
+  `reading-button` 补 `aria-pressed={p.view.kind === 'reader'}`，与 `全文`、
+  `详情` / `PDF` 两处模式开关同形；按钮标签恒为「阅读」，`title` 只是描述，
+  读屏用户此前听不出整窗已进入或退出阅读模式。`AddByIdView` 的查询进度
+  `.pane-head-stat` 补与可见文本同源的 `title`，窄中栏把 `200 / 200` 切成
+  `200 / …` 后，鼠标与 `TouchTooltip` 的 `:focus-visible` 提示仍能读到整句。
+- **连续模式的逐页答案有一道命名窗口**：`src/lib/lazyPageValues.ts` 的
+  `LAZY_PAGE_VALUE_SPAN=24` / `pruneLazyPageValues` / `setLazyPageValue` 接进
+  `useLazyPdfPages` 的两条写入口，`pageRef` 让窗口跟着当前页走而不把 `page`
+  加进 walk 的依赖。链接与引文标记原本把每一页的答案铺进同一个对象，只有换文献
+  才清空：500 页论文要 63 次 O(N) 展开、留 500 个键与两份常驻 ReactNode 树，
+  而实际挂载窗口只有邻页几页。现在批答案按窗口覆盖、窗口内页沿用同一数组引用
+  （`PdfViewer` 两个 layer memo 的命中规则不变），无变化时交回同一对象省一次重绘；
+  连续模式的 `ensure(page)` 让离开窗口的页在滚回来时重新读一次，`ensure` 原有的
+  known / busy / lazy 三重门仍挡住与 walk 或自己重复的读。
+- **文件夹按压代际的 Map 也有预算**：`folderAnswer.ts` 的
+  `FOLDER_PRESS_EPOCH_KEYS=256` 给 App 全生命周期唯一的 `latest` 一张按最近
+  claim 排序的表，超出时删最旧的一对文献与文件夹；被删的键 `isCurrent` 自然为假，
+  迟到答复本就不该写行，重复按同一枚芯片会把该键移到表尾。
+- **行菜单标题的全值终于到了提示里**：`App.menuHead` 现在交整句标题，
+  `headLabel` 只裁可见的那 40 字，`RowMenu` 的 `title={head}` 与触屏长按提示
+  因此不再重复省略号；208px 卡片、`.row-menu-head` 的省略号样式与读屏用的
+  `aria-label` 都不变。详情页 `id {doc.id}` 与回收站 `文献 id：{id}` 统一改为
+  `文献编号：{id}` 的词典键，英文界面不再冒出两个不同写法的内部字段名。
+- **每一条失败横幅都有一个可操作的下一步**：全局 `.err` 的字符串分支多数是
+  「读取本地文献库失败」「导入 PDF 失败」一类没有专属重试入口的错误，此前只有
+  一个 `×`。现补 `CopyValueButton` 用短上限复制整句原因，`onErr={setErr}` 给出
+  可重试的失败行，词典键 `复制这条提示` 随界面语言走；`.err .copy-value` 只固定
+  宽度，`.err-text` 的整句换行与 coarse 的 44px 规则照旧。
+- **最后两处上限说明与输入框接上了**：`SetupGuide` 两枚凭据框与 `AddByIdView`
+  的粘贴框原本只画出一句 `.setup-err` / `.cand-hint`，却没让 `aria-describedby`
+  指到它。现补 id 与 `inputCapMessage` 的 `sr-only` 数字说明，凭据框的 `onChange`
+  另走 `clipInputText` 挡住绕过 `maxLength` 的输入法；可见文案、禁用态、按钮与
+  词典键完全不变。
+- **保存的搜索名称进了提示，候选元数据也补上了整句**：`savedSearchTip` 把
++  `s.name` 放在检索条件之前，`FolderTree` 的行 `title` 与触屏长按提示因此同时
++  说出读者自己起的名字和被裁掉的条件；`DetailsPanel` 的 `CandidateRow` 给
++  `.cand-row .n` 补 `title={meta}`，与 `AddByIdView` 同名规则对齐，年份与期刊名
++  不再只能看到省略号。两处都复用已有词典键与样式，不改按压面。
+- **没有本地 PDF 的那一屏终于有设置入口**：`PdfViewer` 收 `onOpenSettings`，
++  `App` 把原来只给工具栏的稳定 `toggleSettings` 提前声明并同时交给阅读器；
++  `!doc.file_attached` 分支的文案两次叫读者去设置重选 PDF 目录，却一枚按钮都没有，
++  现补 `.ft-empty-action` 的「打开设置」。云端有附件与需要凭据的两条分支仍各只有
++  一枚动作，`.empty` 的换行与 coarse 规则不变。
+- **两处动态读数现在会被读屏说出来**：`Settings` 的字号 `.set-val` 补
++  `role="status" aria-live="polite"`，`FullTextView` 阅读器故障态的 `.empty` 补
++  `role="status"`；前者按 A−/A+ 后能听到实际字号，后者索引刷新后能听到随界面
++  语言走的具体原因，原始英文异常仍只在 `title` 里。
+- **第三十一批 coarse 触控**：印刷页上的 `.cite-hot::after` 与 `.pdf-link::before`
++  由 `inset: -10px -8px` 改为 `-16px -8px`，与 `.ann-hit::after` 同形；缩小到
++  一行文字 10–14px 时回答区约 30–34px，现在到 44px。两枚伪元素仍在标注时层里
++  继承 `pointer-events: none`，键盘焦点环、hover 与鼠标窗口量到的矩形不变。
+- **一次捏合不再换一百次整窗重绘**：`src/lib/zoomWheelSchedule.ts` 的
+  `ZOOM_WHEEL_RATE` / `ZOOM_WHEEL_FRAME_MS` / `zoomWheelFactor` /
+  `createZoomWheelSchedule` 接进 `PdfViewer` 的 Ctrl + 滚轮监听。触控板捏合在
+  Chromium 里是一秒上百个 `wheel` 事件，旧写法每个事件都 `setScale` 一次，于是整窗
+  重绘、`useContinuousPages` 的 `forgetPaints()` 与把锚点放回光标下的
+  `getBoundingClientRect()` 也各来一次。合并宿主用 16ms 定时器而不是
+  `requestAnimationFrame`：窗口被遮挡时 Chromium 不再投 BeginFrame，待跑的那一段
+  手势会一直压在累加器里；定时器是同一档预算且卸载时清掉。缩放本就是指数，一帧内
+  累加 delta 后按 `Math.exp(-sum * rate)` 只写一次；整帧轨迹不撞 `MIN_SCALE` /
+  `MAX_SCALE` 时与逐事件连乘等价，撞到边界时以整帧净手势为准，不再因中途截断丢掉
+  反向那一段；`anchor.current` 仍取该帧最后一个事件，布局效果仍只在
+  一次 scale 变化后跑。`createFrameSchedule` 是同形但丢事件不丢载荷，不能复用。
+  `dispose()` 在卸载时取消待跑帧并清掉累加值，迟到回调由 token 挡住。
+- **总页数不再只是看得见的一个数**：页码框补 `aria-describedby="pdf-total-pages"`，
+  `/ {numPages || '…'}` 的 `<span>` 补 `id` 与 `role="status" aria-live="polite"`；
+  与同一工具条的 `.pdf-zoom-val`、设置页的 `.set-val` 同形。冷解析完成时总页数从
+  `…` 变成实数，此前读屏用户既听不到「/ 120」，也听不到这一变化。只加属性，
+  几何、页码框的 Enter/Escape 与冒烟计数不变。
+- **两条真机纯判据跟上两批预读**：`electron/main/smoke.ts` 的「死亡页遍历丢弃待发布批」
+  与「中途杀掉的页遍历不再发布」原先断言恰好八次读且没有 `read:9`，是单批串行时代的
+  形状；`pageWalk` 改走 `consumeOrderedBatches` 后第二批会在死门抬起前已经读走自己的页。
+  两条判据改为「至少一批读、至多 `PAGE_BATCH_SIZE * ORDERED_BATCH_LANES` 批读、零发布、
+  零遗留 claim」，仍不是可以空过的断言；另补一条捏合合并规则与取消帧的真机纯判据，
+  逐值对照旧的逐事件连乘。
 
 ---
 
@@ -4494,7 +4629,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 | 参考文献表 `text` + `hay` 双份 | `refsindex.ts:98-104, 581-587` | 无 | 潜在；`references.json`（`:95`）当前未建 |
 | `libCache` + `byId` Map | `store.ts:214-225, 287-321` | 按文件大小 | 活跃；渲染层经 `ipc/library.ts:12-18` 再克隆一份 |
 | 四张 haystack 表 + 每行 `words[]` | `src/lib/haystacks.ts:93-112`、`App.tsx:1405-1409` | 无 | 活跃，O(N) |
-| `usePdfFind.textCache` 全本 `TextRun[]` | `usePdfFind.ts:74`、`pdffind.ts:86-95` | 无 | 一次 Ctrl+F 后覆盖整本 PDF |
+| `usePdfFind.textCache` 全本 `TextRun[]` | `usePdfFind.ts:74`、`pdffind.ts:86-95` | 64 页 / 200 万字符 LRU（`pageTextCache.ts`） | 已封顶；超出预算的单页不缓存 |
+| 逐页链接与引文标记的 `values` + 两份 `ReactNode` 树 | `useLazyPdfPages.ts:34`、`PdfViewer.tsx:1687,1939` | 当前页 ±24 页窗口（`lazyPageValues.ts`） | 已封顶；离开窗口的页由 `ensure` 重读 |
 | `annCache` + `annHeadCache` 两份解析 | `store.ts:654-701, 1047-1086` | IPC 2 万行 | 活跃 |
 | 位图缓存 6 个 canvas | `pdfcache.ts:44-58`、`PdfViewer.tsx:1037` | 条目有界、像素无界（`MAX_SCALE=6 × dpr`） | 活跃 |
 | 瞬时 `doc:importPdf` Buffer | `ipc/docs.ts:253-268`、`ipcInputCaps.ts:126` | 256 MB × `IMPORT_LANES=3` | 峰值 |
@@ -4508,7 +4644,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 **阶段 1，低风险且收益可证**：
 - `blob` 空闲淘汰：在唯一的 `invalidateCorpus()` 门（`:183-186`）加空闲 TTL 或最近使用时间，复用 `corpusGeneration`（`:180`）与 `textAsync` 的代次检查（`:499-508`）。不动搜索算法；代价是下次首次搜索重读 367 MB（libuv 异步，数百 ms 量级）。
 - `refsindex.ts:581-587` 只存 `text`，`:671` / `:713` 已有 `e.hay ?? normaliseQuery(e.text)` 回退，直接砍掉约一半常驻文本。
-- `usePdfFind.textCache` 加页级/字节上限或只保留窗口页；须同步 `findInPage` 签名、`scan.cancel()` 语义与 smoke 的 `findHits` / `findPages` 断言。
+- ~~`usePdfFind.textCache` 加页级/字节上限~~ 已落地：`pageTextCache.ts` 的 LRU 双预算，`findInPage` 签名改为 `PageTextStore`，`scan.cancel()` 语义与 smoke 的 `findHits` / `findPages` 断言不变。
 - 位图缓存从 6 条目改字节预算或给 `dpr` 封顶（`pdfcache.ts:56,128-134`、`bitmapPixelSize.ts:32-37`、`pdfgeom.ts:80-82,158`）；必须同步 `fits()`（`PdfViewer.tsx:1121-1122`）、`bitmapKey` 与 smoke 的 `pfSize/pfKeys/pfWarm`。
 
 **阶段 2，需产品决策或改动面大**：

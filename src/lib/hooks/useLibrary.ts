@@ -9,6 +9,7 @@ import { localCacheAnswer } from '../actionAnswer'
 import { boundedLocalRead } from '../boundedLocalRead'
 import { createSyncStatusPublisher } from '../syncStatusPush'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
+import { startupMarksAnswer } from '../startupMarksAnswer'
 import { syncIdleDelayMs } from '../syncLine'
 import {
   createLibrarySnapshotReads,
@@ -347,8 +348,10 @@ export function useLibrary(
         // made on another machine, or one drawn here but not uploaded yet,
         // used to wait until somebody opened that PDF and pressed the button.
         // Same switch, same silence, and nothing here waits for the answer.
-        void window.api
-          .syncAnnotationsAtStart()
+        // The main process bounds the whole pass, but the invoke itself has
+        // no clock; `startupMarksAnswer` turns a lost channel into the same
+        // named best-effort outcome a rejection would have produced.
+        void startupMarksAnswer(() => window.api.syncAnnotationsAtStart())
           .then((r) => {
             const { count, subjects } = summarizeAnnotationSkips(
               r?.skipped ?? [], r?.skippedTotal

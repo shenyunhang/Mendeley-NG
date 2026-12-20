@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '../lib/i18nContext'
+import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
+
+/**
+ * One press surface for every value the reader can see but could not take.
+ *
+ * A clipped UUID, a BibTeX key, a full local path or a long source URL used
+ * to be readable only through a tooltip: the value was on screen, yet the
+ * only way to carry it into a manuscript or a bug report was to retype it.
+ * The five places that needed this answer now share one button, so the short
+ * ceiling, the actionable failure line and the success receipt cannot drift
+ * apart between panes.
+ *
+ * `failure` and `label` are dictionary keys, not finished sentences. The
+ * translator comes from context, so switching the interface language changes
+ * the button and its failure line without threading a prop through App.
+ */
+
+interface Props {
+  /** The whole value, never the clipped text shown beside the button. */
+  value: string
+  /** Dictionary key for the failed action, e.g. '复制失败'. */
+  failure: string
+  /** Dictionary key for the accessible name and the tooltip. */
+  label: string
+  onErr?: (message: string) => void
+  /** Optional visible word; the shared '复制' is the default. */
+  text?: string
+}
+
+/** How long 「已复制」 stays in the tooltip and the announced status. */
+const RECEIPT_MS = 2400
+
+export default function CopyValueButton({ value, failure, label, onErr, text }: Props) {
+  const t = useI18n()
+  const [copied, setCopied] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const alive = useRef(true)
+  const receipt = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // StrictMode's cleanup-only mount must not leave a dead button behind, and
+  // an unmounted pane must not get a state write from a late receipt timer.
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      if (receipt.current !== null) clearTimeout(receipt.current)
+      receipt.current = null
+    }
+  }, [])
+
+  const press = () => {
+    if (busy) return
+    setBusy(true)
+    if (receipt.current !== null) clearTimeout(receipt.current)
+    receipt.current = null
+    setCopied(false)
+    void runBoundAcknowledgedAction(
+      () => window.api.copyText(value),
+      failure,
+      t,
+      onErr
+    ).then((ok) => {
+      if (!alive.current) return
+      setBusy(false)
+      if (!ok) return
+      setCopied(true)
+      receipt.current = setTimeout(() => {
+        receipt.current = null
+        if (alive.current) setCopied(false)
+      }, RECEIPT_MS)
+    })
+  }
+
+  const title = copied ? t('已复制') : t(label)
+  return (
+    <>
+      <button
+        type="button"
+        className="mini-btn copy-value"
+        title={title}
+        aria-label={title}
+        onClick={press}
+      >
+        {text ? t(text) : t('复制')}
+      </button>
+      {/* The accessible name wins over the tooltip, so the mouse-only
+          「已复制」 would otherwise be silent to a screen reader. */}
+      <span className="sr-only" role="status">{copied ? t('已复制') : ''}</span>
+    </>
+  )
+}

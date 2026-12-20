@@ -43,6 +43,7 @@ import { findLayerRects } from '../lib/pdfFindLayer'
 import { shouldMeasureFindLayer } from '../lib/findLayerMeasure'
 import { createRenderGeneration, stillRender } from '../lib/renderGeneration'
 import { createFrameSchedule } from '../lib/frameSchedule'
+import { createZoomWheelSchedule, zoomWheelFactor, ZOOM_WHEEL_FRAME_MS } from '../lib/zoomWheelSchedule'
 import { dragRectFor } from '../lib/dragRect'
 import { createRefRegistry, type RefRegistry } from '../lib/refRegistry'
 import { continuousPageBox, sameContinuousPage } from '../lib/continuousPageFacts'
@@ -239,6 +240,7 @@ export default memo(function PdfViewer({
   linkDoc,
   linkVersion,
   onOpenDoc,
+  onOpenSettings,
   confirm
 }: {
   doc: Doc
@@ -266,6 +268,11 @@ export default memo(function PdfViewer({
   linkVersion?: number
   /** Open another paper in place of this one. */
   onOpenDoc?: (id: string) => void
+  /** The no-PDF well tells the reader to put the file in the PDF directory
+   *  and re-pick it in settings. That sentence used to be the only way out
+   *  of a branch with no press surface at all. This is the app's own stable
+   *  settings toggle, so handing it to the memoised reader costs no render. */
+  onOpenSettings: () => void
   /** The app's one confirmation box.  Deleting an annotation is the only
    *  destructive thing in here, and it has no way back. */
   confirm: (req: {
@@ -822,6 +829,16 @@ export default memo(function PdfViewer({
    * because the pane is not in the tree until a document has loaded.
    */
   useEffect(() => {
+    // A pinch delivers a burst of wheel events per frame. Coalesce their
+    // deltas into one scale write so the pane repaints and re-anchors once.
+    const wheel = createZoomWheelSchedule(
+      (run) => window.setTimeout(run, ZOOM_WHEEL_FRAME_MS),
+      (id) => window.clearTimeout(id),
+      (sum) => {
+        setZoomMode('manual')
+        setScale((s) => clampScale(s * zoomWheelFactor(sum)))
+      }
+    )
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       const pane = paneRef.current
@@ -846,11 +863,13 @@ export default memo(function PdfViewer({
         }
       }
       // exponential, so one notch feels the same at 50% as at 400%
-      setZoomMode('manual')
-      setScale((s) => clampScale(s * Math.exp(-d * 0.002)))
+      wheel.push(d)
     }
     window.addEventListener('wheel', onWheel, { passive: false, capture: true })
-    return () => window.removeEventListener('wheel', onWheel, { capture: true })
+    return () => {
+      wheel.dispose()
+      window.removeEventListener('wheel', onWheel, { capture: true })
+    }
   }, [])
 
   /**
@@ -2086,6 +2105,18 @@ export default memo(function PdfViewer({
             ? 'Mendeley 云端有这篇的附件，可以直接下载。'
             : 'Mendeley 云端没有这篇的附件，得自己找一份。把 PDF 拖进窗口会新建一条文献，不会挂到当前这条；要给这条补上本地文件，请把它放进设置里的 PDF 目录，文件名按「作者 - 年份 - 标题.pdf」，再在设置里重选一次目录按标题匹配。')}
         </p>
+        {/*
+         * The sentence above sends the reader to settings twice, but on
+         * this branch there was nothing to press: no cloud attachment to
+         * download and no credential to import. Give that sentence its own
+         * way out instead of making the reader find the settings menu four
+         * panes away. The other two branches keep exactly one action each.
+         */}
+        {!doc.file_attached && (
+          <button className="ft-empty-action" onClick={onOpenSettings}>
+            {t('打开设置')}
+          </button>
+        )}
         {doc.file_attached && !noToken && (
           <button
             className="ft-empty-action"
@@ -2221,6 +2252,7 @@ export default memo(function PdfViewer({
           value={pageDraft}
           inputMode="numeric"
           aria-label={t('页码输入框')}
+          aria-describedby="pdf-total-pages"
           onChange={(e) => setPageDraft(e.target.value)}
           onBlur={commitPageDraft}
           onKeyDown={(e) => {
@@ -2228,7 +2260,7 @@ export default memo(function PdfViewer({
             else if (e.key === 'Escape') { setPageDraft(String(page)); e.currentTarget.blur() }
           }}
         />
-        <span>
+        <span id="pdf-total-pages" role="status" aria-live="polite">
           / {numPages || '…'}
         </span>
         <button

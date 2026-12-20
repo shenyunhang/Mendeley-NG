@@ -3,6 +3,7 @@ import type * as pdfjs from 'pdfjs-dist'
 import { createLazyPages, type LazyPages } from '../lazyPages'
 import { createPageWalk } from '../pageWalk'
 import { createLazyPageScope } from '../lazyPageScope'
+import { pruneLazyPageValues, setLazyPageValue } from '../lazyPageValues'
 
 /**
  * One open PDF's per-page values, read lazily and only once per page.
@@ -44,6 +45,12 @@ export function useLazyPdfPages<T>(o: {
   loadRef.current = o.load
   const onResetRef = useRef(o.onReset)
   onResetRef.current = o.onReset
+  /** The visible page is read inside state updaters, which may run a tick
+   *  later than the effect that started the walk. A ref keeps the window
+   *  centred on the page on screen without making `page` a dependency of
+   *  the walk itself. */
+  const pageRef = useRef(o.page)
+  pageRef.current = o.page
 
   /** The path alone is not the document's identity: 「重试打开」 and two rows
    *  pointing at the same file both load a fresh pdf.js proxy without the
@@ -63,7 +70,7 @@ export function useLazyPdfPages<T>(o: {
     lazy.current = createLazyPages<string, T[]>(
       (a) => {
         if (a.doc !== scope.current.docKey()) return
-        setValues((prev) => ({ ...prev, [a.page]: a.value }))
+        setValues((prev) => setLazyPageValue(prev, a.page, a.value, pageRef.current))
       },
       []
     )
@@ -95,14 +102,20 @@ export function useLazyPdfPages<T>(o: {
   )
 
   useEffect(() => {
-    if (!pdf || continuous) return
+    if (!pdf || !lastPage) return
+    // The continuous walk reads a page once. A page whose answer left the
+    // window must be readable again when the reader scrolls back to it, so
+    // this ensure runs in both modes; `ensure` still skips pages the walk
+    // owns or a lazy read already has in flight.
     void ensure(page)
+    if (continuous) return
     void ensure(page + 1)
     void ensure(page - 1)
-  }, [pdf, continuous, page, ensure])
+  }, [pdf, continuous, page, lastPage, ensure])
 
   // The batching rule lives in pageWalk.ts: one write per screenful, because
   // every write rebuilds a column holding the values of every page so far.
+  // The window rule in lazyPageValues.ts is what bounds that rebuild.
   // This hook supplies only what belongs to it -- which pages are already
   // claimed, when the effect has been cleaned up, and where the result goes.
   useEffect(() => {
@@ -116,7 +129,8 @@ export function useLazyPdfPages<T>(o: {
         !!lazy.current?.isBusy(n),
       claim: (n) => busy.current.add(n),
       release: (n) => busy.current.delete(n),
-      publish: (batch) => setValues((prev) => ({ ...prev, ...batch }))
+      publish: (batch) =>
+        setValues((prev) => pruneLazyPageValues(prev, batch, pageRef.current))
     })
     void walk.walk(lastPage, (n) => loadRef.current(pdf, n))
     return () => {
