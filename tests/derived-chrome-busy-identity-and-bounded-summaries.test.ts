@@ -326,7 +326,7 @@ describe('busy controls say so through one rule', () => {
     const block = css.slice(css.indexOf('@media (pointer: coarse)'))
     for (const selector of [
       '.pane-head-btn', '.row-menu-item', '.ft-more', '.col-views .ol-row-open',
-      '.notes-row-open', '.all-fields-toggle', '.cite-open',
+      '.notes-row-open', '.cite-open',
       '.pane-error-actions button', 'button.ol-row',
       '.trash-doc-actions button', '.trash-list .trash-row button',
       '.folders .ft-more-pager .ft-empty-action'

@@ -163,15 +163,20 @@
   font-size: var(--fs-sm);
   color: var(--fg-dim);
 }
-/* The full cached record sits below the scrolling form, so it stays visible
-   no matter how far that form is scrolled. It is not a `.field`, so the smoke
-   checks still see only the fields a reader can edit. Long values wrap and
-   the list scrolls inside its own box. */
+/* The full cached record is the tail of `.details`, the pane's one scroll
+   flow. A fixed height, a resize grip and a second scrollbar used to leave
+   only eight of thirty fields on screen and asked the reader to drag a
+   corner to find the rest. Every row now takes its natural height; the
+   head sticks so the count still names what is being read while scrolling.
+   It is not a `.field`, so the smoke checks still see only the form. */
 .all-fields {
-  flex: 0 0 auto;
+  margin-top: 10px;
   border-top: 1px solid var(--border);
 }
 .all-fields-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -185,33 +190,9 @@
   color: var(--fg-dim);
   font-weight: 400;
 }
-.all-fields-toggle {
-  flex: 0 0 auto;
-  /* The generic 5px vertical padding is gone here; keep the 26px target the
-     rest of the app promises for small buttons. */
-  min-height: 26px;
-  padding: 0 0.35rem;
-  font-size: var(--fs-sm);
-}
-/* A height rather than a max-height: CSS resize changes the used height, so
-   a max-height left at the starting value would cap the drag where it began.
-   The reader can pull the bottom-right corner down to read a long record;
-   min/max keep the box from disappearing or squeezing the form above it away. */
 .all-fields-list {
-  height: 9rem;
-  min-height: 3.5rem;
-  max-height: 60vh;
-  resize: vertical;
-  overflow: auto;
   border-top: 1px solid var(--border);
   font-size: var(--fs-sm);
-}
-/* The native corner grip is nearly invisible against a dark scroll corner.
-   Give its square a surface and two edges without drawing a second control. */
-.all-fields-list::-webkit-resizer {
-  background: var(--panel-head);
-  border-top: 1px solid var(--border);
-  border-left: 1px solid var(--border);
 }
 .all-fields-row {
   display: grid;
@@ -248,6 +229,9 @@
 .all-fields-input {
   width: 100%;
   min-width: 0;
+  /* The fold button that used to carry details.css's 26px floor is gone;
+     the editable rows it revealed are the small press surfaces now. */
+  min-height: 26px;
   padding: 0 0.25rem;
   font-size: var(--fs-sm);
 }

@@ -735,9 +735,6 @@ const EN: Record<string, string> = {
   '可编辑字段与上方表单一起保存；云端不接受的字段保存后会弹回原值':
     'Editable fields are saved with the form above; fields the cloud rejects spring back',
   '由上方表单、专用控件或云端管理，不在这里编辑': 'Managed by the form above, a dedicated control or the cloud',
-  '收起全部字段': 'Fold all fields',
-  '展开全部字段': 'Expand all fields',
-  '展开': 'Expand',
   '保存中…': 'Saving…',
   '上一次改动还在保存，稍后再试': 'Still saving the previous change, try again in a moment',
   '上一次文件夹修改还在进行，稍后再试': 'Still changing folders, try again in a moment',

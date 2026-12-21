@@ -236,30 +236,36 @@ describe('the details pane edits the full record', () => {
     expect(panel()).toContain('doi: form.doi.trim()')
   })
 
-  it('stays visible below the scrolling form and can be folded away', () => {
+  it('sits at the tail of the one scrolling form with no fold to open', () => {
     const src = panel()
     // Guard the rendered structure, not the JSX comment that describes it.
     const form = src.indexOf('className="details"')
     const block = src.indexOf('className="all-fields"')
+    const actions = src.indexOf('className="meta-actions"')
     expect(form).toBeGreaterThan(-1)
     expect(block).toBeGreaterThan(form)
-    expect(src).toContain('setFieldsOpen((v) => !v)')
-    expect(panel()).toContain('className="all-fields-toggle"')
-    expect(read('src/styles/details.css')).toContain('flex: 0 0 auto')
+    expect(block).toBeLessThan(actions)
+    expect(src).not.toContain('setFieldsOpen')
+    expect(src).not.toContain('all-fields-toggle')
+    const css = read('src/styles/details.css')
+    expect(css).toContain('position: sticky')
+    expect(css.slice(css.indexOf('.all-fields-head {')).split('}')[0])
+      .toContain('top: 0')
   })
 
-  it('lets the reader drag the full-record box taller', () => {
+  it('shows every row at its natural height with no second scroll box', () => {
     const css = read('src/styles/details.css')
     const list = css.slice(
       css.indexOf('.all-fields-list {'),
       css.indexOf('.all-fields-row {')
     )
-    expect(list).toContain('resize: vertical')
-    expect(list).toContain('height: 9rem')
-    expect(list).toContain('min-height: 3.5rem')
-    expect(list).toContain('max-height: 60vh')
-    // A max-height at the starting height would cap the drag where it began.
-    expect(list).not.toContain('max-height: 9rem')
+    expect(list).not.toContain('resize: vertical')
+    expect(list).not.toContain('height: 9rem')
+    expect(list).not.toContain('min-height: 3.5rem')
+    expect(list).not.toContain('max-height: 60vh')
+    expect(list).not.toContain('overflow: auto')
+    expect(css).not.toContain('.all-fields-list::-webkit-resizer')
+    expect(read('src/lib/i18n.ts')).not.toContain("'展开全部字段'")
   })
 
   it('keeps every row outside the editable form', () => {

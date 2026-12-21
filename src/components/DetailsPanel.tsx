@@ -168,10 +168,9 @@ export default memo(function DetailsPanel({
   /** The colour follows the outcome, not the first character of a sentence:
    *  guessing from a Chinese success prefix painted every English one red. */
   const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
-  // Internal field names, UUIDs and paths are behind one fold. Opening the
-  // pane used to greet a reader with a screen of `citation_key` and
-  // `folder_uuids` while 保存到云端 sat at the very bottom of the scroll.
-  const [fieldsOpen, setFieldsOpen] = useState(false)
+  // The full record is part of the pane's one scroll flow, not a fold. It
+  // comes after the editable form, so opening the pane still starts at the
+  // fields a reader can change, and 保存到云端 stays in the fixed action bar.
   // Edits to the full record, keyed by the field name shown in each row.
   const [fieldEdits, setFieldEdits] = useState<Record<string, string>>({})
   // A candidate list carries the id of the paper that was looked up, so a
@@ -957,30 +956,20 @@ export default memo(function DetailsPanel({
             ) : null}
           </div>
         </div>
-      </div>
 
-      {/* Outside `.details` on purpose: the full record stays on screen while
-          the editable form scrolls above it. It is not a `.field`: the details
-          smoke checks read that list as the editable form. */}
-      <div className="all-fields">
-        <div className="all-fields-head">
-          <span>{t('全部字段')}</span>
-          <span
-            className="all-fields-count"
-            title={t('可编辑字段与上方表单一起保存；云端不接受的字段保存后会弹回原值')}
-          >
-            {t('{n} 项 · 可编辑 {m} 项', { n: allFields.length, m: editableCount })}
-          </span>
-          <button
-            className="all-fields-toggle"
-            aria-expanded={fieldsOpen}
-            onClick={() => setFieldsOpen((v) => !v)}
-            title={fieldsOpen ? t('收起全部字段') : t('展开全部字段')}
-          >
-            {fieldsOpen ? t('收起') : t('展开')}
-          </button>
-        </div>
-        {fieldsOpen ? (
+        {/* The full record is the tail of the pane's one scroll flow, not a
+            fold and not a second scroll box. It still is not a `.field`: the
+            details smoke checks read that list as the editable form. */}
+        <div className="all-fields">
+          <div className="all-fields-head">
+            <span>{t('全部字段')}</span>
+            <span
+              className="all-fields-count"
+              title={t('可编辑字段与上方表单一起保存；云端不接受的字段保存后会弹回原值')}
+            >
+              {t('{n} 项 · 可编辑 {m} 项', { n: allFields.length, m: editableCount })}
+            </span>
+          </div>
           <div className="all-fields-list">
             {allFields.map((f, i) => (
               <AllFieldsRow
@@ -993,12 +982,12 @@ export default memo(function DetailsPanel({
               />
             ))}
           </div>
-        ) : null}
-        {fieldsOpen && allFieldsAtCap && (
-          <span id="all-fields-cap-hint" className="cap-hint" role="status">
-            {allFieldsCapMessage}
-          </span>
-        )}
+          {allFieldsAtCap && (
+            <span id="all-fields-cap-hint" className="cap-hint" role="status">
+              {allFieldsCapMessage}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="meta-actions">

@@ -574,10 +574,11 @@
    deferred-update button in the status line. The third pass covers the
    remaining controls that declare the same 26px floor in their own rule:
    pane heads, right-click menu items, "and N more" buttons, saved views,
-   note rows, the all-fields disclosure, citation cards, error actions and
-   the trash row buttons. On a touch screen those were still asking for
-   26px precision from a fingertip for exactly the actions a reader reaches
-   for most often. */
+   note rows, citation cards, error actions and the trash row buttons. The
+   all-fields disclosure later became a plain heading in the pane's scroll
+   flow, so it left this list with the button it used to carry. On a touch
+   screen those were still asking for 26px precision from a fingertip for
+   exactly the actions a reader reaches for most often. */
 @media (pointer: coarse) {
   /* The 44px star button cannot fit inside a 30px catalogue row. Both the
      DOM row and the virtualiser's measured height come from --row-h, so the
@@ -609,7 +610,6 @@
   .ft-more,
   .col-views .ol-row-open,
   .notes-row-open,
-  .all-fields-toggle,
   .cite-open,
   .pane-error-actions button,
   button.ol-row,

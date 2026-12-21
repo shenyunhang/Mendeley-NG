@@ -706,6 +706,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `profile_id` / `file_attached` / `localPdf` / 各项布尔标志）外都可编辑，改动随
   「保存到云端」一起 PATCH；点号路径合回父对象、索引路径重建数组、数字与布尔按
   原类型还原。云端不接受的字段会在回包里弹回原值，不要假装它保存成功。
+  这张表是 `.details` 滚动流的末尾，不是折叠区，也没有自己的 9rem 可拖拽滚动盒：
+  30 行按自然高度全部渲染，`.all-fields-head` 吸顶给出「{n} 项 · 可编辑 {m} 项」，
+  整栏只有一个滚动条；「保存到云端」仍在固定的 `.meta-actions` 里。
 - `POST /documents` 只接受固定 `type` 集合，用 `DOC_TYPES` 白名单做下拉；库里有但
   白名单没有的值留空并显示「（未设）」，别顶成第一项。
 - 标注坐标是绝对 PDF 点，`top_left` 存 y 更小的那个点即视觉左下角，
@@ -2740,7 +2743,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   中文字符串字面量，漏进字典或绕过 `t()` 会红。英文模式切换靠 context 穿过
   `memo`，不要给组件加语言 prop。
   `DetailsPanel` 也已全量接 `t()`：状态色看 `{ kind: 'ok' | 'err' }`，不看文案首字；
-  全字段与 UUID/路径默认折叠，别把内部字段名铺成首屏。
+  全字段表排在编辑表单之后，别把内部字段名铺成首屏。
   导出文件夹里的 `README.txt` 也走字典：`toExitReadme(counts, t)` 由 `useExport`
   注入当前 translator，中文逐字不变（冒烟据此断言 `没有导入格式`），英文整篇英文。
   `friendlyError` 的冒号跟随成句的语言，别在英文失败行里留全角冒号。
@@ -4117,7 +4120,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   却说不清一个永不答复的通道：失败行、重试入口与 `copyingRef` 忙门一起关到会话结束。
   超时用中性错误，不把本地剪贴板或安装说成网络问题；`Promise.race` 仍给迟到答案
   挂处理器。设置页与工具栏已有的检查/下载/安装上限、冒烟静止态量到的按钮都不变。
-- **第二十四批 coarse 触控**：空态动作 `.ft-empty-action` 与全字段折叠里的
+- **第二十四批 coarse 触控**：空态动作 `.ft-empty-action` 与全字段表里的
   `.all-fields-input` 是最后两个仍停在通用约 29px 基准的按压面。重试、建索引、
   清筛选、再显示下一窗、用这个词搜 PDF 正文等所有恢复路径都结束在前者上，
   空窗格里唯一的一枚按钮不该还要鼠标精度；后者是第二十二批唯一漏掉的可编辑框，
