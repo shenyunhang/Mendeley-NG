@@ -76,13 +76,13 @@
       "category": "public.app-category.productivity",
       "notarize": true
     },
-  "linux": {
-    "icon": "build/icons",
-    "target": "AppImage",
-    "artifactName": "Mendeley-NG-${version}-linux.${ext}",
-    "category": "Office",
-    "description": "A high-DPI-native replacement for Mendeley Desktop 1.19.8"
-  },
+    "linux": {
+      "icon": "build/icons",
+      "target": "AppImage",
+      "artifactName": "Mendeley-NG-${version}-linux.${ext}",
+      "category": "Office",
+      "description": "A high-DPI-native replacement for Mendeley Desktop 1.19.8"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
