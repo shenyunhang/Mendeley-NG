@@ -62,8 +62,9 @@ export default memo(function StatusBar({
     }
   }, [t])
 
-  if (!updateText && !syncText) return null
-
+  // Every hook stays above the bailout. The row mounts empty, then an update
+  // or sync line appears and later retires. Returning before this useMemo
+  // changed the hook count on that transition and React threw #310.
   // The line itself is fully visible now; a tooltip is only worth having for
   // the release notes (or the raw error) that are not part of it. Compare
   // against the rendered text, not the key/vars object.
@@ -73,10 +74,13 @@ export default memo(function StatusBar({
   // `updateDetailKey`. Most phases have nothing extra to announce.
   const updateDetail = useMemo(() => (detail ? updateDetailKey(upd) : null), [detail, upd])
   const updateSpoken = updateDetail ? t(updateDetail) : null
+
   // Same rule for the sync row, but the answer is structured: the main-process
   // sentence names a stage, and the dictionary says it in the interface
   // language. An unrecognised sentence (or a raw error) is a diagnostic for
   // the log, never a tooltip in a language the reader did not choose.
+  if (!updateText && !syncText) return null
+
   return (
     <div className="status-bar" role="status" aria-live="polite">
       {updateText && (

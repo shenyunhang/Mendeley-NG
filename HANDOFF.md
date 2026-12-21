@@ -2905,6 +2905,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `white-space: normal` + `overflow-wrap: anywhere`，没有 `nowrap` / `text-overflow`
   / 固定高度；两条消息各占一行，全文永远可见。冒烟的
   `querySelector(".toolbar .status")` 已改成遍历 `.status-line`。
+- **状态行的空态返回不能跨过 Hook**：`StatusBar` 以空行挂载，同步 / 更新文字
+  出现后又退场；`useI18n` / `useMemo` / `useEffect` 必须全部在
+  `if (!updateText && !syncText) return null` 之前，否则退场那次少执行一个
+  `useMemo`，React 抛 #310，紧凑恢复卡替掉整条状态行。
+  `tests/status-bar.test.ts` 用源码顺序守住这条边界。
 - 「已是最新版本」是手动点检查更新后的回答，不该挂一整场：`updateText.ts`
   的 `updateIdleDelayMs()` 只对 `not-available` 返回
   `UPDATE_NOT_AVAILABLE_VISIBLE_MS`，`App.tsx` 据此起定时器并在卸载或下一次

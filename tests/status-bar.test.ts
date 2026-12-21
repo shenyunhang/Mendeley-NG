@@ -50,6 +50,20 @@ describe('status prose has a row of its own', () => {
     expect(read('src/lib/timing.ts')).toContain('SYNC_DONE_VISIBLE_MS')
   })
 
+  it('the empty row never skips a hook on its way in or out', () => {
+    // React #310 came from the line retiring after the last useMemo had
+    // already run: the empty bailout sat between two hooks in one render.
+    const bar = read('src/components/StatusBar.tsx')
+    const body = bar.slice(bar.indexOf('export default memo(function StatusBar('))
+    const hooks = [...body.matchAll(/\buse[A-Z]\w*\(/g)].map((m) => m.index ?? 0)
+    const bailout = body.indexOf('  if (!updateText && !syncText) return null')
+    const rendered = body.indexOf('return (\n    <div className="status-bar"')
+    expect(hooks.length).toBeGreaterThan(0)
+    expect(bailout).toBeGreaterThan(0)
+    expect(Math.max(...hooks)).toBeLessThan(bailout)
+    expect(rendered).toBeGreaterThan(bailout)
+  })
+
   it('no rule can put the ellipsis back', () => {
     const css = read('src/styles/statusbar.css')
     expect(css).toContain('overflow-wrap: anywhere')
