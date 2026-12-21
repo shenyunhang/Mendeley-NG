@@ -171,6 +171,16 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
   /** Fixed words and the one sentence that belongs to an entry identity. */
   const labels = useMemo(() => importRowLabels(t), [t])
   const labelFor = useMemo(() => createImportEntryLabelCache(), [])
+  /** The completed-run line is single-line ellipsised by .pdf-msg. Its whole
+   *  sentence has to reach a hover, a long press and an accessible name too,
+   *  so the visible text and the title are one translation. */
+  const doneLine = done
+    ? (done.stopped
+      ? t('已停止，导入了 {n} 条，其余还在列表里', { n: done.n })
+      : done.failed
+        ? t('已导入 {n} 条，失败 {m} 条', { n: done.n, m: done.failed })
+        : t('已导入 {n} 条', { n: done.n }))
+    : null
 
   const run = async () => {
     if (busy) return
@@ -313,13 +323,9 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
           <button className="mini-btn" onClick={run}>{t('重试')}</button>
         </div>
       )}
-      {done && (
-        <div className="pdf-msg" role="status">
-          {done.stopped
-            ? t('已停止，导入了 {n} 条，其余还在列表里', { n: done.n })
-            : done.failed
-              ? t('已导入 {n} 条，失败 {m} 条', { n: done.n, m: done.failed })
-              : t('已导入 {n} 条', { n: done.n })}
+      {doneLine && (
+        <div className="pdf-msg" role="status" title={doneLine}>
+          {doneLine}
         </div>
       )}
       <div className="folders">

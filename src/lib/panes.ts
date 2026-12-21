@@ -25,6 +25,26 @@ export const PANE_SPLITTER_PX = 7
  *  window must not squeeze it below the number the stylesheet protects. */
 export const RIGHT_PANE_MIN_PX = 180
 
+/**
+ * Whether the reading pane belongs in this window at all.
+ *
+ * A catalogue with no paper chosen has nothing to put on the right, and the
+ * empty pane used to take nearly half the window to say so. The tab bar is
+ * the exception: a click on blank space drops the selection but deliberately
+ * leaves the open papers alone, and hiding the pane then would hide the only
+ * way back to them. So the pane stays while either a paper is selected or a
+ * tab is still open, and its remembered width comes back on the next click.
+ *
+ * Pure: the caller owns the selection and the tab list, this rule only says
+ * what those two answers mean for the layout.
+ */
+export function rightPaneVisible(
+  hasSelectedPaper: boolean,
+  openPaperCount: number
+): boolean {
+  return hasSelectedPaper || (Number.isFinite(openPaperCount) && openPaperCount > 0)
+}
+
 export const clampNum = (v: number, lo: number, hi: number) =>
   Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo
 

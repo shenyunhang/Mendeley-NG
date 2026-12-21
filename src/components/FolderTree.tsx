@@ -4,6 +4,7 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState
 } from 'react'
 import ResultCapHint from './ResultCapHint'
@@ -17,12 +18,13 @@ import {
 import type { Folder, SavedSearch } from '../../shared/types'
 import { savedSearchTips } from '../lib/savedSearchTip'
 import { createFolderLabelCache } from '../lib/folderRowLabels'
-import { buildTree, isSelfOrDescendant } from '../lib/tree'
+import { isSelfOrDescendant, type Tree } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
 import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
 import { inputCapMessage } from '../lib/inputCeiling'
 import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
+import { shouldHandoffFocus } from '../lib/focusTrap'
 import { useI18n } from '../lib/i18nContext'
 import {
   FOLDER_PAGE_SIZE,
@@ -36,6 +38,11 @@ import {
 
 interface Props {
   folders: Folder[]
+  /** The same tree App already builds for the folder filter and the rollup.
+   *  Both panes used to call `buildTree(folders)` independently on the very
+   *  same array, doubling the byId map, the name-sorted children and the
+   *  recursive subtree for every folder edit. */
+  tree: Tree
   counts: Map<string, number>
   total: number
   selected: string | null
@@ -87,6 +94,7 @@ function draggedDocs(dt: DataTransfer): string[] {
 
 export default memo(function FolderTree({
   folders,
+  tree,
   counts,
   total,
   selected,
@@ -123,6 +131,22 @@ export default memo(function FolderTree({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  /** F2 hands focus to an input that unmounts with the answer. Remember which
+   *  row owns the box so Enter, Escape and a blur that landed nowhere can put
+   *  focus back on that row instead of <body>, while a blur onto another
+   *  control keeps the focus the press already chose. */
+  const renameReturnId = useRef<string | null>(null)
+  useEffect(() => {
+    if (editing !== null) return
+    const id = renameReturnId.current
+    renameReturnId.current = null
+    if (!id || !shouldHandoffFocus(document.activeElement)) return
+    for (const row of document.querySelectorAll<HTMLElement>('.folder-row[data-folder-id]')) {
+      if (row.dataset.folderId !== id) continue
+      row.focus()
+      break
+    }
+  }, [editing])
   // F2 editing has its own ceiling, the one the naming dialogs already use.
   // A separate name keeps this hint from being confused with the filter's.
   const renameAtCap = folderNameAtCap(draft)
@@ -134,7 +158,6 @@ export default memo(function FolderTree({
   const [page, setPage] = useState<ResultPage>(() => firstPage('', FOLDER_PAGE_SIZE))
   const [savedPage, setSavedPage] = useState<ResultPage>(() => firstPage(''))
 
-  const tree = useMemo(() => buildTree(folders), [folders])
   const relatedIds = useMemo(() => new Set(related ?? []), [related])
 
   const rows = useMemo(() => {
@@ -211,6 +234,7 @@ export default memo(function FolderTree({
     if (!f) return
     if (!shownRows.some((r) => r.folder.id === f.id)) return
     setDraft(f.name)
+    renameReturnId.current = f.id
     setEditing(f.id)
     // `rows` is deliberately not a dependency: it is derived state, and
     // re-running this because the column changed would reopen the box over a
@@ -364,6 +388,7 @@ export default memo(function FolderTree({
           return (
             <div
               key={f.id}
+              data-folder-id={f.id}
               className={
                 'folder-row' +
                 (selected === f.id ? ' sel' : '') +

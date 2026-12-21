@@ -220,7 +220,7 @@ describe('the corpus-word shortcut in matchQuery', () => {
     // accelerators still reach the predicate from that single place.
     expect(app).toContain('const { haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion } = useMemo(')
     expect(app).toContain('hayCache.build(docs, scope, (id) => noteMap[id])')
-    expect(app).toContain('computeLibrarySearch({')
+    expect(app).toContain('searchAnswer.compute({')
     expect(app).toContain('compactFoldedHay,')
     // The three inline call sites moved into the one place that walks the
     // library. Both accelerators now reach the predicate from there, so the

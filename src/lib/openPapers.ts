@@ -114,6 +114,25 @@ export function nextActivePaper(list: OpenPaper[], closedId: string): OpenPaper 
 }
 
 /**
+ * Where focus belongs after a close button disappears with its tab.
+ *
+ * A keyboard reader who Tabs to `×` and presses Enter loses the focused
+ * element on the same render, so the next Tab starts at the top of the
+ * window. Closing the tab on screen hands the neighbour its label; closing
+ * any other tab leaves the reader on the tab that was already active. The
+ * caller decides whether the press really had focus, this rule only names
+ * the destination.
+ */
+export function paperTabFocusId(
+  list: OpenPaper[],
+  closedId: string,
+  activeId: string | null
+): string | null {
+  if (activeId !== closedId) return activeId
+  return nextActivePaper(list, closedId)?.id ?? null
+}
+
+/**
  * Rebuild the tab bar from what survived a restart.
  *
  * Only ids are persisted, not the Doc snapshots: a paper that was synced,

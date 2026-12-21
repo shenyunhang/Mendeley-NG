@@ -5,6 +5,7 @@ import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { createCitationCountWriteBatch } from '../../src/lib/citationCountBatch'
 import { documentDoi } from '../../src/lib/documentSourceLinks'
 import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps'
+import { safeSend } from '../../shared/safeSend'
 import {
   CITATION_REFRESH_LANES,
   citationRefreshTargets,
@@ -87,10 +88,16 @@ async function runRefresh(
   const result: CitationRefreshResult = {
     done: 0, total: targets.length, recorded: 0, failed: 0, stopped: false
   }
-  sinks.onProgress?.({ done: 0, total: result.total, recorded: 0 })
+  // A sink is a notification. Whether the window still exists, or whether a
+  // log callback throws, cannot change `recorded`, `failed` or `done`: one
+  // call sits inside the write batch's try and one in the worker's finally.
+  const push = (send: () => void) => safeSend(send)
+  push(() => sinks.onProgress?.({ done: 0, total: result.total, recorded: 0 }))
   const publish = () => {
     if (shouldPublishProgress(result.done, result.total, every)) {
-      sinks.onProgress?.({ done: result.done, total: result.total, recorded: result.recorded })
+      push(() => sinks.onProgress?.({
+        done: result.done, total: result.total, recorded: result.recorded
+      }))
     }
   }
   // Six thousand papers used to mean six thousand whole-table writes. The
@@ -102,7 +109,7 @@ async function runRefresh(
       const accepted = await recordCitationCountsBatch(rows)
       for (const [docId, entries] of accepted) {
         result.recorded += entries.length
-        sinks.onChange?.(docId, entries)
+        push(() => sinks.onChange?.(docId, entries))
       }
     } catch (error) {
       // One bad batch is a bounded failure, not the end of the run. The

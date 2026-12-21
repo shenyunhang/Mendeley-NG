@@ -50,9 +50,10 @@ describe('a debounced reference lookup does not answer "not found" early', () =>
 
 describe('status lines are announced and do not pretend to be buttons', () => {
   it('three result banners are live regions', () => {
-    expect(read('src/components/ImportView.tsx')).toContain('<div className="pdf-msg" role="status">')
+    expect(read('src/components/ImportView.tsx'))
+      .toContain('<div className="pdf-msg" role="status" title={doneLine}>')
     expect(read('src/components/AddByIdView.tsx'))
-      .toContain('<div className="pdf-msg" role="status">{msg}</div>')
+      .toContain('<div className="pdf-msg" role="status" title={msg}>{msg}</div>')
     const failure = (read('src/components/PdfViewer.tsx')
       .split('The download and credential-import failures')[1] ?? '').slice(0, 900)
     expect(failure).toContain('role="alert"')

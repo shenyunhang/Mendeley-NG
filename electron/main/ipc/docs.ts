@@ -15,6 +15,7 @@ import { indexAdded } from '../ftops'
 import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, queueLibraryWrite } from '../store'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { patchedRow } from '../../../shared/patchedRow'
+import { applyFolderAnswer } from '../../../shared/folderPatchAnswer'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   assertCloudInput,
@@ -196,7 +197,10 @@ export function registerDocsIpc() {
       const c = ensureClient()
       const f = await c.patchFolder(id, body)
       await queueLibraryWrite((lib) => {
-        lib.folders = lib.folders.map((x) => (x.id === id ? f : x))
+        // A no-op answer must not replace the folders array: the write queue
+        // compares row identity and would stringify the whole library for a
+        // rename the cloud merely echoed. See shared/folderPatchAnswer.ts.
+        lib.folders = applyFolderAnswer(lib.folders, f)
       })
       return f
     }

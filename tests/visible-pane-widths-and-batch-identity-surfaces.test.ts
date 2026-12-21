@@ -14,7 +14,8 @@ import {
   RIGHT_PANE_MIN_PX,
   clampLeft,
   clampRight,
-  fitPaneWidths
+  fitPaneWidths,
+  rightPaneVisible
 } from '../src/lib/panes'
 import { succeededIds, succeededRows } from '../src/lib/batchOutcome'
 
@@ -170,5 +171,22 @@ describe('a partial batch keeps row identity', () => {
     const ts = read('tsconfig.node.json')
     expect(ts).toContain('"src/lib/batchOutcome.ts"')
     expect(ts).toContain('"src/lib/panes.ts"')
+  })
+
+  it('the reading pane stays for a paper or a tab and leaves with both gone', () => {
+    expect(rightPaneVisible(true, 0)).toBe(true)
+    expect(rightPaneVisible(true, 3)).toBe(true)
+    expect(rightPaneVisible(false, 1)).toBe(true)
+    expect(rightPaneVisible(false, 0)).toBe(false)
+    expect(rightPaneVisible(false, Number.NaN)).toBe(false)
+    expect(rightPaneVisible(false, -1)).toBe(false)
+  })
+
+  it('the splitter and the pane are hidden by the same answer', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('rightPaneVisible(!!selected, openPapers.length)')
+    expect(app).toContain('const showRightPane =')
+    expect(app).toContain('{showRightPane && (')
+    expect(app).toContain('{!selected ? null :')
   })
 })

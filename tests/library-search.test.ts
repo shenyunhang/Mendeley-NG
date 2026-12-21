@@ -367,7 +367,8 @@ describe('one pass answers exactly what three passes answered', () => {
     expect(source).toContain('const countsAllowNear = allowNearFor(populationHays(records, false), q)')
     expect(source).toContain('if (inList) matched.push(r.doc)')
     const app = read('src/App.tsx')
-    expect(app).toContain('computeLibrarySearch({')
+    expect(app).toContain('searchAnswer.compute({')
+    expect(app).toContain("import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'")
     expect(app).toContain('const nearTerms = search.nearTerms')
     expect(app).toContain('const filterCounts = search.counts')
     // The per-keystroke sort moved into src/lib/libraryOrder.ts. The old

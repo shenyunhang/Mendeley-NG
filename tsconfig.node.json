@@ -139,6 +139,7 @@
     "src/lib/lazyPageValues.ts",
     "src/lib/latestSearch.ts",
     "src/lib/librarySearch.ts",
+    "src/lib/librarySearchAnswer.ts",
     "src/lib/librarySnapshot.ts",
     "src/lib/libraryOrder.ts",
     "src/lib/listBlank.ts",

@@ -264,6 +264,25 @@ describe('a stop and a second press', () => {
     expect(beats.length).toBeGreaterThan(0)
   })
 
+  it('a window that closed mid-run cannot turn a written batch into a failure', async () => {
+    stub.snapshot.mockReturnValue({ docs: dois(CITATION_WRITE_BATCH_SIZE), folders: [] })
+    stub.crossref.mockResolvedValue(7)
+    const beats: CitationRefreshProgress[] = []
+    const got = await refresh.refreshCitationCounts({
+      // `webContents.send` throws "Object has been destroyed" while the run
+      // is still publishing. The notification sits after the disk write and
+      // inside the worker's finally, so both accountings must stay honest.
+      onChange: () => { throw new Error('Object has been destroyed') },
+      onProgress: (p) => beats.push(p)
+    })
+    expect(got).toEqual({
+      done: CITATION_WRITE_BATCH_SIZE, total: CITATION_WRITE_BATCH_SIZE,
+      recorded: CITATION_WRITE_BATCH_SIZE, failed: 0, stopped: false
+    })
+    expect(Object.keys(await table.loadCitationCounts())).toHaveLength(CITATION_WRITE_BATCH_SIZE)
+    expect(beats.length).toBeGreaterThan(0)
+  })
+
   it('another press starts a fresh pass over whatever is still unanswered', async () => {
     stub.snapshot.mockReturnValue({ docs: dois(1), folders: [] })
     stub.crossref.mockResolvedValue(undefined)

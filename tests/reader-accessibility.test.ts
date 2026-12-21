@@ -119,7 +119,7 @@ describe('results and failures are announced', () => {
     expect(read('src/components/DetailsPanel.tsx')).toContain('role="status"')
     expect(read('src/components/RefsView.tsx')).toContain('<div className="batch-bar" role="status">')
     expect(read('src/components/PdfViewer.tsx')).toContain('<span className="find-count" role="status" title={findCountLine}>')
-    expect(read('src/App.tsx')).toContain('<div className="pdf-msg" role="status">')
+    expect(read('src/App.tsx')).toContain('<div className="pdf-msg" role="status" title={importMsg}>')
     expect(read('src/styles/first-run.css')).toContain('.pdf-msg[tabindex]:focus-visible')
   })
 

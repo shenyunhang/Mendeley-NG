@@ -262,8 +262,6 @@ const EN: Record<string, string> = {
   '批量修改 {n} 条的字段': 'Edit fields of {n} papers',
   // Right pane and drag hint
   '详情': 'Details',
-  '选中左侧一条文献查看详情或 PDF':
-    'Select a paper on the left to see its details or PDF',
   '松手即导入 PDF': 'Drop to import PDF',
   '本地优先': 'Local first',
   // Shared labels rendered through t() (columns, sort, scope, citations)

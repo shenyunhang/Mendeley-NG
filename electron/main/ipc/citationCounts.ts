@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { loadCitationCounts } from '../citationCounts'
 import { refreshCitationCounts, stopCitationRefresh } from '../citationRefresh'
 import { getWin } from '../window'
+import { safeSend } from '../../../shared/safeSend'
 
 /**
  * The one read channel for the local citation-count table, and the one
@@ -18,9 +19,16 @@ import { getWin } from '../window'
 export function registerCitationCountsIpc() {
   ipcMain.handle('citationCounts:load', async () => loadCitationCounts())
   ipcMain.handle('citationCounts:refresh', async () => refreshCitationCounts({
-    onProgress: (progress) => getWin()?.webContents.send('citationCounts:progress', progress),
-    onChange: (documentId, entries) => getWin()?.webContents.send(
-      'citationCounts:changed', { docId: documentId, entries }
+    // This run can last minutes, so closing the window mid-run is ordinary.
+    // A destroyed webContents must not turn an accepted, already written
+    // answer into a reported failure. See shared/safeSend.ts.
+    onProgress: (progress) => safeSend(
+      () => getWin()?.webContents.send('citationCounts:progress', progress)
+    ),
+    onChange: (documentId, entries) => safeSend(
+      () => getWin()?.webContents.send(
+        'citationCounts:changed', { docId: documentId, entries }
+      )
     )
   }))
   ipcMain.handle('citationCounts:refreshStop', async () => ({ ok: stopCitationRefresh() }))

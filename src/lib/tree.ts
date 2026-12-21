@@ -22,7 +22,7 @@ const NAME_ORDER = new Intl.Collator('zh', { numeric: true, sensitivity: 'base' 
 
 export const byName = (a: Folder, b: Folder) => NAME_ORDER.compare(a.name, b.name)
 
-interface Tree {
+export interface Tree {
   /** folders with no parent, in display order */
   roots: Folder[]
   children: Map<string, Folder[]>

@@ -57,7 +57,7 @@ import { createThemeAnswer } from './lib/themeAnswer'
 import { mergeCitationCountTable } from '../shared/citationCountsTable'
 import { readImportBytes, runBoundCancel, boundedLocalRead } from './lib/boundedLocalRead'
 import { rowMenuFacts } from './lib/rowMenuFacts'
-import { computeLibrarySearch } from './lib/librarySearch'
+import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'
 import { makeTranslator, translate } from './lib/i18n'
 import { I18nProvider } from './lib/i18nContext'
 import type { Language } from '../shared/types'
@@ -92,10 +92,12 @@ import {
 } from './lib/columns'
 import { createLibraryOrderCache } from './lib/libraryOrder'
 import {
-  DEFAULT_LEFT_W, DEFAULT_RIGHT_PCT, LEFT_MAX, LEFT_MIN, RIGHT_MAX, RIGHT_MIN
+  DEFAULT_LEFT_W, DEFAULT_RIGHT_PCT, LEFT_MAX, LEFT_MIN, RIGHT_MAX, RIGHT_MIN,
+  rightPaneVisible
 } from './lib/panes'
 import {
   nextActivePaper,
+  paperTabFocusId,
   openPaperConfigFor,
   paperEntry,
   pinPaper,
@@ -197,6 +199,7 @@ import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
 import { createFolderPressEpoch } from './lib/folderAnswer'
 import { applyMergeDupesAnswer } from './lib/mergeAnswer'
 import { applyDetailsAnswer } from '../shared/detailsAnswer'
+import { applyFolderAnswer, libraryWithFolderAnswer } from '../shared/folderPatchAnswer'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { createRefsProgressPublisher, refsBuildOutcome, refsProgressIsCurrent } from './lib/refsBuildAnswer'
 import { parallelInOrder } from './lib/parallelInOrder'
@@ -1550,9 +1553,13 @@ export default function App() {
    * library once and keeps the two typo gates separate, so a keystroke no
    * longer builds three sets of intermediate arrays over 5700 documents.
    */
+  /** The three answers of that one walk are identity-stable: an input with a
+   *  new identity but the same matches, counts and near words must not hand
+   *  the toolbars and result cards new objects. See librarySearchAnswer.ts. */
+  const searchAnswer = useMemo(() => createLibrarySearchAnswerCache(), [])
   const search = useMemo(
     () =>
-      computeLibrarySearch({
+      searchAnswer.compute({
         docs,
         query: deferredQuery,
         filters,
@@ -1572,7 +1579,8 @@ export default function App() {
       foldedHay,
       compactFoldedHay,
       corpusWords,
-      scope
+      scope,
+      searchAnswer
     ]
   )
 
@@ -1645,6 +1653,11 @@ export default function App() {
     () => resolveSelected(selId, docsById, pinned),
     [selId, docsById, pinned]
   )
+
+  /** An empty catalogue has no reading pane. The tab bar outlives a click on
+   *  blank space, so it is the second reason to keep the pane on screen;
+   *  hiding it then would hide the only way back to those papers. */
+  const showRightPane = rightPaneVisible(!!selected, openPapers.length)
 
   /**
    * The details pane is memoised, so the four callbacks it receives must keep
@@ -1806,7 +1819,25 @@ export default function App() {
     return () => document.removeEventListener('dblclick', onDoubleClick, true)
   }, [])
 
-  const closePaper = (id: string) => {
+  /** The close button is unmounted by the press it handles. A keyboard press
+   *  that owned focus would otherwise land on <body>, so the destination is
+   *  decided before the state changes and picked up once the bar has drawn. */
+  const paperFocusAfterClose = useRef<string | null>(null)
+  useEffect(() => {
+    const id = paperFocusAfterClose.current
+    if (!id) return
+    paperFocusAfterClose.current = null
+    for (const tab of document.querySelectorAll<HTMLElement>('.paper-tab[data-id]')) {
+      if (tab.dataset.id !== id) continue
+      tab.querySelector<HTMLElement>('.paper-tab-label')?.focus()
+      break
+    }
+  }, [openPapers])
+
+  const closePaper = (id: string, pressed?: HTMLElement | null) => {
+    if (pressed && document.activeElement === pressed) {
+      paperFocusAfterClose.current = paperTabFocusId(openPapers, id, selId)
+    }
     // Only closing the paper currently on screen changes what is shown.
     // Closing any other tab leaves the reader exactly where it was.
     if (selId !== id) {
@@ -2149,9 +2180,11 @@ export default function App() {
    * A click on the empty part of either list drops the selection, the way a
    * file manager answers it. Esc and the batch bar only drop the *multi*
    * selection and deliberately keep the paper that is open; a click on blank
-   * space is the reader saying "nothing is selected now", so the right pane
-   * goes back to its empty state too. The shift anchor is reset because the
-   * next shift-click must not span from a row that is no longer selected.
+   * space is the reader saying "nothing is selected now". The reading pane
+   * then leaves once no tab is left to bring a paper back (see
+   * `rightPaneVisible`), while an open tab keeps the pane and its bar. The
+   * shift anchor is reset because the next shift-click must not span from a
+   * row that is no longer selected.
    *
    * Nothing happens when there is nothing to clear: an idle click should not
    * re-render a virtualised list of thousands of rows.
@@ -2998,8 +3031,11 @@ export default function App() {
   const renameFolder = useCallback((fid: string, name: string) =>
     void actionGuard.run('重命名文件夹', async () => {
       const f = await cloudActionAnswer(window.api.patchFolder(fid, { name }), IPC_CLOUD_ACTION_TIMEOUT_MS)
-      setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
-      setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
+      // The cloud answer can be a minute late. Fold it into the row that is
+      // current in the updater and hand back the same array on a no-op, like
+      // the document row already does.
+      setFolders((fs) => applyFolderAnswer(fs, f))
+      setLib((l) => libraryWithFolderAnswer(l, f))
     }), [])
 
   const deleteFolder = useCallback(async (fid: string) => {
@@ -3026,8 +3062,8 @@ export default function App() {
   const moveFolder = useCallback((fid: string, parentId: string | null) =>
     void actionGuard.run('移动文件夹', async () => {
       const f = await cloudActionAnswer(window.api.patchFolder(fid, { parent_id: parentId }), IPC_CLOUD_ACTION_TIMEOUT_MS)
-      setFolders((fs) => fs.map((x) => (x.id === fid ? f : x)))
-      setLib((l) => (l ? { ...l, folders: l.folders.map((x) => (x.id === fid ? f : x)) } : l))
+      setFolders((fs) => applyFolderAnswer(fs, f))
+      setLib((l) => libraryWithFolderAnswer(l, f))
     }), [])
 
   /**
@@ -4806,7 +4842,7 @@ export default function App() {
           </button>
         </div>
       )}
-      {importMsg && <div className="pdf-msg" role="status">{importMsg}</div>}
+      {importMsg && <div className="pdf-msg" role="status" title={importMsg}>{importMsg}</div>}
       {retryImport && !importRun && (
         <div className="import-retry">
           <span role="status">{translator('有 {n} 个文件还没导入', { n: retryImport.length })}</span>
@@ -4909,6 +4945,7 @@ export default function App() {
           <PaneBoundary scope={paneScope('folders', folders.length)}>
           <FolderTree
             folders={folders}
+            tree={tree}
             counts={folderCount}
             total={docs.length}
             saved={saved}
@@ -5405,6 +5442,11 @@ export default function App() {
         )}
         </PaneBoundary>
 
+        {/* No paper and no tab means no reading pane and no drag edge: the
+            catalogue gets the whole row. Both leave together so the splitter
+            never ends up as a hairline with nothing to resize. */}
+        {showRightPane && (
+        <>
         <Splitter
           onMove={dragRight}
           onReset={() => setRight(DEFAULT_RIGHT_PCT)}
@@ -5458,7 +5500,7 @@ export default function App() {
                     className="paper-tab-close"
                     title={translator('关闭这篇文献')}
                     aria-label={translator('关闭这篇文献')}
-                    onClick={() => closePaper(p.id)}
+                    onClick={(e) => closePaper(p.id, e.currentTarget)}
                   >
                     ×
                   </button>
@@ -5500,14 +5542,10 @@ export default function App() {
             )}
           </div>
           <PaneBoundary scope={rightTab + ':' + (selected?.id ?? '')}>
-          {!selected ? (
-            <div className="empty">
-              {translator('选中左侧一条文献查看详情或 PDF')}
-              <button className="ft-empty-action" onClick={panes.onFocusSearch}>
-                {translator('聚焦搜索框')}
-              </button>
-            </div>
-          ) : pinnedSelected && rightTab === 'details' ? (
+          {/* Tabs can survive a blank-space click while no row is selected.
+              Keep the bar and its buttons on screen, but say nothing in the
+              pane body: the catalogue is the way back to a paper now. */}
+          {!selected ? null : pinnedSelected && rightTab === 'details' ? (
             <TrashedDocPanel
               doc={selected}
               onRestore={() => void restoreTrashed(selected.id)}
@@ -5533,6 +5571,8 @@ export default function App() {
           )}
           </PaneBoundary>
         </div>
+        </>
+        )}
       </div>
       )}
       {settings && (

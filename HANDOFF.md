@@ -1001,11 +1001,22 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   固定标签既不替换也不因再单击而降级，`pinPaper` 把预览就地转固定，
   `nextActivePaper` 决定关闭当前标签后落到哪篇。App 的 `activatePaper`
   把激活标签投影到 `selId / pinned / rightTab / jump`，`selected` 与 `reader`
-  的语义不变，冒烟里单 `.pdf-pane`、单个右栏空态、单行 `.open` 的断言仍成立。
+  的语义不变，冒烟里单 `.pdf-pane`、单行 `.open` 的断言仍成立；右栏空态后来随隐藏规则删除（见下一条）。
   **所有「打开」动作都走 `openPaper`**：文献列表行 / 搜索结果卡片
   （`onRowSelect`）、全文 / 参考文献 / 标注 / 查重 / 回收站 / PDF 内链接。
   点列表行不指定页码（`page: null`），仍按 `reading.json` 恢复上次读到的页。
   唯一例外是键盘方向键的 `selectOnly`，只 `setSelId` 不打开标签。
+- **没有论文也没有标签时右栏整体离开**：`src/lib/panes.ts` 的
+  `rightPaneVisible(hasSelectedPaper, openPaperCount)` 是唯一的纯规则。App 用
+  `showRightPane` 把右侧 `<Splitter>` 与 `.pane-right` 一起包住，分隔条不会变成
+  没有对象可拖的一根细线，中栏自然占满整行。点空白只清 `selId` 不清标签，
+  所以仍有标签时栏与标签条都留着、栏体是 `null`；「选中左侧一条文献查看详情或 PDF」
+  与它那个「聚焦搜索框」按钮连同词典键一起删掉，其余空态的出口不变。记住的
+  `rightPct` 不重置，下一次点行连宽度一起回来。护栏在
+  `tests/visible-pane-widths-and-batch-identity-surfaces.test.ts` 与
+  `tests/citation-counts-still-answers-and-last-experience-surfaces.test.ts`；
+  冒烟在 `blank click in the table` 之后关掉所有标签，核对 `.pane-right` 与
+  第二条 splitter 同时消失、中栏变宽，再点一行把它们带回来。
 - **双击固定只在一处接线**：App 用 `document` 的 `dblclick` 捕获，从
   `target.closest('[data-id]')` 取文献 id 调 `pinPaper`，并排除 `.pane-right`
   （标签栏有自己的 `onDoubleClick`，详情面板不该触发固定）。各视图的行只要带
@@ -4838,6 +4849,29 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `.empty` 补 `role="status"`，排序列头与两处接 Enter / Escape 的输入框补
   `aria-keyshortcuts`，快捷键表新增「Enter / Shift + Enter」行并同步
   `SHORTCUT_ACCESSIBLE_KEYS.pdfFind`，设置页快捷键表间距回到 4px / 8px。
+- **推送不是答案的一部分**：`shared/safeSend.ts` 的 `safeSend(send)` 把
+  「webContents 已销毁」留在通知这一侧。`ipc/citationCounts.ts` 的
+  `citationCounts:progress` / `citationCounts:changed` 两个 sink 和
+  `citationRefresh.ts` 里位于写批 `try` 内、worker `finally` 内的三处推送
+  共用它。补查能跑数十分钟，关窗时还在推送是常态；原先 `onChange` 抛错
+  会让已经落盘的一整批被计进 `failed`，`recorded` 也少算。
+  `tests/citation-refresh-run.test.ts` 有抛错 sink 下 `failed === 0` 的真文件用例。
+- **搜索的三个答案是逐值身份缓存**：`src/lib/librarySearchAnswer.ts` 的
+  `createLibrarySearchAnswerCache().compute(input)` 包住 `computeLibrarySearch`，
+  按元素身份比 `matched`、按键比 `counts`、按词值比 `nearTerms`，逐值不变就
+  交回同一个 result。`libraryOrder` / 文件夹计数 / 四张 hay 表早就这么做，
+  这里补上最后一处，避免输入身份抖动作废 `memo(Toolbar)` 的计数对象与
+  `memo(SearchResults)` 的 `matchAt` 卡片缓存。参考实现与差分测试不动。
+- **文件夹行也有一份答案**：`shared/folderPatchAnswer.ts` 的
+  `patchedFolder` / `applyFolderAnswer` / `libraryWithFolderAnswer` 与文档行的
+  `patchedRow` / `applyDetailsAnswer` 同形：`folder:patch` 与 App 的改名、移动
+  都把云端答复折进状态更新器里的当前行，无变化交回同一数组，缺 id 才追加。
+  云端原样回显不再触发 12.47 MB 整表写，迟到的答复也不回退 `document_count`。
+- **一棵树、一次算，卸载不丢焦点**：App 把 `tree` 传给 `memo(FolderTree)`，
+  pane 内不再 `buildTree(folders)`；`paperTabFocusId` 给关闭后的标签定邻居，
+  `FolderTree` 用 `renameReturnId` + `shouldHandoffFocus` 把 F2 改名框的焦点
+  交回该行，两者都只在没有别的控件持有焦点时接管。三处单行省略的
+  `.pdf-msg` 状态行补与可见文本同源的整句 `title`。
 
 ---
 

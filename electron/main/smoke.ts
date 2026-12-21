@@ -11050,7 +11050,10 @@ export async function runSmoke() {
       + 'const blanked={sel:document.querySelectorAll("div.row.sel").length,'
       + 'multi:document.querySelectorAll("div.row.multi").length,'
       + 'bar:!!document.querySelector(".batch-bar"),'
-      + 'empty:(document.body.innerText.match(/选中左侧一条文献查看详情或 PDF/)||[])[0]||""};'
+      + 'empty:(document.querySelector(".pane-right .empty")||{}).textContent||"",'
+      + 'pane:!!document.querySelector(".pane-right"),'
+      + 'bars:document.querySelectorAll(".splitter").length,'
+      + 'tabs:document.querySelectorAll(".paper-tab").length};'
       + 'rows()[0].click();await wait(400);'
       + 'const onRow={sel:document.querySelectorAll("div.row.sel").length};'
       + 'const second=rows()[1];'
@@ -11069,12 +11072,16 @@ export async function runSmoke() {
   )
   log('blank click in the table', blankClick)
   expect(
-    'a click on blank space drops the single selection and empties the pane',
+    'a click on blank space drops the single selection and empties the pane body',
     blankClick.error === undefined &&
       blankClick.picked?.sel === 1 &&
       blankClick.blanked?.sel === 0 &&
       blankClick.blanked?.bar === false &&
-      /选中左侧一条文献查看详情或 PDF/.test(blankClick.blanked?.empty ?? ''),
+      // The tab bar outlives a blank click, so the pane stays but says nothing.
+      blankClick.blanked?.pane === true &&
+      blankClick.blanked?.tabs >= 1 &&
+      blankClick.blanked?.bars === 2 &&
+      blankClick.blanked?.empty === '',
     blankClick
   )
   expect(
@@ -11088,6 +11095,52 @@ export async function runSmoke() {
       blankClick.blankedAfterMulti?.sel === 0 &&
       blankClick.blankedAfterMulti?.multi === 0,
     { multiBefore: blankClick.multiBefore, after: blankClick.blankedAfterMulti }
+  )
+
+  // The reading pane is not a permanent column: with no paper chosen and no
+  // tab left there is nothing to put in it. Close every tab, check that the
+  // pane and *its* splitter leave together and the catalogue grows, then open
+  // a row again so the settings checks below start from a normal window.
+  const paneLeave = JSON.parse(
+    await w.webContents.executeJavaScript(
+      '(async()=>{'
+      + 'const wait=(m)=>new Promise(r=>setTimeout(r,m));'
+      + 'const snap=()=>({pane:!!document.querySelector(".pane-right"),'
+      + 'bars:document.querySelectorAll(".splitter").length,'
+      + 'tabs:document.querySelectorAll(".paper-tab").length,'
+      + 'mid:Math.round((document.querySelector(".pane-mid")||document.body).getBoundingClientRect().width),'
+      + 'hint:document.body.innerText.includes("选中左侧一条文献查看详情或 PDF")});'
+      + 'const before=snap();'
+      + 'for(let i=0;i<60;i++){'
+      + 'const b=document.querySelector(".paper-tab-close");'
+      + 'if(!b)break;b.click();await wait(120)}'
+      + 'await wait(400);'
+      + 'const closed=snap();'
+      + 'const row=document.querySelector("div.row");'
+      + 'if(row)row.click();await wait(400);'
+      + 'const back=snap();'
+      + 'return JSON.stringify({before,closed,back})})()'
+    )
+  )
+  log('the reading pane leaves with the last tab', paneLeave)
+  expect(
+    'closing the last tab hides the pane and its drag edge',
+    paneLeave.before?.pane === true &&
+      paneLeave.before?.bars === 2 &&
+      paneLeave.before?.tabs >= 1 &&
+      paneLeave.closed?.tabs === 0 &&
+      paneLeave.closed?.pane === false &&
+      paneLeave.closed?.bars === 1 &&
+      paneLeave.closed?.mid > paneLeave.before?.mid &&
+      paneLeave.closed?.hint === false,
+    paneLeave
+  )
+  expect(
+    'opening a paper brings the pane and its edge back',
+    paneLeave.back?.pane === true &&
+      paneLeave.back?.bars === 2 &&
+      paneLeave.back?.tabs >= 1,
+    paneLeave
   )
 
   // Settings.  Everything the app remembers used to live in four corners of
@@ -11492,7 +11545,7 @@ export async function runSmoke() {
       'JSON.stringify({bars:document.querySelectorAll(".splitter").length,'
       + 'win:Math.round(document.querySelector(".body").getBoundingClientRect().width),'
       + 'left:Math.round(document.querySelector(".pane-left").getBoundingClientRect().width),'
-      + 'right:Math.round(document.querySelector(".pane-right").getBoundingClientRect().width)})'
+      + 'right:Math.round((document.querySelector(".pane-right")?.getBoundingClientRect().width)??0)})'
     )
   const drag = async (which: number, dx: number) => {
     await w.webContents.executeJavaScript(

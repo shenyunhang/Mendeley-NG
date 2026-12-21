@@ -171,11 +171,15 @@ describe('every new rule is wired where it belongs', () => {
     expect(read('tsconfig.node.json')).toContain('"src/lib/citationCountValues.ts"')
   })
 
-  it('the right-hand empty pane has the same exit as the other panes', () => {
+  it('the reading pane leaves when there is no paper and no tab left', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain("{translator('选中左侧一条文献查看详情或 PDF')}")
-    expect(app).toContain("onClick={panes.onFocusSearch}")
-    expect(app).toContain("{translator('聚焦搜索框')}")
+    expect(app).toContain('rightPaneVisible(!!selected, openPapers.length)')
+    expect(app).toContain('{showRightPane && (')
+    expect(app).toContain('{!selected ? null :')
+    expect(app).not.toContain("{translator('选中左侧一条文献查看详情或 PDF')}")
+    // The other panes keep their "focus the search box" exit; only the
+    // right pane's own copy went away with the pane.
+    expect(app).toContain('onFocusSearch={panes.onFocusSearch}')
     expect(read('src/lib/i18n.ts')).toContain("'聚焦搜索框': 'Focus the search box'")
   })
 
@@ -208,7 +212,7 @@ describe('every new rule is wired where it belongs', () => {
   })
 
   it('HANDOFF names the three conventions', () => {
-    const handoff = read('HANDOFF.md').slice(-42000)
+    const handoff = read('HANDOFF.md').slice(-46000)
     expect(handoff).toContain('mergeCitationCountTable')
     expect(handoff).toContain('reattachErrLine')
     expect(handoff).toContain('folderMoreLabel')
