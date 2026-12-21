@@ -5035,6 +5035,19 @@ export default function App() {
                 ? translator('PDF：{dir}', { dir: clampTail(pdfDir, 42) })
                 : translator('未设置 PDF 目录')}
             </span>
+            {/* The pane head is where a reader spends the whole session, and
+                `clampTail` keeps only the tail of a long path — the least
+                useful part when the value is needed in a file manager or a
+                bug report. Settings already offers the whole value; this
+                gives the same one press next to the clipped sentence. */}
+            {pdfDir && (
+              <CopyValueButton
+                value={pdfDir}
+                failure="复制失败"
+                label="把当前 PDF 目录的完整路径复制到剪贴板"
+                onErr={setErr}
+              />
+            )}
             <button
               className="pane-head-btn"
               onClick={() => void pickDir()}
@@ -5057,7 +5070,7 @@ export default function App() {
             header, which is how it stayed unset.
           */}
           {!pdfDir && (
-            <div className="setup-hint">
+            <div className="setup-hint" role="status">
               <span>
                 {translator('还没设 PDF 目录。下载的 PDF 没有地方放，全文检索也只能读磁盘上的文件——这两件事都还不能用。')}
               </span>

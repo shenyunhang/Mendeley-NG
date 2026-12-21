@@ -1,4 +1,11 @@
-import { memo, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from 'react'
+import {
+  memo,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState
+} from 'react'
 import ResultCapHint from './ResultCapHint'
 import {
   FOLDER_NAME_CAP,
@@ -102,6 +109,11 @@ export default memo(function FolderTree({
    *  filter or dragging over a row does not re-interpolate them. */
   const labels = useMemo(() => createFolderLabelCache(), [])
   const [filter, setFilter] = useState('')
+  /** The box answers the key on this frame; walking a tree of hundreds of
+   *  folders and saved searches catches up through the deferred value, the
+   *  same rule the notes, trash and library panes already use. The paging
+   *  cap limits how many rows are drawn, not how many are derived. */
+  const deferredFilter = useDeferredValue(filter)
   /** The DOM cap stops ordinary typing, but a paste that lands at the limit
    *  used to lose the rest without a word. The hint is a status line, so a
    *  screen reader hears the whole sentence rather than just 「已达上限」. */
@@ -126,7 +138,7 @@ export default memo(function FolderTree({
   const relatedIds = useMemo(() => new Set(related ?? []), [related])
 
   const rows = useMemo(() => {
-    const q = normaliseQuery(filter)
+    const q = normaliseQuery(deferredFilter)
     const out: { folder: Folder; depth: number }[] = []
     // A cloud answer with a bad parent_id can make two folders each other's
     // child. buildTree already guards its own walk, but that guard protects
@@ -150,16 +162,16 @@ export default memo(function FolderTree({
     // folder moved every time a paper did
     for (const r of tree.roots) visit(r, 0)
     return out
-  }, [tree, filter, collapsed])
+  }, [tree, deferredFilter, collapsed])
 
   // The filter is one box for the whole column, so it has to narrow the saved
   // searches too. Otherwise a word that matches nothing still lists every
   // saved search under "没有匹配的文件夹" — the sentence and the screen
   // disagree about what is empty.
   const visibleSaved = useMemo(() => {
-    const q = normaliseQuery(filter)
+    const q = normaliseQuery(deferredFilter)
     return (saved ?? []).filter((s) => !q || queryMatches(normaliseQuery(s.name), q, true))
-  }, [saved, filter])
+  }, [saved, deferredFilter])
 
   // A saved search's tooltip names its restored filters in the interface
   // language. That answer changes when a saved search or the language does,
@@ -169,11 +181,11 @@ export default memo(function FolderTree({
   // Both windows reset during render when their answer changes, the same
   // rule the other catalogue-sized panes use: an effect would draw the old
   // full-sized window once before clearing it.
-  const folderKey = pagingKey(filter, rows.length, collapsed.size)
+  const folderKey = pagingKey(deferredFilter, rows.length, collapsed.size)
   const limit = shownLimit(page, folderKey, rows.length, FOLDER_PAGE_SIZE)
   const more = nextPage(page, folderKey, rows.length, FOLDER_PAGE_SIZE)
   const shownRows = rows.slice(0, limit)
-  const savedKey = pagingKey(filter, visibleSaved.length)
+  const savedKey = pagingKey(deferredFilter, visibleSaved.length)
   const savedLimit = shownLimit(savedPage, savedKey, visibleSaved.length)
   const savedMore = nextPage(savedPage, savedKey, visibleSaved.length)
   const shownSaved = visibleSaved.slice(0, savedLimit)

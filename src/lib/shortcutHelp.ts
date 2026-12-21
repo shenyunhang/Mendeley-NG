@@ -46,6 +46,12 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
  */
 export const SHORTCUT_ACCESSIBLE_KEYS = {
   find: 'Control+F',
+  // In the reading view the same key belongs to the PDF find box, whose
+  // capture-phase handler takes it away from the library search and puts
+  // the caret there; F3 and Shift+F3 then walk the hits. The sheet lists
+  // the keys in words, but until now the control that answers them said
+  // nothing to an accessibility tree.
+  pdfFind: 'Control+F F3 Shift+F3',
   // The identifier pane's own textarea owns this one; advertising it on the
   // button was the only machine-readable copy the sheet had, and a button
   // with focus never answers Ctrl/⌘+Enter.

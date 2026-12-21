@@ -4720,6 +4720,53 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `AddByIdView` 的 textarea 的 `aria-keyshortcuts`。此前只有「查询」按钮的
   `title` 提到这个键，而 handler 挂在输入框上；按钮 `title`、键盘门、
   `MAX_ID_PASTE_TEXT` 与设置页快捷键表逐字不变。
+- **排序键之外不认计数地图的新身份**：`src/lib/libraryOrder.ts` 新增
+  `countsAffectSort(sort)`（只有 `citation_count` 为真），`sorted()` 的缓存快路
+  由无条件的 `order.counts === citationCounts` 改为
+  `(!countsAffectSort(sort) || order.counts === citationCounts)`。全库补查每篇
+  推一次 `citationCounts:changed`，`citationCountValues` 因而最多换 6000 次身份；
+  旧接线在按标题、年份或作者排序时也每次付一次整库 `map + sort + map`。
+  按被引排序列仍逐值重排，`sortedLibrary`、`sameOrder`、`filtered` 与 `order.counts`
+  的记录方式逐字不变。
+- **被引次数表的重复答案不落盘**：`shared/citationCountsRow.ts` 的
+  `sameCitationCountEntry` / `mergeCitationCountRow` 比较 `count` / `source` /
+  `doi` / `fetchedAt` 四个可见字段，接进 `recordCitationCounts()` 的
+  `queueJsonTransform` 链头；无变化时答 `SKIP_JSON_WRITE`，与 `store.ts` 四处
+  读改写门同形。补查期间在详情面板重复问同一 DOI 不再把整张表
+  `JSON.stringify` 一遍再 rename；`fetchedAt` 进比较式，所以「读取于」照旧更新。
+  返回值 `[...accepted.values()]` 与推送载荷不变；把整轮写合并成一次仍属未做的
+  存储形状改动。
+- **忙提示报的是真正在跑的动作**：`src/lib/actionGuard.ts` 的 `running` 由布尔
+  换成装名字的盒子（`{ what: W } | null`），`run()` 收到第二次按压报
+  `busy(running.what)`。一次几分钟的「全量同步」期间按「新建文件夹」，
+  旧文案说「「新建文件夹」还在进行中」，对自己刚按的动作给了假状态；现在说
+  真正在跑的那一条。全局闸门、`attempt`、失败文案与 `finally` 释放都不变，
+  盒子让 `W` 含 `null` 时 `isBusy()` 也不会误判。
+- **第四个窗格筛选走 deferred**：`FolderTree` 的 `rows` / `visibleSaved` 与两扇
+  分页器的 `pagingKey` 改读 `useDeferredValue(filter)`，输入框 `value`、
+  `atCap`、清除 ×、Esc 与上限提示仍读即时的 `filter`。此前 256 行分页只限制绘制，
+  每次按键仍同步遍历整棵文件夹树与全部保存搜索；与 `NotesView`、`TrashView`
+  和库搜索框的规则一致，空格子的句子与触控热区不变。
+- **全部字段输入框知道云端 PATCH 的上限**：`DetailsPanel` 的
+  `.all-fields-input` 补 `maxLength={MAX_CLOUD_BODY_STRING}`、
+  `aria-describedby` 与 `setFieldEdit` 里的 `clipInputText` 第二道防线，
+  整张展开表共用一条 `id="all-fields-cap-hint"` 的 `.cap-hint role="status"`。
+  这是唯一直接喂云端 PATCH body 却不知道上限的可编辑框：长粘贴原先被
+  `isCloudPatchAllowed` 拒掉，只留一句泛化的「保存失败：操作没能完成」。
+  抽象、笔记与批量编辑的三套上限和词典句逐字不变。
+- **导入失败横幅与成功横幅不再同形，且自带重试**：`ImportView` 的失败行改
+  `.pdf-msg import-error`，用 `var(--err)` 8% 洗色，包一条 `<span>` 与
+  `.mini-btn` 的「重试」，仍在 `role="alert"` 容器内；`first-run.css` 新增的
+  `.import-error` 变体仿 `.pdf-msg.paint-fail`。失败项在 `run()` 里本就留在
+  `picked`，按钮只是把它放到解释句旁边。保留 `.pdf-msg` 类名，冒烟的两处
+  `querySelector(".pdf-msg")` 与成功横幅的 `role="status"` 都不动。
+- **看得见却拿不到的 PDF 目录、会变的信息条与机读查找键**：主窗格头被
+  `clampTail` 裁掉的 `pdfDir` 补 `CopyValueButton`（复用设置页同一条
+  `label` 词典键），两处 `.setup-hint` 补 `role="status"`，
+  `SHORTCUT_ACCESSIBLE_KEYS.pdfFind`（`Control+F F3 Shift+F3`）接到
+  `PdfViewer` 的 PDF 内查找框——`usePdfFind` 的 capture 阶段处理器与 F3 跳转
+  本来就在那里，快捷键表却只给了人读版。三者都不新增词典键、按钮数量或
+  触控批次。
 
 ---
 

@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { queueJsonTransform } from '../../shared/jsonWriteQueue'
+import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'
+import { mergeCitationCountRow } from '../../shared/citationCountsRow'
 import { isCloudIdAllowed, MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
 import {
   CITATION_COUNT_SOURCES,
@@ -118,9 +119,11 @@ export async function recordCitationCounts(
   await queueJsonTransform(cacheFile(), async () => {
     const c = await readCache()
     const row = c.entries[docId] ?? {}
-    for (const [source, e] of accepted) row[source] = e
+    // A repeated lookup of the same DOI during a refresh must not rewrite
+    // the whole table for an answer that was already on disk.
+    const changed = mergeCitationCountRow(row, accepted)
     c.entries[docId] = row
-    return c
+    return changed ? c : SKIP_JSON_WRITE
   })
   return [...accepted.values()]
 }

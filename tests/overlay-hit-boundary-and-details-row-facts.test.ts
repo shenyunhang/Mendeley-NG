@@ -263,7 +263,10 @@ describe('the boundaries, delegates and surfaces are wired in the source', () =>
     expect(panel).toContain('onApply={applyCandidateRow}')
     expect(panel).toContain('const applyCandidateRow = useCallback(')
     expect(panel).toContain('applyLive.current = applyCandidate')
-    expect(panel).toContain('setFieldEdits((prev) => ({ ...prev, [name]: value }))')
+    // The clip above the updater is the cloud PATCH ceiling; the row still
+    // receives a primitive and the same stable delegate.
+    expect(panel).toContain('const text = clipInputText(value, MAX_CLOUD_BODY_STRING).text')
+    expect(panel).toContain('setFieldEdits((prev) => ({ ...prev, [name]: text }))')
     expect(panel).toContain('if (next !== fieldInitialValue(f)) dirtyFieldEdits[name] = next')
     expect(panel).toContain('value={fieldRowValue(f, fieldEdits, f.name)}')
     expect(panel).toContain('edited={dirtyFieldEdits[f.name] !== undefined}')

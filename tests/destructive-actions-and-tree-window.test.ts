@@ -115,7 +115,10 @@ describe('the folder column draws a window too', () => {
   it('two independent windows end in real presses', () => {
     const src = tree()
     expect(src).toContain("from '../lib/resultPaging'")
-    expect(src).toContain('const folderKey = pagingKey(filter, rows.length, collapsed.size)')
+    // The window answers the deferred tree, not the key still landing in
+    // the input box, so the key and the rows cannot disagree for a frame.
+    expect(src).toContain('const folderKey = pagingKey(deferredFilter, rows.length, collapsed.size)')
+    expect(src).toContain('const savedKey = pagingKey(deferredFilter, visibleSaved.length)')
     expect(src).toContain('const limit = shownLimit(page, folderKey, rows.length, FOLDER_PAGE_SIZE)')
     expect(src).toContain('nextPage(page, folderKey, rows.length, FOLDER_PAGE_SIZE)')
     expect(src).toContain('firstPage(\'\', FOLDER_PAGE_SIZE)')

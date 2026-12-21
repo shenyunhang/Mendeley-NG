@@ -478,7 +478,7 @@ export default memo(function FullTextView({
       ) : !building && status?.skipped.length ? (
         skipNote
       ) : status && status.indexed < status.total && !building ? (
-        <div className="setup-hint">
+        <div className="setup-hint" role="status">
           <span>
             {t('还有 {n} 篇没有索引，它们不在这次的搜索范围内——找不到的词可能就在其中。', {
               n: status.total - status.indexed

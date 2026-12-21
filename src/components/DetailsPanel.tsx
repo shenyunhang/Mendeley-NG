@@ -41,7 +41,7 @@ import {
   fieldRowValue
 } from '../lib/detailsRowFacts'
 import { isActivationKey } from '../lib/keyboardScope'
-import { MAX_NOTE_TEXT } from '../../shared/ipcInputCaps'
+import { MAX_CLOUD_BODY_STRING, MAX_NOTE_TEXT } from '../../shared/ipcInputCaps'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { pressRefusal } from '../lib/busyRefusal'
 
@@ -137,6 +137,10 @@ export default memo(function DetailsPanel({
    *  box has to know that number, or a long paste is refused on save with a
    *  generic "not saved" button and no reason. */
   const capMessage = useMemo(() => inputCapMessage(t, t('这段内容'), MAX_NOTE_TEXT), [t])
+  const allFieldsCapMessage = useMemo(
+    () => inputCapMessage(t, t('这段内容'), MAX_CLOUD_BODY_STRING),
+    [t]
+  )
   const [form, setForm] = useState({
     title: '',
     authors: '',
@@ -257,6 +261,12 @@ export default memo(function DetailsPanel({
       editableCount: fieldIndex.editableCount
     }
   }, [fieldIndex, fieldEdits])
+  // One status line for the whole expanded list, not one per row: dozens of
+  // inputs share the same ceiling and the same explanation.
+  const allFieldsAtCap = useMemo(
+    () => Object.values(fieldEdits).some((v) => atInputCap(v, MAX_CLOUD_BODY_STRING)),
+    [fieldEdits]
+  )
 
   // The saved side of the comparison belongs to `doc`, not to the keystroke
   // that changed `form`. Splitting it means an edit only compares fourteen
@@ -535,7 +545,14 @@ export default memo(function DetailsPanel({
     []
   )
   const setFieldEdit = useCallback((name: string, value: string) => {
-    setFieldEdits((prev) => ({ ...prev, [name]: value }))
+    // A field in 「全部字段」 goes straight into the cloud PATCH body. The
+    // main-process door refuses anything past MAX_CLOUD_BODY_STRING with a
+    // generic "not completed" error, so the box has to know the cap too:
+    // otherwise a long paste stays on screen and every save tells the
+    // reader to check their connection. Same two-line defence the abstract,
+    // the notes and the batch-edit value already use.
+    const text = clipInputText(value, MAX_CLOUD_BODY_STRING).text
+    setFieldEdits((prev) => ({ ...prev, [name]: text }))
   }, [])
 
   return (
@@ -977,6 +994,11 @@ export default memo(function DetailsPanel({
             ))}
           </div>
         ) : null}
+        {fieldsOpen && allFieldsAtCap && (
+          <span id="all-fields-cap-hint" className="cap-hint" role="status">
+            {allFieldsCapMessage}
+          </span>
+        )}
       </div>
 
       <div className="meta-actions">
@@ -1088,6 +1110,8 @@ const AllFieldsRow = memo(function AllFieldsRow({
         <input
           className="all-fields-input"
           value={value}
+          maxLength={MAX_CLOUD_BODY_STRING}
+          aria-describedby={atInputCap(value, MAX_CLOUD_BODY_STRING) ? 'all-fields-cap-hint' : undefined}
           onChange={(e) => onEdit(f.name, e.target.value)}
           // The visible field name is a sibling span, so associate
           // it by name rather than leaving a bare internal key.

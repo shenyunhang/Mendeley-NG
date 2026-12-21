@@ -312,6 +312,25 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The import preview's failure is not the same news as its success line.
+   Both used `.pdf-msg` with --fg-dim on --msg-bg, so a refused batch and a
+   finished one were pixel-identical; the recovery press was a toolbar button
+   a row away. The error variant uses the same semantic wash as `.refs-error`
+   and `.pdf-msg.paint-fail`, and keeps the neutral class because other
+   chains read `.pdf-msg` from the DOM. */
+.pdf-msg.import-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 8%, var(--msg-bg));
+}
+.pdf-msg.import-error > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* One press to retry a batch that failed or was stopped. It sits with the
    message rows rather than in the toolbar, so the toolbar stays one line and
    the button stays next to the sentence that explains why it is there. */

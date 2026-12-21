@@ -96,6 +96,7 @@ import { createClipboardGate } from '../lib/clipboardGate'
 import { useI18n } from '../lib/i18nContext'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { MAX_NOTE_TEXT, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import type { CiteMark } from '../lib/pdfrefs'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -2550,6 +2551,7 @@ export default memo(function PdfViewer({
             aria-label={t('在这篇 PDF 里查找…')}
             placeholder={t('在这篇 PDF 里查找…')}
             title={t('聚焦后按 ↓ 选最近用过的搜索词')}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFind}
             // The same cap as the two corpus search channels: this phrase
             // becomes a needle for `indexOf` over the whole text layer and
             // for a page-by-page `getTextContent` walk.

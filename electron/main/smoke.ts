@@ -6415,11 +6415,12 @@ export async function runSmoke() {
     const reasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      // Five more named doors joined the sixteen: the optional reading
+      // Six more named doors joined the sixteen: the optional reading
       // position read, the optional reference list walk, the warmed bitmap
-      // chain, the PDF outline and the imported-PDF identifier scan. Each
+      // chain, the PDF outline, the imported-PDF identifier scan and the
+      // optional start-up read of the local citation-count table. Each
       // replaces a catch that used to say nothing about why it was safe.
-      reasons.length === 21 &&
+      reasons.length === 22 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -6538,12 +6539,15 @@ export async function runSmoke() {
       // named best-effort catch: the count was seventeen. The reader's
       // optional outline, remembered-position and warmed-bitmap reads each
       // got their own named door, and the two hook/library modules that own
-      // the last two optional reads joined the corpus: twenty-two ignores.
-      swallowed.length === 0 && ignores.length === 22 && reports.length === 7,
+      // the last two optional reads joined the corpus. The start-up read of
+      // the local citation-count table has its own named ignore as well:
+      // twenty-three ignores, seven reports.
+      swallowed.length === 0 && ignores.length === 23 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
     const IGNORE_KEYS = [
+      'citationCountsOptional',
       'notesOptional',
       'annotationCacheOptional',
       'appVersionCosmetic',

@@ -303,7 +303,16 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
           {t('导入中 {done}/{total}…', { done: progress, total: picked.length })}
         </span>
       )}
-      {error && <div className="pdf-msg" role="alert">{error}</div>}
+      {/* A whole-batch failure used to be the same grey line as 「已导入 N 条」
+          with nothing to press. The failed entries stay selected in `run`, so
+          the retry belongs next to the sentence that explains why it failed,
+          inside the announced region like every other pane's error row. */}
+      {error && (
+        <div className="pdf-msg import-error" role="alert">
+          <span>{error}</span>
+          <button className="mini-btn" onClick={run}>{t('重试')}</button>
+        </div>
+      )}
       {done && (
         <div className="pdf-msg" role="status">
           {done.stopped

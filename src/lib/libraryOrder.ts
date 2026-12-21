@@ -87,6 +87,18 @@ function sameSort(a: SortSpec | null, b: SortSpec): boolean {
   return !!a && a.key === b.key && a.dir === b.dir
 }
 
+/**
+ * `sortedLibrary` reads the counts map only for the citation-count key
+ * (`columns.ts:133`); every other comparator sees the same numbers whatever
+ * the map holds. A full-library refresh pushes one changed row per paper, so
+ * the map gets a new identity thousands of times during a run. Treating that
+ * identity as an unconditional cache key re-sorted O(N log N) rows on every
+ * push even while the library was sorted by title, year or authors.
+ */
+export function countsAffectSort(sort: SortSpec): boolean {
+  return sort.key === 'citation_count'
+}
+
 interface OrderSlot {
   rows: readonly Doc[] | null
   sort: SortSpec | null
@@ -108,7 +120,7 @@ export function createLibraryOrderCache(): LibraryOrderCache {
       if (
         order.answer && order.rows &&
         sameOrder(order.rows, docs) && sameSort(order.sort, sort) &&
-        order.counts === citationCounts
+        (!countsAffectSort(sort) || order.counts === citationCounts)
       ) {
         order.rows = docs
         return order.answer

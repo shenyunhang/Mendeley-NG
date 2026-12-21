@@ -41,7 +41,13 @@ export interface ActionGuard<W> {
 }
 
 export function createActionGuard<W>(o: ActionGuardOptions<W>): ActionGuard<W> {
-  let running = false
+  /** The name is kept with the boolean so a refused press can be told what
+   *  is actually running. Reporting the name of the press that was just
+   *  refused used to say 「新建文件夹」还在进行中 while a full sync was the
+   *  one holding the gate: an untrue state line about the reader's own
+   *  action, with no hint about which command to wait for. A boxed value
+   *  keeps `null` a reliable "nothing running" even when W includes null. */
+  let running: { what: W } | null = null
 
   const attempt: ActionGuard<W>['attempt'] = async (what, action) => {
     try {
@@ -55,20 +61,20 @@ export function createActionGuard<W>(o: ActionGuardOptions<W>): ActionGuard<W> {
   }
 
   return {
-    isBusy: () => running,
+    isBusy: () => running !== null,
     attempt,
     async run(what, action) {
       if (running) {
-        o.report(o.busy(what))
+        o.report(o.busy(running.what))
         return false
       }
-      running = true
+      running = { what }
       try {
         return await attempt(what, action)
       } finally {
         // The gate is released even when reporting itself throws, so one bad
         // message cannot lock every later action out of the window.
-        running = false
+        running = null
       }
     }
   }
