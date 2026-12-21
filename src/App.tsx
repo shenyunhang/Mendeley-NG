@@ -27,8 +27,7 @@ import {
   DEFAULT_PDF_TEMPLATE,
   MAX_SAVED_SEARCHES,
   MAX_SAVED_VIEWS,
-  PROJECT_URL,
-  primaryCitationCount
+  PROJECT_URL
 } from '../shared/types'
 import { clampFullTextPages, formatFullTextPageBudget } from '../shared/fullTextPages'
 import {
@@ -53,7 +52,10 @@ import { useOverlayStack } from './lib/hooks/useOverlayStack'
 import { createSavedCountCounter } from './lib/savedCounts'
 import { createFolderCountCounter } from './lib/folderCounts'
 import { createDocumentIndexCache } from './lib/documentIndexes'
-import { readImportBytes, runBoundCancel } from './lib/boundedLocalRead'
+import { createCitationCountValuesCache } from './lib/citationCountValues'
+import { createThemeAnswer } from './lib/themeAnswer'
+import { mergeCitationCountTable } from '../shared/citationCountsTable'
+import { readImportBytes, runBoundCancel, boundedLocalRead } from './lib/boundedLocalRead'
 import { rowMenuFacts } from './lib/rowMenuFacts'
 import { computeLibrarySearch } from './lib/librarySearch'
 import { makeTranslator, translate } from './lib/i18n'
@@ -305,6 +307,10 @@ export default function App() {
   const [openPapers, setOpenPapers] = useState<OpenPaper[]>([])
   const jumpNonce = useRef(0)
   const [err, setErr] = useState<string | ManualSyncError | null>(null)
+  /** The PDF-folder failure is the one plain string whose next step is a
+   *  press on `pickDir`, not a trip through the settings menu. Keeping the
+   *  exact line means a later, unrelated error cannot inherit its button. */
+  const [reattachErrLine, setReattachErrLine] = useState<string | null>(null)
   const [upd, setUpd] = useState<UpdateState | null>(null)
   /** Download progress is one integer percent per chunk. A percent the status
    *  line cannot show yet is not worth an App-wide render; every other kind of
@@ -415,15 +421,13 @@ export default function App() {
   const citationRefreshActive = useRef(false)
   /** The column and the citation-count sort need numbers only. One source
    *  is chosen by the shared priority rule; their identity must stay still
-   *  between unrelated App renders. */
-  const citationCountValues = useMemo(() => {
-    const out = new Map<string, number>()
-    for (const [id, counts] of Object.entries(citationCounts)) {
-      const primary = primaryCitationCount(counts)
-      if (primary) out.set(id, primary.count)
-    }
-    return out
-  }, [citationCounts])
+   *  between unrelated App renders. A cache compares the values so a push
+   *  that changed only a lower-priority source cannot re-sort the library. */
+  const countValuesCache = useMemo(() => createCitationCountValuesCache(), [])
+  const citationCountValues = useMemo(
+    () => countValuesCache.values(citationCounts),
+    [citationCounts, countValuesCache]
+  )
   /** One translator for the whole window. App owns it so the root component
    *  can translate its own labels without sitting below its own provider;
    *  children receive the same one through context. Declared before anything
@@ -987,15 +991,26 @@ export default function App() {
     const onFocus = () => reloadNotes()
     window.addEventListener('focus', onFocus)
     const offAnns = window.api.onAnnotationsChanged(refreshAnns)
-    window.api.loadCitationCounts()
-      .then((counts) => setCitationCounts(counts))
-      .catch((e) => ignoreFailure(FAILURE.citationCountsOptional, e))
+    // A live push during the start-up sync is newer than the one-shot read of
+    // the whole local table. Without this gate the older answer landed last
+    // and silently erased the counts that had just arrived. The read also
+    // gets the same named ceiling as the other three start-up reads: a lost
+    // channel used to leave the 被引次数 column showing '—' for the session
+    // with a catch that did not even count the failure.
+    let dead = false
+    const countsAnswer = createThemeAnswer<CitationCountsTable>()
+    void boundedLocalRead<CitationCountsTable>(
+      window.api.loadCitationCounts(), {},
+      (e) => ignoreFailure(FAILURE.citationCountsOptional, e)
+    ).then((counts) => {
+      if (dead) return
+      const accepted = countsAnswer.read(counts)
+      if (accepted) setCitationCounts(accepted)
+    })
     const offCounts = window.api.onCitationCountsChanged(({ docId, entries }) => {
-      setCitationCounts((prev) => {
-        const row = { ...(prev[docId] ?? {}) }
-        for (const entry of entries) row[entry.source] = entry
-        return { ...prev, [docId]: row }
-      })
+      if (dead) return
+      countsAnswer.observe()
+      setCitationCounts((prev) => mergeCitationCountTable(prev, docId, entries))
     })
     const offCountsProgress = window.api.onCitationCountsRefreshProgress((progress) => {
       if (citationRefreshActive.current) setCitationRefreshRun(progress)
@@ -1021,6 +1036,8 @@ export default function App() {
       }
     })
     return () => {
+      dead = true
+      countsAnswer.dispose()
       annEpoch.current.invalidate()
       if (updateIdleTimer.current !== null) window.clearTimeout(updateIdleTimer.current)
       if (annRefreshTimer.current !== null) {
@@ -2615,9 +2632,12 @@ export default function App() {
     // back a library whose localPdf paths were all cleared. Leave the rows
     // alone and tell the reader exactly what to fix before trying again.
     if ('error' in reattached) {
-      setErr(translator('PDF 目录读不出来，本地 PDF 的对应关系保持原样。请检查目录权限或网络盘连接，再到设置里重选一次目录。'))
+      const line = translator('PDF 目录读不出来，本地 PDF 的对应关系保持原样。请检查目录权限或网络盘连接，再到设置里重选一次目录。')
+      setReattachErrLine(line)
+      setErr(line)
       return
     }
+    setReattachErrLine(null)
     // The answer is a whole-table snapshot from before the local write. Only
     // the attachment field it owns may land on the rows on screen now: a star
     // or a restored paper saved during the folder listing must survive it.
@@ -4735,6 +4755,13 @@ export default function App() {
               but a close × with a sentence the reader may need to paste into
               a bug report. One bounded copy press gives every one of them an
               actionable next step without guessing which action failed. */}
+          {typeof err === 'string' && err === reattachErrLine && (
+            <button
+              onClick={() => { setReattachErrLine(null); setErr(null); void pickDir() }}
+            >
+              {translator('改目录')}
+            </button>
+          )}
           {typeof err === 'string' && (
             <CopyValueButton
               value={err}
@@ -4754,7 +4781,7 @@ export default function App() {
             className="err-close"
             title={translator('关掉这条提示')}
             aria-label={translator('关掉这条提示')}
-            onClick={() => setErr(null)}
+            onClick={() => { setReattachErrLine(null); setErr(null) }}
           >
             ×
           </button>
@@ -5455,7 +5482,12 @@ export default function App() {
           </div>
           <PaneBoundary scope={rightTab + ':' + (selected?.id ?? '')}>
           {!selected ? (
-            <div className="empty">{translator('选中左侧一条文献查看详情或 PDF')}</div>
+            <div className="empty">
+              {translator('选中左侧一条文献查看详情或 PDF')}
+              <button className="ft-empty-action" onClick={panes.onFocusSearch}>
+                {translator('聚焦搜索框')}
+              </button>
+            </div>
           ) : pinnedSelected && rightTab === 'details' ? (
             <TrashedDocPanel
               doc={selected}

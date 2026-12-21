@@ -189,6 +189,16 @@ export default memo(function FolderTree({
   const savedLimit = shownLimit(savedPage, savedKey, visibleSaved.length)
   const savedMore = nextPage(savedPage, savedKey, visibleSaved.length)
   const shownSaved = visibleSaved.slice(0, savedLimit)
+  // `.folders .ft-more-pager .ft-empty-action` clips these two labels when
+  // the column is dragged narrow. The full sentence belongs on the button as
+  // well as in it, and computing it once keeps the tooltip and the text from
+  // drifting apart on a language switch.
+  const folderMoreLabel = t('再显示 {n} 个文件夹…', {
+    n: remainingCount(page, folderKey, rows.length, FOLDER_PAGE_SIZE)
+  })
+  const savedMoreLabel = t('再显示 {n} 个保存的搜索…', {
+    n: remainingCount(savedPage, savedKey, visibleSaved.length)
+  })
 
   // The request arrives from a key press handled somewhere else, so it is
   // answered here rather than in the event: the box belongs to a row and only
@@ -480,10 +490,8 @@ export default memo(function FolderTree({
 
         {more && (
           <div className="ft-more-pager" role="presentation">
-            <button className="ft-empty-action" onClick={() => setPage(more)}>
-              {t('再显示 {n} 个文件夹…', {
-                n: remainingCount(page, folderKey, rows.length, FOLDER_PAGE_SIZE)
-              })}
+            <button className="ft-empty-action" title={folderMoreLabel} onClick={() => setPage(more)}>
+              {folderMoreLabel}
             </button>
           </div>
         )}
@@ -524,10 +532,8 @@ export default memo(function FolderTree({
             ))}
             {savedMore && (
               <div className="ft-more-pager" role="presentation">
-                <button className="ft-empty-action" onClick={() => setSavedPage(savedMore)}>
-                  {t('再显示 {n} 个保存的搜索…', {
-                    n: remainingCount(savedPage, savedKey, visibleSaved.length)
-                  })}
+                <button className="ft-empty-action" title={savedMoreLabel} onClick={() => setSavedPage(savedMore)}>
+                  {savedMoreLabel}
                 </button>
               </div>
             )}

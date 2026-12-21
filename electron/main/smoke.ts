@@ -19,6 +19,7 @@ import {
   FULL_TEXT_ALL_PAGES,
   PROJECT_URL,
   type Annotation,
+  type CitationCountsTable,
   type CloudAnnotation,
   type Doc,
   type MetaCandidate,
@@ -218,6 +219,11 @@ import { createZoomWheelSchedule, zoomWheelFactor } from '../../src/lib/zoomWhee
 import { MAX_FIND_HITS, appendFindHits } from '../../src/lib/findHitCap'
 import { RESULT_MAX_SHOWN, capShownLimit, resultCapReached } from '../../src/lib/resultCap'
 import { firstPage, nextPage, remainingCount, shownLimit } from '../../src/lib/resultPaging'
+// The last count push that said nothing new still redrew every pane. Both
+// halves of that rule are pure, so a real run can check them with fixed rows
+// instead of reading the product source back as text.
+import { mergeCitationCountTable } from '../../shared/citationCountsTable'
+import { createCitationCountValuesCache } from '../../src/lib/citationCountValues'
 // A fixed citation card measured once stays at its old coordinates when the
 // window changes. The placement rule takes its viewport as an argument so a
 // resize can be checked by handing it a smaller one, rather than resizing a
@@ -5823,6 +5829,32 @@ export async function runSmoke() {
         remainingCount(page, key, 5000) === 0 &&
         capShownLimit(1000, 900) === RESULT_MAX_SHOWN,
       { shown, presses, remainder: remainingCount(page, key, 5000) }
+    )
+  }
+
+  // A refresh can push the same DOI's answer twice, and a lower-priority
+  // source can answer while the list is sorted by citation count. Neither
+  // changes what the reader sees, so the table and the derived number map
+  // must keep their identities.
+  {
+    const crossref = {
+      source: 'crossref' as const, count: 7,
+      doi: '10.1038/nature14539', fetchedAt: '2026-12-21T01:00:00.000Z'
+    }
+    const table: CitationCountsTable = { 'doc-1': { crossref } }
+    const same = mergeCitationCountTable(table, 'doc-1', [{ ...crossref }])
+    const lower = mergeCitationCountTable(table, 'doc-1', [
+      { ...crossref, source: 'semantic-scholar', count: 900 }
+    ])
+    const changed = mergeCitationCountTable(lower, 'doc-1', [{ ...crossref, count: 8 }])
+    const values = createCitationCountValuesCache()
+    const first = values.values(table)
+    expect(
+      'a repeated count answer keeps the table and the derived number map still',
+      same === table && lower !== table && changed !== lower &&
+        values.values(table) === first && values.values(lower) === first &&
+        values.values(changed) !== first && values.values(changed).get('doc-1') === 8,
+      { changed: changed['doc-1'].crossref?.count }
     )
   }
 

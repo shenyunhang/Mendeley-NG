@@ -467,7 +467,7 @@ describe('the wiring that keeps the counts local', () => {
     expect(read('electron/preload/index.ts')).toContain("ipcRenderer.invoke('citationCounts:load')")
     expect(read('electron/preload/index.ts')).toContain("ipcRenderer.on('citationCounts:changed', h)")
     expect(read('src/App.tsx')).toContain('citationCounts={citationCountValues}')
-    expect(read('src/App.tsx')).toContain('primaryCitationCount(counts)')
+    expect(read('src/App.tsx')).toContain('countValuesCache.values(citationCounts)')
     expect(read('src/App.tsx')).toContain('citationCounts={citationCounts[selected.id]}')
     expect(read('src/components/DetailsPanel.tsx')).toContain('CITATION_COUNT_SOURCES.map')
     expect(read('src/components/DetailsPanel.tsx')).toContain("t('被引次数')")

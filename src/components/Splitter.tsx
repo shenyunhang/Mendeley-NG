@@ -43,6 +43,7 @@ export default function Splitter({
       role="separator"
       aria-orientation="vertical"
       aria-label={ariaLabel ?? title ?? t('拖动改变宽度，双击复位')}
+      aria-keyshortcuts="ArrowLeft ArrowRight Home Enter"
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}

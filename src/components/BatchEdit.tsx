@@ -165,7 +165,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
     <div className="modal-veil" onPointerDown={(e) => {
       if (canDismiss() && !busyRef.current && e.target === e.currentTarget) onClose()
     }}>
-      <div className="modal batch-edit" ref={dialog} role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-labelledby="batch-dialog-title" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="modal batch-edit" ref={dialog} role="dialog" aria-modal="true" aria-keyshortcuts="Escape" aria-busy={busy || undefined} aria-labelledby="batch-dialog-title" onPointerDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="batch-dialog-title">
           {t('批量修改 {n} 条的字段', { n: count })}
         </div>

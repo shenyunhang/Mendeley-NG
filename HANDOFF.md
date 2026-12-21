@@ -4770,6 +4770,24 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `PdfViewer` 的 PDF 内查找框——`usePdfFind` 的 capture 阶段处理器与 F3 跳转
   本来就在那里，快捷键表却只给了人读版。三者都不新增词典键、按钮数量或
   触控批次。
+- **被引次数最后一次「答案没变却重画整窗」**：`shared/citationCountsTable.ts` 的
+  `mergeCitationCountTable` 把 `onCitationCountsChanged` 的 updater 改成逐值比对后
+  交回同一张表（复用 `sameCitationCountEntry` 的四个字段）；`createCitationCountValuesCache`
+  （`src/lib/citationCountValues.ts`）用 `sameAnswerMap` 稳住 `citationCountValues` 的
+  Map 身份，非首选来源的新 entry 不再令 `libraryOrder.sorted` 重走整库。启动那次
+  `loadCitationCounts()` 改走 `boundedLocalRead`（第四个具名上限的启动读）与
+  `createThemeAnswer`：同步期间到达的实时推送比整表读新，旧答案落回时不再把它抹掉。
+  主进程 `SKIP_JSON_WRITE` 与推送载荷形状逐字不变。
+- **右栏空态、PDF 目录失败与机读快捷键**：未选中文献时的 `.empty` 补
+  `.ft-empty-action` 的「聚焦搜索框」，复用 `panes.onFocusSearch` 与既有词典键；
+  `pickDir` 读不出目录时把整句存进 `reattachErrLine`，只有同一句还挂在 `.err` 上才
+  显示「改目录」按钮直接重跑 `pickDir()`，关掉横幅或重选成功即清位，其余错误不会
+  继承这枚按钮。`Splitter` 与 `ConfirmDialog` / `AskDialog` / `BatchEdit` 按
+  `UpdatePrompt` 的写法补 `aria-keyshortcuts`（`ArrowLeft ArrowRight Home Enter`
+  与 `Escape`），这些控件本就有键盘处理，只是无障碍树不知道。
+- **文件夹栏两枚被裁掉的分页句补完整文本**：`FolderTree` 的 `folderMoreLabel` /
+  `savedMoreLabel` 同时喂给按钮文本与 `title`，`tree.css` 的
+  `.folders .ft-more-pager .ft-empty-action` 省略号规则不变，窄栏下英文整句仍可读。
 
 ---
 

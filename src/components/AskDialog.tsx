@@ -74,7 +74,7 @@ export default function AskDialog({
         if (canDismiss() && e.target === e.currentTarget) onCancel()
       }}
     >
-      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ask-dialog-title" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-keyshortcuts="Escape" aria-labelledby="ask-dialog-title" onPointerDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="ask-dialog-title">{t(title)}</div>
         <input
           ref={ref}

@@ -70,7 +70,7 @@ export default function ConfirmDialog({
         if (canDismiss() && e.target === e.currentTarget) onCancel()
       }}
     >
-      <div className="modal confirm-modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby={body ? "confirm-dialog-body" : undefined} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="modal confirm-modal" ref={dialog} role="dialog" aria-modal="true" aria-keyshortcuts="Escape" aria-labelledby="confirm-dialog-title" aria-describedby={body ? "confirm-dialog-body" : undefined} onPointerDown={(e) => e.stopPropagation()}>
         <div className="modal-head" id="confirm-dialog-title">{t(title, vars)}</div>
         {body ? <div className="confirm-body" id="confirm-dialog-body">{t(body, vars)}</div> : null}
         <div className="modal-acts">

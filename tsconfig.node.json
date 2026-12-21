@@ -53,6 +53,7 @@
     "src/lib/cardSpot.ts",
     "src/lib/catalogLanes.ts",
     "src/lib/catalogProgress.ts",
+    "src/lib/citationCountValues.ts",
     "src/lib/cite.ts",
     "src/lib/citeCardText.ts",
     "src/lib/citeKey.ts",

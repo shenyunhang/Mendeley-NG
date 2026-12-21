@@ -174,7 +174,10 @@ describe('the last four controls join the rules their siblings already use', () 
 
   it('the clipped PDF folder has a one-press copy and both hints are announced', () => {
     const app = read('src/App.tsx')
-    const head = app.slice(app.indexOf('translator(\'PDF：{dir}\''), app.indexOf("translator('改目录')"))
+    const from = app.indexOf('translator(\'PDF：{dir}\'')
+    // 「改目录」现在也是错误横幅上的一枚恢复按钮；从窗格头往后找，别让更早的
+    // 一处把这段切片截成空串。
+    const head = app.slice(from, app.indexOf("translator('改目录')", from))
     expect(head).toContain('<CopyValueButton')
     expect(head).toContain('value={pdfDir}')
     expect(head).toContain('label="把当前 PDF 目录的完整路径复制到剪贴板"')
@@ -194,7 +197,7 @@ describe('the last four controls join the rules their siblings already use', () 
   })
 
   it('the conventions are written down next to the others', () => {
-    const handoff = read('HANDOFF.md').slice(-40000)
+    const handoff = read('HANDOFF.md').slice(-44000)
     expect(handoff).toContain('排序键之外不认计数地图的新身份')
     expect(handoff).toContain('被引次数表的重复答案不落盘')
     expect(handoff).toContain('忙提示报的是真正在跑的动作')
