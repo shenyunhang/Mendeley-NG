@@ -25,6 +25,9 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
   ['Delete', '把选中的文献移入回收站'],
   ['F2', '重命名选中的文件夹'],
   ['F3 / Shift + F3', '阅读时跳到下一个 / 上一个匹配'],
+  // The find box itself answers Enter and Shift+Enter; the two arrow buttons
+  // named them only in a mouse tooltip, and the sheet said nothing at all.
+  ['Enter / Shift + Enter', '阅读时在查找匹配间前后移动'],
   // The row menu is reachable from the keyboard, but until now the sheet
   // never said so; a reader who never right-clicks a row had no way to find
   // the copy-BibTeX / copy-DOI commands.
@@ -51,7 +54,7 @@ export const SHORTCUT_ACCESSIBLE_KEYS = {
   // the caret there; F3 and Shift+F3 then walk the hits. The sheet lists
   // the keys in words, but until now the control that answers them said
   // nothing to an accessibility tree.
-  pdfFind: 'Control+F F3 Shift+F3',
+  pdfFind: 'Control+F F3 Shift+F3 Enter Shift+Enter',
   // The identifier pane's own textarea owns this one; advertising it on the
   // button was the only machine-readable copy the sheet had, and a button
   // with focus never answers Ctrl/⌘+Enter.

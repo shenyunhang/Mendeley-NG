@@ -286,6 +286,15 @@ export const EXPORT_LEAVE_WAVE_TIMEOUT_MS = IPC_STATUS_TIMEOUT_MS
 export const EXPORT_LEAVE_MIN_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
 export const EXPORT_LEAVE_MAX_TIMEOUT_MS = 1800000
 
+/** One whole citation-count refresh answers through a single invoke. Its
+ *  three-lane pool asks at most `CITATION_REFRESH_MAX_DOCUMENTS` papers, each
+ *  with `BATCH_ITEM_TIMEOUT_MS` of room, so the renderer's ceiling is derived
+ *  from the library size in `src/lib/citationRefreshBudget.ts`. A full manual
+ *  pull is the floor; an hour is the cap, which leaves a real pass over the
+ *  largest plan room to finish while still giving a lost channel an end. */
+export const CITATION_REFRESH_MIN_TIMEOUT_MS = MANUAL_SYNC_TIMEOUT_MS
+export const CITATION_REFRESH_MAX_TIMEOUT_MS = 3600000
+
 /** A column fit withholds shrinking answers while page heights still arrive
  *  sixteen at a time. If a batch never arrives, a damaged page or a reader
  *  left open would keep tall pages cropped forever; one recompute after this

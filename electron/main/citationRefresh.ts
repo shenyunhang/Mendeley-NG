@@ -2,6 +2,7 @@ import { BATCH_PROGRESS_STEPS } from '../../src/lib/budgets'
 import { IpcTimeoutError, raceWithTimeout } from '../../src/lib/ipcTimeout'
 import { BATCH_ITEM_TIMEOUT_MS } from '../../src/lib/timing'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
+import { createCitationCountWriteBatch } from '../../src/lib/citationCountBatch'
 import { documentDoi } from '../../src/lib/documentSourceLinks'
 import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps'
 import {
@@ -14,7 +15,7 @@ import type {
   CitationRefreshProgress,
   CitationRefreshResult
 } from '../../shared/types'
-import { recordCitationCounts, loadCitationCounts } from './citationCounts'
+import { recordCitationCountsBatch, loadCitationCounts } from './citationCounts'
 import { fetchAnonymousCitationCounts, isCitationLookupDoi } from './citationCountSources'
 import { crossrefCitationCount } from './lookup'
 import { loadLibrarySnapshot } from './store'
@@ -92,6 +93,24 @@ async function runRefresh(
       sinks.onProgress?.({ done: result.done, total: result.total, recorded: result.recorded })
     }
   }
+  // Six thousand papers used to mean six thousand whole-table writes. The
+  // pool and the per-paper changes stay as they were; only the destination
+  // write is coalesced, with one last drain before the run answers so a stop
+  // or a short library never leaves collected answers in memory.
+  const writeBatch = createCitationCountWriteBatch(async (rows) => {
+    try {
+      const accepted = await recordCitationCountsBatch(rows)
+      for (const [docId, entries] of accepted) {
+        result.recorded += entries.length
+        sinks.onChange?.(docId, entries)
+      }
+    } catch (error) {
+      // One bad batch is a bounded failure, not the end of the run. The
+      // drain chain stays resolved so the answers behind it still land.
+      result.failed += rows.length
+      console.warn('[mendeley-ng] citation count table write failed:', String(error))
+    }
+  })
   await parallelInOrder(targets, CITATION_REFRESH_LANES, async (target) => {
     if (active.stopped) return
     try {
@@ -101,19 +120,19 @@ async function runRefresh(
         BATCH_ITEM_TIMEOUT_MS,
         () => new IpcTimeoutError(BATCH_ITEM_TIMEOUT_MS)
       )
-      const recorded = answers.length
-        ? await recordCitationCounts(target.documentId, answers)
-        : []
-      result.recorded += recorded.length
-      if (recorded.length) sinks.onChange?.(target.documentId, recorded)
+      if (answers.length) await writeBatch.add(target.documentId, answers)
     } catch (error) {
       result.failed += 1
       console.warn('[mendeley-ng] citation count refresh failed:', String(error))
     } finally {
       result.done += 1
-      publish()
+      // The last completion is published after the final drain, so the bar
+      // retires on a recorded count that is already on disk.
+      if (result.done < result.total) publish()
     }
   })
+  await writeBatch.flush()
+  if (result.done > 0) publish()
   result.stopped = active.stopped
   return result
 }

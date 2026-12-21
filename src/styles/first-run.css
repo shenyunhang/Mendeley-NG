@@ -276,6 +276,14 @@
   background: var(--msg-bg);
   color: var(--fg-dim);
   font-size: var(--fs-sm);
+  /* A saved-to/exported-to answer names a real disk path. Windows paths have
+     no spaces to break at, so one long path used to push the whole status
+     strip out of the viewport. The ellipsis is layout only: the same line's
+     title and aria-label still carry the whole sentence. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* Only the one banner that can actually be dismissed is a control. Giving
    every status line a pointer cursor made a message look like a broken
@@ -304,6 +312,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  /* This one owns commands, so its whole sentence has to wrap. */
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
   color: var(--err);
   background: color-mix(in srgb, var(--err) 8%, var(--msg-bg));
 }
@@ -323,6 +335,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  /* The retry sentence wraps with its button on narrow panes. */
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
   color: var(--err);
   background: color-mix(in srgb, var(--err) 8%, var(--msg-bg));
 }

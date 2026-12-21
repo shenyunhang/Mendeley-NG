@@ -224,6 +224,12 @@ import { firstPage, nextPage, remainingCount, shownLimit } from '../../src/lib/r
 // instead of reading the product source back as text.
 import { mergeCitationCountTable } from '../../shared/citationCountsTable'
 import { createCitationCountValuesCache } from '../../src/lib/citationCountValues'
+// The refresh's coalesced destination write, its whole-run ceiling and the
+// sending end of the download percent are pure rules too: a real run checks
+// their boundaries with fixed inputs alongside the other ceilings.
+import { CITATION_WRITE_BATCH_SIZE, createCitationCountWriteBatch } from '../../src/lib/citationCountBatch'
+import { citationRefreshBudgetMs } from '../../src/lib/citationRefreshBudget'
+import { updateStateShouldPublish } from '../../src/lib/updateStatePush'
 // A fixed citation card measured once stays at its old coordinates when the
 // window changes. The placement rule takes its viewport as an argument so a
 // resize can be checked by handing it a smaller one, rather than resizing a
@@ -5858,6 +5864,45 @@ export async function runSmoke() {
     )
   }
 
+  // One full-library refresh used to rewrite the whole counts table once per
+  // paper, and its invoke had no clock at all. The progress stream that
+  // carried its percentage had a receiving-end rule but no sending-end one.
+  // All three boundaries are pure, so a real run checks them with fixed
+  // inputs rather than reading the product source back as text.
+  {
+    const drained: string[][] = []
+    const batch = createCitationCountWriteBatch(async (rows) => {
+      drained.push(rows.map((r) => r.docId))
+    })
+    const answer = {
+      count: 1, source: 'crossref' as const,
+      doi: '10.1038/nature14539', fetchedAt: '2026-12-21T01:00:00.000Z'
+    }
+    for (let i = 0; i < CITATION_WRITE_BATCH_SIZE * 3 + 1; i++) {
+      void batch.add(`doc-${i}`, [answer])
+    }
+    void batch.flush()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const ceiling = citationRefreshBudgetMs(6000)
+    const states: UpdateState[] = []
+    let last: UpdateState | null = null
+    for (let p = 0; p <= 100; p++) {
+      const next: UpdateState = { phase: 'downloading', percent: p, current: '0.1.150' }
+      if (updateStateShouldPublish(last, next)) {
+        states.push(next)
+        last = next
+      }
+    }
+    expect(
+      'a full refresh coalesces its writes, has an end, and quantises the download percent',
+      drained.length === 4 && drained[0].length === CITATION_WRITE_BATCH_SIZE &&
+        drained[3].length === 1 && batch.drains() === 4 &&
+        citationRefreshBudgetMs(0) < ceiling && ceiling === 3600000 &&
+        states.length === 21 && states[0].percent === 0 && states[20].percent === 100,
+      { drains: drained.length, ceiling, states: states.length }
+    )
+  }
+
   // A config file is plain JSON and can be hand edited. The renderer used to
   // accept any positive number while the index builder clamped it, so one
   // config entry could describe two different budgets. The restore path now
@@ -6447,12 +6492,13 @@ export async function runSmoke() {
     const reasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      // Six more named doors joined the sixteen: the optional reading
+      // Seven more named doors joined the sixteen: the optional reading
       // position read, the optional reference list walk, the warmed bitmap
-      // chain, the PDF outline, the imported-PDF identifier scan and the
-      // optional start-up read of the local citation-count table. Each
-      // replaces a catch that used to say nothing about why it was safe.
-      reasons.length === 22 &&
+      // chain, the PDF outline, the imported-PDF identifier scan, the
+      // optional start-up read of the local citation-count table and the
+      // citation-count refresh's post-ceiling stop. Each replaces a catch
+      // that used to say nothing about why it was safe.
+      reasons.length === 23 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -6572,9 +6618,11 @@ export async function runSmoke() {
       // optional outline, remembered-position and warmed-bitmap reads each
       // got their own named door, and the two hook/library modules that own
       // the last two optional reads joined the corpus. The start-up read of
-      // the local citation-count table has its own named ignore as well:
-      // twenty-three ignores, seven reports.
-      swallowed.length === 0 && ignores.length === 23 && reports.length === 7,
+      // the local citation-count table has its own named ignore as well.
+      // The citation-count refresh's post-ceiling stop got its own named
+      // best-effort door, so the count is now twenty-four ignores, seven
+      // reports.
+      swallowed.length === 0 && ignores.length === 24 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -6590,6 +6638,7 @@ export async function runSmoke() {
       'testPdfCleanup',
       'pageMeasurementOptional',
       'renameStopAfterTimeout',
+      'citationRefreshStopAfterTimeout',
       'indexStatusOptional',
       'readingPositionReadOptional',
       'refListOptional',

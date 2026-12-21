@@ -387,6 +387,7 @@ export default function Settings({
             type="text"
             aria-label={t('每篇索引页数')}
             aria-describedby="settings-ft-pages-note"
+            aria-keyshortcuts="Enter Escape"
             value={pages}
             onChange={(e) => {
               dirtyRef.current = true

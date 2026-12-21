@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
 import { BATCH_PROGRESS_STEPS } from '../src/lib/budgets'
+import { CITATION_WRITE_BATCH_SIZE } from '../src/lib/citationCountBatch'
 import { CITATION_REFRESH_LANES } from '../shared/citationRefreshPlan'
 import type { CitationCountEntry, CitationRefreshProgress } from '../shared/types'
 
@@ -195,6 +197,20 @@ describe('one bounded pass over the library', () => {
     const got = await refresh.refreshCitationCounts()
     expect(got.done).toBe(9)
     expect(peak).toBe(CITATION_REFRESH_LANES)
+  })
+
+  it('sixty papers land in three coalesced table writes, not sixty', async () => {
+    stub.snapshot.mockReturnValue({ docs: dois(60), folders: [] })
+    stub.crossref.mockResolvedValue(1)
+    const writes = vi.spyOn(fsp, 'writeFile')
+    try {
+      const got = await refresh.refreshCitationCounts()
+      expect(got).toEqual({ done: 60, total: 60, recorded: 60, failed: 0, stopped: false })
+      expect(writes).toHaveBeenCalledTimes(Math.ceil(60 / CITATION_WRITE_BATCH_SIZE))
+      expect(Object.keys(await table.loadCitationCounts())).toHaveLength(60)
+    } finally {
+      writes.mockRestore()
+    }
   })
 
   it('publishes at most twenty beats even for a long run', async () => {

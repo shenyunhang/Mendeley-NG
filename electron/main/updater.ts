@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
 import { IpcTimeoutError, raceWithTimeout } from '../../src/lib/ipcTimeout'
+import { updateStateShouldPublish } from '../../src/lib/updateStatePush'
 import { settledWork } from '../../shared/settledWork'
 
 // One definition, in shared/types, re-exported so callers that imported it
@@ -359,7 +360,18 @@ function installHandlers() {
 
   autoUpdater.on('download-progress', (p: ProgressInfo) => {
     if (isQuietCycle()) return
-    send({ phase: 'downloading', percent: Math.round(p.percent), version: offered || undefined })
+    // electron-updater sends one event per chunk. The renderer already
+    // quantises the number it draws, but every suppressed push had still
+    // crossed the process boundary and run its subscription. Ask the same
+    // pure rule at the sending end; `currentState` carries the `current`
+    // field `send` adds, so the two states are comparable.
+    const next: UpdateState = {
+      phase: 'downloading',
+      percent: Math.round(p.percent),
+      version: offered || undefined,
+      current: app.getVersion()
+    }
+    if (updateStateShouldPublish(currentState, next)) send(next)
   })
 
   // Always announced: this is the one state that asks the reader something.

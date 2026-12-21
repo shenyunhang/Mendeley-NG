@@ -38,6 +38,7 @@ export const FAILURE = {
   startupAnnotationSync: 'start-up annotation sync is best effort',
   startupPdfSync: 'start-up PDF download is best effort',
   renameStopAfterTimeout: 'rename stop after a lost channel was not delivered',
+  citationRefreshStopAfterTimeout: 'citation-count stop after a lost channel was not delivered',
   indexStatusOptional: 'a best-effort index status refresh is optional',
   readingPositionReadOptional: 'remembered reading positions could not be read',
   refListOptional: 'the reference list walk is optional',

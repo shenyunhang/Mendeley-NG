@@ -248,7 +248,7 @@ export default memo(function TrashView({
           />
         ))}
         {!rows.length && (
-          <div className="empty">
+          <div className="empty" role="status">
             {deferredQuery ? t('没有匹配的文献') : t('回收站是空的')}
             {/* An empty answer caused by the filter must not look like an
                 empty bin. The pane's × is the mouse shortcut; touch and

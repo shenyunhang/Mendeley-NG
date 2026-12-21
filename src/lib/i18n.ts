@@ -1290,6 +1290,7 @@ const EN: Record<string, string> = {
   '聚焦搜索框；阅读时在 PDF 里查找': 'Focus the search box; find in the PDF while reading',
   '把选中的文献移入回收站': 'Move the selected papers to the trash',
   '阅读时跳到下一个 / 上一个匹配': 'While reading, jump to the next / previous match',
+  '阅读时在查找匹配间前后移动': 'While reading, move between find matches',
   '阅读时翻页': 'Turn the page while reading',
   'DOI': 'DOI',
   '授权等待超时，请再试一次。': 'The sign-in window timed out. Please try again.',

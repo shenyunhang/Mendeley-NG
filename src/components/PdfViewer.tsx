@@ -2208,6 +2208,7 @@ export default memo(function PdfViewer({
             role="alert"
             tabIndex={0}
             aria-label={msg}
+            title={msg}
             onClick={() => setMsg(null)}
             onKeyDown={(e) => {
               if (!isActivationKey(e) && e.key !== 'Escape') return
@@ -2281,6 +2282,7 @@ export default memo(function PdfViewer({
           inputMode="numeric"
           aria-label={t('页码输入框')}
           aria-describedby="pdf-total-pages"
+          aria-keyshortcuts="Enter Escape"
           onChange={(e) => setPageDraft(e.target.value)}
           onBlur={commitPageDraft}
           onKeyDown={(e) => {
@@ -2451,6 +2453,7 @@ export default memo(function PdfViewer({
           role="status"
           tabIndex={0}
           aria-label={msg}
+          title={msg}
           onClick={() => setMsg(null)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {

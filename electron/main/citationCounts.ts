@@ -97,33 +97,67 @@ export async function loadCitationCounts(): Promise<CitationCountsTable> {
   return (await readCache()).entries
 }
 
+/** Validate and fold one paper's answers into a per-document map. A source
+ *  that answers twice in the same batch keeps the later answer, as two
+ *  separate `recordCitationCounts` calls on the same document would. */
+function acceptedRows(
+  rows: readonly { docId: string; entries: readonly CitationCountEntry[] }[]
+): Map<string, Map<CitationCountSource, CitationCountEntry>> {
+  const accepted = new Map<string, Map<CitationCountSource, CitationCountEntry>>()
+  for (const row of rows) {
+    if (!isCloudIdAllowed(row.docId)) continue
+    let slots = accepted.get(row.docId)
+    if (!slots) {
+      slots = new Map()
+      accepted.set(row.docId, slots)
+    }
+    for (const e of row.entries) {
+      if (CITATION_COUNT_SOURCES.includes(e?.source) && isEntryFor(e, e.source)) {
+        slots.set(e.source, e)
+      }
+    }
+    if (!slots.size) accepted.delete(row.docId)
+  }
+  return accepted
+}
+
 /**
- * Record every answer one lookup produced, in one queued write. The
- * read-modify-write runs at the head of the destination's write queue, so
- * concurrent lookups cannot erase each other's rows, and a failed write
- * rejects for the caller without stranding later writes. Returning the
- * accepted entries lets the caller push exactly those to the renderer.
+ * Record a whole batch of lookups in one queued write. The read-modify-write
+ * runs at the head of the destination's write queue, so a details-pane
+ * lookup cannot erase a refresh's rows, and a failed write rejects for the
+ * caller without stranding later writes. One `readCache`, one `stringify` and
+ * one rename serve every row in the batch; a batch whose answers were all
+ * already on disk answers `SKIP_JSON_WRITE`.
+ *
+ * The returned map has the arrival order of the rows, so the caller can push
+ * one change per paper in the same order the single-paper channel would.
  */
+export async function recordCitationCountsBatch(
+  rows: readonly { docId: string; entries: readonly CitationCountEntry[] }[]
+): Promise<Map<string, CitationCountEntry[]>> {
+  const accepted = acceptedRows(rows)
+  if (!accepted.size) return new Map()
+  await queueJsonTransform(cacheFile(), async () => {
+    const c = await readCache()
+    let changed = false
+    for (const [docId, slots] of accepted) {
+      const row = c.entries[docId] ?? {}
+      // A repeated lookup of the same DOI during a refresh must not rewrite
+      // the whole table for an answer that was already on disk.
+      if (mergeCitationCountRow(row, slots)) changed = true
+      c.entries[docId] = row
+    }
+    return changed ? c : SKIP_JSON_WRITE
+  })
+  return new Map([...accepted].map(([docId, slots]) => [docId, [...slots.values()]]))
+}
+
+/** One lookup, one queued write. The shape and answer of the single-paper
+ *  channel stay the same; it now shares the batch's merge and validation. */
 export async function recordCitationCounts(
   docId: string,
   entries: readonly CitationCountEntry[]
 ): Promise<CitationCountEntry[]> {
-  if (!isCloudIdAllowed(docId)) return []
-  const accepted = new Map<CitationCountSource, CitationCountEntry>()
-  for (const e of entries) {
-    if (CITATION_COUNT_SOURCES.includes(e?.source) && isEntryFor(e, e.source)) {
-      accepted.set(e.source, e)
-    }
-  }
-  if (!accepted.size) return []
-  await queueJsonTransform(cacheFile(), async () => {
-    const c = await readCache()
-    const row = c.entries[docId] ?? {}
-    // A repeated lookup of the same DOI during a refresh must not rewrite
-    // the whole table for an answer that was already on disk.
-    const changed = mergeCitationCountRow(row, accepted)
-    c.entries[docId] = row
-    return changed ? c : SKIP_JSON_WRITE
-  })
-  return [...accepted.values()]
+  const accepted = await recordCitationCountsBatch([{ docId, entries }])
+  return accepted.get(docId) ?? []
 }

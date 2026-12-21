@@ -249,7 +249,7 @@ describe('the short clipboard presses answer with one sentence', () => {
     expect(app).toContain("'dois', dois.length, translator")
     expect(app).toContain("'paths', localPdfs.length, translator")
     expect(app).toContain('flashBatch(line, CITATION_COPIED_MESSAGE_VISIBLE_MS)')
-    expect(app).toContain('<div className="pdf-msg" role="status">{batchMsg}</div>')
+    expect(app).toContain('<div className="pdf-msg" role="status" title={batchMsg}>{batchMsg}</div>')
     expect(panel).toContain("import { copyReceiptAfter } from '../lib/copyReceipt'")
     expect((panel.match(/copyReceiptAfter\(/g) ?? [])).toHaveLength(2)
     expect(panel).toContain("'documentId', 1, t")

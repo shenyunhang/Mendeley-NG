@@ -181,6 +181,7 @@ import {
   shouldReportMissingPdfReadFailure
 } from './lib/missingPdfAnswer'
 import { createRunProgressPublisher } from './lib/runProgressPush'
+import { citationRefreshBudgetMs } from './lib/citationRefreshBudget'
 import { applyReattachAnswer } from './lib/reattachAnswer'
 import { applyRestoreAnswer } from './lib/restoreAnswer'
 import { patchedRow } from '../shared/patchedRow'
@@ -419,6 +420,10 @@ export default function App() {
   const [citationRefreshRun, setCitationRefreshRun] = useState<CitationRefreshProgress | null>(null)
   const [citationRefreshStopping, setCitationRefreshStopping] = useState(false)
   const citationRefreshActive = useRef(false)
+  /** The bar's receiving-end publisher: the main process already quantises
+   *  its pushes, but a duplicate or a restarted beat is still a fresh object
+   *  that repaints the whole window for a number nobody can act on. */
+  const citationProgress = useRef(createRunProgressPublisher())
   /** The column and the citation-count sort need numbers only. One source
    *  is chosen by the shared priority rule; their identity must stay still
    *  between unrelated App renders. A cache compares the values so a push
@@ -1013,7 +1018,9 @@ export default function App() {
       setCitationCounts((prev) => mergeCitationCountTable(prev, docId, entries))
     })
     const offCountsProgress = window.api.onCitationCountsRefreshProgress((progress) => {
-      if (citationRefreshActive.current) setCitationRefreshRun(progress)
+      if (citationRefreshActive.current && citationProgress.current.shouldPublish(progress)) {
+        setCitationRefreshRun(progress)
+      }
     })
     updateStatePublisher.current.reset()
     const offUpd = window.api.onUpdateState((s) => {
@@ -2404,7 +2411,7 @@ export default function App() {
     }
     for (const k of filters) bits.push(translator(FILTER_LABEL[k]))
     return (
-      <div className="empty">
+      <div className="empty" role="status">
         <p>{bits.length
           ? translator('{bits} 之下没有文献', { bits: bits.join(' · ') })
           : translator('没有匹配的文献')}</p>
@@ -4176,8 +4183,14 @@ export default function App() {
     citationRefreshActive.current = true
     setCitationRefreshRun({ done: 0, total: 0, recorded: 0 })
     setCitationRefreshStopping(false)
+    citationProgress.current.reset()
+    citationProgress.current.accept({ done: 0, total: 0 })
+    const budgetMs = citationRefreshBudgetMs(lib?.docs?.length ?? 0)
     try {
-      const result = await window.api.refreshCitationCounts()
+      const result = await raceWithTimeout(
+        window.api.refreshCitationCounts(), budgetMs,
+        () => unresponsiveIpcError(budgetMs)
+      )
       const line = result.stopped
         ? translator('已停止，记录了 {n} 个来源的被引次数', { n: result.recorded })
         : result.failed
@@ -4192,6 +4205,12 @@ export default function App() {
     } catch (e) {
       console.warn('[mendeley-ng] citation count refresh:', failureDetail(e))
       setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
+      // The invoke cannot be cancelled from here, but the main process still
+      // owns one in-flight slot. Ask it to stop so the reader's next press
+      // starts a fresh pass over whatever is still unanswered.
+      void runBoundCancel(() => window.api.stopCitationRefresh(), (cancelError) =>
+        ignoreFailure(FAILURE.citationRefreshStopAfterTimeout, cancelError)
+      )
     } finally {
       citationRefreshActive.current = false
       setCitationRefreshRun(null)
@@ -5302,7 +5321,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {batchMsg && <div className="pdf-msg" role="status">{batchMsg}</div>}
+          {batchMsg && <div className="pdf-msg" role="status" title={batchMsg}>{batchMsg}</div>}
           {/*
             While there is something in the search box, the middle pane answers
             why each paper is on the list rather than just that it is.  A table

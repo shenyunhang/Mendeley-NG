@@ -4780,7 +4780,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **看得见却拿不到的 PDF 目录、会变的信息条与机读查找键**：主窗格头被
   `clampTail` 裁掉的 `pdfDir` 补 `CopyValueButton`（复用设置页同一条
   `label` 词典键），两处 `.setup-hint` 补 `role="status"`，
-  `SHORTCUT_ACCESSIBLE_KEYS.pdfFind`（`Control+F F3 Shift+F3`）接到
+  `SHORTCUT_ACCESSIBLE_KEYS.pdfFind`（现为 `Control+F F3 Shift+F3 Enter Shift+Enter`）接到
   `PdfViewer` 的 PDF 内查找框——`usePdfFind` 的 capture 阶段处理器与 F3 跳转
   本来就在那里，快捷键表却只给了人读版。三者都不新增词典键、按钮数量或
   触控批次。
@@ -4802,6 +4802,33 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **文件夹栏两枚被裁掉的分页句补完整文本**：`FolderTree` 的 `folderMoreLabel` /
   `savedMoreLabel` 同时喂给按钮文本与 `title`，`tree.css` 的
   `.folders .ft-more-pager .ft-empty-action` 省略号规则不变，窄栏下英文整句仍可读。
+- **六千篇补查不再写六千次整表**：`src/lib/citationCountBatch.ts` 的
+  `CITATION_WRITE_BATCH_SIZE = 24` 与 `createCitationCountWriteBatch` 把三泳道
+  的答案按到达顺序攒成一批，`electron/main/citationCounts.ts` 新增
+  `recordCitationCountsBatch` 共用 `mergeCitationCountRow` 一次读改写；
+  单篇 `recordCitationCounts` 改为它的单条目委托，形状与答复不变。批尾
+  `writeBatch.flush()` 保底，`result.done === result.total` 的最后一拍挪到
+  落盘之后发，进度条退休时记的是已上屏的数字；主进程仍是每篇一次
+  `onChange` 推送、二十拍进度、一个停止位。
+- **最后一个无钟长 invoke 与补查进度接收门**：`src/lib/citationRefreshBudget.ts`
+  的 `citationRefreshBudgetMs(documents)` 按 `CITATION_REFRESH_LANES` 波数、
+  `BATCH_ITEM_TIMEOUT_MS` 每波一份余量、手动同步下限与
+  `CITATION_REFRESH_MAX_TIMEOUT_MS` 一小时上限给 `refreshCitationCounts()`
+  一道钟；到点走 `runBoundCancel(() => window.api.stopCitationRefresh())` 抬
+  主进程的单槽，失败进 `FAILURE.citationRefreshStopAfterTimeout`。
+  `citationCounts:progress` 补 `createRunProgressPublisher`，起跑 `reset()` /
+  `accept()`，与其余五条进度订阅同形。
+- **发送端也认得五点步**：`electron/main/updater.ts` 的 `download-progress`
+  用 `updateStateShouldPublish(currentState, next)` 挡住每个 chunk 的跨进程
+  send；`next` 带 `send` 本来就会加的 `current`，否则纯规则会因版本字段
+  不同而恒真。安静周期短路、终端相位与整态回放逐字不变。
+- **状态行的省略号只是版式，机读快捷键与空态收尾**：`.pdf-msg` 补
+  `min-width: 0` / `text-overflow: ellipsis` / `white-space: nowrap`，
+  `.paint-fail` 与 `.import-error` 两个带命令的变体显式复位为可换行；
+  三处消息 DOM 补全值 `title`，`aria-label` 与内容保持整句。两处会变的
+  `.empty` 补 `role="status"`，排序列头与两处接 Enter / Escape 的输入框补
+  `aria-keyshortcuts`，快捷键表新增「Enter / Shift + Enter」行并同步
+  `SHORTCUT_ACCESSIBLE_KEYS.pdfFind`，设置页快捷键表间距回到 4px / 8px。
 
 ---
 

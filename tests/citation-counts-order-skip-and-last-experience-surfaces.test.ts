@@ -102,7 +102,7 @@ describe('a repeated local count does not rewrite the whole table', () => {
   it('the write door can skip, and the decision is at the queue head', () => {
     const src = read('electron/main/citationCounts.ts')
     expect(src).toContain("import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'")
-    expect(src).toContain('const changed = mergeCitationCountRow(row, accepted)')
+    expect(src).toContain('if (mergeCitationCountRow(row, slots)) changed = true')
     expect(src).toContain('return changed ? c : SKIP_JSON_WRITE')
     expect(read('shared/jsonWriteQueue.ts')).toContain('if (value === SKIP_JSON_WRITE) return')
   })
@@ -188,7 +188,7 @@ describe('the last four controls join the rules their siblings already use', () 
   })
 
   it('the PDF find box owns the machine-readable keys it answers', () => {
-    expect(SHORTCUT_ACCESSIBLE_KEYS.pdfFind).toBe('Control+F F3 Shift+F3')
+    expect(SHORTCUT_ACCESSIBLE_KEYS.pdfFind).toBe('Control+F F3 Shift+F3 Enter Shift+Enter')
     expect(SHORTCUT_ACCESSIBLE_KEYS.find).toBe('Control+F')
     expect(read('src/components/PdfViewer.tsx'))
       .toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFind}')

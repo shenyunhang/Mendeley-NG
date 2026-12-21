@@ -449,6 +449,7 @@ export default memo(function DocTable({
             // same faint hover wash as a mouse. The sorted underline now
             // lives in a class and the focus rule keeps both signals.
             tabIndex={c.sort ? 0 : undefined}
+            aria-keyshortcuts={c.sort ? 'Enter Space' : undefined}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget || !c.sort) return
               if (e.key === 'Enter' || e.key === ' ') {
