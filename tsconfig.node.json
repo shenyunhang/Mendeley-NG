@@ -71,6 +71,7 @@
     "src/lib/copyReceipt.ts",
     "src/lib/continuousGenerations.ts",
     "src/lib/continuousPaintAnswer.ts",
+    "src/lib/continuousPaintClaim.ts",
     "src/lib/continuousPageFacts.ts",
     "src/lib/continuousGeometry.ts",
     "src/lib/continuousScroll.ts",

@@ -28,6 +28,12 @@ import { drawTextLayer } from '../pdftext'
 import { boundedPdfPageRead } from '../pdfPageCeiling'
 import { boundedRenderTask, isRenderCancelled } from '../renderTaskCeiling'
 import { mayCommitPaint } from '../continuousPaintAnswer'
+import {
+  claimPaintPage,
+  releaseClaimedRenderTask,
+  releasePaintPage,
+  type PaintClaim
+} from '../continuousPaintClaim'
 import { SIZE_BATCH_LANES, consecutiveBatches, runBatchLanes } from '../batchLanes'
 
 /** How many page sizes are measured before the column gets one update. The
@@ -69,7 +75,7 @@ export function useContinuousPages(o: {
   const contLayer = useRef(new Map<number, HTMLDivElement>())
   /** What each page was last painted at, so a scroll does not repaint it. */
   const painted = useRef(new Map<number, string>())
-  const contBusy = useRef(new Set<number>())
+  const contBusy = useRef(new Map<number, PaintClaim>())
   const contPending = useRef(
     new Map<number, ReturnType<pdfjs.PDFPageProxy['render']>>()
   )
@@ -185,10 +191,16 @@ export function useContinuousPages(o: {
   const paintPage = useCallback(
     async (n: number, s: number, g: number) => {
       const canvas = contCanvas.current.get(n)
-      if (!pdf || !canvas || contBusy.current.has(n)) return
+      if (!pdf || !canvas) return
       const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
       const k = bitmapKey(n, s, dpr)
       if (painted.current.get(n) === k) return
+      // Geometry, window, zoom and scroll can all call `repaintVisible` in
+      // the same commit. Claiming the page only after `getPage` answered let
+      // two of them reach `pg.render` with the same canvas, and pdf.js
+      // refuses a second render on a canvas that already has one in flight.
+      const claim = claimPaintPage(contBusy.current, n)
+      if (!claim) return
       /** `getPage` is a promise and cannot be cancelled by `forgetPaints`.
        *  Every await boundary asks the same question before another byte of
        *  the old paper reaches a canvas the new one now owns. */
@@ -199,59 +211,66 @@ export function useContinuousPages(o: {
           alive.current,
           contCanvas.current.get(n) === canvas
         )
-      // `repaintVisible` only learns about a failed paint when this promise
-      // settles, and the「第 N 页没能显示」banner with「重试绘制」is its only
-      // way out. A getPage that never answered showed a blank page with no
-      // banner and no retry, because contBusy was claimed after the await.
-      const pg = await boundedPdfPageRead(() => pdf.getPage(n))
-      if (!current()) return
-      const viewport = pg.getViewport({ scale: s })
-      const pixels = bitmapPixelSize(viewport, dpr)
-      canvas.width = pixels.width
-      canvas.height = pixels.height
-      canvas.style.width = `${viewport.width}px`
-      canvas.style.height = `${viewport.height}px`
-      const ctx = canvas.getContext('2d')!
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, viewport.width, viewport.height)
-      contBusy.current.add(n)
-      // one canvas, one render at a time: pdf.js refuses to touch a canvas
-      // that already has a render in flight
-      const task = pg.render({ canvasContext: ctx, viewport })
-      contPending.current.set(n, task)
       try {
         // `repaintVisible` only learns about a failed paint when this promise
-        // settles. A render that never answered kept the page in `contBusy`
-        // forever and never raised「第 N 页没能显示」with「重试绘制」, so the
-        // ceiling gives the existing failure path a neutral local error.
-        await boundedRenderTask(task)
-      } catch (e) {
-        if (isRenderCancelled(e)) return
-        throw e
+        // settles, and the「第 N 页没能显示」banner with「重试绘制」is its only
+        // way out. The ceiling turns a getPage that never answered into that
+        // failure path rather than a blank page with no retry.
+        const pg = await boundedPdfPageRead(() => pdf.getPage(n))
+        if (!current()) return
+        const viewport = pg.getViewport({ scale: s })
+        const pixels = bitmapPixelSize(viewport, dpr)
+        canvas.width = pixels.width
+        canvas.height = pixels.height
+        canvas.style.width = `${viewport.width}px`
+        canvas.style.height = `${viewport.height}px`
+        const ctx = canvas.getContext('2d')!
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.clearRect(0, 0, viewport.width, viewport.height)
+        // one canvas, one render at a time: pdf.js refuses to touch a canvas
+        // that already has a render in flight
+        const task = pg.render({ canvasContext: ctx, viewport })
+        contPending.current.set(n, task)
+        try {
+          // `repaintVisible` only learns about a failed paint when this promise
+          // settles. A render that never answered kept the page in `contBusy`
+          // forever and never raised「第 N 页没能显示」with「重试绘制」, so the
+          // ceiling gives the existing failure path a neutral local error.
+          await boundedRenderTask(task)
+        } catch (e) {
+          if (isRenderCancelled(e)) return
+          throw e
+        } finally {
+          // A later paint owns this slot now: only the task that claimed it
+          // may remove it, or `forgetPaints()` would lose the new one's cancel.
+          releaseClaimedRenderTask(contPending.current, n, task)
+        }
+        // The page may have left the mounted window while pdf.js was drawing,
+        // and the paper may have changed while its `getPage` was in flight.
+        // Either way the canvas is not the one this paint started on, so
+        // recording it would make the next visit return before touching the
+        // fresh canvas and show a blank page or the previous paper's ink.
+        if (!current()) return
+        painted.current.set(n, k)
+        try {
+          await drawTextLayer(pg, viewport, contLayer.current.get(n))
+        } catch (e) {
+          // A failed text layer must not count as a painted page. Recording it
+          // and moving on made a failed `getTextContent` raise 「第 N 页没能显示」,
+          // and 「重试绘制」 then hit the idempotence guard above, cleared the
+          // banner as a "success" and never drew the text: the reader could
+          // select nothing on a page that looked fine. Dropping just this
+          // record keeps the guard against two concurrent text-layer draws on
+          // the same layer while the first `getTextContent` is still in flight.
+          // A stale failure must not delete the new paper's paint record.
+          if (current()) painted.current.delete(n)
+          throw e
+        }
       } finally {
-        contBusy.current.delete(n)
-        contPending.current.delete(n)
-      }
-      // The page may have left the mounted window while pdf.js was drawing,
-      // and the paper may have changed while its `getPage` was in flight.
-      // Either way the canvas is not the one this paint started on, so
-      // recording it would make the next visit return before touching the
-      // fresh canvas and show a blank page or the previous paper's ink.
-      if (!current()) return
-      painted.current.set(n, k)
-      try {
-        await drawTextLayer(pg, viewport, contLayer.current.get(n))
-      } catch (e) {
-        // A failed text layer must not count as a painted page. Recording it
-        // and moving on made a failed `getTextContent` raise 「第 N 页没能显示」,
-        // and 「重试绘制」 then hit the idempotence guard above, cleared the
-        // banner as a "success" and never drew the text: the reader could
-        // select nothing on a page that looked fine. Dropping just this
-        // record keeps the guard against two concurrent text-layer draws on
-        // the same layer while the first `getTextContent` is still in flight.
-        // A stale failure must not delete the new paper's paint record.
-        if (current()) painted.current.delete(n)
-        throw e
+        // Every exit gives the claim back, including a cancelled render, a
+        // stale `getPage` and a text-layer failure. A newer paint's claim is
+        // left alone, so an old answer cannot unblock a second render on it.
+        releasePaintPage(contBusy.current, n, claim)
       }
     },
     [pdf]

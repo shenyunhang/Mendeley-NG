@@ -4345,6 +4345,17 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `contBusy` / `contPending`，`repaintVisible` 也永远画不出「第 N 页没能显示」与
   「重试绘制」。天花板不能取消 worker，迟到答案仍由 `Promise.race` 挂着处理器，
   代际门原样决定谁能落墨；三处答中性本地错误，走各自已有的失败路径。
+- **连续列的一页在第一个 await 之前就被认领**：`src/lib/continuousPaintClaim.ts` 的
+  `claimPaintPage` / `releasePaintPage` / `releaseClaimedRenderTask` 接进
+  `useContinuousPages.paintPage`，`contBusy` 从 `Set` 换成带认领令牌的 `Map`。
+  旧写法在 `getPage` 回答之后才 `contBusy.add(n)`，而 `repaintVisible` 的几何、窗口、
+  缩放、滚动四个入口可能落在同一次提交里：两次调用都过了 `has(n)` 这道闸，随后都对
+  同一个 canvas 调 `pg.render`，pdf.js 拒绝在已有绘制的 canvas 上再开一次，第二个绘制
+  失败并留下空页与「第 N 页没能显示」。现在认领发生在 `getPage` 之前，整个绘制体包在
+  `try/finally` 里，取消、代际失效、文本层失败与天花板错误都会归还认领；
+  `forgetPaints()` 清空簿记后，迟到答案凭令牌既不会释放新绘制的认领，也不会从
+  `contPending` 删掉新绘制的任务，`forEach(t => t.cancel())` 仍能取消它。
+  `mayCommitPaint` 与两处 `if (!current()) return` 不变。
 - **没有本地 PDF 时的失败行可以收起，触屏也有 44px**：下载失败与导入授权文件失败的
   那条 `.pdf-msg` 原来既不能关也不能用键盘收起，只在切换文献时被清掉，而下载失败时
   读者正没有理由切换文献；它还是窗格里唯一没有按到第 15 批 coarse 规则的按压面。
