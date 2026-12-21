@@ -145,6 +145,7 @@
     "src/lib/localAckAnswer.ts",
     "src/lib/localLookupTimeout.ts",
     "src/lib/match.ts",
+    "src/lib/measuredSizeBatch.ts",
     "src/lib/menuNav.ts",
     "src/lib/nearWindowRules.ts",
     "src/lib/noteRowLabels.ts",

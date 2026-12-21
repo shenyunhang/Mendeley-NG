@@ -87,6 +87,8 @@ describe('the continuous column wiring', () => {
   it('measures sizes in batches through one state update', () => {
     expect(viewer).toContain('sizeOfBatch')
     expect(viewer).toContain('measuredRef.current.clear()')
-    expect(viewer).toContain('Promise.all(')
+    // The bounded retry owns the batch's Promise.all now; a page that did
+    // not answer gets a second read before the size table keeps a hole.
+    expect(viewer).toContain('await measuredSizeBatch(missing, measurePage, current)')
   })
 })

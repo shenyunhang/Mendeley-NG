@@ -88,6 +88,7 @@ import { boundedPdfPageRead } from '../lib/pdfPageCeiling'
 import { boundedPageSize } from '../lib/pageSizeCeiling'
 import { boundedRenderTask, isRenderCancelled } from '../lib/renderTaskCeiling'
 import { mergeMeasuredSizes } from '../lib/continuousPaintAnswer'
+import { measuredSizeBatch } from '../lib/measuredSizeBatch'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
 import { panePageForKey } from '../lib/readerKeyNavigation'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
@@ -482,24 +483,25 @@ export default memo(function PdfViewer({
 
   /** Measure a whole stretch of the paper in one React commit. Opening a
    *  long paper used to issue one `setSizes` per page, which meant one render
-   *  of the entire reader per page before the reader could scroll anywhere. */
+   *  of the entire reader per page before the reader could scroll anywhere.
+   *  A page that did not answer is asked again before the batch is allowed
+   *  to leave a hole in the size table: the column's prefix sum stops at the
+   *  first hole, and a stopped prefix sum stops visibility, the mounted
+   *  window and the page box with it. See `measuredSizeBatch`. */
   const sizeOfBatch = useCallback(
     async (pages: number[]): Promise<void> => {
       const missing = pages.filter((n) => !measuredRef.current.has(n))
       if (!missing.length) return
       for (const n of missing) measuredRef.current.add(n)
       const at = sizeScope.current.epoch()
-      const got = await Promise.all(
-        missing.map(async (n) => {
-          try {
-            return [n, await measurePage(n)] as const
-          } catch {
-            // one unreadable page must not stop the rest of the column from
-            // getting its heights
-            return [n, null] as const
-          }
-        })
-      )
+      const current = () => sizeScope.current.epoch() === at
+      const got = await measuredSizeBatch(missing, measurePage, current)
+      // A page that never answered must not keep its claim: `sizeOf` and a
+      // later batch can ask it again. The epoch guard keeps a stale answer
+      // from releasing a claim that now belongs to another paper.
+      if (current()) {
+        for (const [n, s] of got) if (s === null) measuredRef.current.delete(n)
+      }
       // The updater may run later than the promise that queued it, so the
       // epoch is read again inside it rather than carried in from above.
       setSizes((prev) =>

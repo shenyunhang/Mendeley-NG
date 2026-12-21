@@ -34,7 +34,12 @@ import {
   releasePaintPage,
   type PaintClaim
 } from '../continuousPaintClaim'
-import { SIZE_BATCH_LANES, consecutiveBatches, runBatchLanes } from '../batchLanes'
+import {
+  SIZE_BATCH_LANES,
+  consecutiveBatches,
+  pageGroupBatches,
+  runBatchLanes
+} from '../batchLanes'
 
 /** How many page sizes are measured before the column gets one update. The
  *  column used to `await` one measurement and one React render per page, so
@@ -363,6 +368,33 @@ export function useContinuousPages(o: {
       dead = true
     }
   }, [pdf, continuous, numPages, o.sizeOfBatch])
+
+  // One height that never arrived is a hole in the size table, and the
+  // prefix sum stops at the first hole. That stops `pageBoxesNear`, the
+  // visible set, the mounted window and the page box with it, so the reader
+  // cannot scroll back: no scroll event can move a visibility answer whose
+  // boxes do not exist. The first pass releases its claim on a page that did
+  // not answer; this pass asks those pages again once their sizes commit. A
+  // permanently unreadable page commits the same `sizes` object, so the
+  // effect does not run again and there is no polling loop.
+  useEffect(() => {
+    if (!pdf || !continuous) return
+    const missing: number[] = []
+    for (let n = 1; n <= numPages; n++) if (!sizes[n]) missing.push(n)
+    if (!missing.length) return
+    let dead = false
+    void (async () => {
+      await runBatchLanes(
+        pageGroupBatches(missing, SIZE_MEASURE_BATCH),
+        SIZE_BATCH_LANES,
+        () => dead,
+        (batch) => o.sizeOfBatch(batch)
+      )
+    })().catch((e: unknown) => console.warn('[mendeley-ng] continuous size holes:', e))
+    return () => {
+      dead = true
+    }
+  }, [pdf, continuous, numPages, sizes, o.sizeOfBatch])
 
   // Heights, page count and scale all change what is on screen without
   // necessarily firing a scroll event: opening the column, a measurement

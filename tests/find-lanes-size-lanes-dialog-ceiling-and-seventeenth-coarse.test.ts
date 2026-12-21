@@ -316,11 +316,15 @@ describe('the wiring, the whitelist and the handoff', () => {
 
   it('both measurement loops share the lane pool and keep their dead gates', () => {
     const hook = read('src/lib/hooks/useContinuousPages.ts')
-    expect(hook).toContain("import { SIZE_BATCH_LANES, consecutiveBatches, runBatchLanes } from '../batchLanes'")
+    expect(hook).toContain("} from '../batchLanes'")
+    expect(hook).toContain('SIZE_BATCH_LANES')
+    expect(hook).toContain('pageGroupBatches')
     expect(hook).toContain('SIZE_MEASURE_BATCH')
     expect(hook).toContain('consecutiveBatches(numPages, SIZE_MEASURE_BATCH)')
+    expect(hook).toContain('pageGroupBatches(missing, SIZE_MEASURE_BATCH)')
     expect(hook).toContain('(batch) => o.sizeOfBatch(batch)')
     expect(hook).toContain('}, [pdf, continuous, numPages, o.sizeOfBatch])')
+    expect(hook).toContain('}, [pdf, continuous, numPages, sizes, o.sizeOfBatch])')
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain("import { SIZE_BATCH_LANES, pageGroupBatches, runBatchLanes } from '../lib/batchLanes'")
     expect(viewer).toContain('pageGroupBatches(pages, SIZE_MEASURE_BATCH)')

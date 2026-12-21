@@ -3152,6 +3152,20 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   逐值与全表 IntersectionObserver 参照对照见
   `tests/continuous-visibility-surfaces.test.ts`。`.pg-wrap` 每页一个仍是滚动几何，
   冒烟页数判据没变。
+- **尺寸测量的空洞会让整列停在最前面几页**：`boundedPageSize()` 把超时、开档途中
+  被销毁的 `getPage` 一律答成 `null`；旧 `sizeOfBatch` 先把十六页标成「已问过」，再把
+  `null` 丢掉，`sizes` 因此留一个洞。`extendPageTops()` 在第一个洞停住，
+  `pageBoxesNear()` 只描述已测连续前缀，`visible` 再也不动，于是窗口、绘制、页码框
+  全部冻在洞之前，往下滚只看到黑洞与未绘制的默认 300×150 canvas。现在
+  `src/lib/measuredSizeBatch.ts` 的 `measuredSizeBatch()` 对未答页做一次有界重问
+  （`SIZE_MEASURE_ATTEMPTS = 2`），代次变更即停；仍为 `null` 的页释放 `measuredRef`
+  认领，交给 `sizeOf` 或后续批次。`mergeMeasuredSizes` 仍是一次提交。真实错误是
+  `UnknownErrorException: Cannot read properties of null (reading 'getPage')`：切标签时
+  旧 `pdf` 代理被 `destroyLoadingTask()` 销毁，而仍有在途的 `getPage` 落到它上面。
+  `useContinuousPages` 另有一条补洞泳道：尺寸提交后把仍缺的页按
+  `pageGroupBatches(missing, SIZE_MEASURE_BATCH)` 再问一次，代次/关闭门与首批相同；
+  永久读不到的页提交同一个 `sizes` 对象，effect 不再触发，因此没有轮询循环。
+  逐值与重试顺序的行为用例在 `tests/measured-size-batch.test.ts`。
 - **适宽在列高没测齐时不再逐批整列重画**：`src/lib/pdfFit.ts` 的
   `shouldCommitColumnFit()` 只压住「测量未收齐时的缩小提交」，增长、按钮按下
   （`forceFit`）、最后一批与 `COLUMN_FIT_GRACE_MS` 宽限期到点都照常提交，最终缩放
