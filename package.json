@@ -1,7 +1,7 @@
 {
   "name": "mendeley-ng",
   "version": "0.1.151",
-  "description": "A high-DPI-native replacement for Mendeley Desktop 1.19.8",
+  "description": "Mendeley NG",
   "main": "out/main/index.js",
   "author": "shenyunhang",
   "license": "MIT",
@@ -76,12 +76,13 @@
       "category": "public.app-category.productivity",
       "notarize": true
     },
-    "linux": {
-      "icon": "build/icons",
-      "target": "AppImage",
-      "artifactName": "Mendeley-NG-${version}-linux.${ext}",
-      "category": "Office"
-    },
+  "linux": {
+    "icon": "build/icons",
+    "target": "AppImage",
+    "artifactName": "Mendeley-NG-${version}-linux.${ext}",
+    "category": "Office",
+    "description": "A high-DPI-native replacement for Mendeley Desktop 1.19.8"
+  },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true

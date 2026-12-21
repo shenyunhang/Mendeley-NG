@@ -252,6 +252,15 @@ git push origin vX.Y.Z
 
 - tag 必须 annotated：`git cat-file -t` 对轻量 tag 返回 `commit` 而不是 `tag`，会被 gate 拒绝，结果是 Release commit 有了、Release 页面空的。
 - `package.json`、`package-lock.json` 与 tag 三处版本要一致；安装包文件名与三份更新清单都取自它，不一致会让自更新判断错乱。**功能改动单独一个提交，版本 bump 单独一个提交。**
+- **任务管理器的「名称」列取自 exe 的 `FileDescription`，不是 `ProductName`**：
+  electron-builder 25 的 `winPackager.signAndEditResources()` 写
+  `appInfo.description || appInfo.productName`，而 `appInfo.description` 就是
+  `package.json` 的 `description`。原来那句产品定位长描述因此在进程列表里显示成
+  `A high-DPI-native replacement for Mendeley Desktop 1.19.8 (4)`。现在
+  `description` 与 `build.productName` 同为 `Mendeley NG`，NSIS 安装包的
+  `FileDescription` 也跟着变短；长描述移到 `build.linux.description`，Linux
+  desktop 的 Comment 仍是原句。护栏在 `tests/windows-file-description.test.ts`。
+  已安装 exe 的版本资源是打包时写入的，改配置要在下一次发版后生效。
 - gate 还要求 tag 版本数值高于线上 latest，同一版本号不能打第二次 tag 指向另一份代码。
 - `scripts/hooks/post-commit` 会自动推 `main`（见第 4 节），所以最后只需推 tag。手动运行（`workflow_dispatch`）没有 tag，不做 commit 绑定。
 
