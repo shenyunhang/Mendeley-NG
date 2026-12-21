@@ -1,6 +1,6 @@
 import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
-import type { CitationCountEntry } from '../../shared/types'
+import type { CitationCountEntry, CitationCountSource } from '../../shared/types'
 
 /**
  * The two inbound-citation-count services that answer an anonymous request.
@@ -80,19 +80,21 @@ async function semanticScholarCount(
 }
 
 /**
- * Ask both anonymous services at once. A slow or rate-limited one only costs
+ * Ask the anonymous services at once. A slow or rate-limited one only costs
  * its own timeout, and a missing answer simply leaves that slot untouched in
  * the local table. `fetchedAt` comes from the caller so every answer from one
- * lookup shares a single moment.
+ * lookup shares a single moment. A full-library refresh passes only the
+ * slots that have not answered yet; one paper's lookup asks for both.
  */
 export async function fetchAnonymousCitationCounts(
   doi: string,
-  fetchedAt: string
+  fetchedAt: string,
+  sources: readonly CitationCountSource[] = ['openalex', 'semantic-scholar']
 ): Promise<CitationCountEntry[]> {
   if (!isCitationLookupDoi(doi)) return []
-  const answers = await Promise.all([
-    openAlexCount(doi, fetchedAt),
-    semanticScholarCount(doi, fetchedAt)
-  ])
+  const requests: Promise<CitationCountEntry | null>[] = []
+  if (sources.includes('openalex')) requests.push(openAlexCount(doi, fetchedAt))
+  if (sources.includes('semantic-scholar')) requests.push(semanticScholarCount(doi, fetchedAt))
+  const answers = await Promise.all(requests)
   return answers.filter((e): e is CitationCountEntry => e !== null)
 }

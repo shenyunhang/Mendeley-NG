@@ -18,7 +18,8 @@ import type {
   SavedSearch,
   SavedView,
   UpdateState,
-  CitationCountsTable
+  CitationCountsTable,
+  CitationRefreshProgress
 } from '../shared/types'
 import {
   AUTH_CANCELLED_MESSAGE,
@@ -407,6 +408,11 @@ export default function App() {
    *  is recorded when the details pane finishes a metadata lookup; without
    *  that lookup the column says '—' rather than inventing a zero. */
   const [citationCounts, setCitationCounts] = useState<CitationCountsTable>({})
+  /** The full-library refresh owns its own bar, outside the action gate: the
+   *  run writes only the local counts table and can last several minutes. */
+  const [citationRefreshRun, setCitationRefreshRun] = useState<CitationRefreshProgress | null>(null)
+  const [citationRefreshStopping, setCitationRefreshStopping] = useState(false)
+  const citationRefreshActive = useRef(false)
   /** The column and the citation-count sort need numbers only. One source
    *  is chosen by the shared priority rule; their identity must stay still
    *  between unrelated App renders. */
@@ -991,6 +997,9 @@ export default function App() {
         return { ...prev, [docId]: row }
       })
     })
+    const offCountsProgress = window.api.onCitationCountsRefreshProgress((progress) => {
+      if (citationRefreshActive.current) setCitationRefreshRun(progress)
+    })
     updateStatePublisher.current.reset()
     const offUpd = window.api.onUpdateState((s) => {
       if (updateStatePublisher.current.shouldPublish(s)) setUpd(s)
@@ -1023,6 +1032,7 @@ export default function App() {
       setFailureSink(null)
       offAnns()
       offCounts()
+      offCountsProgress()
       offUpd()
     }
   }, [loadNotes, reloadNotes, refreshAnns])
@@ -4138,6 +4148,52 @@ export default function App() {
     if (r?.error) setErr(friendlyError(r.error, translator('检查更新'), translator))
   }), [translator])
 
+  /** The full-library count refresh is an explicit press, never a start-up
+   *  pull. Its three sources are anonymous, but a large library still needs a
+   *  narrow pool, a bounded progress stream and a real stop. */
+  const refreshCitationCounts = async () => {
+    if (citationRefreshActive.current) return
+    citationRefreshActive.current = true
+    setCitationRefreshRun({ done: 0, total: 0, recorded: 0 })
+    setCitationRefreshStopping(false)
+    try {
+      const result = await window.api.refreshCitationCounts()
+      const line = result.stopped
+        ? translator('已停止，记录了 {n} 个来源的被引次数', { n: result.recorded })
+        : result.failed
+          ? translator('补查了 {done} 篇，{failed} 篇没查到', {
+            done: result.done, failed: result.failed
+          })
+          : translator('记录了 {n} 个来源的被引次数', { n: result.recorded })
+      flashBatch(
+        line,
+        result.failed ? BATCH_FAILED_MESSAGE_VISIBLE_MS : BATCH_CLEAN_MESSAGE_VISIBLE_MS
+      )
+    } catch (e) {
+      console.warn('[mendeley-ng] citation count refresh:', failureDetail(e))
+      setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
+    } finally {
+      citationRefreshActive.current = false
+      setCitationRefreshRun(null)
+      setCitationRefreshStopping(false)
+    }
+  }
+
+  const stopCitationRefresh = async () => {
+    if (!citationRefreshActive.current || citationRefreshStopping) return
+    setCitationRefreshStopping(true)
+    try {
+      await raceWithTimeout(
+        window.api.stopCitationRefresh(),
+        IPC_STATUS_TIMEOUT_MS,
+        () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
+      )
+    } catch (e) {
+      console.warn('[mendeley-ng] could not stop the citation count refresh:', failureDetail(e))
+      setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
+    }
+  }
+
   /** Ten more toolbar callbacks close over state that changes while typing —
    *  the export target, the view, the citation style — and are plain async
    *  functions rebuilt by their hooks on every render. Handing those straight
@@ -4150,14 +4206,14 @@ export default function App() {
     leaveLibrary, copyCitation, target, openNotes,
     syncAndFetchPdfs, importPickedPdfs, exportBib, exportRis, exportEndnote,
     onScope, onQuery, toggleFilter, saveView, applyView, deleteView,
-    openTrash, saveSearch, toggleTheme, followSystemTheme
+    openTrash, saveSearch, toggleTheme, followSystemTheme, refreshCitationCounts
   })
   chromeLive.current = {
     setShowSetup, setView, openImportFiles, exportNotes, exportAnnotations,
     leaveLibrary, copyCitation, target, openNotes,
     syncAndFetchPdfs, importPickedPdfs, exportBib, exportRis, exportEndnote,
     onScope, onQuery, toggleFilter, saveView, applyView, deleteView,
-    openTrash, saveSearch, toggleTheme, followSystemTheme
+    openTrash, saveSearch, toggleTheme, followSystemTheme, refreshCitationCounts
   }
   const chromeDelegates = useRef<{
     onSetup: () => void
@@ -4182,6 +4238,7 @@ export default function App() {
     onDeleteView: (id: string) => void
     onTrash: () => void
     onSaveSearch: () => void
+    onRefreshCitationCounts: () => void
     onTheme: () => void
     onThemeSystem: () => void
   } | null>(null)
@@ -4208,6 +4265,7 @@ export default function App() {
     onDeleteView: (id: string) => void chromeLive.current.deleteView(id),
     onTrash: () => chromeLive.current.openTrash(),
     onSaveSearch: () => chromeLive.current.saveSearch(),
+    onRefreshCitationCounts: () => void chromeLive.current.refreshCitationCounts(),
     onTheme: () => chromeLive.current.toggleTheme(),
     onThemeSystem: () => chromeLive.current.followSystemTheme()
   }
@@ -4619,6 +4677,8 @@ export default function App() {
         onTrash={chrome.onTrash}
         canSaveSearch={!!(query.trim() || folderId || filters.length)}
         onSaveSearch={chrome.onSaveSearch}
+        citationRefreshBusy={citationRefreshActive.current}
+        onRefreshCitationCounts={chrome.onRefreshCitationCounts}
         onErr={setErr}
         fontSize={fontSize}
         onFont={bumpFont}
@@ -5161,6 +5221,26 @@ export default function App() {
                 onClick={() => void cancelRename()}
               >
                 {renameStopping ? translator('正在停止…') : translator('停止')}
+              </button>
+            </div>
+          )}
+          {citationRefreshRun && (
+            <div className="batch-bar">
+              <span role="status">
+                {citationRefreshRun.total > 0
+                  ? translator('正在补查被引次数 {done} / {total}…', {
+                    done: citationRefreshRun.done, total: citationRefreshRun.total
+                  })
+                  : translator('正在补查被引次数…')}
+              </span>
+              <span className="grow" />
+              <button
+                className="danger mini-btn"
+                disabled={citationRefreshStopping}
+                title={translator('停下。已经记录的数字会保留')}
+                onClick={() => void stopCitationRefresh()}
+              >
+                {citationRefreshStopping ? translator('正在停止…') : translator('停止')}
               </button>
             </div>
           )}

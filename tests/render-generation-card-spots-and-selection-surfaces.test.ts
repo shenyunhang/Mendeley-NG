@@ -294,7 +294,8 @@ describe('the always-mounted chrome truly gets stable callbacks', () => {
   const EXTRA = [
     'onSync', 'onImportPdfs', 'onExportBib', 'onExportRis', 'onExportEndnote',
     'onScope', 'onQuery', 'onToggleFilter', 'onSaveView', 'onApplyView',
-    'onDeleteView', 'onTrash', 'onSaveSearch', 'onTheme', 'onThemeSystem'
+    'onDeleteView', 'onTrash', 'onSaveSearch', 'onRefreshCitationCounts',
+    'onTheme', 'onThemeSystem'
   ]
 
   it('every remaining unstable toolbar callback is a fixed delegate', () => {
@@ -317,7 +318,7 @@ describe('the always-mounted chrome truly gets stable callbacks', () => {
       'syncAndFetchPdfs', 'importPickedPdfs', 'exportBib', 'exportRis',
       'exportEndnote', 'onScope', 'onQuery', 'toggleFilter', 'saveView',
       'applyView', 'deleteView', 'openTrash', 'saveSearch', 'toggleTheme',
-      'followSystemTheme'
+      'followSystemTheme', 'refreshCitationCounts'
     ]) {
       expect(block, name).toContain(name)
     }

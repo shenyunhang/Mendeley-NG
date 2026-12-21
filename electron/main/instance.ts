@@ -13,6 +13,11 @@ import type { BrowserWindow } from 'electron'
  * lock.  These are development and acceptance aids that get run while the
  * real app is open, and being answered with "already running" would make them
  * impossible to run at all.
+ *
+ * `--citation-refresh` is deliberately absent from that list. It writes the
+ * same local `citationCounts.json` as the window, and the read-modify-write
+ * queue serialises writes inside one process only, so two processes holding
+ * the table at once could erase each other's answers.
  */
 export const wantsSingleInstance = (argv: string[]) =>
   !['--smoke', '--demo', '--perf', '--smoke-update-schedule'].some((flag) => argv.includes(flag))

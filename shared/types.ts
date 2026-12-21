@@ -199,6 +199,22 @@ export function primaryCitationCount(
   return undefined
 }
 
+/** One bounded beat of the full-library citation-count refresh. `recorded`
+ *  counts source answers that actually landed in the local table, not the
+ *  number of requests that were made. */
+export interface CitationRefreshProgress {
+  done: number
+  total: number
+  recorded: number
+}
+
+/** The answer to one refresh press or one command-line run. A stopped run
+ *  reports the prefix that was already written and never claims the rest. */
+export interface CitationRefreshResult extends CitationRefreshProgress {
+  failed: number
+  stopped: boolean
+}
+
 /**
  * The counts behind a finished pull, sent as data rather than a sentence.
  *

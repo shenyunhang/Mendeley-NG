@@ -190,6 +190,20 @@ app.whenReady().then(async () => {
     return
   }
 
+  if (process.argv.includes('--citation-refresh')) {
+    // Fills the same local table as a 更多 press, without opening a window.
+    // This flag deliberately keeps the single-instance lock: two processes
+    // writing citationCounts.json do not share the queued read-modify-write.
+    try {
+      const { runCitationRefreshCli } = await import('./citationRefreshCli')
+      app.exit(await runCitationRefreshCli())
+    } catch (e) {
+      console.error('[citation-refresh] failed:', e)
+      app.exit(1)
+    }
+    return
+  }
+
   createWindow()
   if (app.isPackaged) {
     installUpdateSchedule(() => { void checkForUpdate(true) })

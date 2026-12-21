@@ -153,6 +153,10 @@ interface Props {
   onTrash: () => void
   canSaveSearch: boolean
   onSaveSearch: () => void
+  /** One bounded full-library pass over the cited-by sources whose local
+   *  slots have not answered yet. The progress bar belongs to App. */
+  citationRefreshBusy: boolean
+  onRefreshCitationCounts: () => void
   onErr: (m: string) => void
 
   // How it looks.
@@ -258,6 +262,12 @@ export default memo(function Toolbar(p: Props) {
       title: t('不再把用过的搜索词显示成建议'),
       run: p.onClearRecentSearches
     },
+    {
+      label: p.citationRefreshBusy ? t('刷新中…') : t('刷新被引次数'),
+      disabled: p.citationRefreshBusy,
+      title: t('按 DOI 补查三种来源的被引次数；已查过的来源不会重复请求'),
+      run: p.onRefreshCitationCounts
+    },
     { sep: true },
     {
       label: p.undoing
@@ -303,8 +313,9 @@ export default memo(function Toolbar(p: Props) {
     }
   ], [
     t, p.docs, p.filtered.length, p.docs.length, p.undoing, p.undoLabel, p.fontSize,
-    p.theme, p.recentSearches.length, p.canSaveSearch, p.onView, p.onNotes, p.onTrash,
-    p.onSaveSearch, p.onClearRecentSearches, p.onUndo, p.onFont, p.onTheme, p.onThemeSystem
+    p.theme, p.recentSearches.length, p.canSaveSearch, p.citationRefreshBusy,
+    p.onView, p.onNotes, p.onTrash, p.onSaveSearch, p.onClearRecentSearches,
+    p.onRefreshCitationCounts, p.onUndo, p.onFont, p.onTheme, p.onThemeSystem
   ])
 
   /** The two ways a paper arrives, under the word that already covers both.

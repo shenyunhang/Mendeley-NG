@@ -123,6 +123,13 @@ async function crossrefByDoi(doi: string): Promise<Candidate | null> {
   }
 }
 
+/** The same single-work Crossref answer `meta:lookup` records, for a batch
+ *  that only needs the inbound count and not the metadata candidates. */
+export async function crossrefCitationCount(doi: string): Promise<number | undefined> {
+  const candidate = await crossrefByDoi(doi)
+  return candidate?.citationCount
+}
+
 async function crossrefByTitle(title: string, year?: number | null): Promise<Candidate[]> {
   const u =
     'https://api.crossref.org/works?rows=5&select=DOI,title,author,issued,container-title,publisher,volume,issue,page,URL,type,is-referenced-by-count&query.bibliographic=' +

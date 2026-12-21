@@ -18,6 +18,11 @@ import {
   type CitationCountSource,
   type Doc
 } from '../shared/types'
+import {
+  CITATION_REFRESH_LANES,
+  CITATION_REFRESH_MAX_DOCUMENTS,
+  citationRefreshTargets
+} from '../shared/citationRefreshPlan'
 
 /**
  * The cited-by column is fed by a local table, not by the cloud record.
@@ -178,6 +183,22 @@ describe('the two anonymous DOI singletons', () => {
     urls.length = 0
     stub({}, {}, false)
     expect(await sources.fetchAnonymousCitationCounts('10.1038/nature14539', 'T0')).toEqual([])
+  })
+
+  it('a refresh asks only the anonymous slots that have not answered yet', async () => {
+    stub({ cited_by_count: 7 }, { citationCount: 9 })
+    const got = await sources.fetchAnonymousCitationCounts(
+      '10.1038/nature14539', 'T0', ['semantic-scholar']
+    )
+    expect(urls).toEqual([
+      'https://api.semanticscholar.org/graph/v1/paper/DOI:10.1038/nature14539?fields=citationCount'
+    ])
+    expect(got).toEqual([
+      { count: 9, source: 'semantic-scholar', doi: '10.1038/nature14539', fetchedAt: 'T0' }
+    ])
+    urls.length = 0
+    expect(await sources.fetchAnonymousCitationCounts('10.1038/nature14539', 'T0', [])).toEqual([])
+    expect(urls).toEqual([])
   })
 
   it('refuses a DOI that is not a bare path-shaped identifier', () => {
@@ -344,6 +365,83 @@ describe('the cited-by column and its sort key', () => {
   })
 })
 
+describe('the bounded plan behind one full-library refresh', () => {
+  const documents = [
+    { id: 'with-doi', doi: '10.1038/nature14539' },
+    { id: 'no-doi' },
+    { id: 'also-with-doi', doi: '10.1109/CVPR.2016.90' }
+  ]
+
+  it('uses the same three lanes and twenty progress steps as the other batches', () => {
+    expect(CITATION_REFRESH_LANES).toBe(3)
+    expect(CITATION_REFRESH_MAX_DOCUMENTS).toBeGreaterThan(0)
+    expect(read('electron/main/citationRefresh.ts')).toContain('BATCH_PROGRESS_STEPS')
+    expect(read('electron/main/citationRefresh.ts')).toContain('CITATION_REFRESH_LANES')
+  })
+
+  it('asks only about DOI-bearing papers with an unanswered source slot', () => {
+    expect(citationRefreshTargets(documents, {})).toEqual([
+      { documentId: 'with-doi', doi: '10.1038/nature14539', missingSources: CITATION_COUNT_SOURCES },
+      {
+        documentId: 'also-with-doi', doi: '10.1109/CVPR.2016.90',
+        missingSources: CITATION_COUNT_SOURCES
+      }
+    ])
+    const all = {
+      'with-doi': {
+        crossref: entry(21), openalex: entry(25, 'openalex'),
+        'semantic-scholar': entry(29, 'semantic-scholar')
+      }
+    }
+    expect(citationRefreshTargets(documents, all)).toEqual([
+      {
+        documentId: 'also-with-doi', doi: '10.1109/CVPR.2016.90',
+        missingSources: CITATION_COUNT_SOURCES
+      }
+    ])
+  })
+
+  it('a partly answered row asks only the missing sources, never overwrites an answer', () => {
+    expect(citationRefreshTargets(documents, {
+      'with-doi': { openalex: entry(25, 'openalex') }
+    })[0]).toEqual({
+      documentId: 'with-doi', doi: '10.1038/nature14539',
+      missingSources: ['crossref', 'semantic-scholar']
+    })
+  })
+
+  it('an empty row is not looked up and a fully answered library is a no-op', () => {
+    expect(citationRefreshTargets([], {})).toEqual([])
+    expect(citationRefreshTargets(documents, {
+      'with-doi': {
+        crossref: entry(1), openalex: entry(2, 'openalex'),
+        'semantic-scholar': entry(3, 'semantic-scholar')
+      },
+      'also-with-doi': {
+        crossref: entry(4), openalex: entry(5, 'openalex'),
+        'semantic-scholar': entry(6, 'semantic-scholar')
+      }
+    })).toEqual([])
+  })
+
+  it('a library larger than the ceiling still yields a bounded run', () => {
+    const large = Array.from({ length: CITATION_REFRESH_MAX_DOCUMENTS + 12 }, (_, i) => ({
+      id: `doc-${i}`, doi: `10.1038/nature${i}`
+    }))
+    const targets = citationRefreshTargets(large, {})
+    expect(targets).toHaveLength(CITATION_REFRESH_MAX_DOCUMENTS)
+    expect(targets[targets.length - 1]?.documentId)
+      .toBe(`doc-${CITATION_REFRESH_MAX_DOCUMENTS - 1}`)
+  })
+
+  it('the plan is pure: it does not import a window, a clock or a network client', () => {
+    const src = read('shared/citationRefreshPlan.ts')
+    expect(src).not.toContain("from 'electron'")
+    expect(src).not.toContain('fetch(')
+    expect(src).not.toContain('dataDir')
+  })
+})
+
 describe('the wiring that keeps the counts local', () => {
   it('lookup declares the Crossref field and keeps it out of fromCrossref', () => {
     const src = read('electron/main/lookup.ts')
@@ -373,5 +471,54 @@ describe('the wiring that keeps the counts local', () => {
     expect(read('src/App.tsx')).toContain('citationCounts={citationCounts[selected.id]}')
     expect(read('src/components/DetailsPanel.tsx')).toContain('CITATION_COUNT_SOURCES.map')
     expect(read('src/components/DetailsPanel.tsx')).toContain("t('被引次数')")
+  })
+
+  it('the refresh command has three channels, one progress stream and one stop', () => {
+    const ipc = read('electron/main/ipc/citationCounts.ts')
+    expect(ipc).toContain("ipcMain.handle('citationCounts:refresh'")
+    expect(ipc).toContain("ipcMain.handle('citationCounts:refreshStop'")
+    expect(ipc).toContain("webContents.send('citationCounts:progress', progress)")
+    expect(ipc).toContain('refreshCitationCounts({')
+    expect(ipc).toContain('stopCitationRefresh()')
+    const contract = read('src/global.d.ts')
+    expect(contract).toContain('refreshCitationCounts: () => Promise<CitationRefreshResult>')
+    expect(contract).toContain('stopCitationRefresh: () => Promise<{ ok: boolean }>')
+    expect(contract).toContain('onCitationCountsRefreshProgress:')
+    const preload = read('electron/preload/index.ts')
+    expect(preload).toContain("ipcRenderer.invoke('citationCounts:refresh')")
+    expect(preload).toContain("ipcRenderer.invoke('citationCounts:refreshStop')")
+    expect(preload).toContain("ipcRenderer.on('citationCounts:progress', h)")
+    expect(preload).toContain("ipcRenderer.removeListener('citationCounts:progress', h)")
+  })
+
+  it('a press in 更多 and the command line enter the same main-process run', () => {
+    const refresh = read('electron/main/citationRefresh.ts')
+    expect(refresh).toContain('export function refreshCitationCounts(')
+    expect(refresh).toContain('export function stopCitationRefresh()')
+    expect(refresh).toContain('raceWithTimeout(')
+    expect(refresh).toContain('recordCitationCounts(')
+    expect(refresh).not.toContain('doc:patch')
+    expect(read('electron/main/ipc/citationCounts.ts')).toContain("from '../citationRefresh'")
+  })
+
+  it('the window owns a bounded bar, a stop button and translated words for the run', () => {
+    const app = read('src/App.tsx')
+    expect(app).toContain('onCitationCountsRefreshProgress(')
+    expect(app).toContain('offCountsProgress()')
+    expect(app).toContain('window.api.refreshCitationCounts()')
+    expect(app).toContain('window.api.stopCitationRefresh()')
+    expect(app).toContain("translator('正在补查被引次数 {done} / {total}…'")
+    expect(app).toContain("translator('停下。已经记录的数字会保留')")
+    const toolbar = read('src/components/Toolbar.tsx')
+    expect(toolbar).toContain("t('刷新被引次数')")
+    expect(toolbar).toContain('p.citationRefreshBusy')
+    expect(toolbar).toContain('p.onRefreshCitationCounts')
+    const dict = read('src/lib/i18n.ts')
+    for (const key of [
+      '刷新被引次数', '刷新中…', '正在补查被引次数…', '正在补查被引次数 {done} / {total}…',
+      '停下。已经记录的数字会保留', '记录了 {n} 个来源的被引次数',
+      '已停止，记录了 {n} 个来源的被引次数', '补查了 {done} 篇，{failed} 篇没查到',
+      '刷新被引次数失败'
+    ]) expect(dict, key).toContain(`'${key}'`)
   })
 })

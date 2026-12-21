@@ -6134,9 +6134,10 @@ export async function runSmoke() {
       IMPORT_FINISHED_MESSAGE_VISIBLE_MS: 3,
       // The undo batch reports its clean and partial answers through the
       // same two durations as every other batch, adding one call site each.
-      // The rename preview's stopped answer is the fourth clean flash.
-      BATCH_CLEAN_MESSAGE_VISIBLE_MS: 4,
-      BATCH_FAILED_MESSAGE_VISIBLE_MS: 4
+      // The rename preview's stopped answer is the fourth clean flash, and
+      // the citation-count refresh's result line is the fifth of each.
+      BATCH_CLEAN_MESSAGE_VISIBLE_MS: 5,
+      BATCH_FAILED_MESSAGE_VISIBLE_MS: 5
     }
     const notWired = reads.flatMap((r, i) => {
       const t = r.text ?? ''

@@ -4,6 +4,8 @@ import type {
   AppConfig,
   CitationCountEntry,
   CitationCountsTable,
+  CitationRefreshProgress,
+  CitationRefreshResult,
   CloudAnnotation,
   DialogFilterLabels,
   Doc,
@@ -221,6 +223,15 @@ const api: Api = {
     const h = (_e: unknown, change: { docId: string; entries: CitationCountEntry[] }) => cb(change)
     ipcRenderer.on('citationCounts:changed', h)
     return () => ipcRenderer.removeListener('citationCounts:changed', h)
+  },
+  refreshCitationCounts: () =>
+    ipcRenderer.invoke('citationCounts:refresh') as Promise<CitationRefreshResult>,
+  stopCitationRefresh: () =>
+    ipcRenderer.invoke('citationCounts:refreshStop') as Promise<{ ok: boolean }>,
+  onCitationCountsRefreshProgress: (cb: (progress: CitationRefreshProgress) => void) => {
+    const h = (_e: unknown, progress: CitationRefreshProgress) => cb(progress)
+    ipcRenderer.on('citationCounts:progress', h)
+    return () => ipcRenderer.removeListener('citationCounts:progress', h)
   },
   importPdf: (
     name: string,

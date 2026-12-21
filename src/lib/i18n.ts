@@ -1383,6 +1383,22 @@ const EN: Record<string, string> = {
   '把当前命名模板复制到剪贴板': 'Copy the current naming template',
   '复制版本号': 'Copy the version number',
   '把版本号复制到剪贴板': 'Copy the version number to the clipboard',
+  // One bounded full-library pass over the citation-count sources whose
+  // local slots have not answered yet.
+  '刷新被引次数': 'Refresh cited-by counts',
+  '刷新中…': 'Refreshing…',
+  '按 DOI 补查三种来源的被引次数；已查过的来源不会重复请求':
+    'Look up the three cited-by sources by DOI; sources already answered are not asked again',
+  '正在补查被引次数 {done} / {total}…':
+    'Refreshing cited-by counts {done} / {total}…',
+  '正在补查被引次数…': 'Refreshing cited-by counts…',
+  '停下。已经记录的数字会保留': 'Stop. Counts already recorded stay',
+  '记录了 {n} 个来源的被引次数': 'Recorded cited-by counts from {n} sources',
+  '已停止，记录了 {n} 个来源的被引次数':
+    'Stopped after recording cited-by counts from {n} sources',
+  '补查了 {done} 篇，{failed} 篇没查到':
+    'Looked up {done} papers; {failed} could not be looked up',
+  '刷新被引次数失败': 'Could not refresh cited-by counts',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 

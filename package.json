@@ -19,6 +19,7 @@
     "verify:release-tag": "node scripts/verify-release-tag.mjs",
     "verify:release-assets": "node scripts/verify-release-assets.mjs",
     "smoke:update-schedule": "node scripts/smoke-update-schedule.mjs",
+    "citation:refresh": "node scripts/start.mjs --citation-refresh",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "test:watch": "vitest",

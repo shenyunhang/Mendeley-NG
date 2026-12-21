@@ -139,8 +139,9 @@ describe('a lost local channel no longer says "check the connection"', () => {
     const app = read('src/App.tsx')
     expect(app).toContain('window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS,')
     expect(app).toContain('window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,')
-    // Two new ones plus the pre-existing cancelRefsIndex ceiling.
-    expect((app.match(/\(\) => unresponsiveIpcError\(IPC_STATUS_TIMEOUT_MS\)/g) ?? [])).toHaveLength(3)
+    // The citation refresh's stop channel is the fourth neutral ceiling.
+    // Two original ones, the pre-existing cancelRefsIndex ceiling, and that stop.
+    expect((app.match(/\(\) => unresponsiveIpcError\(IPC_STATUS_TIMEOUT_MS\)/g) ?? [])).toHaveLength(4)
     const hook = read('src/lib/hooks/useExport.ts')
     expect(hook).toContain('EXPORT_LEAVE_CANCEL_TIMEOUT_MS,')
     expect(hook).toContain('() => unresponsiveIpcError(EXPORT_LEAVE_CANCEL_TIMEOUT_MS)')

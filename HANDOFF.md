@@ -126,6 +126,7 @@ npm run smoke              # 真实库 + 真实 PDF 的端到端自检
 npm run smoke -- --no-sync # 用本地缓存，跳过同步
 npm run perf               # 真实库上的按键 / 滚动测量
 npm run demo               # 造虚构库，重生成 README 的四张截图
+npm run citation:refresh   # 不开窗口，补一次本机全库被引次数（要先 build，且关掉已开的应用）
 npm run smoke:update-schedule -- windows   # 打包版更新调度离线验收
 
 # 发布链校验（均可本地复现）
@@ -325,6 +326,8 @@ electron/main/
   refsindex.ts           参考文献索引
   citationCounts.ts      本地被引次数表（按来源分槽，不写回云端）
   citationCountSources.ts  OpenAlex / Semantic Scholar 匿名 DOI 取数
+  citationRefresh.ts     一次有界、可停止的全库补查（界面与命令行共用）
+  citationRefreshCli.ts  --citation-refresh 的日志与结果行
   updater.ts / demo.ts / perf.ts  自更新与两种开发期运行模式
   smoke.ts              冒烟入口：窗口、快照、共享 expect、收尾与配置恢复都留在这里
   smoke-*.ts            六个纯 Node 断言块 + smoke-ctx.ts 的共享类型，静态 import
@@ -351,6 +354,7 @@ src/
   styles.css            样式唯一入口，只有一串按原顺序排列的 @import
   styles/               样式分片，规则顺序不可重排；starfield.css 引用四型随机星图并只做合成器动效
 shared/                  三端共享：类型、规则常量、原子写、安全策略、IPC 载荷上界、索引规则
+  citationRefreshPlan.ts 纯规则：哪些文献、哪些来源槽位要补查，以及数量上限
                          ipcInputCaps.ts：跨 IPC 的条数/长度上界与「前缀+overflow / 整批拒绝」两类规则
                          indexedFileRules.ts：两套索引共用的文件判定、片段与进度
                          fulltextRules.ts：全文表的形状、偏移、页码与 worker 故障
@@ -717,7 +721,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   bearer，没 token 就降级到 Crossref。`/catalog` 会把标题改成句首大写，所以 DOI 解析
   用 Crossref 与 catalog 并行取再合并，重叠字段以 Crossref 为准。
 - `/catalog?view=stats` 的 `reader_count` 是「把这篇加入 Mendeley 库的用户数」，不是被引次数，官方字段表里没有 citation count。三家**免注册**来源各自回答一个数，统计范围不同，绝不能合成一个：Crossref 单条 `/works/{DOI}` 自带 `is-referenced-by-count`（列表路由 `/works` 要把它写进 `select`），只统计已缴存参考文献的 Crossref 注册文献；OpenAlex `https://api.openalex.org/works/doi:{DOI}?select=doi,cited_by_count` 匿名可读 `cited_by_count`；Semantic Scholar `https://api.semanticscholar.org/graph/v1/paper/DOI:{DOI}?fields=citationCount` 匿名可读 `citationCount`（匿名共享限流，429 / 404 都算「没回答」，不是 0）。Google Scholar 没有官方 API，`robots.txt` 禁止 `/scholar` 自动访问；第三方 SERP 代理要注册付费，不算免注册方法。
-- `MetaCandidate.citationCount` 不进 `patch`（`doc:patch` 的 body 发往云端）；`meta:lookup` 用缓存里规范化过的 DOI 与 `lookup(doc)` **并行**问 `fetchAnonymousCitationCounts()`，再把 `from === 'crossref-doi'` 那条和两家答案一起交给 `recordCitationCounts()` 一次入队写盘，推 `citationCounts:changed` 时带 `entries: CitationCountEntry[]`。`citationCounts.json` 是 v2：`docId -> source -> entry`，v1 单条 Crossref 表自动迁进 `crossref` 槽；缺某个来源不动它，绝不覆盖成 0。全量同步会整行替换缓存，所以这个数不能挂在 `Doc` 上；`citation_count` 列与排序从 `primaryCitationCount()` 派生的独立 map 读（优先级 Crossref → OpenAlex → Semantic Scholar，让旧表继续显示原来的数），未记录的排在最后；详情面板按 `CITATION_COUNT_SOURCES` 逐条列出各来源数值，悬停给各自口径与读取时间。界面显示位置、触发时机与英文文案见 §8.3。
+- `MetaCandidate.citationCount` 不进 `patch`（`doc:patch` 的 body 发往云端）；`meta:lookup` 用缓存里规范化过的 DOI 与 `lookup(doc)` **并行**问 `fetchAnonymousCitationCounts()`，再把 `from === 'crossref-doi'` 那条和两家答案一起交给 `recordCitationCounts()` 一次入队写盘，推 `citationCounts:changed` 时带 `entries: CitationCountEntry[]`。`citationCounts.json` 是 v2：`docId -> source -> entry`，v1 单条 Crossref 表自动迁进 `crossref` 槽；缺某个来源不动它，绝不覆盖成 0。全量同步会整行替换缓存，所以这个数不能挂在 `Doc` 上；`citation_count` 列与排序从 `primaryCitationCount()` 派生的独立 map 读（优先级 Crossref → OpenAlex → Semantic Scholar，让旧表继续显示原来的数），未记录的排在最后；详情面板按 `CITATION_COUNT_SOURCES` 逐条列出各来源数值，悬停给各自口径与读取时间。写入只有两个显式时机：单篇 `meta:lookup` 与全库补查（后者和界面共用 `refreshCitationCounts()`，见 §8.3），启动只读表，所以新装的机器上「被引」列为空是设计如此而不是接口故障。界面显示位置、触发时机与英文文案见 §8.3。
 - `GET /documents?modified_since=` 与 `?sort=created&order=desc` 可用；
   `/deleted_documents` 是 404，`GET /trash` 是删除通道，每次同步（含增量）都取它的
   id 集合对账；彻底删除要 `DELETE /trash/{id}`。
@@ -930,8 +934,26 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `citationCountTitle()` 给该来源的统计范围与读取时间，块标题悬停写明三个数不能直接
   比较。整块只读、不属于 `form`，不会点亮「保存到云端」。写入时机是 `meta:lookup`
   （详情面板「查 Crossref 与 arXiv 补全」），写完推 `citationCounts:changed` 带 `entries`
-  数组当场刷新；启动时 `loadCitationCounts()` 读回已有表，没有全库自动刷新。
+  数组当场刷新；启动时 `loadCitationCounts()` 只读回已有表，不在启动时自动拉全库。
   英文界面「被引」「被引次数」同为 `Cited by`，「未查询」为 `Not looked up`。
+- **全库补查是一次显式、有界、可停下的运行**：「更多」里的「刷新被引次数」和
+  `--citation-refresh`（`npm run citation:refresh`）都进
+  `electron/main/citationRefresh.ts` 的 `refreshCitationCounts()`，所以两种入口不会在
+  「问哪些文献、同时发几个请求、写什么、停止是什么意思」上分叉；只有 sinks 不同，
+  一个推 `citationCounts:progress` 给独立 `.batch-bar`，一个打日志。
+  `shared/citationRefreshPlan.ts` 的纯规则 `citationRefreshTargets()` 从本地库和本地表
+  派生目标：没 DOI 的、DOI 形状被 `isCitationLookupDoi()` 拒的、三个槽都答过的都跳过；
+  只把**尚未回答**的来源放进 `missingSources`，所以已答过的来源不会被重复请求或覆盖；
+  `CITATION_REFRESH_MAX_DOCUMENTS = 6000` 封顶，`CITATION_REFRESH_LANES = 3` 沿用其他
+  批量池。每项用 `raceWithTimeout(..., BATCH_ITEM_TIMEOUT_MS, ...)`，进度走
+  `BATCH_PROGRESS_STEPS`（约 20 次），失败计一篇、不中断整轮；`stopCitationRefresh()`
+  只让在途请求收尾、不再认领新文献，已经落盘的数保留，下一次运行从空槽继续。
+  同一时刻只有一轮：第二次按下拿到在途那一轮的 promise。写入仍只有本机
+  `citationCounts.json`，`crossrefCitationCount()` 走 `meta:lookup` 同一条单条
+  `/works/{DOI}`，`fetchAnonymousCitationCounts()` 新增可选 `sources` 只问匿名缺口。
+  `--citation-refresh` **故意保留单实例锁**：两个进程不共享 `queueJsonTransform` 的
+  串行写队列，同时写这张表会互相抹掉行；`scripts/start.mjs` 已经透传所有 argv，
+  所以 npm 脚本只加一个显式 flag。
 - 工具条一行放不下靠 `.toolbar > .search` 的 `min-width` 让步（其余
   `flex: 0 0 auto`），别压扁按钮。
 - **记住的三栏宽度不等于窄窗口里看得见的宽度**：`clampLeft` / `clampRight` 只在

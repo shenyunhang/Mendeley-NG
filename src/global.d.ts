@@ -12,6 +12,8 @@ import type {
   AppConfig,
   CitationCountEntry,
   CitationCountsTable,
+  CitationRefreshProgress,
+  CitationRefreshResult,
   CloudAnnotation,
   DialogFilterLabels,
   Doc,
@@ -168,6 +170,12 @@ export interface Api {
   onCitationCountsChanged: (
     cb: (change: { docId: string; entries: CitationCountEntry[] }) => void
   ) => () => void
+  /** One bounded full-library pass over the papers whose source slots are
+   *  still empty. The answer belongs to the run already in flight if pressed
+   *  twice, and a stop keeps every answer that has already landed. */
+  refreshCitationCounts: () => Promise<CitationRefreshResult>
+  stopCitationRefresh: () => Promise<{ ok: boolean }>
+  onCitationCountsRefreshProgress: (cb: (progress: CitationRefreshProgress) => void) => () => void
   importPdf: (
     name: string,
     bytes: ArrayBuffer,

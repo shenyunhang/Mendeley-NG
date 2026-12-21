@@ -219,8 +219,8 @@ describe('user-grown config lists have a ceiling', () => {
 
   it('the two messages share the existing rejection-note duration', () => {
     const app = read('src/App.tsx')
-    expect((app.match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g) ?? []).length).toBe(4)
-    expect(read('electron/main/smoke.ts')).toContain('BATCH_FAILED_MESSAGE_VISIBLE_MS: 4')
+    expect((app.match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g) ?? []).length).toBe(5)
+    expect(read('electron/main/smoke.ts')).toContain('BATCH_FAILED_MESSAGE_VISIBLE_MS: 5')
   })
 
   it('one oversized list does not invalidate the rest of a patch', () => {
