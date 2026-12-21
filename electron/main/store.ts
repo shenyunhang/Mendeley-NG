@@ -27,6 +27,7 @@ import {
   type LibraryWriteDraft
 } from '../../shared/libraryWriteDraft'
 import { ANNOTATION_REFRESH_DEBOUNCE_MS } from '../../src/lib/timing'
+import { safeSend } from '../../shared/safeSend'
 
 /** `userData` does not change while the app runs, and every table read used
  *  to pay a `mkdirSync` syscall just to be told the folder is already there.
@@ -1022,7 +1023,13 @@ function notifyAnnotationsChanged() {
     const windows = BrowserWindow?.getAllWindows?.() ?? []
     for (const w of windows) {
       if (w.isDestroyed?.() || !w.webContents) continue
-      w.webContents.send('annotations:changed')
+      // This is a timer callback with no outer try: a window destroyed
+      // between the check and the send used to raise an uncaught exception
+      // in the main process. The signal is a notification, so losing one
+      // window's copy is answered by the receiver's own quiet window.
+      safeSend(() => w.webContents.send('annotations:changed'), (e) => {
+        console.warn('[mendeley-ng] could not signal an annotation change:', String(e))
+      })
     }
   }, ANNOTATION_REFRESH_DEBOUNCE_MS)
 }

@@ -375,6 +375,16 @@
   color: var(--fg-dim);
   font-size: var(--fs-sm);
 }
+/* The empty state keeps the section heading so the save command has a
+   visible destination. It must wrap rather than ellipsis: the sentence is
+   the only guidance the card gives, and the whole card is only 232px wide. */
+.col-views-hint {
+  padding: 4px 8px 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--fg-dim);
+  overflow-wrap: anywhere;
+}
 .col-views .ol-row {
   display: flex;
   align-items: center;

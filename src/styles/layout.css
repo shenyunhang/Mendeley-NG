@@ -8,7 +8,7 @@
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--toolbar-gap, 10px);
   /* Fixed height: on Windows this is the window's only chrome row and the
      OS-drawn min/max/close controls are placed against it.  The shared
      TITLE_BAR_HEIGHT must stay equal to this number. */
@@ -55,6 +55,34 @@ html.custom-title-bar .toolbar > .grow {
    the bar has to leave their 138px plus a gap free of clickable content. */
 html.custom-title-bar .toolbar {
   padding-right: 150px;
+}
+/* English labels are words, not two or three glyphs. "Columns", "Full text",
+   "Settings" and "Copy citation" together cost about 106px more than their
+   Chinese counterparts; "Sync" gives only 26px of that back. The search box
+   has already yielded its 60px down to min-width and every other child is
+   pinned by `flex: 0 0 auto`, so the remaining 45px used to become a 6px
+   scrollbar. That scrollbar drops the content box from 45px to 39px and
+   shifts every button's centre off the fixed 46px corner controls, which is
+   why the bar read as two rows and the menus became unreachable.
+   Fourteen gaps at 14 x 4px = 56px are enough to take the overflow back to
+   roughly -11px. The document's lang already follows the interface language
+   (useConfig), so a Chinese session keeps its 10px rhythm verbatim. */
+html[lang='en'] {
+  --toolbar-gap: 6px;
+}
+/* The bar scrolls rather than wraps by design, but a narrow window should at
+   least spend fewer pixels on gaps before it starts hiding commands. These
+   rules set the variable on the bar itself, so they also win over the English
+   default inherited from html when both apply. */
+@media (max-width: 1180px) {
+  .toolbar {
+    --toolbar-gap: 6px;
+  }
+}
+@media (max-width: 1040px) {
+  .toolbar {
+    --toolbar-gap: 4px;
+  }
 }
 /* The search box is the only thing that may give: its width was an arbitrary
    number, and a box that narrows to 140px is still a search box.  Giving way

@@ -149,6 +149,16 @@ export default function ColumnPicker({
         </button>
       </div>
 
+      {/* A reader who just pressed 保存为视图… needs to see where the answer
+          will land. With no views the whole section used to disappear, so the
+          card gave a save command with no visible destination. */}
+      {!views.length && (
+        <div className="col-views col-views-empty" role="status">
+          <div className="group-head">{labels.views}</div>
+          <div className="col-views-hint">{labels.emptyViews}</div>
+        </div>
+      )}
+
       {!!views.length && (
         <div className="col-views">
           <div className="group-head">{labels.views}</div>

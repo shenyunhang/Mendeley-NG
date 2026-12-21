@@ -13,6 +13,7 @@ import { dataDir, loadConfig, loadLibrarySnapshot } from './store'
 import { getWin } from './window'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtStatus } from '../../shared/types'
 import { restoredPageBudget } from '../../shared/fullTextPages'
+import { safeSend } from '../../shared/safeSend'
 
 /**
  * The full-text index, driven.
@@ -105,7 +106,9 @@ export function indexAddedMany(docs: Doc[]) {
       // is not a second whole-library walk either; `startBuild` still asks
       // for its own list because it begins a new, long-running build.
       const current = ftDocs()
-      getWin()?.webContents.send('ft:progress', ftStatus(current))
+      // A destroyed webContents used to jump into the .catch below, log
+      // "index-added failed" for a successful add and skip startBuild().
+      safeSend(() => getWin()?.webContents.send('ft:progress', ftStatus(current)))
       if (wasVoid && localPdfTotal(current) > 1) startBuild()
     })
     .catch((e) => console.error('[ft] index-added failed', String(e)))

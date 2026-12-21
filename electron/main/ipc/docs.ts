@@ -16,6 +16,8 @@ import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, queueLibraryWrite } from '
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import { patchedRow } from '../../../shared/patchedRow'
 import { applyFolderAnswer } from '../../../shared/folderPatchAnswer'
+import { addFolderId, removeFolderId } from '../../../shared/folderMembership'
+import { safeSend } from '../../../shared/safeSend'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   assertCloudInput,
@@ -164,11 +166,7 @@ export function registerDocsIpc() {
       await queueLibraryWrite((_lib, draft) => {
         // A folder move touches exactly one row; walking all 5,700 to find it
         // made a batch of moves quadratically expensive on the main process.
-        draft.replaceDoc(docId, (d) =>
-          !(d.folder_uuids ?? []).includes(folderId)
-            ? { ...d, folder_uuids: [...(d.folder_uuids ?? []), folderId] }
-            : d
-        )
+        draft.replaceDoc(docId, (d) => addFolderId(d, folderId))
       })
       return { ok: true }
     }
@@ -181,10 +179,10 @@ export function registerDocsIpc() {
       const c = ensureClient()
       await c.removeFromFolder(folderId, docId)
       await queueLibraryWrite((_lib, draft) => {
-        draft.replaceDoc(docId, (d) => ({
-          ...d,
-          folder_uuids: (d.folder_uuids ?? []).filter((f) => f !== folderId)
-        }))
+        // Symmetry with folder:add: a row that is already out of the folder
+        // is a no-op answer, and keeping its identity lets the draft skip the
+        // whole-library write instead of paying it once per row in a batch.
+        draft.replaceDoc(docId, (d) => removeFolderId(d, folderId))
       })
       return { ok: true }
     }
@@ -272,7 +270,12 @@ export function registerDocsIpc() {
         // own source. A missing source is left alone, not cleared.
         const recorded = await recordCitationCounts(docId, answers)
         if (recorded.length) {
-          getWin()?.webContents.send('citationCounts:changed', { docId, entries: recorded })
+          // The table is already written. A window destroyed between getWin()
+          // and send must not turn this successful write into the warning
+          // below, which would send the reader looking at the wrong disk path.
+          safeSend(() =>
+            getWin()?.webContents.send('citationCounts:changed', { docId, entries: recorded })
+          )
         }
       } catch (e) {
         // The candidate list is still an answer even if this disk write

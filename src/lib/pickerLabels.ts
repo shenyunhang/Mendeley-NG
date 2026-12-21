@@ -43,6 +43,8 @@ export interface ColumnPickerLabels {
   restoreDefault: string
   resetHint: string
   views: string
+  /** The empty state tells the reader where a freshly saved view lands. */
+  emptyViews: string
   deleteView: string
 }
 
@@ -61,6 +63,7 @@ export function columnPickerLabels(t: Translator): ColumnPickerLabels {
     restoreDefault: t('恢复默认'),
     resetHint: t('回到默认那几列'),
     views: t('视图'),
+    emptyViews: t('还没有保存的视图；点「保存为视图…」把当前列顺序存下来'),
     deleteView: t('删除这个视图')
   }
 }

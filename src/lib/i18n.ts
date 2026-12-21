@@ -135,6 +135,8 @@ const EN: Record<string, string> = {
   '阅读': 'Read',
   '同步中…': 'Syncing…',
   '同步云端': 'Sync',
+  '从云端拉取上次同步之后新增和改动的文献；要重新读全库请用设置里的「重新全量同步」':
+    'Fetch references added or changed since the last sync; use Full resync in Settings to read the whole library again',
   '正在读取本地文献库…': 'Reading the local library…',
   '本地文献库读取失败。': 'Could not read the local library.',
   '未读到本地文献库。': 'No local library could be loaded.',
@@ -190,6 +192,8 @@ const EN: Record<string, string> = {
   '保存为视图…': 'Save as view…',
   '恢复默认': 'Restore defaults',
   '视图': 'Views',
+  '还没有保存的视图；点「保存为视图…」把当前列顺序存下来':
+    'No saved views yet; use Save as view… to keep the current column order here',
   '上移': 'Move up',
   '下移': 'Move down',
   '删除这个视图': 'Delete this view',

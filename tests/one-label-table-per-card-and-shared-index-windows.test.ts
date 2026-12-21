@@ -67,6 +67,7 @@ describe('one answer per toolbar card, not per row of every keystroke', () => {
       expect(labels.restoreDefault).toBe(tr('恢复默认'))
       expect(labels.resetHint).toBe(tr('回到默认那几列'))
       expect(labels.views).toBe(tr('视图'))
+      expect(labels.emptyViews).toBe(tr('还没有保存的视图；点「保存为视图…」把当前列顺序存下来'))
       expect(labels.deleteView).toBe(tr('删除这个视图'))
     }
   })
@@ -75,7 +76,8 @@ describe('one answer per toolbar card, not per row of every keystroke', () => {
     for (const t of [zh, en]) {
       const c = counting(t)
       columnPickerLabels(c.tr)
-      expect(c.calls()).toBe(COLUMNS.length + 10)
+      // The saved-view empty state is the eleventh static sentence.
+      expect(c.calls()).toBe(COLUMNS.length + 11)
     }
   })
 

@@ -4872,6 +4872,35 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `FolderTree` 用 `renameReturnId` + `shouldHandoffFocus` 把 F2 改名框的焦点
   交回该行，两者都只在没有别的控件持有焦点时接管。三处单行省略的
   `.pdf-msg` 状态行补与可见文本同源的整句 `title`。
+- **英文界面的工具栏用间距付单词的账**：`layout.css` 的 `.toolbar` 改读
+  `--toolbar-gap`（默认 10px），`html[lang='en']` 给 6px，`@media
+  (max-width: 1180px)` 给 6px、`@media (max-width: 1040px)` 给 4px。英文标签
+  比中文净宽约 106px，`search-wrap` 已让到 140px 下限，其余子项被
+  `flex: 0 0 auto` 钉死，剩下的 45px 变成 6px 滚动条并把内容盒从 45px 压到
+  39px，于是按钮中心与固定 46px 的窗口按钮错开、读成两行。十四道间距省
+  56px，中文会话逐字不变；`useConfig` 已让 `html lang` 跟随界面语言。
+- **冒烟开局先归一语言**：`smoke.ts` 在 `cfgSnapshot` 之后若发现
+  `language !== 'zh'` 就写一次 zh，收尾仍由 `restoreSmokeConfig()` 整份还原。
+  所有判据按中文标签找控件，上一轮崩溃前没还原就会留下英文配置，下一轮
+  从英文开局、菜单按压全找不到按钮，看起来像布局回归而不是配置残留。
+- **文件夹移出的无变化答案也不写盘**：`shared/folderMembership.ts` 的
+  `addFolderId` / `removeFolderId` 接进 `folder:add` 与 `folder:remove`，与
+  `patchedRow` / `patchedFolder` 同形，逐值不变交回同一行对象，让
+  `replaceDoc` 的身份门决定整批是否落盘。原先只有 add 有内联门，云端成功
+  而本地已不含该文件夹时仍整写 12.47 MB 并作废整条派生链。
+- **最后三处推送也走 `safeSend`**：`store.ts` 的标注变更定时器、
+  `ipc/docs.ts` 的被引计数落盘后推送、`ftops.ts` 的 `indexAddedMany` 链，
+  分别挡住定时器回调里的主进程未捕获异常、把已写盘误记成写盘失败的警告，
+  以及让 `startBuild()` 被 `.catch` 跳过。推送是通知，不改变调用方的答案。
+- **工具栏两处文案与状态对齐**：`全文` 按钮在 `aria-pressed` 为真时改说
+  「退出全文搜索，回到书目字段」（复用已有词典键），`同步云端` 补一条说明
+  增量拉取与「重新全量同步」分工的 `title` 及 EN 词条，与 `阅读` 按钮的
+  状态相关 `title` 同规约。
+- **「保存为视图…」有落点**：`ColumnPicker` 在 `views` 为空时仍渲染
+  `视图` 标题与 `.col-views-hint` 的整句引导（`role="status"`、`overflow-wrap:
+  anywhere`），词典与 `columnPickerLabels` 的 `emptyViews` 共用一条键。
+  原先整段不渲染，读者存完视图看不到结果会落在哪里；`.col-views .ol-row`
+  的两条冒烟判据不变。
 
 ---
 

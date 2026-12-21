@@ -390,6 +390,19 @@ export async function runSmoke() {
   // before that point in the reader's real config for good.
   cfgSnapshot = loadConfig() as unknown as Record<string, unknown>
 
+  // Every check finds its controls by the Chinese label that keys the
+  // dictionary, and the language switch near the end deliberately leaves the
+  // sheet back in Chinese. A run that died before restoreSmokeConfig() left
+  // `language: 'en'` behind, so the next run opened in English: the toolbar
+  // got 45px wider, the bar scrolled, and a dozen unrelated checks failed on
+  // labels that were never missing, only translated. Start from the language
+  // the checks are written in; the snapshot still puts the reader's own
+  // choice back in full at the end or on a crash.
+  if (cfgSnapshot?.language !== 'zh') {
+    saveConfig({ ...(cfgSnapshot ?? {}), language: 'zh' } as never)
+    log('starting in Chinese for the labelled checks')
+  }
+
   const disp = screen.getPrimaryDisplay()
   log('display', disp.size.width + 'x' + disp.size.height, 'scaleFactor', disp.scaleFactor)
 
@@ -5403,6 +5416,34 @@ export async function runSmoke() {
         appSrc.includes('onFocusSearch={panes.onFocusSearch}') &&
         menuSrc.includes('aria-label={label}') &&
         docTableSrc.includes('col-sorted'),
+      {}
+    )
+    const layoutSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/styles/layout.css'), 'utf8'
+    )
+    const docsSrc = fs.readFileSync(
+      path.join(filesRoot, 'electron/main/ipc/docs.ts'), 'utf8'
+    )
+    const storeSrc = fs.readFileSync(
+      path.join(filesRoot, 'electron/main/store.ts'), 'utf8'
+    )
+    const ftopsSrc = fs.readFileSync(
+      path.join(filesRoot, 'electron/main/ftops.ts'), 'utf8'
+    )
+    const pickerSrc = fs.readFileSync(
+      path.join(filesRoot, 'src/components/ColumnPicker.tsx'), 'utf8'
+    )
+    expect(
+      'the English bar pays for its words with gaps, folder no-ops share one rule and the last three pushes cannot change an answer',
+      layoutSrc.includes('gap: var(--toolbar-gap, 10px);') &&
+        layoutSrc.includes("html[lang='en'] {") &&
+        layoutSrc.includes('--toolbar-gap: 6px;') &&
+        layoutSrc.includes('@media (max-width: 1040px)') &&
+        docsSrc.includes('draft.replaceDoc(docId, (d) => removeFolderId(d, folderId))') &&
+        docsSrc.includes('safeSend(() =>') &&
+        storeSrc.includes('safeSend(() => w.webContents.send') &&
+        ftopsSrc.includes("safeSend(() => getWin()?.webContents.send('ft:progress'") &&
+        pickerSrc.includes('className="col-views col-views-empty" role="status"'),
       {}
     )
   }

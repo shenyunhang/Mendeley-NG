@@ -511,7 +511,12 @@ export default memo(function Toolbar(p: Props) {
       >
         {t('阅读')}
       </button>
-      <button onClick={() => p.onSync(false)} disabled={p.busy} aria-busy={p.busy}>
+      <button
+        onClick={() => p.onSync(false)}
+        disabled={p.busy}
+        aria-busy={p.busy}
+        title={t('从云端拉取上次同步之后新增和改动的文献；要重新读全库请用设置里的「重新全量同步」')}
+      >
         {p.busy ? <><span className="busy-dot" />{t('同步中…')}</> : t('同步云端')}
       </button>
       <MenuButton
@@ -760,7 +765,9 @@ export default memo(function Toolbar(p: Props) {
             }
           }
         }}
-        title={t('按 PDF 正文搜索，而不是只搜书目字段')}
+        title={p.view.kind === 'fulltext'
+          ? t('退出全文搜索，回到书目字段')
+          : t('按 PDF 正文搜索，而不是只搜书目字段')}
       >
         {t('全文')}
       </button>
