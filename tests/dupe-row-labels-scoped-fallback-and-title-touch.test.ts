@@ -161,6 +161,26 @@ describe('one answer per duplicate row, shared with the recycle bin', () => {
     }
   })
 
+  it('the clipped metadata line and its whole sentence come from the reader fields', () => {
+    for (const [name, tr] of languages) {
+      const labels = dupeStaticLabels(tr)
+      const cache = createDupeRowLabelCache(labels, tr)
+      const detailed = doc('d', {
+        title: 'Fusion-Mamba',
+        authors: [{ first_name: 'Yunhang', last_name: 'Shen' }],
+        year: 2024,
+        source: 'A very long journal name that clips in a narrow pane'
+      })
+      expect(cache.row(detailed).meta).toBe(
+        'Shen 2024 · A very long journal name that clips in a narrow pane' + labels.noPdfTag
+      )
+      expect(cache.row(rows[1]).meta).toBe(labels.noPdfTag)
+      expect(cache.row(detailed).whole).toBe(`${detailed.title} · ${cache.row(detailed).meta}`)
+      expect(cache.row(rows[0]).whole).toBe(`${rows[0].title} · ${cache.row(rows[0]).meta}`)
+      expect(cache.row(rows[2]).whole.startsWith(tr('(无标题)')), name).toBe(true)
+    }
+  })
+
   it('a row answers once and a repeat answer costs no lookup at all', () => {
     for (const t of [zh, en]) {
       const c = counting(t)
@@ -294,6 +314,10 @@ describe('the pane, the whitelist and the touch surface stay wired', () => {
       'const row = rowLabels.row(d)',
       'title={row.hint}',
       'aria-label={row.hint}',
+      'aria-describedby={metaId}',
+      'className="n" title={row.meta}',
+      '<span className="sr-only" id={metaId}>{row.whole}</span>',
+      '<div className="empty" role="status">',
       'className="pane-head-stat" title={headStat}',
       'className="pane-warn" title={titleOnlyWarn}'
     ]) expect(pane, needle).toContain(needle)

@@ -5051,6 +5051,32 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   阅读器侧栏与导入预览两处传（那两处没有筛选条件），其余八处逐字不变；
   `TrashedDocPanel` 给标题与摘要各补一枚 `CopyValueButton`，复用 `.trash-doc-actions`
   的 8px 节奏与已有「复制失败」键，不动 `.trash-doc-title` / `.trash-doc-abs` 的换行规则。
+- **本地写门的键与值都设界**：`reading:set` 只查 `isDocIdAllowed(docId)`，`page` 是
+  未经检查的结构化克隆值；`Infinity` 经过 `Math.floor` / `Math.max` 仍是 `Infinity`，
+  `JSON.stringify` 写成 `null`，下一次 `assertReadingRaw` 读到 `Number(null) === 0`
+  就永久拒绝所有后续写入，读侧还会丢掉这一行。`shared/readingPage.ts` 的
+  `normalizeReadingPage(page)` 与 `MAX_READING_PAGE` 接在 `setReadingAsync` 这一扇
+  写门上（未来任何调用者都必经），非有限值落到第 1 页、天文数字落到上限；
+  `clampToRange` 刻意保留不处理非有限输入的语义，`assertReadingRaw` 与
+  `readingFromRaw` 的宽容读侧逐字不动。
+- **冷状态读也走异步快照门**：`ft:status` 的 `ftStatusAsync` 已把偏移表挪上 libuv，
+  但参数 `ftDocs()` 在进 async 前同步解析十二兆库快照。`shared/ftDocsPlan.ts` 的
+  `ftDocsPlan(all, limit)` 是同步门与新 `ftDocsAsync()` 共用的同一份答案（含
+  `MENDELEY_FT_LIMIT` 的非数值输入语义），`ft:status` 改 `await ftDocsAsync()`；
+  同步 `ftDocs()` 仍供 `ft:cancel` / `ft:clear` / 建索引终态 / 冒烟轮询使用，不能删。
+- **文档作用域的标量答案也认值相等**：`src/lib/documentScope.ts` 增
+  `forDocumentOrCurrent`，`usePdfAnnotations` 五处 `loadFailed` / `sel` /
+  `justMade` 写入改函数式 updater，与数组答案的
+  `scopedAnnotationRowsOrCurrent` 同形；epoch 与 `cancel` 仍是唯一决定
+  「哪次读可以写」的规则，值相等只管 React 的身份。
+- **查重行的元数据三路可达，空态会播报**：`dupeRowLabels.ts` 的 `dupeRowMeta`
+  与 `whole` 按读者自己的字段拼出整句（不新增词典键、不新增按行查表），
+  `.n` 补同源 `title`，按钮 `aria-describedby` 指向按钮外的 `sr-only`，
+  不塞进按钮以免改其 `textContent`；随开关切换的空态补 `role="status"`。
+- **上限提示的 id 与引用同源，等待态说自己在忙**：`DetailsPanel` 的
+  `allFieldsAtCap` 改按 `fieldRowValue` 逐行判定，未编辑但云端原值已顶格的字段
+  不再留下悬空 `aria-describedby`；`.pdf-opening` 复用 `.busy-dot` 与
+  `aria-busy="true"`，冷盘几秒等待与其它等待态视觉一致。
 
 ---
 

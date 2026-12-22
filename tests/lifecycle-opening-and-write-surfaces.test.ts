@@ -58,7 +58,9 @@ describe('errors and waits are announced on the two first-run paths', () => {
   it('the reader shows a status that is not one of the dismissible messages', () => {
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('{!pdf && (')
-    expect(viewer).toContain('<div className="pdf-opening" role="status">{t(\'正在打开 PDF…\')}</div>')
+    expect(viewer).toContain('<div className="pdf-opening" role="status" aria-busy="true">')
+    expect(viewer).toContain('<span className="busy-dot" />')
+    expect(viewer).toContain("{t('正在打开 PDF…')}")
     // The smoke run reads the first `.pdf-msg`; an opening line must not
     // become the banner it thinks is the reading-position message.
     expect(viewer).not.toContain('className="pdf-msg" role="status">{t(\'正在打开 PDF…\')}')

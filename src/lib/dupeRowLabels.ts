@@ -122,15 +122,35 @@ export interface DupeRowLabels {
   title: string
   /** Whether this copy has a local PDF, appended to the metadata line. */
   pdfTag: string
+  /** The whole `.n` line, exactly the words it draws, for its tooltip and
+   *  for the sentence that describes the clipped span to a screen reader. */
+  meta: string
+  /** Title and metadata in one sentence. `aria-label` names the press, so
+   *  the year, journal and first author inside the row are otherwise
+   *  silent — and they are the only facts that tell two same-title rows
+   *  apart. */
+  whole: string
+}
+
+/** Byte-for-byte the four fragments the `.n` span used to build inline.
+ *  The recycle bin's line has the same author, year and PDF tag; this pane
+ *  also shows the source between them, which is why it owns its own rule. */
+export function dupeRowMeta(d: Doc, labels: DupeStaticLabels): string {
+  return (d.authors?.[0]?.last_name ?? '')
+    + (d.year ? ` ${d.year}` : '')
+    + (d.source ? ` · ${d.source}` : '')
+    + (d.localPdf ? labels.pdfTag : labels.noPdfTag)
 }
 
 export interface DupeRowLabelCache {
   row(d: Doc): DupeRowLabels
 }
 
-/** A row's three sentences depend on that row and the language alone. The
- *  weak cache lets a row that scrolls out and back in answer without a
- *  lookup, while a renamed document is a new object and gets a new answer. */
+/** A row's answers depend on that row and the language alone, and only the
+ *  hint asks the dictionary: the rest come from the language table and the
+ *  reader's own fields. The weak cache lets a row that scrolls out and back
+ *  in answer without a lookup, while a renamed document is a new object and
+ *  gets a new answer. */
 export function createDupeRowLabelCache(
   labels: DupeStaticLabels,
   t: Translator
@@ -140,10 +160,14 @@ export function createDupeRowLabelCache(
     row(d) {
       const hit = cache.get(d)
       if (hit && hit.translator === t) return hit.text
+      const title = d.title || labels.untitled
+      const meta = dupeRowMeta(d, labels)
       const text: DupeRowLabels = {
         hint: trashOpenHint(d, t),
-        title: d.title || labels.untitled,
-        pdfTag: d.localPdf ? labels.pdfTag : labels.noPdfTag
+        title,
+        pdfTag: d.localPdf ? labels.pdfTag : labels.noPdfTag,
+        meta,
+        whole: `${title} · ${meta}`
       }
       cache.set(d, { translator: t, text })
       return text

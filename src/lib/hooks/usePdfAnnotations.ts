@@ -9,6 +9,7 @@ import type { Annotation, PdfPos } from '../../../shared/types'
 import { DEFAULT_HIGHLIGHT_COLOR, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
 import {
   createDocumentLoad,
+  forDocumentOrCurrent,
   valueForDocument,
   type DocumentLoad,
   type ForDocument
@@ -127,18 +128,20 @@ export function usePdfAnnotations(o: {
         // objects even when they say exactly what the reader is showing.
         // The updater hands back the answer React already holds in that case.
         setAnnotationsAnswer((prev) => scopedAnnotationRowsOrCurrent(prev, state))
-        setLoadFailedAnswer({ docId: state.docId, value: false })
+        setLoadFailedAnswer((prev) => forDocumentOrCurrent(prev, { docId: state.docId, value: false }))
       },
       NO_ANNOTATIONS,
       (docId) => {
-        if (alive.current) setLoadFailedAnswer({ docId, value: true })
+        if (alive.current) {
+          setLoadFailedAnswer((prev) => forDocumentOrCurrent(prev, { docId, value: true }))
+        }
       }
     )
   }
 
   /** The button in the failed-read line asks the same load again. */
   const retryAnnotations = () => {
-    setLoadFailedAnswer({ docId: o.docId, value: false })
+    setLoadFailedAnswer((prev) => forDocumentOrCurrent(prev, { docId: o.docId, value: false }))
     loader.current?.start(o.docId)
   }
 
@@ -159,9 +162,9 @@ export function usePdfAnnotations(o: {
   const justMade = valueForDocument(justMadeAnswer, o.docId) ?? null
 
   const setSel = (id: string | null) =>
-    setSelectedAnswer({ docId: o.docId, value: id })
+    setSelectedAnswer((prev) => forDocumentOrCurrent(prev, { docId: o.docId, value: id }))
   const setJustMade = (id: string | null) =>
-    setJustMadeAnswer({ docId: o.docId, value: id })
+    setJustMadeAnswer((prev) => forDocumentOrCurrent(prev, { docId: o.docId, value: id }))
 
   /**
    * saveAnnotations replaces the whole file, so two quick edits that each

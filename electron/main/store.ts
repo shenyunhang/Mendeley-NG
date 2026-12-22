@@ -28,6 +28,7 @@ import {
   type LibraryWriteDraft
 } from '../../shared/libraryWriteDraft'
 import { ANNOTATION_REFRESH_DEBOUNCE_MS } from '../../src/lib/timing'
+import { normalizeReadingPage } from '../../shared/readingPage'
 import { safeSend } from '../../shared/safeSend'
 
 /** `userData` does not change while the app runs, and every table read used
@@ -1041,7 +1042,11 @@ export async function setReadingAsync(docId: string, page: number): Promise<void
     const raw = await readTableJsonAsync(readFile())
     assertReadingRaw(raw)
     const reading = readingFromRaw(raw)
-    const next = Math.max(1, Math.floor(Number(page) || 1))
+    // The key is checked in the handler; the value is checked here, at the
+    // one door every caller of `setReadingAsync` has to pass. An infinite or
+    // astronomical page used to serialize as `null` and lock the read guard
+    // of the next write forever.
+    const next = normalizeReadingPage(page)
     // A second debounced flush for the page already on disk is a no-op; the
     // chain has a skip answer for exactly this, and the annotations table
     // already uses it.

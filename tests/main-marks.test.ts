@@ -14,6 +14,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
  * cache. The real merge rules run unchanged.
  */
 import type { Annotation, CloudAnnotation } from '../shared/types'
+import { MAX_READING_PAGE, normalizeReadingPage } from '../shared/readingPage'
 
 const stub = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -167,7 +168,7 @@ vi.mock('../electron/main/store', () => ({
   // stub models that answer so the merge behaviour stays under test.
   setReadingAsync: async (id: string, page: number) => {
     if (stub.state.readingReadError) throw new Error(stub.state.readingReadError)
-    const next = { ...stub.state.reading, [id]: Math.max(1, Math.floor(Number(page) || 1)) }
+    const next = { ...stub.state.reading, [id]: normalizeReadingPage(page) }
     stub.state.reading = next
     stub.state.savedReading.push({ ...next })
   },
@@ -538,6 +539,14 @@ describe('reading position', () => {
     await invoke('reading:set', 'd2', -4)
     await invoke('reading:set', 'd3', 7.9)
     expect(stub.state.reading).toEqual({ d1: 1, d2: 1, d3: 7 })
+  })
+
+  it('a non-finite or astronomical page cannot poison the next write', async () => {
+    await invoke('reading:set', 'd1', Infinity)
+    await invoke('reading:set', 'd2', 'Infinity')
+    await invoke('reading:set', 'd3', Number.MAX_VALUE)
+    await invoke('reading:set', 'd4', NaN)
+    expect(stub.state.reading).toEqual({ d1: 1, d2: 1, d3: MAX_READING_PAGE, d4: 1 })
   })
 
   it('reading:load reports what is on disk', async () => {

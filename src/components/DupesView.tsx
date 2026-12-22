@@ -228,6 +228,11 @@ export default memo(function DupesView({
               </div>
               {g.docs.map((d) => {
                 const row = rowLabels.row(d)
+                // `aria-label` names the action, so the metadata under the
+                // title is silent, and the clipped `.n` span is too deep for
+                // the touch tooltip to reach from the focused open button.
+                // One sentence outside the button describes both.
+                const metaId = `dupe-meta-${d.id}`
                 return (
                   <div
                     key={d.id}
@@ -252,6 +257,7 @@ export default memo(function DupesView({
                       type="button"
                       className="trash-row-open"
                       aria-label={row.hint}
+                      aria-describedby={metaId}
                       aria-current={d.id === openId ? 'true' : undefined}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -262,13 +268,9 @@ export default memo(function DupesView({
                         {row.title}
                         {d.localPdf ? '' : ' ·'}
                       </span>
-                      <span className="n">
-                        {d.authors?.[0]?.last_name ?? ''}
-                        {d.year ? ` ${d.year}` : ''}
-                        {d.source ? ` · ${d.source}` : ''}
-                        {row.pdfTag}
-                      </span>
+                      <span className="n" title={row.meta}>{row.meta}</span>
                     </button>
+                    <span className="sr-only" id={metaId}>{row.whole}</span>
                     {d.id === keeper.id ? (
                       <span className="badge">{labels.keeper}</span>
                     ) : (
@@ -294,7 +296,7 @@ export default memo(function DupesView({
           )
         })}
         {!listedGroups.length && (
-          <div className="empty">
+          <div className="empty" role="status">
             <p>{put.length && !showIgnored
               ? t('这些组都被标为「不是重复」了。')
               : labels.noDuplicates}</p>

@@ -448,10 +448,10 @@ export function registerLocalMarksIpc() {
   // navigating away mid-write.
   ipcMain.handle('reading:load', async () => await loadReadingAsync())
   ipcMain.handle('reading:set', async (_e, docId: string, page: number) => {
-    // `reading.json` is a plain `{}` map written in one piece. The page was
-    // already clamped by `setReadingAsync`; the key was the one argument with
-    // no bound at all, and `__proto__` would not have been a document key but
-    // a write onto the object's prototype.
+    // `reading.json` is a plain `{}` map written in one piece. The page is
+    // normalised by `setReadingAsync` at the shared write door; the key was
+    // the one argument with no bound at all, and `__proto__` would not have
+    // been a document key but a write onto the object's prototype.
     if (!isDocIdAllowed(docId) || !docId) throw new Error('文献编号格式不正确。')
     // Re-read before every write. A process-local snapshot looked cheaper but
     // went stale the moment anything else wrote reading.json: the next set put

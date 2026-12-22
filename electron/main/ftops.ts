@@ -9,13 +9,14 @@ import {
   localPdfTotal,
   setFullTextPages
 } from './fulltext'
-import { dataDir, loadConfig, loadLibrarySnapshot } from './store'
+import { dataDir, loadConfig, loadLibrarySnapshot, loadLibrarySnapshotAsync } from './store'
 import { getWin } from './window'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtStatus } from '../../shared/types'
 import { restoredPageBudget } from '../../shared/fullTextPages'
 import { safeSend } from '../../shared/safeSend'
 import { createProgressSender } from '../../shared/progressSender'
 import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
+import { ftDocsPlan } from '../../shared/ftDocsPlan'
 
 /**
  * The full-text index, driven.
@@ -56,9 +57,17 @@ export function ftDocs(): Doc[] {
   // Index and status consumers only read descriptors; don't deep-copy every
   // author, identifier and tag just to count the PDFs on a status request.
   const all = loadLibrarySnapshot()?.docs ?? []
-  const n = Number(process.env.MENDELEY_FT_LIMIT || 0)
-  if (n <= 0) return all
-  return all.filter((d) => d.localPdf).slice(0, n)
+  return ftDocsPlan(all, Number(process.env.MENDELEY_FT_LIMIT || 0))
+}
+
+/** The same answer for a status that is itself already async. `ft:status`
+ *  warms the offset table on libuv; doing that while the synchronous door
+ *  still parsed twelve megabytes on the main thread kept the cold-start win
+ *  from reaching this channel. The synchronous door stays for the command
+ *  handlers, the build's terminal status and the smoke run's polling. */
+export async function ftDocsAsync(): Promise<Doc[]> {
+  const all = (await loadLibrarySnapshotAsync())?.docs ?? []
+  return ftDocsPlan(all, Number(process.env.MENDELEY_FT_LIMIT || 0))
 }
 
 /**

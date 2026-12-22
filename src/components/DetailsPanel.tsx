@@ -264,10 +264,14 @@ export default memo(function DetailsPanel({
     }
   }, [fieldIndex, fieldEdits])
   // One status line for the whole expanded list, not one per row: dozens of
-  // inputs share the same ceiling and the same explanation.
+  // inputs share the same ceiling and the same explanation. The id has to
+  // exist exactly when an input's own `aria-describedby` names it, so this
+  // asks the same question with the same value the row draws, including an
+  // unedited cloud value that arrived already at the ceiling.
   const allFieldsAtCap = useMemo(
-    () => Object.values(fieldEdits).some((v) => atInputCap(v, MAX_CLOUD_BODY_STRING)),
-    [fieldEdits]
+    () => allFields.some((f) => f.editable
+      && atInputCap(fieldRowValue(f, fieldEdits, f.name), MAX_CLOUD_BODY_STRING)),
+    [allFields, fieldEdits]
   )
 
   // The saved side of the comparison belongs to `doc`, not to the keystroke

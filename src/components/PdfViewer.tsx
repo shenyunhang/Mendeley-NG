@@ -2444,7 +2444,10 @@ export default memo(function PdfViewer({
           pane showed a blank canvas with every page button disabled and only
           `/ …` in the page box, which reads as a crash rather than a wait. */}
       {!pdf && (
-        <div className="pdf-opening" role="status">{t('正在打开 PDF…')}</div>
+        <div className="pdf-opening" role="status" aria-busy="true">
+          <span className="busy-dot" />
+          {t('正在打开 PDF…')}
+        </div>
       )}
 
       {/* The find bar used to be a row of its own under the toolbar, which put

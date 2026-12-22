@@ -44,6 +44,12 @@ import { importDoneAllowsBackToList } from '../../src/lib/importDoneAction'
 // run checks both, plus the wiring that takes the cold read off the main
 // thread and the last few values out of hover-only tooltips.
 import { librarySnapshotFromRaw, snapshotStampStillCurrent } from '../../shared/librarySnapshotRead'
+// The page a reader left off on is a value in the same `{}` map as its id.
+// Its bound, the shared full-text document plan and the identity rule of a
+// document-scoped scalar are all pure; a real run checks fixed answers plus
+// the wiring that keeps the cold status read off the main thread.
+import { MAX_READING_PAGE, normalizeReadingPage } from '../../shared/readingPage'
+import { ftDocsPlan } from '../../shared/ftDocsPlan'
 // The receiving-end publishers for sync and full-text progress cap whole-window
 // renders; the main process now asks the same predicates before a beat crosses
 // the process boundary. Both answers are pure, so a real run checks the count
@@ -164,6 +170,7 @@ import {
 import {
   createDocumentLoad,
   createDocumentScope,
+  forDocumentOrCurrent,
   valueForDocument,
   type ForDocument
 } from '../../src/lib/documentScope'
@@ -6160,6 +6167,48 @@ export async function runSmoke() {
         byIdSrc.includes('title={`${c.title} · ${meta}`}') &&
         fs.readFileSync(path.join(filesRoot, 'src/components/DetailsPanel.tsx'), 'utf8')
           .includes('<span className="sr-only" id={metaId}>{whole}</span>'),
+      {}
+    )
+  }
+
+  // A page that `JSON.stringify` turns into `null` used to lock the whole
+  // reading-position table at the next read guard. The status channel's cold
+  // library read, the shared document plan and the reader's scalar identity
+  // are pure boundaries too, so a real run checks their fixed answers and
+  // the wiring that makes them the ones the product uses.
+  {
+    const filesRoot = path.join(__dirname, '../..')
+    const src = (p: string) => fs.readFileSync(path.join(filesRoot, p), 'utf8')
+    const rows = [
+      { id: 'a', localPdf: '/a.pdf' },
+      { id: 'b' },
+      { id: 'c', localPdf: '/c.pdf' }
+    ] as Doc[]
+    const scalar = { docId: 'p', value: false }
+    expect(
+      'a bad page cannot lock the table, status reads on libuv and repeat answers keep identity',
+      normalizeReadingPage(Infinity) === 1 &&
+        normalizeReadingPage('Infinity') === 1 &&
+        normalizeReadingPage(Number.MAX_VALUE) === MAX_READING_PAGE &&
+        normalizeReadingPage(7.9) === 7 &&
+        normalizeReadingPage(-4) === 1 &&
+        Number.isFinite(normalizeReadingPage(NaN)) &&
+        ftDocsPlan(rows, 0) === rows &&
+        ftDocsPlan(rows, 2).length === 2 &&
+        ftDocsPlan(rows, 1)[0]?.id === 'a' &&
+        ftDocsPlan(rows, NaN).length === 0 &&
+        forDocumentOrCurrent(scalar, { docId: 'p', value: false }) === scalar &&
+        forDocumentOrCurrent(scalar, { docId: 'p', value: true }).value === true &&
+        forDocumentOrCurrent(scalar, { docId: 'q', value: false }).docId === 'q' &&
+        src('electron/main/store.ts').includes('const next = normalizeReadingPage(page)') &&
+        src('electron/main/ftops.ts').includes('export async function ftDocsAsync()') &&
+        src('electron/main/ipc/files.ts').includes(
+          "ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))"
+        ) &&
+        src('src/lib/hooks/usePdfAnnotations.ts').includes('forDocumentOrCurrent,') &&
+        src('src/components/DupesView.tsx').includes('className="n" title={row.meta}') &&
+        src('src/components/DupesView.tsx').includes('<div className="empty" role="status">') &&
+        src('src/components/PdfViewer.tsx').includes('aria-busy="true"'),
       {}
     )
   }

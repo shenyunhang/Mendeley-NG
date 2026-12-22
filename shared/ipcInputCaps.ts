@@ -165,7 +165,9 @@ export function isImportPdfTooLargeError(error: unknown): boolean {
 /** Document ids cross three local write doors (`reading:set`,
  *  `annotations:rowsFor`, `notes:set`) and end up as keys in `{}` JSON maps.
  *  A shape bound alone leaves a prototype-mutating key legitimate, so this
- *  one rule owns all of them. */
+ *  one rule owns all of them. The values have their own rules at the write
+ *  doors: `normalizeReadingPage` for the page in `reading.json`,
+ *  `isNoteInputAllowed` for the note text, and the annotation row bound. */
 export function isDocIdAllowed(value: unknown, cap: number = MAX_NOTE_DOC_ID_LENGTH): boolean {
   return (
     isWithinLength(value, cap) &&

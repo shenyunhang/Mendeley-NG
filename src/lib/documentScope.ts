@@ -43,6 +43,29 @@ export function valueForDocument<T>(
   return state && state.docId === docId ? state.value : undefined
 }
 
+/** The identity rule of a document-scoped scalar state.
+ *
+ *  The array answers already have one (`scopedAnnotationRowsOrCurrent`): a
+ *  read that crossed structured clone says the same thing, so React should
+ *  keep the object it already holds. The scalar answers of the same reader —
+ *  whether the read failed, which highlight is selected, which one was just
+ *  made — were rebuilt on every read, every retry and every repeated press,
+ *  so a no-op handed a new `ForDocument` to every memo downstream.
+ *
+ *  This is only about identity. Generation still belongs to
+ *  `createDocumentLoad`: A -> B -> A cannot be told from never having left A
+ *  by comparing values, and no caller may use this to decide whether a read
+ *  is allowed to write.
+ */
+export function forDocumentOrCurrent<T>(
+  current: ForDocument<T> | null,
+  next: ForDocument<T>
+): ForDocument<T> {
+  return current && current.docId === next.docId && Object.is(current.value, next.value)
+    ? current
+    : next
+}
+
 export interface DocumentLoad {
   /** Read for `docId`, superseding any read still in flight. */
   start: (docId: string) => void

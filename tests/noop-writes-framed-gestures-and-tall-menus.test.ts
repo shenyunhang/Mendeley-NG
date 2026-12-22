@@ -119,7 +119,8 @@ describe('a blur on an unchanged note does not rewrite years of text', () => {
     expect(store).toContain("import { tableEntryChanged } from '../../shared/tableEntryChanged'")
     expect(store).toContain('if (!tableEntryChanged(notes, docId, value || undefined)) return SKIP_JSON_WRITE')
     expect(store).toContain('if (!tableEntryChanged(reading, docId, next)) return SKIP_JSON_WRITE')
-    expect(store).toContain('const next = Math.max(1, Math.floor(Number(page) || 1))')
+    expect(store).toContain('const next = normalizeReadingPage(page)')
+    expect(store).toContain("import { normalizeReadingPage } from '../../shared/readingPage'")
   })
 })
 

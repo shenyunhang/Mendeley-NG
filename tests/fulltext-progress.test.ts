@@ -227,7 +227,7 @@ it('偏移表的读写两端都走异步门', () => {
   expect(src).toContain('export async function ftStatusAsync')
   expect(src).toContain('await Promise.all([textAsync(), loadMetaAsync()])')
   expect(fs.readFileSync(path.join(process.cwd(), 'electron/main/ipc/files.ts'), 'utf8'))
-    .toContain("ipcMain.handle('ft:status', () => ftStatusAsync(ftDocs()))")
+    .toContain("ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))")
 })
 
 it('建索引前的文件检查也走异步门', () => {

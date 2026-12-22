@@ -5,7 +5,7 @@ import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
 import { matchPdfFiles, readPdfNamesStrict } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync, warmFullTextMeta } from '../fulltext'
-import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
+import { ftDocs, ftDocsAsync, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import { DOWNLOAD_LANES } from '../../../src/lib/budgets'
@@ -338,7 +338,7 @@ export function registerFullTextIpc() {
   // Full-text search.  Building the index reads every local PDF, which takes
   // minutes on a large library, so it is started on request and reports
   // progress rather than blocking an invoke for the whole run.
-  ipcMain.handle('ft:status', () => ftStatusAsync(ftDocs()))
+  ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))
   // The three commands below end in a synchronous `ftStatus`/`ftVoid`. Warm
   // the offset table through libuv first, or the first press after a cold
   // start parses a multi-megabyte file on the main thread inside the handler.
