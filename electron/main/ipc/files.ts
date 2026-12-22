@@ -30,6 +30,7 @@ import {
   type RenameProgress
 } from '../../../shared/renamePlan'
 import { getWin } from '../window'
+import { safeSend } from '../../../shared/safeSend'
 
 type PdfDownloadResult =
   | { ok: false; error: string }
@@ -49,11 +50,11 @@ let activeRenameRun: { stopped: boolean; phase: RenameProgress['phase'] } | null
  *  the optional chain is the whole contract: a run that outlives the window
  *  has nobody to tell, which is not a failure of the run. */
 function sendRenameProgress(p: RenameProgress) {
-  try {
-    getWin()?.webContents.send('rename:progress', p)
-  } catch {
-    // The window closed while files were being checked.
-  }
+  safeSend(() => getWin()?.webContents.send('rename:progress', p), (e) => {
+    // The window closed while files were being checked; the original failure
+    // belongs in the console, not in the run's answer.
+    console.warn('[mendeley-ng] rename progress had no receiver:', String(e))
+  })
 }
 
 export function registerFilesIpc() {

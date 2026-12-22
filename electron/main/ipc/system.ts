@@ -6,6 +6,7 @@ import { authorize } from '../auth'
 import { resetClient } from '../library'
 import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, saveConfig } from '../store'
 import { getWin } from '../window'
+import { safeSend } from '../../../shared/safeSend'
 import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../../../shared/pathPolicy'
 import {
   isPdfImportFileName,
@@ -278,11 +279,10 @@ export function registerSystemIpc(demoMode = false) {
       copies: { from: string; to: string }[]
     ) => {
       const say = (p: LeaveProgress) => {
-        try {
-          getWin()?.webContents.send('leave:progress', p)
-        } catch {
-          /* the window went away; what is on disk is still the truth */
-        }
+        safeSend(() => getWin()?.webContents.send('leave:progress', p), (e) => {
+          // The window went away; what is on disk is still the truth.
+          console.warn('[mendeley-ng] export progress had no receiver:', String(e))
+        })
       }
       const run = { stopped: false }
       activeLeaveRun = run

@@ -26,6 +26,7 @@ import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { useI18n } from '../lib/i18nContext'
 import { MAX_CLOUD_CREDENTIAL_LENGTH } from '../../shared/ipcInputCaps'
 import { clipInputText, inputCapMessage } from '../lib/inputCeiling'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 
 interface Props {
   /** which thing is missing; one at a time, because three problems at once
@@ -169,6 +170,7 @@ export default function SetupGuide({
                 className="setup-id"
                 placeholder={t('应用编号')}
                 aria-label={t('应用编号')}
+                aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogSubmit}
                 title={t('注册应用页面上 Client ID 那一行')}
                 spellCheck={false}
                 autoComplete="off"
@@ -182,6 +184,7 @@ export default function SetupGuide({
                 type="password"
                 placeholder={t('应用密钥')}
                 aria-label={t('应用密钥')}
+                aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogSubmit}
                 title={t('注册应用页面上 Secret 那一行')}
                 spellCheck={false}
                 autoComplete="off"

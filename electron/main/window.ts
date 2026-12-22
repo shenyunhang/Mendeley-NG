@@ -36,11 +36,10 @@ export function status(s: SyncStatus) {
   // used to throw "Object has been destroyed" out of the pull, whose catch
   // then pushed one more status and rethrew a raw Node error to the caller.
   // Progress with nobody listening is not a sync failure.
-  try {
-    win?.webContents.send('sync:status', s)
-  } catch {
+  safeSend(() => win?.webContents.send('sync:status', s), (e) => {
     // The window is closing; there is no receiver to report this to.
-  }
+    console.warn('[mendeley-ng] sync status had no receiver:', String(e))
+  })
 }
 
 /**

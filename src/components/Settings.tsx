@@ -212,6 +212,7 @@ export default function Settings({
         data-focus={focus ?? undefined}
         role="dialog"
         aria-modal="true"
+        aria-keyshortcuts="Escape"
         aria-labelledby="settings-dialog-title"
         onPointerDown={(e) => e.stopPropagation()}
       >

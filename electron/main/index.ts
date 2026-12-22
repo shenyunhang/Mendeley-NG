@@ -22,7 +22,7 @@ import { initFt } from './ftops'
 import { registerIpc } from './ipc'
 import { runDemo } from './demo'
 import { runPerf } from './perf'
-import { loadConfig, loadLibrarySnapshot } from './store'
+import { loadConfig, loadLibrarySnapshotAsync } from './store'
 import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
 import { identityCacheHit, type IdentityCache } from '../../shared/pdfGuardCache'
 import { safeSend } from '../../shared/safeSend'
@@ -36,9 +36,10 @@ const PDF_SERVE_TIMEOUT_MS = 30_000
  * file several times, and a full library is several megabytes. A one-second
  * TTL used to rebuild the normalised Set of thousands of resolved paths once
  * a second on the main process, synchronously, in front of every other IPC.
- * `loadLibrarySnapshot()` is stamp-checked and returns the very same object
- * until the file changes, and every write refills it, so identity is both the
- * cheaper and the fresher rule: a just-attached PDF is served immediately.
+ * `loadLibrarySnapshotAsync()` is stamp-checked and returns the very same
+ * object until the file changes, and every write refills it, so identity is
+ * both the cheaper and the fresher rule: a just-attached PDF is served
+ * immediately, and the cold read itself no longer stops the main process.
  */
 let knownPdfs: IdentityCache<ReadonlySet<string>> | null = null
 /** The config read is already stamp-checked, so the root needs no TTL of its
@@ -48,8 +49,13 @@ function knownPdfRoot(): string {
   return typeof dir === 'string' ? dir : ''
 }
 
-function knownLocalPdfs(): ReadonlySet<string> {
-  const lib = loadLibrarySnapshot()
+async function knownLocalPdfsAsync(): Promise<ReadonlySet<string>> {
+  // pdf.js asks for the same file several times, and a cold cache or a hand
+  // edit used to put a synchronous twelve-megabyte read in front of every
+  // range request. The handler is already async; one in-flight parse is
+  // shared by all of them and the identity rule above still amortises the
+  // normalised Set. `canServePdf` and its trust boundary do not change.
+  const lib = await loadLibrarySnapshotAsync()
   const hit = identityCacheHit(knownPdfs, lib)
   if (hit) return hit
   const keys = new Set(
@@ -121,7 +127,7 @@ app.whenReady().then(async () => {
     const allowed = canServePdf({
       candidate: p,
       roots: [knownPdfRoot()],
-      knownSet: knownLocalPdfs()
+      knownSet: await knownLocalPdfsAsync()
     })
     if (!allowed) return new Response('forbidden', { status: 403 })
     // pathToFileURL, not a hand-built `file:///`: it quotes spaces, `#` and
@@ -234,7 +240,10 @@ registerIpc(demoMode)
 
 // updater events are pushed to the renderer, which draws the status line and,
 // once an installer is staged, the foreground restart question
-initUpdater((s: UpdateState) => getWin()?.webContents.send('updater:state', s), demoMode)
+initUpdater(
+  (s: UpdateState) => safeSend(() => getWin()?.webContents.send('updater:state', s)),
+  demoMode
+)
 
 // The OS appearance is a main-process fact.  Hand it over on request and
 // whenever the OS flips light/dark; the renderer mirrors it into the palette

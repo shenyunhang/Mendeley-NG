@@ -63,6 +63,11 @@ export const SHORTCUT_ACCESSIBLE_KEYS = {
   // button was the only machine-readable copy the sheet had, and a button
   // with focus never answers Ctrl/⌘+Enter.
   runIdentifier: 'Control+Enter',
+  // A single-line dialog field answers Enter by submitting and Escape by
+  // dismissing, both from the same focused box. The sheet describes Escape
+  // in words; these two names go on the controls that own the keys.
+  dialogField: 'Enter Escape',
+  dialogSubmit: 'Enter',
   copyCitation: 'Control+Shift+C',
   smallerFont: 'Control+-',
   largerFont: 'Control+='

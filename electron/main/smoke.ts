@@ -39,6 +39,11 @@ import { searchPlaceholderKey } from '../../src/lib/recentSearches'
 import { restoreConfigAnswer } from '../../shared/configRead'
 import { downloadRunBudgetMs, DOWNLOAD_RUN_MAX_MS } from '../../src/lib/downloadRunBudget'
 import { importDoneAllowsBackToList } from '../../src/lib/importDoneAction'
+// The cold library snapshot has two pure answers: which bytes are a table
+// and whether a read that crossed an await may still fill the cache. A real
+// run checks both, plus the wiring that takes the cold read off the main
+// thread and the last few values out of hover-only tooltips.
+import { librarySnapshotFromRaw, snapshotStampStillCurrent } from '../../shared/librarySnapshotRead'
 // Both renderer state doors that read a whole table now ask the value
 // question before handing React a new identity, and a legal type gets a
 // plain label. Fixed inputs are enough to check all three on a real run.
@@ -6074,6 +6079,41 @@ export async function runSmoke() {
           .includes('importDoneAllowsBackToList(done)') &&
         fs.readFileSync(path.join(filesRoot, 'src/components/AddByIdView.tsx'), 'utf8')
           .includes('importDoneAllowsBackToList(addedRun)'),
+      {}
+    )
+  }
+
+  // A cold start and a pdf.js range request used to parse the whole library
+  // synchronously on the main process. The pure gate and the async wiring
+  // are both cheap enough to check on every run.
+  {
+    const lib = { docs: [{ id: 'a' }], folders: [] }
+    const filesRoot = path.join(__dirname, '../..')
+    const storeSrc = fs.readFileSync(path.join(filesRoot, 'electron/main/store.ts'), 'utf8')
+    const entrySrc = fs.readFileSync(path.join(filesRoot, 'electron/main/index.ts'), 'utf8')
+    const ipcSrc = fs.readFileSync(path.join(filesRoot, 'electron/main/ipc/library.ts'), 'utf8')
+    const settingsSrc = fs.readFileSync(path.join(filesRoot, 'src/components/Settings.tsx'), 'utf8')
+    const byIdSrc = fs.readFileSync(path.join(filesRoot, 'src/components/AddByIdView.tsx'), 'utf8')
+    expect(
+      'a cold library read is async, pushes cannot change an answer, and clipped values have names',
+      librarySnapshotFromRaw(lib)?.docs[0]?.id === 'a' &&
+        librarySnapshotFromRaw({ docs: [], folders: null }) === null &&
+        librarySnapshotFromRaw(undefined) === null &&
+        snapshotStampStillCurrent('1:2:3', '1:2:3') &&
+        !snapshotStampStillCurrent('1:2:3', '4:5:6') &&
+        !snapshotStampStillCurrent(null, null) &&
+        storeSrc.includes('export async function loadLibrarySnapshotAsync()') &&
+        storeSrc.includes('if (snapshotStampStillCurrent(stamp, after))') &&
+        ipcSrc.includes('return await readLibraryForUpdateAsync()') &&
+        entrySrc.includes('knownSet: await knownLocalPdfsAsync()') &&
+        entrySrc.includes("safeSend(() => getWin()?.webContents.send('updater:state', s))") &&
+        fs.readFileSync(path.join(filesRoot, 'electron/main/ipc/refs.ts'), 'utf8')
+          .includes("safeSend(() => getWin()?.webContents.send('refs:progress', p))") &&
+        settingsSrc.includes('aria-keyshortcuts="Escape"') &&
+        byIdSrc.includes('value={f.query}') &&
+        byIdSrc.includes('title={`${c.title} · ${meta}`}') &&
+        fs.readFileSync(path.join(filesRoot, 'src/components/DetailsPanel.tsx'), 'utf8')
+          .includes('<span className="sr-only" id={metaId}>{whole}</span>'),
       {}
     )
   }

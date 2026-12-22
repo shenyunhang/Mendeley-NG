@@ -160,7 +160,8 @@ describe('the reader scroll and the main-process guards stay cheap', () => {
 
   it('the protocol handler caches a key set and the configured root', () => {
     const src = read('electron/main/index.ts')
-    expect(src).toContain('knownSet: knownLocalPdfs()')
+    expect(src).toContain('knownSet: await knownLocalPdfsAsync()')
+    expect(src).toContain('const lib = await loadLibrarySnapshotAsync()')
     expect(src).toContain('roots: [knownPdfRoot()]')
     expect(src).toContain('pdfPathKey(p)')
     expect(read('electron/main/ipc/system.ts')).toContain('knownSet')

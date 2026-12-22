@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { findToken } from '../mendeley'
 import { sync } from '../library'
-import { configFallback, loadConfig, readLibraryForUpdate, saveConfig } from '../store'
+import { configFallback, loadConfig, readLibraryForUpdate, readLibraryForUpdateAsync, saveConfig } from '../store'
 import { setFullTextPages } from '../fulltext'
 import { applyWindowChrome, status } from '../window'
 import { installAppMenu } from '../menu'
@@ -11,9 +11,14 @@ import { restoreConfigAnswer } from '../../../shared/configRead'
 import type { AppConfig } from '../../../shared/types'
 
 export function registerLibraryIpc(demoMode: boolean) {
-  ipcMain.handle('library:load', () => {
+  // The first invoke of every start, and the only one whose whole answer is
+  // the library. Reading it on libuv keeps a cold twelve-megabyte parse from
+  // sitting in front of the config, version, notes, reading and annotation
+  // reads that arrive in the same frame. The renderer's timeout is still its
+  // own failure line; this removes the main-thread stall it could not undo.
+  ipcMain.handle('library:load', async () => {
     try {
-      return readLibraryForUpdate()
+      return await readLibraryForUpdateAsync()
     } catch (e) {
       return { error: String(e) }
     }

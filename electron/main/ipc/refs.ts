@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { buildRefsIndex, cancelRefsBuild, refsStatusAsync, searchRefsAsync } from '../refsindex'
 import { getWin } from '../window'
+import { safeSend } from '../../../shared/safeSend'
 
 /**
  * The references-search channels.  A build reads every local PDF, so it is
@@ -12,7 +13,11 @@ import { getWin } from '../window'
 export function registerRefsIpc() {
   ipcMain.handle('refs:build', async () => {
     try {
-      return await buildRefsIndex((p) => getWin()?.webContents.send('refs:progress', p))
+      // The index build saves its checkpoint in `finally` whatever the
+      // window does. A destroyed webContents used to throw out of the
+      // progress sink and turn a completed build into { error }.
+      return await buildRefsIndex((p) =>
+        safeSend(() => getWin()?.webContents.send('refs:progress', p)))
     } catch (e) {
       return { error: String(e) }
     }

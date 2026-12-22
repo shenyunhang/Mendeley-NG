@@ -1405,6 +1405,7 @@ const EN: Record<string, string> = {
   '把引用键复制到剪贴板': 'Copy the citation key to the clipboard',
   '复制 arXiv 编号': 'Copy the arXiv ID',
   '把这个 arXiv 编号复制到剪贴板': 'Copy this arXiv ID to the clipboard',
+  '把这个标识符或标题复制到剪贴板': 'Copy this identifier or title to the clipboard',
   '复制 PDF 目录': 'Copy the PDF folder',
   '把当前 PDF 目录的完整路径复制到剪贴板':
     'Copy the full path of the current PDF folder',

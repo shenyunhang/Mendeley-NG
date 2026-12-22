@@ -169,7 +169,8 @@ describe('main-process wiring keeps the trust boundary unchanged', () => {
     expect(src).toContain('knownPdfs = { lib, allowed: keys }')
     expect(src).toContain('const dir = loadConfig().pdfDir')
     expect(src).toContain('roots: [knownPdfRoot()]')
-    expect(src).toContain('knownSet: knownLocalPdfs()')
+    expect(src).toContain('knownSet: await knownLocalPdfsAsync()')
+    expect(src).toContain('const hit = identityCacheHit(knownPdfs, lib)')
   })
 
   it('the timing wrapper records into one ring', () => {

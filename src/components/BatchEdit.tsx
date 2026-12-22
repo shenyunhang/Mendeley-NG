@@ -8,6 +8,7 @@ import { createActionDeadline } from '../lib/actionDeadline'
 import { BATCH_APPLY_TIMEOUT_MS } from '../lib/timing'
 import { MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 
 export type BatchOp = 'tag-add' | 'tag-del' | 'type' | 'starred' | 'read'
 
@@ -200,6 +201,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
               ref={ref}
               value={val}
               aria-label={t('值')}
+              aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogField}
               placeholder={def.placeholder ? t(def.placeholder) : undefined}
               maxLength={MAX_CLOUD_BODY_STRING}
               aria-describedby={atCap ? 'be-cap-hint' : undefined}

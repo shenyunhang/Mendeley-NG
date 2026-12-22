@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import CopyValueButton from './CopyValueButton'
 import ResultCapHint from './ResultCapHint'
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { alreadyHave, buildCandidateIndex, type CandidateIndex } from '../lib/candidateDuplicates'
@@ -69,7 +70,13 @@ const CandidateRow = memo(function CandidateRow({
   // badge and its hover text go through the same label rule.
   const source = candidateSourceLabel(c.from, t)
   return (
-    <label className={dup ? 'cand-row cand-dup' : 'cand-row'}>
+    <label
+      className={dup ? 'cand-row cand-dup' : 'cand-row'}
+      // The touch tooltip walks up from the focused checkbox, never down
+      // into the clipped title and metadata spans. The row's own title
+      // keeps the whole candidate reachable on keyboard and touch.
+      title={`${c.title} · ${meta}`}
+    >
       <input
         type="checkbox"
         checked={picked}
@@ -95,6 +102,7 @@ interface FoundGroupProps {
   onToggle: (k: string) => void
   retryOne: (qi: number) => void
   onBackToInput: () => void
+  onErr: (message: string) => void
   t: Translator
 }
 
@@ -104,13 +112,23 @@ interface FoundGroupProps {
  *  their own small membership answers, but inside them only the one row whose
  *  boolean flipped re-renders. */
 const FoundGroup = memo(function FoundGroup({
-  f, qi, busy, retrying, index, pickedSet, onToggle, retryOne, onBackToInput, t
+  f, qi, busy, retrying, index, pickedSet, onToggle, retryOne, onBackToInput, onErr, t
 }: FoundGroupProps) {
   return (
     <div className="dupe-group">
       <div className="dupe-head">
         <span className="t" title={f.query}>{f.query}</span>
         <span className="grow" />
+        {/* The identifier is the one value on this card a reader is likely
+            to need elsewhere, and ellipsis made it hover-only. The shared
+            button carries the shortest local ceiling, the receipt and the
+            actionable failure line; `setMsg` is the pane's own status row. */}
+        <CopyValueButton
+          value={f.query}
+          failure="复制失败"
+          label="把这个标识符或标题复制到剪贴板"
+          onErr={onErr}
+        />
         <span className="badge">{t('{n} 条结果', { n: f.cands.length })}</span>
       </div>
       {f.error && (
@@ -579,6 +597,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             onToggle={toggle}
             retryOne={onRetry}
             onBackToInput={onBackToInput}
+            onErr={setMsg}
             t={t}
           />
         ))}

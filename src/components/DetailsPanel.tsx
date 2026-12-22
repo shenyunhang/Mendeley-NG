@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DocumentNotes } from '../lib/documentNotes'
 import {
   CITATION_COUNT_SOURCES,
@@ -1047,6 +1047,11 @@ const CandidateRow = memo(function CandidateRow({
 }: CandidateRowProps) {
   const label = candidateRowLabel(saving, t, c.title)
   const meta = candidateRowMeta(c.patch)
+  // `aria-label` names the action, so the year and source inside the row are
+  // otherwise silent; the clipped `.n` span is also too deep for the touch
+  // tooltip to reach from the focused row. One sr-only sentence serves both.
+  const metaId = useId()
+  const whole = `${c.title} · ${meta}`
   return (
     <div
       className="cand-row"
@@ -1054,6 +1059,8 @@ const CandidateRow = memo(function CandidateRow({
       tabIndex={0}
       aria-disabled={saving}
       aria-label={label}
+      aria-describedby={metaId}
+      title={whole}
       onClick={() => onApply(c, ownerId)}
       onKeyDown={(e) => {
         if (isActivationKey(e)) {
@@ -1066,6 +1073,7 @@ const CandidateRow = memo(function CandidateRow({
         {c.title}
       </span>
       <span className="n" title={meta}>{meta}</span>
+      <span className="sr-only" id={metaId}>{whole}</span>
       <span className="badge">{candidateSourceLabel(c.from, t)}</span>
       <span className="badge" title={t('分数越接近 1，越可能是同一篇')}>
         {candidateScoreLabel(c.score, t)}

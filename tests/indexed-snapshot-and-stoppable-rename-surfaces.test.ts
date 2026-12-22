@@ -38,8 +38,12 @@ describe('one row after an await is an indexed answer', () => {
     expect(store).toContain('libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }')
     // A failed read, a missing file and a stamp that vanished all drop the
     // whole entry, so a stale index can never outlive the rows it describes.
+    // The libuv door adds a missing-file and a failed-read drop of its own
+    // (five in the file), and the
+    // stamp-after-read rule keeps it from refilling a cache a write won.
     // A successful write refills it from the rows it just serialised instead.
-    expect(store.match(/libCache = null/g)).toHaveLength(3)
+    expect(store.match(/libCache = null/g)).toHaveLength(5)
+    expect(store).toContain('if (snapshotStampStillCurrent(stamp, after))')
     expect(store).toContain('function rememberLibraryWrite(lib: Library): void')
     expect(store).toContain('rememberLibraryWrite(lib)')
   })

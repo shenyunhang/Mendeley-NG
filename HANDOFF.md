@@ -5001,6 +5001,24 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   「值」下拉；`.modal-acts` 补 `flex-wrap: wrap` 兑现第十七批 coarse 注释里承诺的窄窗换行。
 - **同一概念只用一个名字**：搜索框默认范围的 tooltip 把中文里残留的 `citation key`
   改成与详情面板一致的「引用键」，英文整句译文逐字不变；三份过期的源码串判据同步。
+- **冷启动那份十二兆表不再压在主线程上**：`shared/librarySnapshotRead.ts` 的
+  `librarySnapshotFromRaw` / `snapshotStampStillCurrent` 由同步门与 libuv 门共用，
+  `store.ts` 新增 `loadLibrarySnapshotAsync` / `readLibraryForUpdateAsync`（一枚
+  `libraryReadInFlight` 合并并发冷读，落缓存前再比一次 stamp，写赢了就不回填），
+  `ipc/library.ts` 的 `library:load` 与 `index.ts` 的 `mendeley://pdf` 守卫改走它。
+  同步门、`readLibraryForUpdate()` 的报错句、`identityCacheHit` 与 `canServePdf`
+  的信任边界逐字不变；`libCache` 仍是同一份，`ft:status` 等其余同步读者未动。
+- **最后六处跨进程推送共用一条规则**：`refs:progress`、`updater:state`、
+  `rename:progress`、`leave:progress`、`sync:status` 全接 `safeSend`；原先两个靠
+  别的模块里的 `try/catch` 兜底、四个是同一规则的本地拷贝且静默吞异常。现在失败
+  只进 `console.warn`，已建好的索引、已落盘的导出与同步进度都不会被误报成失败。
+- **设置面板、三个输入框与两处截断值进无障碍树**：`Settings` 的 `aria-modal`
+  补 `aria-keyshortcuts="Escape"`；`SHORTCUT_ACCESSIBLE_KEYS` 新增
+  `dialogField` / `dialogSubmit`，`AskDialog`、`BatchEdit` 的单行框与
+  `SetupGuide` 两个凭据框按自己真正处理的键名声明；`.dupe-head` 的查询词接
+  `CopyValueButton`（失败行进 AddByIdView 自己的 `msg` 状态行），两处 `.cand-row`
+  把「标题 · 年份 · 来源」整句放到可聚焦行上，`DetailsPanel` 另用 `useId` +
+  `aria-describedby` 的 `sr-only` 句补上被 `aria-label` 盖掉的元数据。
 - **冒烟里的源码串护栏要跟着实现走**：下载池的 `await Promise.all(...)` 改为
   `const pool = Promise.all(...)` 后，`scoped-annotation-edits-...` 的切片终点也跟着改，
   判据仍锁 `raceWithTimeout(` 与单文件上限；`tests/title-bar-theme.test.ts` 的 CRLF

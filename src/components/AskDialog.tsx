@@ -4,6 +4,7 @@ import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { useVeilArm } from '../lib/hooks/useVeilArm'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 
 interface Props {
   title: string
@@ -82,6 +83,7 @@ export default function AskDialog({
           // A placeholder can be absent and is not a name. The dialog title
           // is the only thing that says what this box is asking for.
           aria-label={t(title)}
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogField}
           placeholder={placeholder ? t(placeholder) : undefined}
           // The DOM cap stops ordinary typing and pasting; the pure rule is
           // the second line for a restored value or an IME value that arrives

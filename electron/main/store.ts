@@ -10,6 +10,7 @@ import { annotationTableChanged } from '../../shared/annotationWriteDraft'
 import { syncAnswerChanged } from '../../shared/syncWriteChanged'
 import { tableEntryChanged } from '../../shared/tableEntryChanged'
 import { configWriteNeeded } from '../../shared/configWriteGate'
+import { librarySnapshotFromRaw, snapshotStampStillCurrent } from '../../shared/librarySnapshotRead'
 import {
   annotationRowIndex,
   annotationScopedRows,
@@ -307,13 +308,10 @@ export function loadLibrarySnapshot(): Library | null {
     // next write replaced the whole library with the replaced-character text.
     // It also strips a leading BOM and answers undefined for a missing file.
     const raw = readTableJson(libFile())
-    if (raw === undefined) return null
-    const lib = raw as Library
-    // `folders: null` used to pass this check and then throw in every
-    // handler that calls lib.folders.map/filter; the bad value was even
-    // written straight back, so it kept itself alive.
-    if (!Array.isArray(lib.docs) || !Array.isArray(lib.folders)) return null
-    if (lib.syncedAt !== undefined && typeof lib.syncedAt !== 'string') return null
+    // The shape gate is shared with the libuv door below, so a bad table is
+    // refused on exactly the same rule whichever channel reads it first.
+    const lib = librarySnapshotFromRaw(raw)
+    if (!lib) return null
     // The id index is built in the same pass that parses the table and is
     // dropped by exactly the same invalidation points as `lib` itself. A
     // single-document question after a cloud await (download, restore,
@@ -325,6 +323,51 @@ export function loadLibrarySnapshot(): Library | null {
     libCache = null
     return null
   }
+}
+
+/**
+ * The same snapshot on libuv, for the two reads that answer over an async
+ * boundary: the renderer's first `library:load` and the `mendeley://pdf`
+ * guard in front of every pdf.js range request. On a cold start both used
+ * to make the main process `readFileSync` + `JSON.parse` the whole table
+ * before answering anything else, and a hand edit during a reading session
+ * did it again on the very next page turn.
+ *
+ * One in-flight promise per cold miss keeps concurrent range requests from
+ * parsing twelve megabytes each. The answer fills the same `libCache` as the
+ * synchronous door, so `libraryDocById`, the write queue and the stamp rule
+ * keep one identity of the file. A read that loses a race with a write is
+ * still handed back to its caller but does not refill the cache.
+ */
+let libraryReadInFlight: Promise<Library | null> | null = null
+
+export async function loadLibrarySnapshotAsync(): Promise<Library | null> {
+  const stamp = await fileStampAsync(libFile())
+  if (stamp === null) {
+    libCache = null
+    return null
+  }
+  if (libCache?.stamp === stamp) return libCache.lib
+  if (!libraryReadInFlight) {
+    libraryReadInFlight = (async () => {
+      try {
+        const raw = await readTableJsonAsync(libFile())
+        const lib = librarySnapshotFromRaw(raw)
+        if (!lib) return null
+        const after = await fileStampAsync(libFile())
+        if (snapshotStampStillCurrent(stamp, after)) {
+          libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }
+        }
+        return lib
+      } catch {
+        libCache = null
+        return null
+      } finally {
+        libraryReadInFlight = null
+      }
+    })()
+  }
+  return libraryReadInFlight
 }
 
 /**
@@ -348,6 +391,22 @@ export function readLibraryForUpdate(): Library | null {
   if (snapshot) return snapshot
   try {
     fs.lstatSync(libFile())
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+  throw new Error('本地文献库无法读取。请检查 library.json 是否完整或从备份恢复，再重新读取。原文件未被替换。')
+}
+
+/** The same "missing is a first run, unreadable is an error" distinction on
+ *  the libuv path. `library:load` is the renderer's first invoke; answering
+ *  it from the async snapshot keeps the twelve-megabyte cold parse off the
+ *  main thread while the error shape stays byte-for-byte what it was. */
+export async function readLibraryForUpdateAsync(): Promise<Library | null> {
+  const snapshot = await loadLibrarySnapshotAsync()
+  if (snapshot) return snapshot
+  try {
+    await fsp.lstat(libFile())
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
