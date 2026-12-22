@@ -541,6 +541,7 @@ export default memo(function Toolbar(p: Props) {
         title={p.exportBusy
           ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
           : t('把当前列表写成 BibTeX / RIS / EndNote XML，或把写在这里的笔记与标注导出成 Markdown；列表为空时导出整库')}
+        disabledHint={!p.docs.length ? menuDisabledHint(t, 'noDocsToExport') : undefined}
         disabled={!p.docs.length}
         busy={p.exportBusy}
         items={exports}
@@ -549,11 +550,19 @@ export default memo(function Toolbar(p: Props) {
         <button
           onClick={() => p.onCopyCitation()}
           disabled={!p.target.length}
-          title={t('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
+          title={!p.target.length
+            ? menuDisabledHint(t, 'noSelectionToCopy')
+            : t('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
+          aria-describedby={!p.target.length ? 'cite-disabled-hint' : undefined}
           aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}
         >
           {t('复制引文')}
         </button>
+        {!p.target.length && (
+          <span id="cite-disabled-hint" className="sr-only">
+            {menuDisabledHint(t, 'noSelectionToCopy')}
+          </span>
+        )}
         <select
           value={p.citeStyle}
           onChange={(e) => {

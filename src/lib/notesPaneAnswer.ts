@@ -17,9 +17,12 @@
  *
  * Pure: no React, no IPC, no clock.
  */
+import { annotationRowsOrCurrent } from './annotationRowsAnswer'
 
 /** A snapshot of the newest table the epoch allowed to land, kept outside
- *  React so a late answer can see it before the next commit runs. */
+ *  React so a late answer can see it before the next commit runs. It also
+ *  remembers the last identity handed to React, so four doors reading the
+ *  same table on a quiet launch cannot repaint the whole window four times. */
 export interface NotesPaneSnapshot<T> {
   publish: (rows: T[]) => T[]
   read: () => T[]
@@ -28,7 +31,7 @@ export interface NotesPaneSnapshot<T> {
 export function createNotesPaneSnapshot<T>(initial: T[]): NotesPaneSnapshot<T> {
   let rows = initial
   return {
-    publish: (next) => { rows = next; return next },
+    publish: (next) => { rows = annotationRowsOrCurrent(rows, next); return rows },
     read: () => rows
   }
 }

@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { libraryAnswerChanged, libraryAnswerOrCurrent } from '../shared/libraryAnswer'
+import { folderAnswerChanged, folderAnswerOrCurrent, libraryAnswerChanged, libraryAnswerOrCurrent } from '../shared/libraryAnswer'
 import { applyDetailsAnswer } from '../shared/detailsAnswer'
 import { searchBoxTitle, searchPlaceholderKey, SEARCH_PLACEHOLDER_KEY } from '../src/lib/recentSearches'
 import { MENU_DISABLED_HINT, menuDisabledHint } from '../src/lib/menuDisabledHint'
@@ -79,15 +79,30 @@ describe('a whole-library answer that says nothing new keeps its identity', () =
 
   it('both full-library reads go through the gate, folders keep their own answer', () => {
     const hook = read('src/lib/hooks/useLibrary.ts')
-    expect(hook).toContain("import { libraryAnswerChanged, libraryAnswerOrCurrent } from '../../../shared/libraryAnswer'")
+    expect(hook).toContain("folderAnswerOrCurrent, libraryAnswerChanged, libraryAnswerOrCurrent } from '../../../shared/libraryAnswer'")
     expect(hook).toContain('if (libraryAnswerChanged(l, { docs, folders })) {')
     expect(hook).toContain('const shown = libraryAnswerOrCurrent(current, next)')
     expect(hook).toContain('if (shown !== current) {')
     // The three-way reconcile stays in front of both gates.
     expect(hook.indexOf('reconcileSyncWrite({')).toBeLessThan(hook.indexOf('if (libraryAnswerChanged(l,'))
-    expect(hook).toContain('setFolders(folders)')
-    expect(hook).toContain('setFolders(shown.folders)')
+    expect(hook).toContain('setFolders((fs) => folderAnswerOrCurrent(fs, folders))')
+    expect(hook).toContain('setFolders((fs) => folderAnswerOrCurrent(fs, shown.folders))')
+    expect(hook).toContain('setFolders((fs) => folderAnswerOrCurrent(fs, result.library.folders))')
     expect(hook).toContain('return true')
+  })
+
+  it('a value-identical folder answer keeps the array React already holds', () => {
+    const current = tables().folders
+    const answer = cloneOf(current)
+    expect(folderAnswerChanged(current, answer)).toBe(false)
+    expect(folderAnswerOrCurrent(current, answer)).toBe(current)
+    expect(folderAnswerOrCurrent(current, [...answer, { id: 'g', name: 'New' }]))
+      .toEqual([...current, { id: 'g', name: 'New' }])
+    expect(folderAnswerChanged(current, [...answer].reverse())).toBe(current.length > 1)
+    const renamed = cloneOf(current)
+    renamed[0].name = 'Renamed'
+    expect(folderAnswerChanged(current, renamed)).toBe(true)
+    expect(folderAnswerOrCurrent(current, renamed)).toBe(renamed)
   })
 
   it('the smoke run checks the gate with fixed rows', () => {

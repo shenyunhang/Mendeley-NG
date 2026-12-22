@@ -33,6 +33,12 @@ import { updateLine } from '../../src/lib/updateText'
 // inputs instead of reading the product source back as text.
 import { libraryAnswerChanged } from '../../shared/libraryAnswer'
 import { searchPlaceholderKey } from '../../src/lib/recentSearches'
+// Both renderer state doors that read a whole table now ask the value
+// question before handing React a new identity, and a legal type gets a
+// plain label. Fixed inputs are enough to check all three on a real run.
+import { annotationRowsOrCurrent, scopedAnnotationRowsOrCurrent } from '../../src/lib/annotationRowsAnswer'
+import { docTypeLabel } from '../../src/lib/extraTypeLabels'
+import { makeTranslator } from '../../src/lib/i18n'
 // The summary row retires on SYNC_DONE_VISIBLE_MS after the last status push.
 // The poll that waits for it has to outlast that life, so both come from the
 // same named decision instead of a bare `60` here and a bare `12000` there.
@@ -6010,6 +6016,29 @@ export async function runSmoke() {
         searchPlaceholderKey('list', 'title') === '搜索标题  (Ctrl+F)' &&
         searchPlaceholderKey('list', 'references') === '搜索参考文献条目  (Ctrl+F)' &&
         searchPlaceholderKey('fulltext', 'all') === '搜索 PDF 正文（默认读完整篇）  (Ctrl+F)',
+      {}
+    )
+  }
+
+  // Four doors read the whole annotation table and a fifth reads one paper's
+  // rows, all across structured clone. A quiet read used to repaint App and
+  // the reader with the same values. The cloud also answers with legal types
+  // that the editing dropdown cannot set, which used to be printed verbatim.
+  {
+    const rows = [{ id: 'a', docId: 'p', rects: [{ x: 1 }] }]
+    const cloned = rows.map((r) => ({ ...r, rects: r.rects.map((x) => ({ ...x })) }))
+    const t = makeTranslator('en')
+    expect(
+      'unchanged annotation and folder answers keep their identity, and a legal type gets a plain name',
+      annotationRowsOrCurrent(rows, cloned) === rows &&
+        annotationRowsOrCurrent(rows, [...cloned, { id: 'b', docId: 'p', rects: [] }]).length === 2 &&
+        scopedAnnotationRowsOrCurrent({ docId: 'p', value: rows }, { docId: 'p', value: cloned }).value === rows &&
+        scopedAnnotationRowsOrCurrent({ docId: 'p', value: rows }, { docId: 'q', value: cloned }).docId === 'q' &&
+        docTypeLabel('statute', t) === 'Statute' &&
+        docTypeLabel('case', t) === 'Court case' &&
+        docTypeLabel('journal', t) === 'Journal article' &&
+        docTypeLabel('a-brand-new-type', t) === 'Other type' &&
+        docTypeLabel(undefined, t) === '',
       {}
     )
   }

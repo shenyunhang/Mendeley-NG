@@ -18,6 +18,7 @@ import { parallelInOrder } from '../parallelInOrder'
 import { readAnnotationRowsFor } from '../annotationRead'
 import { editAnnotations } from '../editAnnotations'
 import { syncAnnotations } from '../annotationSyncChannel'
+import { scopedAnnotationRowsOrCurrent } from '../annotationRowsAnswer'
 import type { AnnotationEdit, AnnotationEditAnswer } from '../../../shared/annotationEdit'
 import type { AnnotationSyncIntent, AnnotationSyncUpload } from '../../../shared/annotationSyncIntent'
 
@@ -122,7 +123,10 @@ export function usePdfAnnotations(o: {
     loader.current = createDocumentLoad<Annotation[]>(
       (docId) => readAnnotationRowsFor(docId),
       (state) => {
-        setAnnotationsAnswer(state)
+        // Every read crosses structured clone, so the rows are always new
+        // objects even when they say exactly what the reader is showing.
+        // The updater hands back the answer React already holds in that case.
+        setAnnotationsAnswer((prev) => scopedAnnotationRowsOrCurrent(prev, state))
         setLoadFailedAnswer({ docId: state.docId, value: false })
       },
       NO_ANNOTATIONS,
@@ -215,7 +219,7 @@ export function usePdfAnnotations(o: {
       // after the merge, so nothing here needs a copy of the other papers.
       if (alive.current && docIdRef.current === docId) {
         loader.current?.cancel()
-        setAnnotationsAnswer({ docId, value: answer.rows })
+        setAnnotationsAnswer((prev) => scopedAnnotationRowsOrCurrent(prev, { docId, value: answer.rows }))
       }
       return true
     }
@@ -242,7 +246,7 @@ export function usePdfAnnotations(o: {
       const answer = await editAnnotations(edit)
       if (alive.current && docIdRef.current === docId) {
         loader.current?.cancel()
-        setAnnotationsAnswer({ docId, value: answer.rows })
+        setAnnotationsAnswer((prev) => scopedAnnotationRowsOrCurrent(prev, { docId, value: answer.rows }))
       }
       return answer
     }

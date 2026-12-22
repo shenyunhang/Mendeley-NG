@@ -1,4 +1,4 @@
-import { DOC_TYPE_LABELS } from './doctypes'
+import { docTypeLabel } from './extraTypeLabels'
 import type { Translator } from './i18n'
 import type { MetaCandidate } from '../../shared/types'
 
@@ -31,10 +31,10 @@ export function candidateSourceLabel(from: string, t: Translator): string {
 }
 
 /** `DOC_TYPE_LABELS` is the same map the type dropdown and the details form
- *  use, so a candidate row and an edited record name the same thing. */
+ *  use, so a candidate row and an edited record name the same thing. Types
+ *  outside that dropdown still get a plain name; see `extraTypeLabels`. */
 export function candidateTypeLabel(type: string | null | undefined, t: Translator): string {
-  if (!type) return ''
-  return t(DOC_TYPE_LABELS[type] ?? type)
+  return docTypeLabel(type, t)
 }
 
 export function candidateScoreLabel(score: number, t: Translator): string {

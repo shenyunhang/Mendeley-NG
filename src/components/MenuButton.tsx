@@ -27,6 +27,11 @@ export interface MenuItem {
 interface Props {
   label: string
   title?: string
+  /** Why the opener itself is off. A `title` answers "what would this do";
+   *  while the button is disabled the reader needs "why can I not do it".
+   *  Disabled buttons are not focus stops, so the sentence also goes into
+   *  the opener's accessible name, as it already does for disabled items. */
+  disabledHint?: string
   disabled?: boolean
   /** Highlighted on the bar itself, for the one case where the menu has
    *  something waiting inside it — an update, say. */
@@ -69,7 +74,7 @@ interface Props {
  * render; what changes is that four closed menus no longer re-run their
  * layout effects and allocation of items is decided by the toolbar's memos.
  */
-export default memo(function MenuButton({ label, title, disabled, primary, busy, items }: Props) {
+export default memo(function MenuButton({ label, title, disabledHint, disabled, primary, busy, items }: Props) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const btn = useRef<HTMLButtonElement>(null)
@@ -154,8 +159,13 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
         ref={btn}
         className={primary ? 'primary' : ''}
         disabled={disabled}
-        title={title}
+        title={menuItemTitle(title, disabledHint, !!disabled)}
         aria-busy={busy || undefined}
+        // While the menu is closed this button is the control that actually
+        // receives ArrowDown / ArrowUp / Escape, so it is the one that has to
+        // name those keys to a screen reader. The popup keeps its own copy for
+        // the time it is mounted and owns the focus.
+        aria-keyshortcuts={MENU_ACCESSIBLE_KEYS}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -171,6 +181,9 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
         }}
       >
         {label} ▾
+        {disabled && disabledHint && disabledHint !== label && (
+          <span className="sr-only"> · {disabledHint}</span>
+        )}
       </button>
       {open && (
         <div

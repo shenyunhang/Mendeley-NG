@@ -29,6 +29,8 @@ export type MenuDisabledWhy =
   | 'noUndo'
   | 'undoBusy'
   | 'updateBusy'
+  | 'noDocsToExport'
+  | 'noSelectionToCopy'
 
 export const MENU_DISABLED_HINT: Record<MenuDisabledWhy, string> = {
   noDocs: '库里还没有文献，先导入或同步后再来查重。',
@@ -37,7 +39,9 @@ export const MENU_DISABLED_HINT: Record<MenuDisabledWhy, string> = {
   refreshBusy: '上一次补查被引次数还在进行，等它结束或点停止后再来。',
   noUndo: '还没有可以撤销的批量操作。',
   undoBusy: '上一次撤销还在进行，等它结束再来。',
-  updateBusy: '更新正在后台进行，等它结束再来。'
+  updateBusy: '更新正在后台进行，等它结束再来。',
+  noDocsToExport: '库里还没有文献，先导入或同步后再导出。',
+  noSelectionToCopy: '先选中一条文献，才能复制它的引文。'
 }
 
 export function menuDisabledHint(t: Translator, why: MenuDisabledWhy): string {

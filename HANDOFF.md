@@ -4929,7 +4929,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   接进 `useLibrary` 的 `applyPull` 与 `refreshLibraryFromCache`。主进程的
   `syncAnswerChanged` 比的是引用，结构化克隆后的行恒为「变了」，所以这里另用逐值门；
   三段 `reconcileSyncWrite` 仍走在门前，本地编辑的地位不变。无变化时跳过 `setLib`，
-  `setFolders` 仍拿自己的答复（文件夹列表由 App 就地编辑，可以领先 `lib.folders` 一格），
+  `setFolders` 仍拿自己的答复（文件夹列表由 App 就地编辑，可以领先 `lib.folders` 一格，
+  下一节的 `folderAnswerOrCurrent` 再给它同一道值相等门），
   `refreshLibraryFromCache` 仍返回 `true`。省掉的是 `lib` 身份抖动作废的十余个派生 memo。
 - **星标的云端回显与详情面板共用一条身份门**：`setFlags` 改走已有的
   `applyDetailsAnswer(l.docs, updated)`，答回同一数组时交回同一个 `l`；
@@ -4947,6 +4948,38 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **工具栏更新项与设置页说同一句话**：`Toolbar` 的 `setup` 在 `downloaded` 之外改读
   `updateActionFor(p.upd).labelKey / labelVars`，禁用时由 `MENU_DISABLED_HINT.updateBusy`
   的整句替换承诺性 `title` 并进入可访问名；`disabled`、`run` 与 `p.upd` 依赖逐字不变。
+- **文件夹列表自己的答案也认「没变」**：`shared/libraryAnswer.ts` 复用同一条
+  `rowsChanged` 与 `FOLDER_ROW_DEPTH`，导出 `folderAnswerChanged` /
+  `folderAnswerOrCurrent`，接进 `useLibrary` 的三处 `setFolders`（本地缓存首读、
+  `applyPull`、`refreshLibraryFromCache`）。原先只给 `lib` 加了门，而 `folders` 是
+  第二个 React 状态，安静启动、手动同步、改名与撤销后的整库回读都会交出一个值相同的
+  新数组，作废 App 里八个依赖 `folders` / `tree` 的 memo，含两次 O(5,700) 全库计数。
+  现在用函数式 updater 交回 React 手里那个数组来跳过渲染；三段 `reconcileSyncWrite`
+  与 `App` 的 `setFolders((fs) => applyFolderAnswer(fs, f))` 就地编辑路径逐字不变。
+- **标注表答复的渲染层身份门**：`src/lib/annotationRowsAnswer.ts` 的
+  `annotationRowsOrCurrent` / `scopedAnnotationRowsOrCurrent` 复用主进程的
+  `annotationTableChanged` 逐值规则，分别接进 `notesPaneAnswer` 的
+  `createNotesPaneSnapshot.publish`（App 四处 `publish` 与 epoch 规则不动）和
+  `usePdfAnnotations` 的三处 `setAnnotationsAnswer`。主进程早已不写值相同的
+  `annotations.json`，渲染层是同一条链缺的另一半：安静启动的四次整表读、
+  `annotations:sync` / `annotations:edit` 的克隆答复不再重画 App 的导出可用性、
+  阅读器连续页、文本层与高亮矩形。函数式 updater 交回同一对象即 bail out，
+  `alive` / `docIdRef` / `loader.cancel()` 的门全部保留。
+- **法律文献类型不再上屏内部标识符**：`src/lib/extraTypeLabels.ts` 的
+  `EXTRA_TYPE_LABELS` / `UNKNOWN_TYPE_LABEL` / `docTypeLabel` 接进
+  `candidateLabels` 的 `candidateTypeLabel`。`safeType` 放行的 `statute` / `case` /
+  `bill` / `hearing` 是云端合法类型但不在 `DOC_TYPES` 的十三项下拉里，旧写法
+  `t(DOC_TYPE_LABELS[type] ?? type)` 会把 `statute` 直接印在回收站详情行与 badge 上，
+  英文界面同样不翻。现在与 `candidateSourceLabel` 同规则：有名字就叫名字，
+  不认识的将来值说「其他类型」。五个中文键进词典与 `i18n.test.ts` 的动态键清单；
+  `DOC_TYPES` / `DOC_TYPE_LABELS` / 下拉选项未动，避免读者误把云端已有类型 PATCH 掉。
+- **禁用的菜单 opener 也说原因**：`MenuButton` 新增 `disabledHint`，opener 的
+  `title` 走已有的 `menuItemTitle`，禁用时把整句放进 `sr-only` 的可访问名，
+  并补 `aria-keyshortcuts={MENU_ACCESSIBLE_KEYS}`（此前只挂在使用时才有焦点的
+  `.menu-pop` 上，菜单关着时辅助技术无从得知 ↓ 能打开）。`MENU_DISABLED_HINT`
+  新增 `noDocsToExport` / `noSelectionToCopy` 两条整句键；`Toolbar` 的 `导出`
+  传原因，`复制引文` 用 `aria-describedby` + 同窗格内的 `sr-only` 句，不动按钮的
+  可见文本，守住冒烟里 `openMenu` 的 `startsWith` 与 `复制引文` 的精确标签匹配。
 
 ---
 

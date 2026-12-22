@@ -11,7 +11,7 @@ import { createSyncStatusPublisher } from '../syncStatusPush'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { startupMarksAnswer } from '../startupMarksAnswer'
 import { syncIdleDelayMs } from '../syncLine'
-import { libraryAnswerChanged, libraryAnswerOrCurrent } from '../../../shared/libraryAnswer'
+import { folderAnswerOrCurrent, libraryAnswerChanged, libraryAnswerOrCurrent } from '../../../shared/libraryAnswer'
 import {
   createLibrarySnapshotReads,
   snapshotLibraryAnswer
@@ -102,7 +102,7 @@ export function useLibrary(
         // settles; the start-up pull needs the snapshot either way.
         localLibRef.current = result.library
         commitLib(result.library)
-        setFolders(result.library.folders)
+        setFolders((fs) => folderAnswerOrCurrent(fs, result.library.folders))
       }
     }
   ))
@@ -168,13 +168,15 @@ export function useLibrary(
       // index, selection) key off. The three-way reconcile above stays in
       // front of the gate, so a local edit made during the pull still wins.
       // `setFolders` keeps its own answer: the folder list is edited in place
-      // in App and can legitimately be one folder ahead of `lib.folders`.
+      // in App and can legitimately be one folder ahead of `lib.folders`. It
+      // still asks the same value question, so an unchanged answer keeps the
+      // very array React is holding instead of repainting the whole window.
       if (libraryAnswerChanged(l, { docs, folders })) {
         const next: Library = { docs, folders, syncedAt: new Date().toISOString() }
         libRef.current = next
         setLib(next)
       }
-      setFolders(folders)
+      setFolders((fs) => folderAnswerOrCurrent(fs, folders))
     },
     [localReader]
   )
@@ -215,7 +217,7 @@ export function useLibrary(
       libRef.current = shown
       setLib(shown)
     }
-    setFolders(shown.folders)
+    setFolders((fs) => folderAnswerOrCurrent(fs, shown.folders))
     return true
   }, [])
 

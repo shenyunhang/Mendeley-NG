@@ -64,3 +64,29 @@ export function libraryAnswerOrCurrent<T extends Library | null>(
 ): Library {
   return !libraryAnswerChanged(current, answer) && current ? current : answer
 }
+
+/**
+ * The folder list has a second React state of its own, so the gate above is
+ * not enough: App edits `folders` in place and can legitimately be one folder
+ * ahead of `lib.folders`. A quiet launch, a manual sync, a local cache read
+ * back and a rename's read-back all used to hand that state a fresh array of
+ * the very same folder rows. Eight memos key off `folders` or the tree built
+ * from it, including two O(5,700) full-library counts, so an unchanged answer
+ * repainted the entire window for no reason.
+ *
+ * The updater form matters: only the state that React actually holds can be
+ * handed back to bail out of a render. The reconcile still runs in front of
+ * this gate, and a value-different answer is taken verbatim, so a local edit
+ * made while the read was in flight keeps its old priority.
+ */
+export function folderAnswerChanged<T>(
+  current: readonly T[],
+  answer: readonly T[]
+): boolean {
+  return rowsChanged(current, answer, FOLDER_ROW_DEPTH)
+}
+
+/** The folder rows to show for a value-identical answer. */
+export function folderAnswerOrCurrent<T>(current: T[], answer: T[]): T[] {
+  return folderAnswerChanged(current, answer) ? answer : current
+}

@@ -127,7 +127,10 @@ describe('the translator', () => {
       // exportFormatTitle, so the literal scanner cannot see them.
       '把当前列表写成 BibTeX 文件，Zotero / JabRef / LaTeX 都能读',
       '把当前列表写成 RIS 文件，EndNote / Papers 一类可以导入',
-      '把当前列表写成 EndNote XML 文件'
+      '把当前列表写成 EndNote XML 文件',
+      // The legal-document labels and the fallback are chosen from
+      // EXTRA_TYPE_LABELS / UNKNOWN_TYPE_LABEL at runtime by docTypeLabel.
+      '法规', '判例', '法案', '听证记录', '其他类型'
     ]) {
       expect(keys.has(name), name).toBe(true)
     }

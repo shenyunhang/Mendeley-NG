@@ -193,7 +193,7 @@ describe('the no-op rule and the safe push sink are wired where the cost is paid
   })
 
   it('the handover records this round', () => {
-    const handoff = read('HANDOFF.md').slice(-48000)
+    const handoff = read('HANDOFF.md').slice(-52000)
     expect(handoff).toContain('folderMembership')
     expect(handoff).toContain('--toolbar-gap')
     expect(handoff).toContain('safeSend')

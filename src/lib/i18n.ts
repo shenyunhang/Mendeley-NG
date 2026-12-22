@@ -1428,6 +1428,18 @@ const EN: Record<string, string> = {
   '补查了 {done} 篇，{failed} 篇没查到':
     'Looked up {done} papers; {failed} could not be looked up',
   '刷新被引次数失败': 'Could not refresh cited-by counts',
+  // Legal document types the editing dropdown cannot set, read from a
+  // cloud record and named on the trash detail line and the badge.
+  '法规': 'Statute',
+  '判例': 'Court case',
+  '法案': 'Bill',
+  '听证记录': 'Hearing',
+  '其他类型': 'Other type',
+  // A disabled opener says why, not what it would do if it were enabled.
+  '库里还没有文献，先导入或同步后再导出。':
+    'There are no papers yet. Import or sync before exporting.',
+  '先选中一条文献，才能复制它的引文。':
+    'Select a paper first to copy its citation.',
   // New entries go above this line; a test checks every key is still in the UI.
 }
 
