@@ -13,6 +13,7 @@ import type { Doc } from '../../../shared/types'
 import { createDownloadLimiter } from '../../../shared/downloadLanes'
 import { claimRenameTargets } from '../../../shared/renameClaims'
 import { reattachListingError } from '../../../shared/pdfNameListing'
+import { reattachChanges, reattachProjection } from '../../../shared/reattachPlan'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import {
   CLOUD_INPUT_REFUSED,
@@ -249,10 +250,18 @@ export function registerFilesIpc() {
     }
     const names = listing.names
     let rows: Doc[] = []
-    await queueLibraryWrite((lib) => {
-      rows = lib.docs.map((d) => ({ ...d, localPdf: undefined }))
-      matchPdfFiles(rows, pdfDir, names)
-      lib.docs = rows
+    await queueLibraryWrite((lib, draft) => {
+      // The matcher reads only title and year and writes only localPdf, plus
+      // the id that names the cell. Projecting those four fields keeps the
+      // read cache's rows untouched, and asking the
+      // draft to replace just the changed cells lets a re-match that found
+      // the same files leave the twelve-megabyte table alone entirely.
+      const projection = reattachProjection(lib.docs)
+      matchPdfFiles(projection, pdfDir, names)
+      for (const [id, localPdf] of reattachChanges(lib.docs, projection)) {
+        draft.replaceDoc(id, (d) => ({ ...d, localPdf }))
+      }
+      rows = lib.docs
     })
     return rows
   })

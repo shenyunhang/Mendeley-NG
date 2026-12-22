@@ -128,7 +128,12 @@ export async function authorize(
         })
         return
       }
-      void swap(code).then(finish)
+      // `finish` closes the auth window. If it is destroyed between the
+      // `isDestroyed()` check and that call, the derived promise rejects and
+      // the app would announce an unrelated "operation failed" line even
+      // though the token swap succeeded. `finish` is idempotent, so the same
+      // terminal answer is the honest catch here as it is for `loadURL`.
+      void swap(code).then(finish).catch((e) => finish({ ok: false, error: String(e) }))
     }
 
     // A 302 from the authorize endpoint comes through will-redirect; a page

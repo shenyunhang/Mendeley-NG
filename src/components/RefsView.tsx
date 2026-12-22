@@ -339,8 +339,9 @@ export default memo(function RefsView({
         // The IPC read is given a deadline now. A fault is not a loading
         // state and its old advice -- close the panel and reopen it -- only
         // sent the same call into the same stall. The banner above owns the
-        // button; this line says what did not change.
-        <div className="empty">
+        // button; this line says what did not change. The list disappears
+        // when this arrives, so the replacement has to be announced.
+        <div className="empty" role="alert">
           <p>{t('索引状态没读出来。')}</p>
           <p className="sub">{t('文献和索引都没有改动，点上面的「重试」再读一次即可。')}</p>
         </div>

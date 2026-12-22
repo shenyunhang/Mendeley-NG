@@ -5077,6 +5077,31 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `allFieldsAtCap` 改按 `fieldRowValue` 逐行判定，未编辑但云端原值已顶格的字段
   不再留下悬空 `aria-describedby`；`.pdf-opening` 复用 `.busy-dot` 与
   `aria-busy="true"`，冷盘几秒等待与其它等待态视觉一致。
+- **换 PDF 目录不再克隆整库、也不再无变化整写**：`shared/reattachPlan.ts` 的
+  `reattachProjection()` 只投影 id / title / year / localPdf 四个字段给
+  `matchPdfFiles()`（其参数放宽为 `ReattachMatchRow[]`，`Doc[]` 调用方逐字不变），
+  `reattachChanges()` 按位置与 id 只回报值不同的格子；`pdf:reattach` 改由
+  `draft.replaceDoc()` 逐格替换并回 `lib.docs`。新目录匹配到同一批文件时
+  `libraryWriteChanged()` 为假，十二兆字节的 stringify 与 rename 整批跳过；
+  读缓存的行不再被原地改写，`applyReattachAnswer` 的窄答案形状不变。
+- **阅读器卸载时位图邻页缓存跟着退场**：`PdfViewer` 的 `prefetchAlive` 与独立
+  的 `[]` effect 在卸载时 `prefetch.current.clear()`，令在途渲染按
+  `StaleFlight` 退休；`warmAround` 两环之间的 `await` 后检查 alive，不再为
+  已离开的窗格发起第二对 worker 渲染。换文档的 `clear()` 与
+  `ignoreFailure(FAILURE.bitmapPrefetchOptional, e)` 逐字不动。
+- **授权窗口的第四条出路不再抛未处理拒绝**：`auth.ts` 的
+  `void swap(code).then(finish)` 补与 `loadURL` 同形的 `.catch`，`finish` 的
+  `settled` 幂等保证窗口销毁竞态只兑现一次终端答案，不会弹与授权无关的失败行。
+- **回收站的作者与年份行也拿得走**：`TrashedDocPanel` 的 `authors` 与
+  `bitsLine` 复用 `.trash-doc-value` + `CopyValueButton`，同源 `title` 补整值；
+  两条新 EN 整句与 `复制失败` 共用。查找栏的 ↑/↓/× 补
+  `aria-keyshortcuts`（`SHORTCUT_ACCESSIBLE_KEYS` 三条新机读键），全文与参考
+  文献检索的故障空态改 `role="alert"`；`DetailsPanel` 的只读值改用
+  `title={f.value}`，不可编辑的解释收成折叠头里一条 `sr-only`。
+- **本轮护栏**：`tests/reattach-plan-prefetch-exit-and-readable-surfaces.test.ts`
+  逐值核对投影与变更集、四处接线与文案，冒烟另加一条纯判据读同一份纯答案；
+  `pdfindex.ts` 的结构化参数、`store.ts` 的写门与 `smoke.ts` 的稳定选择器
+  均不在改动范围内。
 
 ---
 

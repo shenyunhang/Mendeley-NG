@@ -503,8 +503,9 @@ export default memo(function FullTextView({
             <div className="empty" role="status">{t('正在查找「{query}」…', { query })}</div>
           ) : !groups.length && failureText ? (
             // A broken lookup must not be explained as a limited index: the
-            // advice to rebuild would destroy a perfectly good one.
-            <div className="empty">
+            // advice to rebuild would destroy a perfectly good one. This
+            // replaces a list that was there a moment ago, so announce it.
+            <div className="empty" role="alert">
               <p>{t('这次正文检索没能完成。')}</p>
               <p className="sub">{t('文献和索引都没有改动，点「重试」再查一次即可。')}</p>
               <button className="ft-empty-action" onClick={onRetry}>{t('重试')}</button>

@@ -970,6 +970,9 @@ export default memo(function DetailsPanel({
         <div className="all-fields">
           <div className="all-fields-head">
             <span>{t('全部字段')}</span>
+            <span className="sr-only">
+              {t('由上方表单、专用控件或云端管理，不在这里编辑')}
+            </span>
             <span
               className="all-fields-count"
               title={t('可编辑字段与上方表单一起保存；云端不接受的字段保存后会弹回原值')}
@@ -1137,7 +1140,10 @@ const AllFieldsRow = memo(function AllFieldsRow({
       ) : (
         <span
           className="all-fields-value"
-          title={t('由上方表单、专用控件或云端管理，不在这里编辑')}
+          // The whole value belongs in the tooltip; the explanation of why
+          // this row has no input is one sr-only sentence in the fold head,
+          // not one hover-only sentence repeated on every row.
+          title={f.value}
         >
           {f.value}
         </span>

@@ -37,6 +37,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
     doc.source ?? '',
     candidateTypeLabel(doc.type, t)
   ].filter(Boolean), [doc.year, doc.source, doc.type, t])
+  const bitsLine = bits.join(' · ')
 
   return (
     <>
@@ -61,13 +62,33 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
         {authors && (
           <div className="field">
             <label>{t('作者')}</label>
-            <div>{authors}</div>
+            {/* The bin is read-only, so these two lines cannot reach the row
+                menu's copy action either. A long author list and a mixed
+                year / source / type line are exactly the values a reader
+                carries into a citation or a bug report. */}
+            <div className="trash-doc-value">
+              <span title={authors}>{authors}</span>
+              <CopyValueButton
+                value={authors}
+                failure="复制失败"
+                label="把这篇文献的作者复制到剪贴板"
+                onErr={onErr}
+              />
+            </div>
           </div>
         )}
         {bits.length > 0 && (
           <div className="field">
             <label>{t('年份 / 发表处 / 类型')}</label>
-            <div>{bits.join(' · ')}</div>
+            <div className="trash-doc-value">
+              <span title={bitsLine}>{bitsLine}</span>
+              <CopyValueButton
+                value={bitsLine}
+                failure="复制失败"
+                label="把这条文献信息复制到剪贴板"
+                onErr={onErr}
+              />
+            </div>
           </div>
         )}
         {doc.abstract && (

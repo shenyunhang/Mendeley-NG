@@ -50,6 +50,11 @@ import { librarySnapshotFromRaw, snapshotStampStillCurrent } from '../../shared/
 // the wiring that keeps the cold status read off the main thread.
 import { MAX_READING_PAGE, normalizeReadingPage } from '../../shared/readingPage'
 import { ftDocsPlan } from '../../shared/ftDocsPlan'
+// A folder re-match now walks a four-field projection and replaces only the
+// cells whose value changed. Both answers are pure, so a real run checks
+// fixed rows as well as the wiring that keeps the twelve-megabyte write
+// door quiet when the folder matched the same files.
+import { reattachChanges, reattachProjection } from '../../shared/reattachPlan'
 // The receiving-end publishers for sync and full-text progress cap whole-window
 // renders; the main process now asks the same predicates before a beat crosses
 // the process boundary. Both answers are pure, so a real run checks the count
@@ -6209,6 +6214,39 @@ export async function runSmoke() {
         src('src/components/DupesView.tsx').includes('className="n" title={row.meta}') &&
         src('src/components/DupesView.tsx').includes('<div className="empty" role="status">') &&
         src('src/components/PdfViewer.tsx').includes('aria-busy="true"'),
+      {}
+    )
+  }
+
+  // A folder re-match used to clone all 5,700 cached rows and replace the
+  // docs array, so even an unchanged answer stringified the whole table.
+  // The projection and the value-only change set are pure; a real run checks
+  // their fixed answers and the door that uses them.
+  {
+    const filesRoot = path.join(__dirname, '../..')
+    const src = (p: string) => fs.readFileSync(path.join(filesRoot, p), 'utf8')
+    const rows = [
+      { id: 'a', title: 'Alpha', year: 2020, localPdf: '/new/a.pdf' },
+      { id: 'b', title: 'Beta', year: 2019 }
+    ] as Doc[]
+    const quiet = reattachProjection(rows)
+    quiet[0]!.localPdf = '/new/a.pdf'
+    const moved = reattachProjection(rows)
+    moved[0]!.localPdf = undefined
+    moved[1]!.localPdf = '/new/b.pdf'
+    expect(
+      'the reattach plan writes only changed cells and the bin carries its last values',
+      quiet.length === 2 && quiet[0]!.id === 'a' && quiet[1]!.localPdf === undefined &&
+        reattachChanges(rows, quiet).size === 0 &&
+        [...reattachChanges(rows, moved)].length === 2 &&
+        reattachChanges(rows, moved).get('b') === '/new/b.pdf' &&
+        src('electron/main/ipc/files.ts').includes('const projection = reattachProjection(lib.docs)') &&
+        src('electron/main/ipc/files.ts').includes('draft.replaceDoc(id, (d) => ({ ...d, localPdf }))') &&
+        src('electron/main/pdfindex.ts').includes('matchPdfFiles(docs: ReattachMatchRow[]') &&
+        src('src/components/PdfViewer.tsx').includes('if (!prefetchAlive.current) return') &&
+        src('electron/main/auth.ts').includes('void swap(code).then(finish).catch(') &&
+        src('src/components/TrashedDocPanel.tsx').includes('value={bitsLine}') &&
+        src('src/components/FullTextView.tsx').includes('<div className="empty" role="alert">'),
       {}
     )
   }

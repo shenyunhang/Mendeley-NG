@@ -780,6 +780,8 @@ const EN: Record<string, string> = {
   '把这篇文献的编号复制到剪贴板': 'Copy this paper ID to the clipboard',
   '把这篇文献的标题复制到剪贴板': 'Copy this paper title to the clipboard',
   '把这篇文献的摘要复制到剪贴板': 'Copy this paper abstract to the clipboard',
+  '把这篇文献的作者复制到剪贴板': 'Copy the authors of this paper to the clipboard',
+  '把这条文献信息复制到剪贴板': 'Copy this paper details to the clipboard',
   '把这个 PDF 的完整路径复制到剪贴板': 'Copy the full path of this PDF to the clipboard',
   '这些没有本地 PDF': 'None of these has a local PDF',
   '这些都没有 DOI': 'None of these has a DOI',

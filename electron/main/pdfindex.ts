@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Doc } from '../../shared/types'
 import { pdfNameFailure, pdfNames, type PdfNameListing } from '../../shared/pdfNameListing'
+import type { ReattachMatchRow } from '../../shared/reattachPlan'
 
 /** Mendeley Desktop keeps every PDF flat in one folder, named
  *  "<authors> - <year> - [<something> - ]<title>.pdf".  Nothing in the file
@@ -136,7 +137,7 @@ export function readPdfNamesStrict(pdfDir: string): Promise<PdfNameListing> {
  * whose year is missing or off by one. No IO: the caller supplies the list
  * of names, so a queued write can match without touching the disk again.
  */
-export function matchPdfFiles(docs: Doc[], pdfDir: string, files: string[]): MatchResult {
+export function matchPdfFiles(docs: ReattachMatchRow[], pdfDir: string, files: string[]): MatchResult {
   if (!pdfDir || !files.length) return NO_MATCH
   const parsed = files.map(parseName)
 

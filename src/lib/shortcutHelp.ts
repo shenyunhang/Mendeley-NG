@@ -59,6 +59,13 @@ export const SHORTCUT_ACCESSIBLE_KEYS = {
   // the keys in words, but until now the control that answers them said
   // nothing to an accessibility tree.
   pdfFind: 'Control+F F3 Shift+F3 Enter Shift+Enter',
+  // The two arrow buttons and the close button named their keys only in a
+  // mouse `title`, which an `aria-label` wins over in the accessible name.
+  // A keyboard reader focusing the button heard "previous match" with no
+  // way to learn that the sheet's find keys act on it too.
+  pdfFindPrev: 'Shift+Enter Shift+F3',
+  pdfFindNext: 'Enter F3',
+  pdfFindClose: 'Escape',
   // The identifier pane's own textarea owns this one; advertising it on the
   // button was the only machine-readable copy the sheet had, and a button
   // with focus never answers Ctrl/⌘+Enter.

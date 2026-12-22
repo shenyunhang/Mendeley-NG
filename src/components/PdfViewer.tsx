@@ -1111,6 +1111,21 @@ export default memo(function PdfViewer({
     prefetch.current.clear()
   }, [doc.localPdf])
 
+  /** The neighbour cache belongs to the mounted reader, not to the window.
+   *  Six canvases can hold hundreds of megabytes, and a warm that outlives
+   *  the pane used to keep issuing worker round trips for a page nobody can
+   *  see any more. `clear()` also bumps the cache generation, so the in-flight
+   *  renders that cannot be cancelled retire as stale flights instead of
+   *  painting into a cache the reader has left. */
+  const prefetchAlive = useRef(true)
+  useEffect(() => {
+    prefetchAlive.current = true
+    return () => {
+      prefetchAlive.current = false
+      prefetch.current.clear()
+    }
+  }, [])
+
   const renderTo = useCallback(
     (canvas: HTMLCanvasElement, n: number, s: number) =>
       // One bounded chain of worker round trips: `PrefetchCache` keeps the
@@ -1155,6 +1170,9 @@ export default memo(function PdfViewer({
   const warmAround = (p: number, s: number) => {
     ;(async () => {
       await Promise.all([warm(p + 1, s), warm(p - 1, s)])
+      // The first ring can finish after the pane has gone. Do not start a
+      // second pair of offscreen renders for a reader that is no longer here.
+      if (!prefetchAlive.current) return
       await Promise.all([warm(p + 2, s), warm(p - 2, s)])
     })().catch((e) => {
       // A failed prefetch is invisible: the page just renders normally. It is
@@ -2583,6 +2601,7 @@ export default memo(function PdfViewer({
           <button
             disabled={!findHits.length}
             title={t('上一个 (Shift+Enter)')} aria-label={t('上一个匹配')}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFindPrev}
             onClick={() => gotoHit(findAt - 1)}
           >
             ↑
@@ -2590,6 +2609,7 @@ export default memo(function PdfViewer({
           <button
             disabled={!findHits.length}
             title={t('下一个 (Enter / F3)')} aria-label={t('下一个匹配')}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFindNext}
             onClick={() => gotoHit(findAt + 1)}
           >
             ↓
@@ -2600,6 +2620,7 @@ export default memo(function PdfViewer({
           <button
             title={t('关闭 (Esc)')}
             aria-label={t('关闭查找')}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFindClose}
             // The press itself focuses this button, which unmounts with the
             // bar. Give the caret back to the pane so the paging keys the
             // shortcut list promises keep working without another click.
