@@ -44,7 +44,8 @@ export const FAILURE = {
   refListOptional: 'the reference list walk is optional',
   bitmapPrefetchOptional: 'a warmed bitmap ahead of the reader is optional',
   pdfOutlineOptional: 'a PDF without a readable outline is optional',
-  pdfMetaIdsOptional: 'identifiers from an imported PDF are optional'
+  pdfMetaIdsOptional: 'identifiers from an imported PDF are optional',
+  noteSaveFailed: 'a local note save did not land'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

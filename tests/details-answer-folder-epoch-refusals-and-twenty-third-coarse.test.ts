@@ -271,7 +271,7 @@ describe('wiring, dictionary, touch geometry and conventions', () => {
     expect(whitelist).toContain('"src/lib/busyRefusal.ts"')
     // The tail of §8.11 grows with every pass; keep the same headroom as the
     // other convention-window guard instead of a tight character budget.
-    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 44000)
+    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 48000)
     expect(notes).toContain('applyDetailsAnswer')
     expect(notes).toContain('createFolderPressEpoch')
     expect(notes).toContain('pressRefusal')

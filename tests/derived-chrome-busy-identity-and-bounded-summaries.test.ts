@@ -151,7 +151,8 @@ describe('three translated labels leave the render body', () => {
   it('the toolbar and settings sheet hang the labels off t', () => {
     const toolbar = read('src/components/Toolbar.tsx')
     expect(toolbar).toContain('const citeOptions = useMemo(() => citeStyleOptions(t), [t])')
-    expect(toolbar).toContain('const searchTitle = useMemo(() => searchBoxTitle(t), [t])')
+    expect(toolbar).toContain('searchBoxTitle(t, p.view.kind, p.scope)')
+    expect(toolbar).toContain('[t, p.view.kind, p.scope]')
     expect(toolbar).toContain('title={searchTitle}')
     expect(toolbar).toContain('{citeOptions.map((c) => (')
     expect(toolbar).not.toContain('{CITE_STYLES.map(')

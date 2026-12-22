@@ -27,6 +27,12 @@ import {
   type UpdateState
 } from '../../shared/types'
 import { updateLine } from '../../src/lib/updateText'
+// The main process can compare a pull's rows by reference, but a renderer
+// answer has crossed structured clone. Its per-row value gate and the empty
+// box's scope-aware sentence are pure, so a real run checks both with fixed
+// inputs instead of reading the product source back as text.
+import { libraryAnswerChanged } from '../../shared/libraryAnswer'
+import { searchPlaceholderKey } from '../../src/lib/recentSearches'
 // The summary row retires on SYNC_DONE_VISIBLE_MS after the last status push.
 // The poll that waits for it has to outlast that life, so both come from the
 // same named decision instead of a bare `60` here and a bare `12000` there.
@@ -223,6 +229,9 @@ import { firstPage, nextPage, remainingCount, shownLimit } from '../../src/lib/r
 // halves of that rule are pure, so a real run can check them with fixed rows
 // instead of reading the product source back as text.
 import { mergeCitationCountTable } from '../../shared/citationCountsTable'
+// The refresh's push now shares the write batch's boundary. The renderer's
+// half of that rule is pure too, so a real run checks it with fixed rows.
+import { applyCitationCountChanges, citationCountChanges } from '../../shared/citationCountsChanged'
 import { createCitationCountValuesCache } from '../../src/lib/citationCountValues'
 // The refresh's coalesced destination write, its whole-run ceiling and the
 // sending end of the download percent are pure rules too: a real run checks
@@ -696,8 +705,12 @@ export async function runSmoke() {
     await new Promise((r) => setTimeout(r, 300))
     const list = JSON.parse(
       await w.webContents.executeJavaScript(
+        // A disabled choice carries its reason in a `.sr-only` span for the
+        // accessibility tree. The visible command list is about what the eye
+        // can press, so that span's prose must not become part of a label.
         'JSON.stringify([...document.querySelectorAll(".menu-pop .menu-item")]'
-        + '.map(x=>x.textContent.trim()))'
+        + '.map(x=>[...x.childNodes].filter(n=>!(n.nodeType===1'
+        + '&&n.classList.contains("sr-only"))).map(n=>n.textContent).join("").trim()))'
       )
     ) as string[]
     // the same press closes it again.  Leaving one open would put two menus'
@@ -5211,7 +5224,7 @@ export async function runSmoke() {
     expect(
       'a reattach answer owns only its own field, the fifth status read claims an epoch, and text fields grow on touch',
       appSrc.includes('const docs = applyReattachAnswer(l.docs, reattached)') &&
-        appSrc.includes('patchedRow(x, updated)') &&
+        appSrc.includes('const docs = applyDetailsAnswer(l.docs, updated)') &&
         appSrc.includes('statusReadEpoch={statusReadEpoch}') &&
         toolbarSrc.includes('if (!p.statusReadEpoch.isCurrent(statusClaim)) return') &&
         coarseSrc.includes('.folder-row input.rename {'),
@@ -5905,6 +5918,35 @@ export async function runSmoke() {
     )
   }
 
+  // One drain's answers used to arrive as twenty-four separate messages,
+  // each with its own state updater and its own spread of the whole table.
+  // Both shapes still reach the window: a details-pane lookup sends one row,
+  // a refresh sends the batch. A batch that says nothing new is not news.
+  {
+    const answer = (count: number) => ({
+      count, source: 'crossref' as const,
+      doi: '10.1038/nature14539', fetchedAt: '2026-12-22T01:00:00.000Z'
+    })
+    const changes = Array.from({ length: CITATION_WRITE_BATCH_SIZE }, (_, i) => ({
+      docId: `doc-${i}`, entries: [answer(i)]
+    }))
+    const table: CitationCountsTable = {}
+    let updaters = 0
+    const batched = applyCitationCountChanges(table, { changes })
+    updaters += 1
+    const single = applyCitationCountChanges(batched, { docId: 'one', entries: [answer(99)] })
+    updaters += 1
+    const repeat = applyCitationCountChanges(single, { changes })
+    expect(
+      'one refresh batch lands in one state update and a repeated batch holds still',
+      citationCountChanges({ changes }).length === CITATION_WRITE_BATCH_SIZE &&
+        updaters === 2 && Object.keys(batched).length === CITATION_WRITE_BATCH_SIZE &&
+        batched !== table && single !== batched && repeat === single &&
+        single['one']?.crossref?.count === 99,
+      { updaters, rows: Object.keys(batched).length, held: repeat === single }
+    )
+  }
+
   // One full-library refresh used to rewrite the whole counts table once per
   // paper, and its invoke had no clock at all. The progress stream that
   // carried its percentage had a receiving-end rule but no sending-end one.
@@ -5941,6 +5983,34 @@ export async function runSmoke() {
         citationRefreshBudgetMs(0) < ceiling && ceiling === 3600000 &&
         states.length === 21 && states[0].percent === 0 && states[20].percent === 100,
       { drains: drained.length, ceiling, states: states.length }
+    )
+  }
+
+  // An incremental start-up pull usually finds nothing, yet the renderer
+  // still built fresh docs, folders and a Library object from the cloned
+  // answer. That one identity invalidated every memo App derives from it.
+  // The empty search box also used to promise every field in all five scopes.
+  {
+    const row = (id: string, starred: boolean): Doc =>
+      ({ id, title: `Paper ${id}`, starred } as Doc)
+    const current = {
+      docs: [row('a', true), row('b', false)],
+      folders: [{ id: 'f', name: 'Papers' }]
+    }
+    const cloned = {
+      docs: current.docs.map((d) => ({ ...d })),
+      folders: current.folders.map((f) => ({ ...f }))
+    }
+    expect(
+      'an unchanged pull keeps its identity, and the placeholder follows the scope',
+      !libraryAnswerChanged(current, cloned) &&
+        libraryAnswerChanged(current, { docs: [row('a', false), row('b', false)], folders: cloned.folders }) &&
+        libraryAnswerChanged(current, { docs: cloned.docs, folders: [] }) &&
+        libraryAnswerChanged(null, cloned) &&
+        searchPlaceholderKey('list', 'title') === '搜索标题  (Ctrl+F)' &&
+        searchPlaceholderKey('list', 'references') === '搜索参考文献条目  (Ctrl+F)' &&
+        searchPlaceholderKey('fulltext', 'all') === '搜索 PDF 正文（默认读完整篇）  (Ctrl+F)',
+      {}
     )
   }
 
@@ -6538,8 +6608,10 @@ export async function runSmoke() {
       // chain, the PDF outline, the imported-PDF identifier scan, the
       // optional start-up read of the local citation-count table and the
       // citation-count refresh's post-ceiling stop. Each replaces a catch
-      // that used to say nothing about why it was safe.
-      reasons.length === 23 &&
+      // that used to say nothing about why it was safe. A note write that
+      // did not land names the same kind of door in its own module, so the
+      // reader's banner and the tally can still be told apart.
+      reasons.length === 24 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -6615,9 +6687,9 @@ export async function runSmoke() {
     )
 
     // Value checks cannot prove the call sites were wired (164). Read back
-    // the seven product files that own a named door and count the doors
-    // actually used; the test-cleanup site lives in this file and is checked
-    // separately. The two newer modules are here for the same reason as the
+    // the product files that own a named door and count the doors actually
+    // used; the test-cleanup site lives in this file and is checked
+    // separately. The newer modules are here for the same reason as the
     // original five: every reason must be reachable from a real call site.
     const failureFiles = [
       'src/App.tsx',
@@ -6626,6 +6698,7 @@ export async function runSmoke() {
       'src/lib/hooks/usePdfAnnotations.ts',
       'src/lib/hooks/usePdfRefs.ts',
       'src/lib/pdfMetaIds.ts',
+      'src/lib/documentNotes.ts',
       'electron/main/fulltext.ts'
     ]
     const root = path.join(__dirname, '../..')
@@ -6635,7 +6708,7 @@ export async function runSmoke() {
       texts[f] = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null
     }
     expect(
-      'the seven product files can be read from this checkout',
+      'the eight product files can be read from this checkout',
       failureFiles.every((f) => texts[f] !== null),
       { missing: failureFiles.filter((f) => texts[f] === null) }
     )
@@ -6661,9 +6734,10 @@ export async function runSmoke() {
       // the last two optional reads joined the corpus. The start-up read of
       // the local citation-count table has its own named ignore as well.
       // The citation-count refresh's post-ceiling stop got its own named
-      // best-effort door, so the count is now twenty-four ignores, seven
-      // reports.
-      swallowed.length === 0 && ignores.length === 24 && reports.length === 7,
+      // best-effort door. A local note save that did not land is named in
+      // `documentNotes.ts` rather than hidden in an empty catch, so the
+      // count is now twenty-five ignores, seven reports.
+      swallowed.length === 0 && ignores.length === 25 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -6685,7 +6759,8 @@ export async function runSmoke() {
       'refListOptional',
       'bitmapPrefetchOptional',
       'pdfOutlineOptional',
-      'pdfMetaIdsOptional'
+      'pdfMetaIdsOptional',
+      'noteSaveFailed'
     ]
     const REPORT_KEYS = [
       'undoFolderRemove',
@@ -8392,7 +8467,13 @@ export async function runSmoke() {
   // the same no-file row only while it is absent, so the assertion still
   // reads the menu a reader would get.
   const NO_PDF_MENU =
-    '(()=>{let b=[...document.querySelectorAll(".row-menu-item")];'
+    // A disabled row-menu choice now carries its reason in a `.sr-only` span
+    // for the accessibility tree, just as the toolbar dropdown does. The
+    // visible label is what the eye can press, so that span's prose must not
+    // become part of the name this check looks for.
+    '(()=>{const label=x=>[...x.childNodes].filter(n=>!(n.nodeType===1'
+    + '&&n.classList.contains("sr-only"))).map(n=>n.textContent).join("").trim();'
+    + 'let b=[...document.querySelectorAll(".row-menu-item")];'
     + 'if(!b.length){const r=[...document.querySelectorAll("div.row")]'
     + '.filter(e=>e.querySelector(".pdf-dot.no-pdf"))'
     + '.filter(e=>{const q=e.getBoundingClientRect();return q.top>=0&&q.bottom<=innerHeight});'
@@ -8400,7 +8481,7 @@ export async function runSmoke() {
     + 'r[0].dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,'
     + 'clientX:Math.round(q.left+40),clientY:Math.round(q.top+8)}))}'
     + 'b=[...document.querySelectorAll(".row-menu-item")]}'
-    + 'return JSON.stringify({n:b.length,reveal:(b.find(x=>x.textContent.trim()==="在文件夹中显示")||{}).disabled})})()'
+    + 'return JSON.stringify({n:b.length,reveal:(b.find(x=>label(x)==="在文件夹中显示")||{}).disabled})})()'
   const noPdf = String(
     (await until(NO_PDF_MENU, (v) => /"reveal":true/.test(String(v ?? '')), 6000)) ?? '{"n":0}'
   )

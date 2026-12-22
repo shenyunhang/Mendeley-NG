@@ -1067,7 +1067,9 @@ const CandidateRow = memo(function CandidateRow({
       </span>
       <span className="n" title={meta}>{meta}</span>
       <span className="badge">{candidateSourceLabel(c.from, t)}</span>
-      <span className="badge">{candidateScoreLabel(c.score, t)}</span>
+      <span className="badge" title={t('分数越接近 1，越可能是同一篇')}>
+        {candidateScoreLabel(c.score, t)}
+      </span>
     </div>
   )
 })

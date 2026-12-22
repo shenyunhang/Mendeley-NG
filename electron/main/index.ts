@@ -25,6 +25,7 @@ import { runPerf } from './perf'
 import { loadConfig, loadLibrarySnapshot } from './store'
 import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
 import { identityCacheHit, type IdentityCache } from '../../shared/pdfGuardCache'
+import { safeSend } from '../../shared/safeSend'
 import type { SystemTheme } from '../../shared/types'
 
 /** One local read has no business holding a pdf.js range request forever. */
@@ -249,7 +250,12 @@ function pushSystemAppearance() {
     return
   lastAppearance = s
   setSystemAppearance(s.dark)
-  getWin()?.webContents.send('theme:system', s)
+  // `nativeTheme.on('updated')` and `browser-window-focus` are app-level
+  // events, not window events. `getWin()` keeps the BrowserWindow until
+  // `closed`, but Chromium destroys its webContents earlier, so a dark-mode
+  // flip during shutdown would otherwise throw out of the main process.
+  // The push is a notification: the de-dup answer above never changes.
+  safeSend(() => getWin()?.webContents.send('theme:system', s))
 }
 
 ipcMain.handle('theme:system', () => systemAppearance())

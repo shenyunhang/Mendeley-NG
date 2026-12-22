@@ -19,12 +19,14 @@ import { citeStyleHint, citeStyleOptions, isCiteStyle, type CiteStyle } from '..
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { duplicateGroupsFor } from '../lib/duplicateScan'
 import { EXPORT_FORMAT_LABEL, exportFormatTitle } from '../lib/exportFormatTitles'
+import { menuDisabledHint } from '../lib/menuDisabledHint'
+import { fullTextToggleView } from '../lib/fullTextToggle'
 import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
 import { type SearchScope } from '../lib/searchScope'
 import { scopeOptions } from '../lib/scopeOptions'
-import { searchBoxTitle } from '../lib/recentSearches'
+import { searchBoxTitle, searchPlaceholderKey } from '../lib/recentSearches'
 import { updateActionFor } from '../lib/updateAction'
 import { updateCheckAnswer, updateInstallAnswer } from '../lib/updateAnswer'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
@@ -186,7 +188,12 @@ export default memo(function Toolbar(p: Props) {
   const citeOptions = useMemo(() => citeStyleOptions(t), [t])
   const citeHint = useMemo(() => citeStyleHint(t, p.citeStyle), [t, p.citeStyle])
   const scopeChoices = useMemo(() => scopeOptions(t), [t])
-  const searchTitle = useMemo(() => searchBoxTitle(t), [t])
+  // What the box looks in is decided by the scope selector and the 全文
+  // button, so the tooltip follows them instead of promising every field.
+  const searchTitle = useMemo(
+    () => searchBoxTitle(t, p.view.kind, p.scope),
+    [t, p.view.kind, p.scope]
+  )
   /** The main process refuses a query past MAX_SEARCH_QUERY and answers with
    *  an empty result, which reads exactly like "this word is not in your
    *  library". Keep the box inside that ceiling and say what happened to the
@@ -203,6 +210,7 @@ export default memo(function Toolbar(p: Props) {
    *  error banner from a view the reader had already left sat over the
    *  library list until somebody found its × . */
   const [statusPending, setStatusPending] = useState(false)
+  const toggleView = fullTextToggleView(statusPending, p.view.kind === 'fulltext')
   const viewKind = useRef(p.view.kind)
   viewKind.current = p.view.kind
   /** The token picker is opened from the setup menu, which can be reached
@@ -235,6 +243,7 @@ export default memo(function Toolbar(p: Props) {
     {
       label: t('查重'),
       disabled: !p.docs.length,
+      disabledHint: menuDisabledHint(t, 'noDocs'),
       title: t('按 DOI / arXiv id / 标题找重复条目'),
       // The scan is asked for on the press, not while building this menu,
       // and answered from the last version of the library on a second press.
@@ -253,18 +262,21 @@ export default memo(function Toolbar(p: Props) {
     {
       label: t('保存搜索'),
       disabled: !p.canSaveSearch,
+      disabledHint: menuDisabledHint(t, 'noSavedSearch'),
       title: t('把当前的文件夹 + 搜索词 + 筛选存成一个虚拟文件夹'),
       run: p.onSaveSearch
     },
     {
       label: t('清空最近的搜索'),
       disabled: !p.recentSearches.length,
+      disabledHint: menuDisabledHint(t, 'noRecentSearches'),
       title: t('不再把用过的搜索词显示成建议'),
       run: p.onClearRecentSearches
     },
     {
       label: p.citationRefreshBusy ? t('刷新中…') : t('刷新被引次数'),
       disabled: p.citationRefreshBusy,
+      disabledHint: menuDisabledHint(t, 'refreshBusy'),
       title: t('按 DOI 补查三种来源的被引次数；已查过的来源不会重复请求'),
       run: p.onRefreshCitationCounts
     },
@@ -274,6 +286,7 @@ export default memo(function Toolbar(p: Props) {
         ? t('撤销中…')
         : p.undoLabel ? t('撤销：{label}', { label: p.undoLabel }) : t('撤销'),
       disabled: !p.undoLabel || p.undoing,
+      disabledHint: menuDisabledHint(t, p.undoing ? 'undoBusy' : 'noUndo'),
       // The label names the batch this press would reverse. A long one is
       // clipped in the menu, so the tooltip has to carry the same sentence
       // or the reader cannot tell what is about to be undone.
@@ -376,11 +389,15 @@ export default memo(function Toolbar(p: Props) {
       label:
         p.upd?.phase === 'downloaded'
           ? t('重启并安装 {version}', { version: p.upd.version ?? '' })
-          : t('检查更新'),
+          : t(updateActionFor(p.upd).labelKey, updateActionFor(p.upd).labelVars),
       // The settings sheet and this menu share one rule: `available` means
       // the download is already under way, so neither copy offers a press
-      // that would answer `{ ok: true }` without starting anything.
+      // that would answer `{ ok: true }` without starting anything. It also
+      // owns the wording, so a disabled 检查更新 says 检查中… here as it does
+      // on the button in 设置, and the reason replaces the promise in the
+      // tooltip and in the accessible name of the off item.
       disabled: updateActionFor(p.upd).disabled,
+      disabledHint: menuDisabledHint(t, 'updateBusy'),
       title: p.upd?.current
         ? t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', {
             version: p.upd.current
@@ -668,11 +685,10 @@ export default memo(function Toolbar(p: Props) {
           // which is a description of what is searched, not a label.
           aria-label={t('搜索文献')}
           aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}
-          placeholder={
-            p.view.kind === 'fulltext'
-              ? t('搜索 PDF 正文（默认读完整篇）  (Ctrl+F)')
-              : t('搜索标题 / 作者 / 期刊 / 摘要 / 标签 / 笔记  (Ctrl+F)')
-          }
+          // The placeholder is the only guidance while the box is empty. It
+          // follows the same scope and the same view precedence as the title
+          // above, so it never promises fields this search will not read.
+          placeholder={t(searchPlaceholderKey(p.view.kind, p.scope))}
           title={searchTitle}
           value={p.view.kind === 'fulltext' ? p.ftQuery : p.query}
           // The DOM cap stops ordinary typing and pasting; the pure rule is
@@ -765,10 +781,9 @@ export default memo(function Toolbar(p: Props) {
             }
           }
         }}
-        title={p.view.kind === 'fulltext'
-          ? t('退出全文搜索，回到书目字段')
-          : t('按 PDF 正文搜索，而不是只搜书目字段')}
+        title={t(toggleView.titleKey)}
       >
+        {toggleView.busy && <span className="busy-dot" />}
         {t('全文')}
       </button>
       {/* The empty middle is a drag handle; the window controls are pinned to

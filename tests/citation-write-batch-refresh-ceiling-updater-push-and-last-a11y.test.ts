@@ -231,7 +231,7 @@ describe('every wiring point is pinned', () => {
       .toBe('citation-count stop after a lost channel was not delivered')
     const smoke = read('electron/main/smoke.ts')
     expect(smoke).toContain("'citationRefreshStopAfterTimeout'")
-    expect(smoke).toContain('ignores.length === 24 && reports.length === 7')
+    expect(smoke).toContain('ignores.length === 25 && reports.length === 7')
   })
 
   it('the updater asks the pure rule before crossing the process boundary', () => {

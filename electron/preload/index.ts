@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   Annotation,
   AppConfig,
-  CitationCountEntry,
+  CitationCountsChanged,
   CitationCountsTable,
   CitationRefreshProgress,
   CitationRefreshResult,
@@ -218,9 +218,9 @@ const api: Api = {
   loadCitationCounts: () =>
     ipcRenderer.invoke('citationCounts:load') as Promise<CitationCountsTable>,
   onCitationCountsChanged: (
-    cb: (change: { docId: string; entries: CitationCountEntry[] }) => void
+    cb: (change: CitationCountsChanged) => void
   ) => {
-    const h = (_e: unknown, change: { docId: string; entries: CitationCountEntry[] }) => cb(change)
+    const h = (_e: unknown, change: CitationCountsChanged) => cb(change)
     ipcRenderer.on('citationCounts:changed', h)
     return () => ipcRenderer.removeListener('citationCounts:changed', h)
   },

@@ -186,8 +186,9 @@ describe('wiring, the touch pass and the recorded conventions', () => {
   })
 
   it('the flag answer merges into the current row', () => {
-    expect(app()).toContain("import { patchedRow } from '../shared/patchedRow'")
-    expect(app()).toContain('patchedRow(x, updated)')
+    expect(app()).toContain("import { applyDetailsAnswer } from '../shared/detailsAnswer'")
+    expect(app()).toContain('const docs = applyDetailsAnswer(l.docs, updated)')
+    expect(app()).toContain('return docs === l.docs ? l : { ...l, docs }')
     expect(app()).not.toContain('const merged = { ...d, ...updated }')
   })
 

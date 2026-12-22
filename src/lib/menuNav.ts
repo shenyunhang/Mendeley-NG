@@ -46,6 +46,10 @@ export type MenuKeyAction =
   | 'first'
   | 'last'
 
+/** The keys `menuKeyAction` answers, in `aria-keyshortcuts` notation, so the
+ *  open menu announces the same set its handler owns. */
+export const MENU_ACCESSIBLE_KEYS = 'ArrowUp ArrowDown Home End Enter Escape'
+
 export function menuKeyAction(key: string): MenuKeyAction | null {
   switch (key) {
     case 'Escape': return 'close'

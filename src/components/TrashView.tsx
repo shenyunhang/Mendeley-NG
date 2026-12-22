@@ -6,11 +6,13 @@ import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFi
 import { inputCapMessage } from '../lib/inputCeiling'
 import {
   createTrashHintCache,
+  trashRestoreHoldHint,
   trashRowMetaLine,
   trashRowStaticLabels,
   type TrashRowLabels
 } from '../lib/trashRowLabels'
 import { useI18n } from '../lib/i18nContext'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import {
   firstPage,
   nextPage,
@@ -96,6 +98,7 @@ const TrashRow = memo(function TrashRow({
         className="pane-head-btn"
         disabled={restoringId != null}
         aria-busy={restoringId === d.id || undefined}
+        title={trashRestoreHoldHint(restoringId, d.id, labels.restoreHoldHint)}
         // the row opens the paper, so this one has to say it is not
         // the row: pressing 恢复 and having the right pane jump to a
         // different paper is the sort of surprise that makes people
@@ -106,6 +109,11 @@ const TrashRow = memo(function TrashRow({
         }}
       >
         {restoringId === d.id ? labels.restoring : labels.restore}
+        {/* A disabled button is not a focus stop, so the hold reason needs
+            to be part of its accessible name as well as its tooltip. */}
+        {trashRestoreHoldHint(restoringId, d.id, labels.restoreHoldHint) && (
+          <span className="sr-only"> · {labels.restoreHoldHint}</span>
+        )}
       </button>
       {onPurge && (
         <button
@@ -201,6 +209,8 @@ export default memo(function TrashView({
           placeholder={t('在回收站里筛选')}
           value={q}
           maxLength={PANE_FILTER_CAP}
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.paneFilter}
+          title={t('按 Esc 清空筛选')}
           aria-describedby={atCap ? 'trash-filter-cap-hint' : undefined}
           onChange={(e) => setQ(clipPaneFilterText(e.target.value))}
           onKeyDown={(e) => {

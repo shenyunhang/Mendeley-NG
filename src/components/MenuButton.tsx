@@ -1,12 +1,17 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usePopSpot } from '../lib/popspot'
-import { menuKeyAction, nextMenuIndex } from '../lib/menuNav'
+import { MENU_ACCESSIBLE_KEYS, menuKeyAction, nextMenuIndex } from '../lib/menuNav'
 import { popoverPressCloses } from '../lib/popoverDismiss'
+import { menuItemTitle } from '../lib/menuDisabledHint'
 
 export interface MenuItem {
   /** Absent for a separator, which has no label because it is not a choice. */
   label?: string
   title?: string
+  /** Why this entry is off, as a whole sentence in the current language.
+   *  Shown instead of `title` while disabled and said out loud from inside
+   *  the button; an enabled item ignores it. */
+  disabledHint?: string
   disabled?: boolean
   danger?: boolean
   /** A rule rather than an action, for the item that is a different kind of
@@ -175,12 +180,18 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
           // tell which group of commands the choices belong to. The opener's
           // label is already a plain dictionary word with no ▾ in it.
           aria-label={label}
+          aria-keyshortcuts={MENU_ACCESSIBLE_KEYS}
           ref={pop}
           style={spot ?? undefined}
           onKeyDown={onMenuKey}
         >
-          {items.map((it, i) =>
-            it.sep ? (
+          {items.map((it, i) => {
+            // A disabled button is not a focus stop, so its `title` alone
+            // reaches neither the keyboard nor a screen reader. The reason
+            // becomes part of the button's accessible name instead, the same
+            // compensation the plain note below uses for its own tooltip.
+            const reason = it.disabled ? (it.disabledHint ?? it.title) : undefined
+            return it.sep ? (
               <div key={'s' + i} className="menu-sep" role="separator" />
             ) : it.note ? (
               // A menu owns menuitems and separators only. The plain note is
@@ -202,7 +213,7 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
                 className={'menu-item' + (it.danger ? ' danger' : '')}
                 role="menuitem"
                 disabled={it.disabled}
-                title={it.title}
+                title={menuItemTitle(it.title, it.disabledHint, !!it.disabled)}
                 onFocus={() => setActive(i)}
                 onClick={() => {
                   // `close()` also gives the focus back to the opener. A
@@ -215,9 +226,12 @@ export default memo(function MenuButton({ label, title, disabled, primary, busy,
                 }}
               >
                 {it.label}
+                {reason && reason !== it.label && (
+                  <span className="sr-only"> · {reason}</span>
+                )}
               </button>
             )
-          )}
+          })}
         </div>
       )}
     </div>

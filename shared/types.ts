@@ -186,6 +186,20 @@ export interface CitationCountEntry {
 export type CitationCountsForDocument = Partial<Record<CitationCountSource, CitationCountEntry>>
 export type CitationCountsTable = Record<string, CitationCountsForDocument>
 
+/** One accepted lookup answer on the `citationCounts:changed` channel. */
+export interface CitationCountChange {
+  docId: string
+  entries: CitationCountEntry[]
+}
+
+/** A single-paper lookup sends one change; a bounded refresh sends the whole
+ *  write batch in one message, in the batch's arrival order. The single shape
+ *  stays so `meta:lookup` and the renderer's small answer do not grow a
+ *  one-element array for every details-pane lookup. */
+export type CitationCountsChanged =
+  | CitationCountChange
+  | { changes: readonly CitationCountChange[] }
+
 /** The one answer the list column and its sort key use. Pure so the renderer
  *  and the main process agree without duplicating the order. */
 export function primaryCitationCount(

@@ -8,7 +8,9 @@ import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync, warmFullText
 import { ftDocs, indexAdded, indexAddedMany, startBuild } from '../ftops'
 import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
+import { DOWNLOAD_LANES } from '../../../src/lib/budgets'
 import type { Doc } from '../../../shared/types'
+import { createDownloadLimiter } from '../../../shared/downloadLanes'
 import { claimRenameTargets } from '../../../shared/renameClaims'
 import { reattachListingError } from '../../../shared/pdfNameListing'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
@@ -259,6 +261,11 @@ export function registerFilesIpc() {
    *  without a per-doc lock the two can name the same PDF twice and leave the
    *  second copy orphaned while library.json points at whichever write won. */
   const downloadsInFlight = new Map<string, Promise<PdfDownloadResult>>()
+  /** The two callers share one ceiling here, where their transfers meet.
+   *  `DOWNLOAD_LANES` already names the batch gate's width; reusing it keeps
+   *  the reader's direct channel from opening more transfers at once than a
+   *  batch the reader started on purpose. */
+  const downloadLimiter = createDownloadLimiter<PdfDownloadResult>(DOWNLOAD_LANES)
   const runPdfDownload = async (docId: string): Promise<PdfDownloadResult> => {
     try {
       // Resolve the local row before the network calls. If the library has no
@@ -314,7 +321,7 @@ export function registerFilesIpc() {
     if (!isCloudIdAllowed(docId)) return { ok: false, error: CLOUD_INPUT_REFUSED }
     const existing = downloadsInFlight.get(docId)
     if (existing) return existing
-    const task = runPdfDownload(docId).finally(() => {
+    const task = downloadLimiter.run(() => runPdfDownload(docId)).finally(() => {
       if (downloadsInFlight.get(docId) === task) downloadsInFlight.delete(docId)
     })
     downloadsInFlight.set(docId, task)

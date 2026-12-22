@@ -435,9 +435,16 @@ const EN: Record<string, string> = {
   '搜索 PDF 正文（默认读完整篇）  (Ctrl+F)': 'Search PDF text (whole document by default)  (Ctrl+F)',
   '搜索标题 / 作者 / 期刊 / 摘要 / 标签 / 笔记  (Ctrl+F)':
     'Search title / authors / journal / abstract / tags / notes  (Ctrl+F)',
+  '搜索标题  (Ctrl+F)': 'Search titles  (Ctrl+F)',
+  '搜索摘要  (Ctrl+F)': 'Search abstracts  (Ctrl+F)',
+  '搜索参考文献条目  (Ctrl+F)': 'Search reference entries  (Ctrl+F)',
   '标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记':
     'Title, authors, journal, citation key, DOI, abstract, type, keywords, tags, and the local notes written on this paper',
   '聚焦后按 ↓ 选最近用过的搜索词': 'Press ↓ in the box to reuse a recent search term',
+  '只搜标题': 'Searches only the title',
+  '只搜摘要': 'Searches only the abstract',
+  '搜的是 PDF 正文，不查书目字段': 'Searches PDF bodies, not bibliography fields',
+  '搜的是参考文献条目，不查书目字段': 'Searches reference entries, not bibliography fields',
   '清空最近的搜索': 'Clear recent searches',
   '不再把用过的搜索词显示成建议': 'Stop offering previously used search terms as suggestions',
   '退出全文搜索，回到书目字段': 'Leave full-text search and return to the bibliographic fields',
@@ -638,6 +645,7 @@ const EN: Record<string, string> = {
   '注册应用页面上 Client ID 那一行': 'The Client ID line on the application page',
   '注册应用页面上 Secret 那一行': 'The Secret line on the application page',
   '已复制': 'Copied',
+  '正在复制…': 'Copying…',
   '点击复制': 'Click to copy',
   '技术细节（不接入账号也可以先看）': 'Technical details (optional)',
   '通常授权后会自动续期。若之前注册过应用，可以使用原来的 Client ID 和 Secret，不需要重新注册。':
@@ -680,6 +688,10 @@ const EN: Record<string, string> = {
   '重命名选中的文件夹': 'Rename the selected folder',
   '打开选中行的操作菜单': 'Open the actions menu for the selected row',
   '关闭当前面板或回到列表': 'Close the top panel or return to the list',
+  '关闭当前面板或回到列表；在筛选框内清空筛选':
+    'Close the top panel or return to the list; in a filter box, clear it first',
+  '按 Esc 清空筛选': 'Press Esc to clear this filter',
+  '分数越接近 1，越可能是同一篇': 'Closer to 1 means a likelier match',
   '双击一条文献': 'Double-click a paper',
   '打开阅读视图': 'Open the reading view',
   // The library list catching up with a fast typist.
@@ -768,7 +780,24 @@ const EN: Record<string, string> = {
   '把这篇文献的编号复制到剪贴板': 'Copy this paper ID to the clipboard',
   '把这个 PDF 的完整路径复制到剪贴板': 'Copy the full path of this PDF to the clipboard',
   '这些没有本地 PDF': 'None of these has a local PDF',
+  '这些都没有 DOI': 'None of these has a DOI',
+  '一次只处理一篇，先只选一条': 'One paper at a time; select just one row first',
   '这篇没有本地 PDF': 'This paper has no local PDF',
+  // ---- why a command in the 更多 menu is off ----
+  '库里还没有文献，先导入或同步后再来查重。':
+    'The library is empty. Import or sync papers before looking for duplicates.',
+  '先选一个文件夹或输入搜索词，才能存成虚拟文件夹。':
+    'Pick a folder or type a search term before saving a virtual folder.',
+  '还没有用过的搜索词，输入框里搜一次就会出现在这里。':
+    'No searches used yet. Search once and the term will show up here.',
+  '上一次补查被引次数还在进行，等它结束或点停止后再来。':
+    'The last citation-count refresh is still running. Wait for it or stop it first.',
+  '还没有可以撤销的批量操作。': 'There is no batch operation to undo yet.',
+  '上一次撤销还在进行，等它结束再来。':
+    'The last undo is still running. Wait for it to finish.',
+  '更新正在后台进行，等它结束再来。': 'An update is in progress. Wait for it to finish.',
+  '正在恢复另一篇，等它完成就可以继续。':
+    'Another paper is being restored. Wait for it to finish to continue.',
   '从这个文件夹里去掉，文献本身保留': 'Remove it from this folder; the paper itself is kept',
   '移出「{name}」': 'Remove from "{name}"',
   '移出「{name}」（{n} 条）': 'Remove {n} from "{name}"',

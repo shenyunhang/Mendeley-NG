@@ -81,13 +81,21 @@ export default function CopyValueButton({ value, failure, label, onErr, text }: 
         className="mini-btn copy-value"
         title={title}
         aria-label={title}
+        // The clipboard channel has an eight-second ceiling. Without this
+        // the button looked idle for the whole wait and readers pressed it
+        // again, or decided the copy had failed before its answer arrived.
+        aria-busy={busy || undefined}
         onClick={press}
       >
+        {busy && <span className="busy-dot" />}
         {text ? t(text) : t('复制')}
       </button>
       {/* The accessible name wins over the tooltip, so the mouse-only
-          「已复制」 would otherwise be silent to a screen reader. */}
-      <span className="sr-only" role="status">{copied ? t('已复制') : ''}</span>
+          「已复制」 would otherwise be silent to a screen reader. The same
+          live line says when the copy is still in flight. */}
+      <span className="sr-only" role="status">
+        {copied ? t('已复制') : busy ? t('正在复制…') : ''}
+      </span>
     </>
   )
 }

@@ -264,6 +264,27 @@ describe('a stop and a second press', () => {
     expect(beats.length).toBeGreaterThan(0)
   })
 
+  it('a batch sink receives one message per drain, in arrival order', async () => {
+    const size = CITATION_WRITE_BATCH_SIZE * 3
+    stub.snapshot.mockReturnValue({ docs: dois(size), folders: [] })
+    stub.crossref.mockResolvedValue(7)
+    const beats: string[][] = []
+    const singles: number[] = []
+    const got = await refresh.refreshCitationCounts({
+      onChanges: (changes) => beats.push(changes.map((c) => c.docId)),
+      onChange: () => singles.push(1)
+    })
+    expect(got.recorded).toBe(size)
+    expect(got.failed).toBe(0)
+    expect(beats.length).toBe(3)
+    expect(beats.every((b) => b.length === CITATION_WRITE_BATCH_SIZE)).toBe(true)
+    expect(beats.flat().length).toBe(size)
+    expect(new Set(beats.flat())).toEqual(new Set(Array.from({ length: size }, (_, i) => `doc-${i}`)))
+    // A caller that asks for the batch shape does not get both shapes.
+    expect(singles).toEqual([])
+    expect(Object.keys(await table.loadCitationCounts())).toHaveLength(size)
+  })
+
   it('a window that closed mid-run cannot turn a written batch into a failure', async () => {
     stub.snapshot.mockReturnValue({ docs: dois(CITATION_WRITE_BATCH_SIZE), folders: [] })
     stub.crossref.mockResolvedValue(7)

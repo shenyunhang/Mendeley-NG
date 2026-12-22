@@ -26,6 +26,7 @@ import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
 import { shouldHandoffFocus } from '../lib/focusTrap'
 import { useI18n } from '../lib/i18nContext'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import {
   FOLDER_PAGE_SIZE,
   firstPage,
@@ -322,6 +323,8 @@ export default memo(function FolderTree({
           placeholder={t('筛选文件夹')}
           value={filter}
           maxLength={PANE_FILTER_CAP}
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.paneFilter}
+          title={t('按 Esc 清空筛选')}
           aria-describedby={atCap ? 'folder-filter-cap-hint' : undefined}
           onChange={(e) => setFilter(clipPaneFilterText(e.target.value))}
           // Escape clears this box only while there is something in it, so

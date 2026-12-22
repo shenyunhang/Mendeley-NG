@@ -161,7 +161,7 @@ describe('every new rule is wired where it belongs', () => {
     expect(app).toContain('createThemeAnswer<CitationCountsTable>()')
     expect(app).toContain('countsAnswer.observe()')
     expect(app).toContain('countsAnswer.dispose()')
-    expect(app).toContain('setCitationCounts((prev) => mergeCitationCountTable(prev, docId, entries))')
+    expect(app).toContain('setCitationCounts((prev) => applyCitationCountChanges(prev, change))')
     expect(app).toContain('FAILURE.citationCountsOptional')
     expect(app).toContain('countValuesCache.values(citationCounts)')
     expect(app).not.toContain('window.api.loadCitationCounts()\n      .then(')

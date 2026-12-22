@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
+  MENU_ACCESSIBLE_KEYS,
   menuCloseReturnsFocus,
   menuKeyAction,
   nextMenuIndex,
@@ -192,6 +193,9 @@ export default function RowMenu({ x, y, head, headLabel, items, onClose }: Props
       // that the choices belong to the rows just selected. The heading is
       // reader data and stays out of the accessibility name.
       aria-label={t('行操作菜单')}
+      // The same key set `onMenuKey` owns, so a menu opened with Shift+F10
+      // tells a keyboard reader what it answers before the first arrow press.
+      aria-keyshortcuts={MENU_ACCESSIBLE_KEYS}
       style={{ left: pos.left, top: pos.top, width: W }}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onMenuKey}
@@ -217,6 +221,13 @@ export default function RowMenu({ x, y, head, headLabel, items, onClose }: Props
             }}
           >
             {it.label}
+            {/* A disabled button is not a focus stop, so its `title` alone
+                reaches neither the keyboard nor a screen reader. App already
+                puts a whole reason sentence there; give it to the accessible
+                name as the toolbar dropdown does. */}
+            {it.disabled && it.title && it.title !== it.label && (
+              <span className="sr-only"> · {it.title}</span>
+            )}
           </button>
         )
       )}

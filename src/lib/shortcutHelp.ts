@@ -33,7 +33,9 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
   // the copy-BibTeX / copy-DOI commands.
   ['Shift + F10 / Menu', '打开选中行的操作菜单'],
   ['PageUp / PageDown / Space', '阅读时翻页'],
-  ['Esc', '关闭当前面板或回到列表'],
+  // Esc answers the filter boxes first: saying only "close the panel" told
+  // the reader the opposite of what those three inputs do.
+  ['Esc', '关闭当前面板或回到列表；在筛选框内清空筛选'],
   ['双击一条文献', '打开阅读视图']
 ]
 
@@ -46,8 +48,10 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
  * ones attached to a control that can actually receive focus; the sheet's
  * rows stay the human-readable source, and this object is the machine
  * readable one so the two can be checked against each other in a test.
+ * `paneFilter` is the one key a filter input owns while it has focus.
  */
 export const SHORTCUT_ACCESSIBLE_KEYS = {
+  paneFilter: 'Escape',
   find: 'Control+F',
   // In the reading view the same key belongs to the PDF find box, whose
   // capture-phase handler takes it away from the library search and puts

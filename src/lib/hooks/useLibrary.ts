@@ -11,6 +11,7 @@ import { createSyncStatusPublisher } from '../syncStatusPush'
 import { summarizeAnnotationSkips } from '../annotationSyncSkips'
 import { startupMarksAnswer } from '../startupMarksAnswer'
 import { syncIdleDelayMs } from '../syncLine'
+import { libraryAnswerChanged, libraryAnswerOrCurrent } from '../../../shared/libraryAnswer'
 import {
   createLibrarySnapshotReads,
   snapshotLibraryAnswer
@@ -160,9 +161,19 @@ export function useLibrary(
         current: l?.folders ?? null,
         trashedIds: new Set<string>()
       })
-      const next: Library = { docs, folders, syncedAt: new Date().toISOString() }
-      libRef.current = next
-      setLib(next)
+      // The pull's answer crossed structured clone, so every row is a new
+      // object even when the cloud changed nothing. A value-identical pair of
+      // tables must not become a new `Library`: that single identity is what
+      // App's dozen derived memos (id map, haystacks, tree, sort, filtered
+      // index, selection) key off. The three-way reconcile above stays in
+      // front of the gate, so a local edit made during the pull still wins.
+      // `setFolders` keeps its own answer: the folder list is edited in place
+      // in App and can legitimately be one folder ahead of `lib.folders`.
+      if (libraryAnswerChanged(l, { docs, folders })) {
+        const next: Library = { docs, folders, syncedAt: new Date().toISOString() }
+        libRef.current = next
+        setLib(next)
+      }
       setFolders(folders)
     },
     [localReader]
@@ -195,9 +206,16 @@ export function useLibrary(
     const next = snapshotReads.current.needsReconcile(claim)
       ? snapshotLibraryAnswer(started, proposed, current)
       : proposed
-    libRef.current = next
-    setLib(next)
-    setFolders(next.folders)
+    // A rename or an undo awaits this read. When the file on disk says the
+    // same rows already on screen, the read has still answered (callers only
+    // ask whether it did), but there is no reason to hand React a second
+    // identity for the same 5.7k rows and re-run every derived memo.
+    const shown = libraryAnswerOrCurrent(current, next)
+    if (shown !== current) {
+      libRef.current = shown
+      setLib(shown)
+    }
+    setFolders(shown.folders)
     return true
   }, [])
 

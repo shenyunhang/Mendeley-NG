@@ -54,6 +54,7 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
       ref={card}
       role="dialog"
       aria-label={labels.title}
+      aria-keyshortcuts="Escape"
       tabIndex={-1}
       style={spot ?? undefined}
       onMouseLeave={onCardLeave}

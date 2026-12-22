@@ -4901,6 +4901,52 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   anywhere`），词典与 `columnPickerLabels` 的 `emptyViews` 共用一条键。
   原先整段不渲染，读者存完视图看不到结果会落在哪里；`.col-views .ol-row`
   的两条冒烟判据不变。
+- **补查的数据推送与落盘共用一道批边界**：`CitationRefreshSinks` 新增
+  `onChanges(changes)`，`createCitationCountWriteBatch` 的一个 drain 只发一次
+  `citationCounts:changed { changes }`；`shared/citationCountsChanged.ts` 的
+  `applyCitationCountChanges` 在渲染层按到达顺序复用 `mergeCitationCountTable`，
+  整批无变化交回同一张表。`meta:lookup` 的单篇 `{ docId, entries }` 形状不变，
+  两种形状经同一个 IPC 契约 `CitationCountsChanged` 到同一个 per-paper 规则。
+  6000 篇由 6000 次 send / setState / 整表 spread 降到 250 次；进度条仍是 20 拍，
+  落盘仍是每 24 行一次，`recorded` / `failed` 与 `safeSend` 的口径逐字不变。
+  没有 `onChanges` 的调用方仍可只给 `onChange`，走原来的逐篇回退。
+- **禁用菜单项把原因放进可访问性树**：`MenuItem.disabledHint` 与
+  `src/lib/menuDisabledHint.ts`（整句词典键 + `menuItemTitle`）接进 `更多` 的
+  五处禁用项；`MenuButton` 在禁用项内补 `sr-only` 的同一句，并让 `title`
+  在禁用时优先取原因。`menuNav.selectableMenuIndices` 仍跳过禁用项，所以
+  禁用按钮的 `title` 既拿不到焦点也进不了读屏，只有按钮自己的可访问名能。
+  导出卡已有的忙态整句因此也第一次被说出来。
+- **`全文` 的等待看得见**：`src/lib/fullTextToggle.ts` 的 `fullTextToggleView`
+  在 `statusPending` 时把承诺动作的 `title` 换成已有的「正在读取索引状态…」，
+  并在标签前挂共享 `.busy-dot`；`aria-busy` / `aria-pressed`、视图先切换的顺序、
+  八秒 `IPC_STATUS_TIMEOUT_MS` 与 `statusReadEpoch` 逐字不变，词典不新增键。
+- **回收站被闸门按住的行有原因**：`trashRowLabels.ts` 的
+  `trashRestoreHoldHint(restoringId, id, hint)` 与 `restoreHoldHint` 词条只给
+  其余 N−1 行补 `title` 和 `sr-only` 的整句；正在恢复的那行仍由 `恢复中…`
+  标签与 `aria-busy` 说话，空闲 pane 不补字。
+- **渲染层的整库答复也认「没变」**：`shared/libraryAnswer.ts` 的
+  `libraryAnswerChanged` / `libraryAnswerOrCurrent` 用逐值 `sameJsonValue` 比对两张表，
+  接进 `useLibrary` 的 `applyPull` 与 `refreshLibraryFromCache`。主进程的
+  `syncAnswerChanged` 比的是引用，结构化克隆后的行恒为「变了」，所以这里另用逐值门；
+  三段 `reconcileSyncWrite` 仍走在门前，本地编辑的地位不变。无变化时跳过 `setLib`，
+  `setFolders` 仍拿自己的答复（文件夹列表由 App 就地编辑，可以领先 `lib.folders` 一格），
+  `refreshLibraryFromCache` 仍返回 `true`。省掉的是 `lib` 身份抖动作废的十余个派生 memo。
+- **星标的云端回显与详情面板共用一条身份门**：`setFlags` 改走已有的
+  `applyDetailsAnswer(l.docs, updated)`，答回同一数组时交回同一个 `l`；
+  `App.tsx` 不再直接导入 `patchedRow`，`smoke.ts` 与
+  `reattach-answer-epoch-flags...` 两处过期源码串判据同步到新串。
+- **空搜索框不再承诺它不会查的字段**：`recentSearches.ts` 的
+  `SEARCH_PLACEHOLDER_KEY` / `searchPlaceholderKey(viewKind, scope)` 与 `searchFieldTitle`
+  共用 `body` 优先规则，接进 `Toolbar` 的 `placeholder`。五个中文键都以「搜索」开头，
+  守住冒烟里十处 `input[placeholder^='搜索']` 的稳定选择器；新增三条英文整句键。
+- **右键菜单与共享复制按钮补上机读解释与等待**：`RowMenu` 的 `role="menu"` 补
+  `aria-keyshortcuts={MENU_ACCESSIBLE_KEYS}`，禁用项内的 `sr-only` 复用 App 已经翻好的
+  原因句，`smoke.ts` 的 `NO_PDF_MENU` 照 `itemsOf` 已有做法把 `.sr-only` 子节点排除出可见
+  标签；`CopyValueButton` 的八秒 `localAckAnswer` 等待补 `aria-busy`、`.busy-dot`
+  与同一条 `role="status"` 的「正在复制…」，`if (busy) return` 与 `RECEIPT_MS` 不变。
+- **工具栏更新项与设置页说同一句话**：`Toolbar` 的 `setup` 在 `downloaded` 之外改读
+  `updateActionFor(p.upd).labelKey / labelVars`，禁用时由 `MENU_DISABLED_HINT.updateBusy`
+  的整句替换承诺性 `title` 并进入可访问名；`disabled`、`run` 与 `p.upd` 依赖逐字不变。
 
 ---
 

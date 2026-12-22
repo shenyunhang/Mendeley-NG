@@ -11,6 +11,7 @@ import {
   type NoteRowStaticLabels
 } from '../lib/noteRowLabels'
 import { useI18n } from '../lib/i18nContext'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { runAcknowledgedAction } from '../lib/openAction'
 import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
 import { IPC_STATUS_TIMEOUT_MS } from '../lib/timing'
@@ -319,6 +320,8 @@ function NotesView({
             placeholder={tr('在标注里筛选（笔记内容、篇名）')}
             value={q}
             maxLength={PANE_FILTER_CAP}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.paneFilter}
+            title={tr('按 Esc 清空筛选')}
             aria-describedby={atCap ? 'notes-filter-cap-hint' : undefined}
             onChange={(e) => setQ(clipPaneFilterText(e.target.value))}
             onKeyDown={(e) => {

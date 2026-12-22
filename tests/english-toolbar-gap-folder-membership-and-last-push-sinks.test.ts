@@ -119,8 +119,10 @@ describe('the toolbar prose says what the pressed state does', () => {
   const toolbar = read('src/components/Toolbar.tsx')
 
   it('the full-text button describes leaving the mode while in it', () => {
-    expect(toolbar).toContain("? t('退出全文搜索，回到书目字段')")
-    expect(toolbar).toContain(": t('按 PDF 正文搜索，而不是只搜书目字段')")
+    expect(toolbar).toContain('const toggleView = fullTextToggleView(statusPending, p.view.kind === \'fulltext\')')
+    expect(toolbar).toContain('title={t(toggleView.titleKey)}')
+    expect(read('src/lib/fullTextToggle.ts')).toContain("leave: '退出全文搜索，回到书目字段'")
+    expect(read('src/lib/fullTextToggle.ts')).toContain("enter: '按 PDF 正文搜索，而不是只搜书目字段'")
     expect(en('退出全文搜索，回到书目字段'))
       .toBe('Leave full-text search and return to the bibliographic fields')
   })

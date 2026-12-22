@@ -10,8 +10,10 @@ import { safeSend } from '../../../shared/safeSend'
  * process records every anonymous answer when `meta:lookup` finishes for a
  * document, or when a full-library refresh asks the same three sources for
  * the papers whose slots are still empty. `citationCounts:changed` tells the
- * window about each accepted answer, and `citationCounts:progress` carries
- * at most twenty beats so a long run does not redraw the window per paper.
+ * window about each accepted answer, one message per write batch during a
+ * refresh and one message for a details-pane lookup; `citationCounts:progress`
+ * carries at most twenty beats so a long run does not redraw the window per
+ * paper either.
  *
  * Registered in demo mode too, so a demo library can draw whatever counts
  * were recorded on this machine.
@@ -25,9 +27,9 @@ export function registerCitationCountsIpc() {
     onProgress: (progress) => safeSend(
       () => getWin()?.webContents.send('citationCounts:progress', progress)
     ),
-    onChange: (documentId, entries) => safeSend(
+    onChanges: (changes) => safeSend(
       () => getWin()?.webContents.send(
-        'citationCounts:changed', { docId: documentId, entries }
+        'citationCounts:changed', { changes }
       )
     )
   }))

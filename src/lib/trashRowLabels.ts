@@ -56,6 +56,10 @@ export interface TrashRowLabels {
   restore: string
   purgeHint: string
   purge: string
+  /** The global restore gate holds every other row while one cloud answer
+   *  is out. Only the row being restored has a changed label, so the rest
+   *  used to turn grey with no reason anywhere on the pane. */
+  restoreHoldHint: string
 }
 
 export function trashRowStaticLabels(t: Translator): TrashRowLabels {
@@ -66,8 +70,19 @@ export function trashRowStaticLabels(t: Translator): TrashRowLabels {
     restoring: t('恢复中…'),
     restore: t('恢复'),
     purgeHint: t('不可恢复，云端记录也会一并删除'),
-    purge: t('彻底删除')
+    purge: t('彻底删除'),
+    restoreHoldHint: t('正在恢复另一篇，等它完成就可以继续。')
   }
+}
+
+/** The hint belongs to the rows the gate is holding, never to the row whose
+ *  own label already says 恢复中… and never to a free pane. */
+export function trashRestoreHoldHint(
+  restoringId: string | null | undefined,
+  id: string,
+  hint: string
+): string | undefined {
+  return restoringId != null && restoringId !== id ? hint : undefined
 }
 
 /** The `.n` line under a title, byte-for-byte the old three fragments:

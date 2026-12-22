@@ -12,6 +12,7 @@ import {
   type CitationRefreshTarget
 } from '../../shared/citationRefreshPlan'
 import type {
+  CitationCountChange,
   CitationCountEntry,
   CitationRefreshProgress,
   CitationRefreshResult
@@ -37,6 +38,10 @@ import { loadLibrarySnapshot } from './store'
 
 export interface CitationRefreshSinks {
   onProgress?: (progress: CitationRefreshProgress) => void
+  /** One message per write batch. The reader draws the answer of a whole
+   *  drain at once instead of once per paper. */
+  onChanges?: (changes: readonly CitationCountChange[]) => void
+  /** The single-paper shape, kept for callers that do not batch their push. */
   onChange?: (documentId: string, entries: CitationCountEntry[]) => void
 }
 
@@ -100,16 +105,26 @@ async function runRefresh(
       }))
     }
   }
-  // Six thousand papers used to mean six thousand whole-table writes. The
-  // pool and the per-paper changes stay as they were; only the destination
-  // write is coalesced, with one last drain before the run answers so a stop
-  // or a short library never leaves collected answers in memory.
+  // Six thousand papers used to mean six thousand whole-table writes and
+  // six thousand cross-process pushes. The write and its push now share one
+  // drain boundary: the answers of a batch reached the disk together, so the
+  // window can draw them together in one state update. A caller that still
+  // wants the single-paper shape keeps it; a stop or a short library still
+  // gets one last drain before the run answers.
   const writeBatch = createCitationCountWriteBatch(async (rows) => {
     try {
       const accepted = await recordCitationCountsBatch(rows)
+      const changes: CitationCountChange[] = []
       for (const [docId, entries] of accepted) {
         result.recorded += entries.length
-        push(() => sinks.onChange?.(docId, entries))
+        changes.push({ docId, entries })
+      }
+      if (sinks.onChanges && changes.length) {
+        push(() => sinks.onChanges?.(changes))
+      } else {
+        for (const { docId, entries } of changes) {
+          push(() => sinks.onChange?.(docId, entries))
+        }
       }
     } catch (error) {
       // One bad batch is a bounded failure, not the end of the run. The

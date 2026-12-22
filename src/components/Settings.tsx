@@ -4,6 +4,7 @@ import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
 import { LANGUAGE_LABEL, SKY_MODE_LABEL } from '../lib/i18n'
 import { pendingBudgetChange } from '../lib/pageBudgetCommit'
 import { SHORTCUT_ACCESSIBLE_KEYS, shortcutRows } from '../lib/shortcutHelp'
+import { citeStyleHint, DEFAULT_CITE_STYLE, isCiteStyle } from '../lib/cite'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateActionFor } from '../lib/updateAction'
 import { updateLine } from '../lib/updateText'
@@ -189,6 +190,13 @@ export default function Settings({
    *  a faster way" would look. A shortcut nobody can find is a feature that
    *  does not exist. */
   const shortcuts = useMemo(() => shortcutRows(t), [t])
+  // The toolbar's picker already carried the sample of the chosen style.
+  // Here the same six options were a blind choice until the reader went
+  // back to the bar and hovered it.
+  const citeHint = useMemo(
+    () => citeStyleHint(t, isCiteStyle(citeStyle) ? citeStyle : DEFAULT_CITE_STYLE),
+    [t, citeStyle]
+  )
 
   return (
     <div
@@ -326,7 +334,7 @@ export default function Settings({
         </div>
         <div className="set-row">
           <span className="set-key">{t('引文样式')}</span>
-          <select aria-label={t('引文样式')} value={citeStyle} onChange={(e) => onCiteStyle(e.target.value)}>
+          <select aria-label={t('引文样式')} title={citeHint} value={citeStyle} onChange={(e) => onCiteStyle(e.target.value)}>
             <option value="author-year">{t('作者（年份）')}</option>
             <option value="authors">{t('全部作者')}</option>
             <option value="numeric">{t('编号')}</option>

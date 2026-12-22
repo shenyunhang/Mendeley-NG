@@ -54,9 +54,10 @@ import { createFolderCountCounter } from './lib/folderCounts'
 import { createDocumentIndexCache } from './lib/documentIndexes'
 import { createCitationCountValuesCache } from './lib/citationCountValues'
 import { createThemeAnswer } from './lib/themeAnswer'
-import { mergeCitationCountTable } from '../shared/citationCountsTable'
+import { applyCitationCountChanges } from '../shared/citationCountsChanged'
 import { readImportBytes, runBoundCancel, boundedLocalRead } from './lib/boundedLocalRead'
 import { rowMenuFacts } from './lib/rowMenuFacts'
+import { rowMenuDisabledHint } from './lib/rowMenuHints'
 import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'
 import { makeTranslator, translate } from './lib/i18n'
 import { I18nProvider } from './lib/i18nContext'
@@ -186,7 +187,6 @@ import { createRunProgressPublisher } from './lib/runProgressPush'
 import { citationRefreshBudgetMs } from './lib/citationRefreshBudget'
 import { applyReattachAnswer } from './lib/reattachAnswer'
 import { applyRestoreAnswer } from './lib/restoreAnswer'
-import { patchedRow } from '../shared/patchedRow'
 import { userDialogAnswer } from './lib/dialogAnswer'
 import {
   authorizeDecision,
@@ -1015,10 +1015,12 @@ export default function App() {
       const accepted = countsAnswer.read(counts)
       if (accepted) setCitationCounts(accepted)
     })
-    const offCounts = window.api.onCitationCountsChanged(({ docId, entries }) => {
+    const offCounts = window.api.onCitationCountsChanged((change) => {
       if (dead) return
       countsAnswer.observe()
-      setCitationCounts((prev) => mergeCitationCountTable(prev, docId, entries))
+      // A refresh drain arrives as one message, so one updater applies its
+      // whole batch and React sees one new table instead of one per paper.
+      setCitationCounts((prev) => applyCitationCountChanges(prev, change))
     })
     const offCountsProgress = window.api.onCitationCountsRefreshProgress((progress) => {
       if (citationRefreshActive.current && citationProgress.current.shouldPublish(progress)) {
@@ -3275,12 +3277,16 @@ export default function App() {
     // read toggle can answer up to a minute after it was pressed, by which
     // time a field save, a folder move or a restored row changed this record.
     // Merging the answer into the row captured at press time then replaced
-    // all of those newer fields. Merge into the row in the current table,
-    // and let `patchedRow` hand back that very row when nothing changed.
-    setLib((l) => (l ? {
-      ...l,
-      docs: l.docs.map((x) => (x.id === d.id ? patchedRow(x, updated) : x))
-    } : l))
+    // all of those newer fields. `applyDetailsAnswer` merges into the row in
+    // the current table with the same `patchedRow` rule the details pane uses,
+    // and hands back the same array when nothing changed, so an unchanged star
+    // no longer produces a new `docs`, a new `Library` and a redraw of the
+    // whole window. Row order and late local edits keep the same answer.
+    setLib((l) => {
+      if (!l) return l
+      const docs = applyDetailsAnswer(l.docs, updated)
+      return docs === l.docs ? l : { ...l, docs }
+    })
   }, [])
 
   /** The row menu and the star button are props of a memoised, virtualised
@@ -3649,7 +3655,9 @@ export default function App() {
       {
         label: translator('复制 DOI'),
         disabled: !dois.length,
-        title: dois.length ? dois.map((x) => x.id).join('\n') : translator('这篇没有 DOI'),
+        title: dois.length
+          ? dois.map((x) => x.id).join('\n')
+          : rowMenuDisabledHint(translator, 'doi', many, dois.length, false),
         run: () => void copyReceiptAfter(
           runBoundAcknowledgedAction(
             () => window.api.copyText(dois.map((x) => x.id).join('\n')),
@@ -3683,7 +3691,9 @@ export default function App() {
       {
         label: translator('打开原文 ↗'),
         disabled: dois.length !== 1,
-        title: dois.length === 1 ? dois[0]!.url : translator('这篇没有 DOI'),
+        title: dois.length === 1
+          ? dois[0]!.url
+          : rowMenuDisabledHint(translator, 'doi', many, dois.length, false),
         run: () => void runBoundAcknowledgedAction(
           () => window.api.openExternal(dois[0]!.url),
           '打开原文失败', translator, setErr
@@ -3710,7 +3720,7 @@ export default function App() {
       {
         label: translator('在文件夹中显示'),
         disabled: list.length !== 1 || !localPdf,
-        title: localPdf ?? translator('这篇没有本地 PDF'),
+        title: localPdf ?? rowMenuDisabledHint(translator, 'pdf', many, localPdfs.length, true),
         run: () => void runBoundAcknowledgedAction(
           () => window.api.revealPdf(localPdf!),
           '显示文件失败', translator, setErr
@@ -3719,7 +3729,7 @@ export default function App() {
       {
         label: translator('用系统程序打开'),
         disabled: list.length !== 1 || !localPdf,
-        title: localPdf ?? translator('这篇没有本地 PDF'),
+        title: localPdf ?? rowMenuDisabledHint(translator, 'pdf', many, localPdfs.length, true),
         run: () => void runBoundAcknowledgedAction(
           () => window.api.openPdfExternally(localPdf!),
           '打开文件失败', translator, setErr

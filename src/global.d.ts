@@ -10,7 +10,7 @@
 import type {
   Annotation,
   AppConfig,
-  CitationCountEntry,
+  CitationCountsChanged,
   CitationCountsTable,
   CitationRefreshProgress,
   CitationRefreshResult,
@@ -166,9 +166,10 @@ export interface Api {
   /** The local table of inbound citation counts, keyed by document id and
    *  then by source: Crossref, OpenAlex, Semantic Scholar. */
   loadCitationCounts: () => Promise<CitationCountsTable>
-  /** Every answer one lookup recorded for this document, under its source. */
+  /** One lookup's accepted answers, or one whole refresh write batch of
+   *  them. Both shapes reach the same per-paper merge rule in the window. */
   onCitationCountsChanged: (
-    cb: (change: { docId: string; entries: CitationCountEntry[] }) => void
+    cb: (change: CitationCountsChanged) => void
   ) => () => void
   /** One bounded full-library pass over the papers whose source slots are
    *  still empty. The answer belongs to the run already in flight if pressed

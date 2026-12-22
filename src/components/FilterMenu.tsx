@@ -66,6 +66,7 @@ export default function FilterMenu({
       ref={card}
       role="dialog"
       aria-label={labels.title}
+      aria-keyshortcuts="Escape"
       tabIndex={-1}
       style={spot ?? undefined}
       onMouseLeave={onCardLeave}

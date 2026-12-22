@@ -1,6 +1,8 @@
 import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
 import { IPC_LOCAL_WRITE_TIMEOUT_MS, IPC_STATUS_TIMEOUT_MS } from './timing'
 import { createNotesAnswerEpoch, notesReadDecision, notesReadShouldStart } from './notesAnswer'
+import { noteSaveIsNoChange } from './noteSaveDecision'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 
 type Notes = Record<string, string>
 interface NoteApi {
@@ -129,8 +131,19 @@ export class DocumentNotes {
     const draft = this.drafts.get(id)
     const previous = this.writes.get(id) ?? Promise.resolve()
     if (!draft || draft.pending) return previous
-    draft.pending = true
     const text = draft.text.trim()
+    // A keystroke that was undone leaves a draft equal to the saved snapshot.
+    // There is nothing to write, no timer to start and no notes file to load
+    // in the main process; clearing the draft also clears any stale failure
+    // line. A previously failed draft still goes through so its retry button
+    // can ask the disk again.
+    if (noteSaveIsNoChange(this.saved[id] ?? '', text, draft.failed === true)) {
+      this.drafts.delete(id)
+      this.onSaveResult(id, true)
+      this.notify()
+      return previous
+    }
+    draft.pending = true
     // 同篇按失焦顺序写入；另一篇不必等。旧回执只确认自己的草稿。
     const write = previous.then(async () => {
       try {
@@ -160,7 +173,11 @@ export class DocumentNotes {
           this.drafts.delete(id)
           this.onSaveResult(id, true)
         }
-      } catch {
+      } catch (e) {
+        // The banner and its retry button already answer the reader; naming
+        // the swallowed failure keeps the diagnostic tally able to tell a
+        // lost channel from a refused write without putting either on screen.
+        ignoreFailure(FAILURE.noteSaveFailed, e)
         const current = this.drafts.get(id)
         if (current === draft) {
           draft.failed = true

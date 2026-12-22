@@ -463,7 +463,8 @@ describe('the wiring that keeps the counts local', () => {
   it('the shared contract, preload and renderer agree on the two channels', () => {
     expect(read('src/global.d.ts')).toContain('loadCitationCounts: () => Promise<CitationCountsTable>')
     expect(read('src/global.d.ts')).toContain('onCitationCountsChanged:')
-    expect(read('src/global.d.ts')).toContain('entries: CitationCountEntry[]')
+    expect(read('src/global.d.ts')).toContain('cb: (change: CitationCountsChanged) => void')
+    expect(read('shared/types.ts')).toContain('| { changes: readonly CitationCountChange[] }')
     expect(read('electron/preload/index.ts')).toContain("ipcRenderer.invoke('citationCounts:load')")
     expect(read('electron/preload/index.ts')).toContain("ipcRenderer.on('citationCounts:changed', h)")
     expect(read('src/App.tsx')).toContain('citationCounts={citationCountValues}')
