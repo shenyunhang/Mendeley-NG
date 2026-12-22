@@ -2359,6 +2359,12 @@ export default memo(function PdfViewer({
           onClick={() => setSide((v) => (v === 'outline' ? 'none' : 'outline'))}
         >
           {t('目录')}
+          {/* A disabled button cannot take focus, so its title never reaches
+              a screen reader or a long press. The reason has to be part of
+              the button's own accessible name, like the other menu reasons. */}
+          {!outline?.length && (
+            <span className="sr-only"> · {t('这个 PDF 没有目录')}</span>
+          )}
         </button>
         <button
           className={marking ? 'primary' : ''}

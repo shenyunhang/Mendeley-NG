@@ -102,7 +102,7 @@ export function searchFieldTitle(t: Translator, scope?: SearchScope): string {
     case 'references':
       return t('搜的是参考文献条目，不查书目字段')
     default:
-      return t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记')
+      return t('标题、作者、期刊、引用键、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记')
   }
 }
 

@@ -311,7 +311,7 @@ describe('a lost pointer and a lost channel cannot hold a lane', () => {
 
   it('every batch download lane has the same ceiling as the import pool', () => {
     const app = read('src/App.tsx')
-    const block = app.slice(app.indexOf('const work = async () => {', app.indexOf('const batchDownload')), app.indexOf('await Promise.all(Array.from({ length: lanes }, work))'))
+    const block = app.slice(app.indexOf('const work = async () => {', app.indexOf('const batchDownload')), app.indexOf('const pool = Promise.all(Array.from({ length: lanes }, work))'))
     expect(block).toContain('raceWithTimeout(')
     expect(block).toContain('window.api.downloadPdf(d.id),')
     expect(block).toContain('IPC_PDF_DOWNLOAD_TIMEOUT_MS')

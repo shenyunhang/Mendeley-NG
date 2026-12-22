@@ -166,8 +166,14 @@ const DEFAULT_FONT_SIZE = 15
  *  cache for the rest of the process. */
 let configCache: { stamp: string | null; cfg: Config } | null = null
 
+/** The two keys that cannot be absent. Shared with the read-side shape gate
+ *  so a hand-edited value dropped there still gets the same default here. */
+export function configFallback(): { pdfDir: string; fontSize: number } {
+  return { pdfDir: DEFAULT_PDF_DIR, fontSize: DEFAULT_FONT_SIZE }
+}
+
 export function loadConfig(): Config {
-  const fallback = { pdfDir: DEFAULT_PDF_DIR, fontSize: DEFAULT_FONT_SIZE }
+  const fallback = configFallback()
   const stamp = fileStamp(cfgFile())
   if (configCache?.stamp === stamp) return { ...configCache.cfg }
   try {

@@ -85,6 +85,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   const [error, setError] = useState('')
   const dialog = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLInputElement>(null)
+  const selectRef = useRef<HTMLSelectElement>(null)
   /** `run` outlives the dialog when an apply is still in flight. State
    *  updates on an unmounted component are harmless in React, but the
    *  classified failure and its retry are not: losing the box loses the
@@ -103,8 +104,12 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
     }
   }, [])
 
+  // Half the operations render a <select> for the value, so focusing the
+  // input ref alone was a no-op after a switch to 改类型 / 设星标 / 设已读:
+  // the caret stayed on 字段 and the keyboard reader needed an extra Tab.
   useEffect(() => {
-    ref.current?.focus()
+    const options = OPS.find((o) => o.key === op)?.options
+    ;(options ? selectRef.current : ref.current)?.focus()
   }, [op])
 
   // The value field is a <select> for half the operations, and a select has
@@ -182,7 +187,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
         <div className="be-row">
           <span className="be-key">{t('值')}</span>
           {def.options ? (
-            <select aria-label={t('值')} value={val} onChange={(e) => setVal(e.target.value)}>
+            <select ref={selectRef} aria-label={t('值')} value={val} onChange={(e) => setVal(e.target.value)}>
               <option value="">{t('请选择…')}</option>
               {def.options.map((o) => (
                 <option key={o.value} value={o.value}>

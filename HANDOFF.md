@@ -657,6 +657,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `theme` 不在 `dark` / `light` / `system` 之内、`__proto__` 类键一律丢弃。白名单用
   `satisfies Record<keyof AppConfig, true>` 声明，新增配置字段却忘了决定是否可写，
   是编译错误而不是静默忽略。写入 `ftPages` 时同步调 `setFullTextPages` 让索引立刻生效。
+  `config:get` 与 `config:set` 的合并基线都走 `shared/configRead.ts` 的
+  `restoreConfigAnswer(loadConfig(), configFallback())`：`loadConfig()` 对主进程保持宽容，
+  交给渲染层的那一半复用写侧白名单，坏形状的 `views` / `openPaperIds` 不再中止 hydrate
+  后被 `.catch` 吞成警告、又被 `.finally` 打开写门写回默认值。
 
 契约与错误处理：
 
@@ -1347,7 +1351,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `updater:install` 仍由 `downloaded` 闸门守着，没下好不许退。
 - 每个 phase 的文案把当前版本与新版本两个数字并排写出来
   （`UpdateState.current` 由主进程在 `send` 时统一带上）；`UpdateState` 只在
-  `shared/types.ts` 定义一份、updater re-export。
+  `shared/types.ts` 定义一份、updater re-export。`updater:subscribed` 的两处快照回放
+  与 `window.ts` 的 `sendMaximized` 都走 `shared/safeSend.ts`：这些推送挂在窗口自己的
+  事件上，关窗竞态抛出的 `Object has been destroyed` 不再落到主进程未捕获异常里。
 
 ### 8.7 破坏性操作、引导与批量反馈
 
@@ -1621,6 +1627,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   统一出一句分类文案，不会与队列自己的「保存高亮失败」互相覆盖。
   `BatchEdit.run` 用它包住 `onApply`，超时后 `aria-busy` 松开、Esc / 取消 / 重试
   重新可用，已改动的行仍能撤销。超时错误带 ASCII `timeout`，走 network 文案。
+  `App.batchDownload` 也用同一道钟：`src/lib/downloadRunBudget.ts` 按波数给预算，
+  单项 5.5 分钟封顶是地板、30 分钟是天花板，`check()` 在每轮领取前、`race()` 包住整个
+  三泳道 `Promise.all`。超时抬 `dlStop`、退休进度条、播一句分类失败文案，已落盘的文件不丢，
+  `dlPending` 也不再自动起下一轮。
 - `React.StrictMode` 会让同一实例 mount → cleanup → mount 且复用 ref：
   `useFullText` 只写 cleanup 的 `alive` 会让第二次挂载后三条索引命令的 IPC
   照跑、渲染端答案全被丢掉。带 `alive` 的 effect 必须在 setup 里先重置为
@@ -4980,6 +4990,21 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   新增 `noDocsToExport` / `noSelectionToCopy` 两条整句键；`Toolbar` 的 `导出`
   传原因，`复制引文` 用 `aria-describedby` + 同窗格内的 `sr-only` 句，不动按钮的
   可见文本，守住冒烟里 `openMenu` 的 `startsWith` 与 `复制引文` 的精确标签匹配。
+
+- **成功批次给一条出路，禁用原因进可访问名**：`src/lib/importDoneAction.ts` 的
+  `importDoneAllowsBackToList` 只认「有新增、零失败、非停止」的终态，`ImportView` 的
+  `done` 与 `AddByIdView` 的 `addedRun` 共用它，在 `.pdf-msg` 状态行**外**补
+  `.ft-more-pager` + `.ft-empty-action` 的「返回列表」（复用已有词典键与 44px 触控规则），
+  不动 `IMPORT_FINISHED_MESSAGE_VISIBLE_MS` 的两个调用点，也不把被读屏播报的句子变成按钮。
+  `PdfViewer` 的「目录」按钮禁用时把「这个 PDF 没有目录」放进 `sr-only`，因为禁用按钮
+  的 `title` 拿不到焦点；`BatchEdit` 用 `selectRef` 让改到有 `options` 的操作时焦点真的落到
+  「值」下拉；`.modal-acts` 补 `flex-wrap: wrap` 兑现第十七批 coarse 注释里承诺的窄窗换行。
+- **同一概念只用一个名字**：搜索框默认范围的 tooltip 把中文里残留的 `citation key`
+  改成与详情面板一致的「引用键」，英文整句译文逐字不变；三份过期的源码串判据同步。
+- **冒烟里的源码串护栏要跟着实现走**：下载池的 `await Promise.all(...)` 改为
+  `const pool = Promise.all(...)` 后，`scoped-annotation-edits-...` 的切片终点也跟着改，
+  判据仍锁 `raceWithTimeout(` 与单文件上限；`tests/title-bar-theme.test.ts` 的 CRLF
+  护栏不允许 `toContain` 参数里出现 `\\n`，跨行断言要拆成两个单行断言。
 
 ---
 

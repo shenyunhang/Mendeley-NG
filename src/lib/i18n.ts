@@ -438,7 +438,7 @@ const EN: Record<string, string> = {
   '搜索标题  (Ctrl+F)': 'Search titles  (Ctrl+F)',
   '搜索摘要  (Ctrl+F)': 'Search abstracts  (Ctrl+F)',
   '搜索参考文献条目  (Ctrl+F)': 'Search reference entries  (Ctrl+F)',
-  '标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记':
+  '标题、作者、期刊、引用键、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记':
     'Title, authors, journal, citation key, DOI, abstract, type, keywords, tags, and the local notes written on this paper',
   '聚焦后按 ↓ 选最近用过的搜索词': 'Press ↓ in the box to reuse a recent search term',
   '只搜标题': 'Searches only the title',

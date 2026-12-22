@@ -156,7 +156,7 @@ describe('the search tooltip describes the scope actually in use', () => {
   it('the no-argument answer is the original two-key sentence', () => {
     for (const t of [zh, en]) {
       expect(searchBoxTitle(t)).toBe(
-        t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记') +
+        t('标题、作者、期刊、引用键、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记') +
         ' · ' + t('聚焦后按 ↓ 选最近用过的搜索词')
       )
     }
@@ -170,7 +170,7 @@ describe('the search tooltip describes the scope actually in use', () => {
     expect(searchFieldTitle(zh, 'body')).toBe('搜的是 PDF 正文，不查书目字段')
     expect(searchFieldTitle(en, 'body')).toBe('Searches PDF bodies, not bibliography fields')
     expect(searchFieldTitle(zh, 'references')).toBe('搜的是参考文献条目，不查书目字段')
-    expect(searchBoxTitle(zh, 'library', undefined)).toContain('citation key')
+    expect(searchBoxTitle(zh, 'library', undefined)).toContain('引用键')
     // The 全文 button changes the view without changing the selector.
     expect(searchBoxTitle(zh, 'fulltext', 'all')).toContain('搜的是 PDF 正文，不查书目字段')
     expect(searchBoxTitle(zh, 'fulltext', 'title')).toContain('搜的是 PDF 正文，不查书目字段')

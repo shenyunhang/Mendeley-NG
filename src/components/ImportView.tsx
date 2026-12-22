@@ -21,6 +21,7 @@ import { candidateTypeLabel } from '../lib/candidateLabels'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { allImportable, sameImportSelection } from '../lib/importSelection'
+import { importDoneAllowsBackToList } from '../lib/importDoneAction'
 
 interface Props {
   entries: Entry[]
@@ -324,9 +325,19 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         </div>
       )}
       {doneLine && (
-        <div className="pdf-msg" role="status" title={doneLine}>
-          {doneLine}
-        </div>
+        <>
+          <div className="pdf-msg" role="status" title={doneLine}>
+            {doneLine}
+          </div>
+          {/* The papers are already in the library. A clean run needs the
+              same one-press way back that an empty state gives a reader,
+              without turning the announced sentence itself into a button. */}
+          {importDoneAllowsBackToList(done) && (
+            <div className="ft-more-pager">
+              <button className="ft-empty-action" onClick={onClose}>{t('返回列表')}</button>
+            </div>
+          )}
+        </>
       )}
       <div className="folders">
         {entries.slice(0, limit).map((e, i) => (

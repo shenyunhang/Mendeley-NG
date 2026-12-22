@@ -33,6 +33,12 @@ import { updateLine } from '../../src/lib/updateText'
 // inputs instead of reading the product source back as text.
 import { libraryAnswerChanged } from '../../shared/libraryAnswer'
 import { searchPlaceholderKey } from '../../src/lib/recentSearches'
+// The config read boundary, the download pool's one clock and the exit out
+// of a clean import are pure rules. A real run checks their fixed answers
+// as well as the wiring strings that prove the renderer uses them.
+import { restoreConfigAnswer } from '../../shared/configRead'
+import { downloadRunBudgetMs, DOWNLOAD_RUN_MAX_MS } from '../../src/lib/downloadRunBudget'
+import { importDoneAllowsBackToList } from '../../src/lib/importDoneAction'
 // Both renderer state doors that read a whole table now ask the value
 // question before handing React a new identity, and a legal type gets a
 // plain label. Fixed inputs are enough to check all three on a real run.
@@ -6020,6 +6026,58 @@ export async function runSmoke() {
     )
   }
 
+  // A hand-edited config, a download pool whose only ceilings belonged to
+  // single files and a successful import with nowhere to go next are three
+  // different kinds of dead end. The rules are pure, so the run checks them
+  // with fixed inputs and then checks that the product actually calls them.
+  {
+    const filesRoot = path.join(__dirname, '../..')
+    const appSrc = fs.readFileSync(path.join(filesRoot, 'src/App.tsx'), 'utf8')
+    const fallback = { pdfDir: '/papers', fontSize: 15 }
+    const bad = restoreConfigAnswer({
+      pdfDir: 123,
+      fontSize: 9999,
+      views: {},
+      savedSearches: 'not an array',
+      openPaperIds: 'abc',
+      dupeIgnores: 'x',
+      theme: 'solarized',
+      sort: 'title',
+      language: 'zh'
+    }, fallback)
+    expect(
+      'a corrupt config cannot reach hydration, a download run has one clock, and a clean import has an exit',
+      bad.pdfDir === '/papers' &&
+        bad.fontSize === 15 &&
+        bad.language === 'zh' &&
+        bad.views === undefined &&
+        bad.savedSearches === undefined &&
+        bad.openPaperIds === undefined &&
+        bad.dupeIgnores === undefined &&
+        bad.theme === undefined &&
+        bad.sort === undefined &&
+        downloadRunBudgetMs(1, 3, 330000) === 330000 &&
+        downloadRunBudgetMs(9, 3, 330000) === 990000 &&
+        downloadRunBudgetMs(6000, 3, 330000) === DOWNLOAD_RUN_MAX_MS &&
+        downloadRunBudgetMs(0, 3, 330000) === 330000 &&
+        !importDoneAllowsBackToList(null) &&
+        !importDoneAllowsBackToList({ n: 0, failed: 0, stopped: false }) &&
+        !importDoneAllowsBackToList({ n: 4, failed: 1, stopped: false }) &&
+        !importDoneAllowsBackToList({ n: 4, failed: 0, stopped: true }) &&
+        importDoneAllowsBackToList({ n: 4, failed: 0, stopped: false }) &&
+        appSrc.includes('createActionDeadline(') &&
+        appSrc.includes('downloadRunBudgetMs(need.length, lanes, IPC_PDF_DOWNLOAD_TIMEOUT_MS)') &&
+        appSrc.includes('await deadline.race(pool)') &&
+        fs.readFileSync(path.join(filesRoot, 'electron/main/ipc/library.ts'), 'utf8')
+          .includes("ipcMain.handle('config:get', () => restoreConfigAnswer(") &&
+        fs.readFileSync(path.join(filesRoot, 'src/components/ImportView.tsx'), 'utf8')
+          .includes('importDoneAllowsBackToList(done)') &&
+        fs.readFileSync(path.join(filesRoot, 'src/components/AddByIdView.tsx'), 'utf8')
+          .includes('importDoneAllowsBackToList(addedRun)'),
+      {}
+    )
+  }
+
   // Four doors read the whole annotation table and a fifth reads one paper's
   // rows, all across structured clone. A quiet read used to repaint App and
   // the reader with the same values. The cloud also answers with legal types
@@ -6352,9 +6410,10 @@ export async function runSmoke() {
       // The undo batch reports its clean and partial answers through the
       // same two durations as every other batch, adding one call site each.
       // The rename preview's stopped answer is the fourth clean flash, and
-      // the citation-count refresh's result line is the fifth of each.
+      // the citation-count refresh's result line is the fifth of each; the
+      // download pool's whole-run clock adds a sixth failed answer.
       BATCH_CLEAN_MESSAGE_VISIBLE_MS: 5,
-      BATCH_FAILED_MESSAGE_VISIBLE_MS: 5
+      BATCH_FAILED_MESSAGE_VISIBLE_MS: 6
     }
     const notWired = reads.flatMap((r, i) => {
       const t = r.text ?? ''

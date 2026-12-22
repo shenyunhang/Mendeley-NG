@@ -116,13 +116,13 @@ describe('three translated labels leave the render body', () => {
   it('searchBoxTitle is the exact old two-key sentence', () => {
     for (const t of [zh, en]) {
       expect(searchBoxTitle(t)).toBe(
-        t('标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记') +
+        t('标题、作者、期刊、引用键、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记') +
         ' · ' + t('聚焦后按 ↓ 选最近用过的搜索词')
       )
     }
     expect(searchBoxTitle(en)).toContain('recent')
     for (const key of [
-      '标题、作者、期刊、citation key、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记',
+      '标题、作者、期刊、引用键、DOI、摘要、类型、关键词、标签，以及这篇上写的本地笔记',
       '聚焦后按 ↓ 选最近用过的搜索词'
     ]) expect(KEYS.has(key)).toBe(true)
   })

@@ -107,6 +107,8 @@ import {
   upsertPaper,
   type OpenPaper
 } from './lib/openPapers'
+import { createActionDeadline } from './lib/actionDeadline'
+import { downloadRunBudgetMs } from './lib/downloadRunBudget'
 import { paperForDoubleClick } from './lib/doubleClickRead'
 import { isClaimedFocus, isTreeRowFocus, modalOwnsKeys } from './lib/keyboardScope'
 import {
@@ -3160,6 +3162,12 @@ export default function App() {
       }
       const queue = need.slice()
       const lanes = Math.min(quiet ? STARTUP_DOWNLOAD_LANES : DOWNLOAD_LANES, queue.length)
+      // Three lanes with one ceiling each still leave the *run* unbounded.
+      // One clock for the whole queue stops new work, releases the global
+      // action gate and names the failure instead of a days-long busy button.
+      const deadline = createActionDeadline(
+        downloadRunBudgetMs(need.length, lanes, IPC_PDF_DOWNLOAD_TIMEOUT_MS)
+      )
       // Progress lives at the App root, so one setState per completed file
       // re-renders the whole window once per file. The path flush is already
       // batched; the bar uses the same twenty-step ceiling as every cloud
@@ -3167,6 +3175,7 @@ export default function App() {
       const every = progressEvery(need.length, BATCH_PROGRESS_STEPS)
       const work = async () => {
         for (;;) {
+          deadline.check()
           const d = queue.shift()
           if (!d || dlStop.current) return
           try {
@@ -3194,7 +3203,19 @@ export default function App() {
           if (done % DOWNLOAD_FLUSH_EVERY === 0) flush()
         }
       }
-      await Promise.all(Array.from({ length: lanes }, work))
+      const pool = Promise.all(Array.from({ length: lanes }, work))
+      try {
+        await deadline.race(pool)
+      } catch (e) {
+        // The disk already has whatever landed before the clock ran out.
+        // Stop the lanes, retire the bar, and give the reader one line with
+        // something to try; the pending queue must not relaunch another run.
+        dlStop.current = true
+        console.warn('[mendeley-ng] download run:', failureDetail(e))
+        setDlRun(null)
+        if (!quiet) flashBatch(describeActionFailure(e, translator), BATCH_FAILED_MESSAGE_VISIBLE_MS)
+        return
+      }
       flush()
       const stopped = dlStop.current
       setDlRun(null)

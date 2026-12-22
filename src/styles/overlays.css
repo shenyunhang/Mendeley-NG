@@ -43,6 +43,10 @@
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+  /* The 44px coarse-pointer floor keeps both buttons from shrinking. On a
+     narrow window an English label or a third action needs the same wrap the
+     pane heads already use, or 取消 is pushed out of the card and off screen. */
+  flex-wrap: wrap;
   margin-top: 10px;
 }
 

@@ -3,6 +3,7 @@ import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-update
 import { IpcTimeoutError, raceWithTimeout } from '../../src/lib/ipcTimeout'
 import { updateStateShouldPublish } from '../../src/lib/updateStatePush'
 import { settledWork } from '../../shared/settledWork'
+import { safeSend } from '../../shared/safeSend'
 
 // One definition, in shared/types, re-exported so callers that imported it
 // from here keep working.  Two interfaces with the same name drift: the field
@@ -452,7 +453,7 @@ export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
     // `on` is optional-called for hosts whose ipcMain stub only provides
     // `handle`.
     ipcMain.on?.('updater:subscribed', (event) => {
-      if (currentState) event.reply('updater:state', currentState)
+      safeSend(() => { if (currentState) event.reply('updater:state', currentState) })
     })
     return
   }
@@ -461,7 +462,7 @@ export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
   /** Replay the whole snapshot, including `deferred`, rather than rebuilding
    *  only a downloaded answer that might no longer be the state on screen. */
   ipcMain.on('updater:subscribed', (event) => {
-    if (currentState) event.reply('updater:state', currentState)
+    safeSend(() => { if (currentState) event.reply('updater:state', currentState) })
   })
 
   /** 稍后 only puts the card away.  Recording it here means a macOS dock

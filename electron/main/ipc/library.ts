@@ -1,12 +1,13 @@
 import { app, ipcMain } from 'electron'
 import { findToken } from '../mendeley'
 import { sync } from '../library'
-import { loadConfig, readLibraryForUpdate, saveConfig } from '../store'
+import { configFallback, loadConfig, readLibraryForUpdate, saveConfig } from '../store'
 import { setFullTextPages } from '../fulltext'
 import { applyWindowChrome, status } from '../window'
 import { installAppMenu } from '../menu'
 import { safeConfigPatch } from '../../../shared/pathPolicy'
 import { changedConfigKeys } from '../../../shared/configWriteGate'
+import { restoreConfigAnswer } from '../../../shared/configRead'
 import type { AppConfig } from '../../../shared/types'
 
 export function registerLibraryIpc(demoMode: boolean) {
@@ -51,14 +52,19 @@ export function registerLibraryIpc(demoMode: boolean) {
 
   ipcMain.handle('app:version', () => app.getVersion())
 
-  ipcMain.handle('config:get', () => loadConfig())
+  // The main process keeps its tolerant read; the renderer gets the same
+  // whitelist and value shapes the write path already enforces, so one bad
+  // key cannot abort hydration and then be written back as defaults.
+  ipcMain.handle('config:get', () => restoreConfigAnswer(loadConfig(), configFallback()))
   ipcMain.handle('config:set', (_e, c: Partial<AppConfig>) => {
     // Types stop at the process boundary.  A merge of an unchecked object
     // used to let any key, any value type and any length persist forever, and
     // a hand-edited `pdfDir: 123` was enough to make path.join throw inside a
     // handler.  Only declared keys with the shape they declare are merged.
     const patch = safeConfigPatch(c)
-    const cur = loadConfig()
+    // Merging onto the tolerant read would persist the corrupt key again on
+    // this write. Use the same cleaned answer the renderer was hydrated from.
+    const cur = restoreConfigAnswer(loadConfig(), configFallback())
     const next = { ...cur, ...patch }
     // Which keys actually moved is one bounded comparison of the patch, not
     // of the whole config. `saveConfig` answers the disk half of the same

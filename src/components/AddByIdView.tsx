@@ -16,6 +16,7 @@ import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
+import { importDoneAllowsBackToList, type ImportRunDone } from '../lib/importDoneAction'
 
 interface Props {
   docs: Doc[]
@@ -192,6 +193,9 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  /** The one line is reused by stopped batches and failures, so the exit
+   *  decision needs the shape of the last add rather than its wording. */
+  const [addedRun, setAddedRun] = useState<ImportRunDone | null>(null)
   /** A migration-sized paste is normal. Refusing it with "please paste in
    *  batches" left the reader to split the list by hand and then work out
    *  how to keep the results of each batch. The head instead takes one
@@ -289,6 +293,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
     stopRef.current = false
     setBusy(true)
     setMsg(null)
+    setAddedRun(null)
     publishProgress({ done: 0, total: qs.length, phase: 'resolve' }, true)
     try {
       // Three lookups in flight instead of one, with the answers folded back
@@ -385,6 +390,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
     stopRef.current = false
     setBusy(true)
     setMsg(null)
+    setAddedRun(null)
     publishProgress({ done: 0, total: picked.length, phase: 'add' }, true)
     try {
       const run = await runCatalogLanes(
@@ -430,6 +436,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
           ? t('已添加 {n} 条，失败 {m} 条', { n: created.length, m: failedKeys.length })
           : t('已添加 {n} 条', { n: created.length })
       )
+      setAddedRun({ n: created.length, failed: failedKeys.length, stopped: stopRef.current })
       // Only the successful ones leave the list; the failed ones stay
       // selected so 添加选中项 is a retry of exactly what did not land.
       setPicked(failedKeys)
@@ -553,6 +560,11 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
       </div>
 
       {msg && <div className="pdf-msg" role="status" title={msg}>{msg}</div>}
+      {importDoneAllowsBackToList(addedRun) && (
+        <div className="ft-more-pager">
+          <button className="ft-empty-action" onClick={onClose}>{t('返回列表')}</button>
+        </div>
+      )}
 
       <div className="folders">
         {found.slice(0, limit).map((f, qi) => (

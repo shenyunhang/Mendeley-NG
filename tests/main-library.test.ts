@@ -119,6 +119,7 @@ vi.mock('../electron/main/store', () => ({
     return { docs: answer.docs, folders: answer.folders, trashedIds: answer.trashedIds }
   },
   loadConfig: () => stub.state.config,
+  configFallback: () => ({ pdfDir: '/tmp/mendeley-ng-default-pdfs', fontSize: 15 }),
   saveConfig: (c: Record<string, unknown>) => {
     stub.state.calls.push('config')
     if (stub.state.configFail) throw new Error(stub.state.configFail)

@@ -2,6 +2,7 @@ import { BrowserWindow, app, screen } from 'electron'
 import path from 'node:path'
 import { loadConfig, saveConfig } from './store'
 import { titleBarColorsFor, resolveTheme } from '../../shared/titleBarTheme'
+import { safeSend } from '../../shared/safeSend'
 import type { SyncStatus, Theme } from '../../shared/types'
 
 /**
@@ -161,7 +162,12 @@ export function createWindow() {
   // The page owns the buttons, so it has to hear about a maximise that came
   // from the OS (double-click on the drag strip, Win+Up, snapping) rather
   // than from one of its own clicks.
-  const sendMaximized = () => w.webContents.send('window:maximized', w.isMaximized())
+  // These listeners belong to the window itself, so a maximise racing a
+  // close can outlive its webContents. The snapshot replay that answers the
+  // page costs nothing when nobody is there to receive it.
+  const sendMaximized = () => safeSend(
+    () => w.webContents.send('window:maximized', w.isMaximized())
+  )
   w.on('maximize', sendMaximized)
   w.on('unmaximize', sendMaximized)
   w.once('ready-to-show', () => {
