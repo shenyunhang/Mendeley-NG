@@ -44,6 +44,14 @@ import { importDoneAllowsBackToList } from '../../src/lib/importDoneAction'
 // run checks both, plus the wiring that takes the cold read off the main
 // thread and the last few values out of hover-only tooltips.
 import { librarySnapshotFromRaw, snapshotStampStillCurrent } from '../../shared/librarySnapshotRead'
+// The receiving-end publishers for sync and full-text progress cap whole-window
+// renders; the main process now asks the same predicates before a beat crosses
+// the process boundary. Both answers are pure, so a real run checks the count
+// of beats that actually leave the main process, and the terminal answers that
+// must never be quantised away.
+import { createProgressSender } from '../../shared/progressSender'
+import { syncStatusShouldPublish } from '../../src/lib/syncStatusPush'
+import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
 // Both renderer state doors that read a whole table now ask the value
 // question before handing React a new identity, and a legal type gets a
 // plain label. Fixed inputs are enough to check all three on a real run.
@@ -6000,6 +6008,44 @@ export async function runSmoke() {
         citationRefreshBudgetMs(0) < ceiling && ceiling === 3600000 &&
         states.length === 21 && states[0].percent === 0 && states[20].percent === 100,
       { drains: drained.length, ceiling, states: states.length }
+    )
+  }
+
+  // A 5,700-paper pull answers in 57 pages of 100, and a minutes-long index
+  // build pings three times a second. The renderer caps those to about a
+  // dozen and twenty state writes; before this round every discarded beat
+  // still paid for a structured clone and a subscription callback. The same
+  // predicates now run in the main process, and the idle / done / error
+  // answers that retire the bar have to survive the ceiling.
+  {
+    const syncSender = createProgressSender(syncStatusShouldPublish)
+    let syncSends = 0
+    for (let page = 1; page <= 57; page++) {
+      if (syncSender.shouldSend({
+        phase: 'documents', done: page * 100, total: 0, message: '正在拉取文献…'
+      })) syncSends++
+    }
+    const doneSent = syncSender.shouldSend({
+      phase: 'done', done: 5700, total: 0, message: ''
+    })
+    const errorSent = syncSender.shouldSend({
+      phase: 'error', done: 5700, total: 0, message: ''
+    })
+    const ftSender = createProgressSender(ftProgressShouldPublish)
+    const beat = (building: boolean, done: number) => ({
+      building, done, total: 1000, indexed: done, bytes: done * 100, pages: 0,
+      skippedTotal: 0, voidedPages: 0, skipped: [], current: '', reader: null
+    })
+    let ftSends = 0
+    for (let n = 1; n <= 1000; n++) {
+      if (ftSender.shouldSend(beat(true, n))) ftSends++
+    }
+    const idleSent = ftSender.shouldSend(beat(false, 1000))
+    expect(
+      'a pull and an index build publish their ceiling, not every beat',
+      syncSends >= 11 && syncSends <= 13 && doneSent && errorSent &&
+        ftSends >= 20 && ftSends <= 22 && idleSent,
+      { syncSends, ftSends, doneSent, errorSent, idleSent }
     )
   }
 

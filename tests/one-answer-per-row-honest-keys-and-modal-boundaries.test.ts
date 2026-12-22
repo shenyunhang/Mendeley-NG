@@ -397,7 +397,9 @@ describe('the index-add answer reads the library once', () => {
     expect(src).toContain('const current = ftDocs()')
     expect(src).toContain("getWin()?.webContents.send('ft:progress', ftStatus(current))")
     expect(src).toContain('if (wasVoid && localPdfTotal(current) > 1) startBuild()')
-    expect((src.match(/ftDocs\(\)/g) ?? []).length).toBeLessThanOrEqual(3)
+    // The declaration, the build's start, its failure's terminal answer and
+    // the index-added chain each read the snapshot once.
+    expect((src.match(/ftDocs\(\)/g) ?? []).length).toBeLessThanOrEqual(4)
   })
 
   it('the four new pure rules are in the node project whitelist', () => {

@@ -168,6 +168,9 @@ export default memo(function DetailsPanel({
   /** The colour follows the outcome, not the first character of a sentence:
    *  guessing from a Chinese success prefix painted every English one red. */
   const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
+  /** The failure line is clipped to one row; the whole sentence has to reach
+   *  the accessibility tree without that row growing past the action bar. */
+  const noteId = useId()
   // The full record is part of the pane's one scroll flow, not a fold. It
   // comes after the editable form, so opening the pane still starts at the
   // fields a reader can change, and 保存到云端 stays in the fixed action bar.
@@ -1000,9 +1003,19 @@ export default memo(function DetailsPanel({
           {saving ? t('保存中…') : dirty ? t('保存到云端') : t('无改动')}
         </button>
         {msg && (
-          <span className={'meta-note ' + msg.kind} role="status" title={msg.text}>
-            {msg.text}
-          </span>
+          <>
+            <span
+              className={'meta-note ' + msg.kind}
+              role={msg.kind === 'err' ? 'alert' : 'status'}
+              title={msg.text}
+              aria-describedby={msg.kind === 'err' ? noteId : undefined}
+            >
+              {msg.text}
+            </span>
+            <span className="sr-only" id={noteId}>
+              {msg.kind === 'err' ? msg.text : ''}
+            </span>
+          </>
         )}
         <button
           onClick={findMeta}

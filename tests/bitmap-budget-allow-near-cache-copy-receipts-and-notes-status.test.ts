@@ -254,7 +254,8 @@ describe('the short clipboard presses answer with one sentence', () => {
     expect((panel.match(/copyReceiptAfter\(/g) ?? [])).toHaveLength(2)
     expect(panel).toContain("'documentId', 1, t")
     expect(panel).toContain("(line) => setMsg({ text: line, kind: 'ok' })")
-    expect(panel).toContain('<span className={\'meta-note \' + msg.kind} role="status"')
+    expect(panel).toContain("role={msg.kind === 'err' ? 'alert' : 'status'}")
+    expect(panel).toContain('<span className="sr-only" id={noteId}>')
     // The bounded door is still the same nine and five presses.
     expect((app.match(/runBoundAcknowledgedAction\(/g) ?? [])).toHaveLength(9)
     expect((panel.match(/runBoundAcknowledgedAction\(/g) ?? [])).toHaveLength(5)

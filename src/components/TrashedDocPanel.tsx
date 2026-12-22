@@ -47,6 +47,16 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
         <div className="field">
           <label>{t('标题')}</label>
           <div className="trash-doc-title">{doc.title || t('(无标题)')}</div>
+          {doc.title && (
+            <div className="trash-doc-actions">
+              <CopyValueButton
+                value={doc.title}
+                failure="复制失败"
+                label="把这篇文献的标题复制到剪贴板"
+                onErr={onErr}
+              />
+            </div>
+          )}
         </div>
         {authors && (
           <div className="field">
@@ -64,6 +74,14 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
           <div className="field">
             <label>{t('摘要')}</label>
             <div className="trash-doc-abs">{doc.abstract}</div>
+            <div className="trash-doc-actions">
+              <CopyValueButton
+                value={doc.abstract}
+                failure="复制失败"
+                label="把这篇文献的摘要复制到剪贴板"
+                onErr={onErr}
+              />
+            </div>
           </div>
         )}
         {doi && (

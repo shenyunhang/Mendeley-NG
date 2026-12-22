@@ -14,6 +14,8 @@ import { getWin } from './window'
 import { FULL_TEXT_ALL_PAGES, type Doc, type FtStatus } from '../../shared/types'
 import { restoredPageBudget } from '../../shared/fullTextPages'
 import { safeSend } from '../../shared/safeSend'
+import { createProgressSender } from '../../shared/progressSender'
+import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
 
 /**
  * The full-text index, driven.
@@ -64,13 +66,36 @@ export function ftDocs(): Doc[] {
  * A build cannot be awaited by whoever asked: it reads every local PDF, which
  * takes minutes on a large library.
  */
+/** The renderer's publisher caps state writes to a twenty-step bar, but a
+ *  build pings three times a second for minutes. The same predicate here
+ *  keeps the process boundary from paying for beats that publisher would
+ *  discard anyway; `building` edges, changed answers and the final idle
+ *  status are all allowed by that rule. */
+const ftProgressSender = createProgressSender(ftProgressShouldPublish)
+
+/** One sink for a background build's beats and for its last answer. A
+ *  destroyed webContents must not turn a finished index into a failure, and
+ *  `fulltext.ts` still wraps every beat so its run cannot be abandoned. */
+function sendFtProgress(s: FtStatus) {
+  if (!ftProgressSender.shouldSend(s)) return
+  safeSend(() => getWin()?.webContents.send('ft:progress', s), (e) => {
+    console.warn('[ft] build progress had no receiver:', String(e))
+  })
+}
+
 export function startBuild(rebuild = false): FtStatus {
   const docs = ftDocs()
+  ftProgressSender.reset()
   // A background build has no caller to report to; at least name the failure
   // in the main-process log instead of dropping a rejected promise silently.
-  void ftBuild(docs, (s) => getWin()?.webContents.send('ft:progress', s), rebuild).catch((e) =>
+  void ftBuild(docs, sendFtProgress, rebuild).catch((e) => {
     console.error('[ft] build failed', String(e))
-  )
+    // A rejected run clears `building` in `fulltext.ts`'s `finally` but
+    // throws before the terminal `publish`, so the bar stayed up for the
+    // rest of the session and an empty search was never asked again. An
+    // idle answer always passes the sender's rule.
+    sendFtProgress(ftStatus(ftDocs()))
+  })
   return ftStatus(docs)
 }
 
@@ -109,6 +134,9 @@ export function indexAddedMany(docs: Doc[]) {
       // A destroyed webContents used to jump into the .catch below, log
       // "index-added failed" for a successful add and skip startBuild().
       safeSend(() => getWin()?.webContents.send('ft:progress', ftStatus(current)))
+      // A status through this door is the sender's new baseline, exactly as
+      // the renderer's publisher accepts answers from outside its channel.
+      ftProgressSender.accept(ftStatus(current))
       if (wasVoid && localPdfTotal(current) > 1) startBuild()
     })
     .catch((e) => console.error('[ft] index-added failed', String(e)))

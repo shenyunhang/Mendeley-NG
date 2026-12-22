@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import ResultCapHint from './ResultCapHint'
 import type { Doc } from '../../shared/types'
 import { entryToBody, type Entry } from '../lib/import'
@@ -53,6 +53,7 @@ const ImportRow = memo(function ImportRow({
 }: ImportRowProps) {
   const entryLabel = labelFor.labelFor(e, t, labels.untitled)
   const meta = importEntryMetaLine(e)
+  const detailsId = useId()
   return (
     <div
       // A duplicate is already named by a badge on this row. Dimming
@@ -66,6 +67,7 @@ const ImportRow = memo(function ImportRow({
       <input
         type="checkbox"
         aria-label={entryLabel}
+        aria-describedby={detailsId}
         checked={checked}
         disabled={busy || imported}
         onChange={() => onToggle(i)}
@@ -75,6 +77,13 @@ const ImportRow = memo(function ImportRow({
       {e.type && <span className="badge">{candidateTypeLabel(e.type, t)}</span>}
       {duplicate && <span className="badge">{labels.duplicate}</span>}
       {imported && <span className="badge">{labels.imported}</span>}
+      {/* The checkbox's own name is only the title. The author, year,
+          source and the three badges are what decides whether to tick it,
+          and an aria-label hides every child of the row from that name. */}
+      <span className="sr-only" id={detailsId}>
+        {[meta, e.type && candidateTypeLabel(e.type, t), duplicate && labels.duplicate,
+          imported && labels.imported].filter(Boolean).join(' · ')}
+      </span>
     </div>
   )
 })
@@ -372,7 +381,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
             </button>
           </div>
         )}
-        <ResultCapHint total={entries.length} shown={limit} t={t} />
+        <ResultCapHint total={entries.length} shown={limit} t={t} advice="none" />
       </div>
     </div>
   )

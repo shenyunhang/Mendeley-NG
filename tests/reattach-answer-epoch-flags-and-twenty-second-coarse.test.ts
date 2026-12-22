@@ -246,7 +246,7 @@ describe('wiring, the touch pass and the recorded conventions', () => {
     // 32000-, 40000- and 44000-character windows all fell off the front as
     // later passes appended their notes before §9. Read the tail of §8.11
     // with generous headroom.
-    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 52000)
+    const notes = handoff().slice(handoff().lastIndexOf('## 9. 当前的取舍与边界') - 56000)
     expect(notes).toContain('applyReattachAnswer')
     expect(notes).toContain('statusReadEpoch')
     expect(notes).toContain('draft.removeDoc(id)')

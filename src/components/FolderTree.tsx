@@ -572,6 +572,12 @@ export default memo(function FolderTree({
         {!rows.length && !visibleSaved.length && (
           <div className="empty" role="presentation">
             {t('没有匹配的文件夹或保存的搜索')}
+            {/* The container must stay presentational to keep the tree's
+                owned-children contract, so the empty answer needs its own
+                live line or a screen reader never hears the filter change. */}
+            <span className="sr-only" role="status">
+              {t('没有匹配的文件夹或保存的搜索')}
+            </span>
             {filter && (
               <button className="ft-empty-action" onClick={() => setFilter('')}>
                 {t('清空搜索')}

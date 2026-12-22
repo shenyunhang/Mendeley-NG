@@ -205,7 +205,7 @@ describe('a rejected build or write leaves no gate behind', () => {
   it('a destroyed window does not turn a progress push into a sync failure', () => {
     const src = read('electron/main/window.ts')
     const block = src.slice(src.indexOf('export function status('))
-    expect(block.slice(0, 500)).toContain("safeSend(() => win?.webContents.send('sync:status', s)")
-    expect(block.slice(0, 800)).toContain('console.warn(')
+    expect(block.slice(0, 900)).toContain("safeSend(() => win?.webContents.send('sync:status', s)")
+    expect(block.slice(0, 1200)).toContain('console.warn(')
   })
 })

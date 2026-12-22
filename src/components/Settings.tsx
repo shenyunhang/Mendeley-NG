@@ -7,6 +7,7 @@ import { SHORTCUT_ACCESSIBLE_KEYS, shortcutRows } from '../lib/shortcutHelp'
 import { citeStyleHint, DEFAULT_CITE_STYLE, isCiteStyle } from '../lib/cite'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
 import { updateActionFor } from '../lib/updateAction'
+import { menuDisabledHint, menuItemTitle } from '../lib/menuDisabledHint'
 import { updateLine } from '../lib/updateText'
 import CopyValueButton from './CopyValueButton'
 import { useI18n } from '../lib/i18nContext'
@@ -488,7 +489,11 @@ export default function Settings({
               <button
                 disabled={updAction.disabled}
                 aria-busy={updAction.disabled || undefined}
-                title={t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', { version })}
+                title={menuItemTitle(
+                  t('当前 {version}。启动时自动检查并在后台下载新版本，装好后询问是否重启', { version }),
+                  menuDisabledHint(t, 'updateBusy'),
+                  updAction.disabled
+                )}
                 onClick={() => {
                   if (updAction.intent === 'install') onInstallUpdate?.()
                   // An `available` answer is disabled while main is already
@@ -500,6 +505,11 @@ export default function Settings({
                 }}
               >
                 {t(updAction.labelKey, updAction.labelVars)}
+                {/* A disabled button cannot be focused, so its title never
+                    reaches a screen reader; the reason belongs in its name. */}
+                <span className="sr-only">
+                  {updAction.disabled ? menuDisabledHint(t, 'updateBusy') : ''}
+                </span>
               </button>
             </div>
           </div>

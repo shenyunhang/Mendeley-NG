@@ -73,7 +73,12 @@ export default memo(function DupesView({
    *  `try/finally` let anything outside the handler's own catches escape as
    *  an unhandled rejection, with only the app-wide generic line to show
    *  for it. */
-  const [mergeError, setMergeError] = useState<{ text: string; detail: string } | null>(null)
+  const [mergeError, setMergeError] = useState<{
+    text: string
+    detail: string
+    /** The same merge, without asking the reader to find the group again. */
+    retry?: () => void
+  } | null>(null)
   const [showIgnored, setShowIgnored] = useState(false)
 
   const idsOf = (g: DupeGroup) => g.docs.map((d) => d.id)
@@ -95,6 +100,28 @@ export default memo(function DupesView({
 
   const keeperOf = (g: DupeGroup) =>
     g.docs.find((d) => d.id === keep[g.key]) ?? pickKeeper(g.docs)
+
+  /** One press path for the group button and for the failure banner's retry.
+   *  A fault line above the groups used to offer only 「忽略」: the group it
+   *  belonged to was often scrolled out of the window by then, so the only
+   *  way to try again was to find it and press 合并 a second time. */
+  const attemptMerge = async (g: DupeGroup, keeper: Doc) => {
+    if (busy !== null) return
+    setBusy(g.key)
+    setMergeError(null)
+    try {
+      await onMerge(g, keeper)
+    } catch (e) {
+      console.warn('[mendeley-ng] merge:', failureDetail(e))
+      setMergeError({
+        text: describeActionFailure(e, t),
+        detail: failureDetail(e),
+        retry: () => { void attemptMerge(g, keeper) }
+      })
+    } finally {
+      setBusy(null)
+    }
+  }
 
   /** The list actually on screen, as one array, so the window and its pager
    *  can agree on the count without duplicating the branch in JSX. */
@@ -150,6 +177,11 @@ export default memo(function DupesView({
         <div className="refs-error" role="alert" title={mergeError.detail}>
           <span>{mergeError.text}</span>
           <span className="grow" />
+          {mergeError.retry && (
+            <button className="mini-btn" onClick={mergeError.retry}>
+              {t('重试')}
+            </button>
+          )}
           <button className="mini-btn" onClick={() => setMergeError(null)}>
             {labels.errorIgnore}
           </button>
@@ -189,21 +221,7 @@ export default memo(function DupesView({
                   // flight.
                   disabled={busy !== null}
                   aria-busy={busy === g.key || undefined}
-                  onClick={async () => {
-                    setBusy(g.key)
-                    setMergeError(null)
-                    try {
-                      await onMerge(g, keeper)
-                    } catch (e) {
-                      console.warn('[mendeley-ng] merge:', failureDetail(e))
-                      setMergeError({
-                        text: describeActionFailure(e, t),
-                        detail: failureDetail(e)
-                      })
-                    } finally {
-                      setBusy(null)
-                    }
-                  }}
+                  onClick={() => { void attemptMerge(g, keeper) }}
                 >
                   {busy === g.key ? labels.mergeBusy : labels.merge}
                 </button>

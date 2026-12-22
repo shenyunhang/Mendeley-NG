@@ -778,6 +778,8 @@ const EN: Record<string, string> = {
   '复制文件路径': 'Copy file path',
   '复制文献编号': 'Copy paper ID',
   '把这篇文献的编号复制到剪贴板': 'Copy this paper ID to the clipboard',
+  '把这篇文献的标题复制到剪贴板': 'Copy this paper title to the clipboard',
+  '把这篇文献的摘要复制到剪贴板': 'Copy this paper abstract to the clipboard',
   '把这个 PDF 的完整路径复制到剪贴板': 'Copy the full path of this PDF to the clipboard',
   '这些没有本地 PDF': 'None of these has a local PDF',
   '这些都没有 DOI': 'None of these has a DOI',
@@ -1020,6 +1022,7 @@ const EN: Record<string, string> = {
   '第 {at} 个匹配 · 只显示前 {n} 个': 'Match {at} · showing the first {n} matches',
   '一次最多显示 {n} 条，收窄条件能看得更全':
     'Showing up to {n} entries at once; narrow the search to see more',
+  '一次最多显示 {n} 条': 'Showing up to {n} entries at once',
   '无匹配': 'No matches',
   '关闭 (Esc)': 'Close (Esc)',
   '关闭查找': 'Close find',

@@ -2682,7 +2682,7 @@ export default memo(function PdfViewer({
                 </button>
               </div>
             )}
-            <ResultCapHint total={sideCount} shown={limit} t={t} />
+            <ResultCapHint total={sideCount} shown={limit} t={t} advice="none" />
           </div>
         )}
         {!continuous ? (

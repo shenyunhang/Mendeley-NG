@@ -242,7 +242,7 @@ describe('the wiring keeps every surface together', () => {
   it('the handoff records the three conventions', () => {
     // The convention list grows at the end of §8.11; a fixed tail window
     // eventually pushes the older entries out of reach of this check.
-    const tail = read('HANDOFF.md').slice(-52000)
+    const tail = read('HANDOFF.md').slice(-56000)
     expect(tail).toContain('最后一份大数组派生答案也按行级身份交回同一个对象')
     expect(tail).toContain('三处可选失败各有具名理由')
     expect(tail).toContain('剩下的动态状态行与截断说明都能被读屏读到')

@@ -5023,6 +5023,34 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `const pool = Promise.all(...)` 后，`scoped-annotation-edits-...` 的切片终点也跟着改，
   判据仍锁 `raceWithTimeout(` 与单文件上限；`tests/title-bar-theme.test.ts` 的 CRLF
   护栏不允许 `toContain` 参数里出现 `\\n`，跨行断言要拆成两个单行断言。
+- **长跑通道的发送端与接收端共用一条规则**：`shared/progressSender.ts` 的
+  `createProgressSender(shouldPublish)` 提供 `shouldSend` / `accept` / `reset`，只记住
+  真正发出去的那一拍。`window.ts` 的 `status()` 接 `syncStatusShouldPublish`，新窗口在
+  `createWindow()` 里 `reset()`（启动拉取可以早于窗口存在）；`ftops.ts` 的 `startBuild`
+  接 `ftProgressShouldPublish`，`indexAddedMany` 的另一道门用 `accept()` 对齐基线。
+  57 页拉取约 12 次 send、六分钟建索引约 20 次 send，阶段切换、`done` / `error`、
+  `building` 边、答案字段变化与最终 idle 仍逐拍放行。`refs:progress` **故意不接**：
+  `App` 的 `refsBeatRef` 心跳必须看每一拍，发送端设门会把保护这条长跑的钟饿死。
+- **后台建索引失败要补终态**：`ftBuild` 的 `try` 抛错时 `finally` 把 `building` 置假但
+  不会走到末尾的 `publish(s)`，进度条会永久挂着、空结果不会再查一次。`startBuild` 的
+  `.catch` 现在先记具名 `console.error('[ft] build failed', …)`，再经同一个 `sendFtProgress`
+  发 `ftStatus(ftDocs())`；idle 答案必过发送端门。整条 sink 改走 `safeSend`，
+  `fulltext.ts` 的 `ping` / `publish` 与 `useFullText` 的命令 epoch 逐字不动。
+- **故障横幅给同一条重试路径**：`DupesView` 的 `attemptMerge(g, keeper)` 由组内按钮与
+  失败行共用，`mergeError` 多带一个可选 `retry` 闭包，横幅补「重试」并保留「忽略」、
+  `role="alert"`、原始异常的 `title` 与 `console.warn`。其余 pane 的同类横幅早有重试，
+  查重这处之前只能滚回去重新找已滚出窗口的那一组。
+- **最后几处静默与误导的状态行**：`DetailsPanel` 的 `.meta-note` 按 `kind` 切
+  `role="alert"` / `role="status"`，用 `useId` + `aria-describedby` 的 `sr-only` 整句补上被
+  单行省略号截掉的失败原因；`FolderTree` 的空态保留 `role="presentation"` 以守住树的
+  owned-children 契约，另加一条 `sr-only role="status"` 播报；`ImportView` 的 checkbox
+  用 `aria-describedby` 接住作者/年份/来源与三个 badge，因为 `aria-label` 会盖掉整行；
+  `Settings` 的更新按钮禁用时 `title` 与可访问名都换成 `menuDisabledHint(t, 'updateBusy')`。
+- **上限句不承诺面板没有的控件，只读值要拿得走**：`resultCapNeutralLine(t)` 新增
+  「一次最多显示 {n} 条」整句与英文译文，`ResultCapHint` 的可选 `advice="none"` 只在
+  阅读器侧栏与导入预览两处传（那两处没有筛选条件），其余八处逐字不变；
+  `TrashedDocPanel` 给标题与摘要各补一枚 `CopyValueButton`，复用 `.trash-doc-actions`
+  的 8px 节奏与已有「复制失败」键，不动 `.trash-doc-title` / `.trash-doc-abs` 的换行规则。
 
 ---
 

@@ -35,3 +35,10 @@ export function resultCapReached(total: number, shown: number, cap = RESULT_MAX_
 export function resultCapLine(t: Translator, cap = RESULT_MAX_SHOWN): string {
   return t('一次最多显示 {n} 条，收窄条件能看得更全', { n: cap })
 }
+
+/** The reader sidebar and the import preview have no filter to narrow, so
+ *  promising 「收窄条件」 there sends them looking for a control that does
+ *  not exist. The ceiling is the same; only the advice is gone. */
+export function resultCapNeutralLine(t: Translator, cap = RESULT_MAX_SHOWN): string {
+  return t('一次最多显示 {n} 条', { n: cap })
+}

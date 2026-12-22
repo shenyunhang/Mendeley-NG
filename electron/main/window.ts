@@ -3,6 +3,8 @@ import path from 'node:path'
 import { loadConfig, saveConfig } from './store'
 import { titleBarColorsFor, resolveTheme } from '../../shared/titleBarTheme'
 import { safeSend } from '../../shared/safeSend'
+import { createProgressSender } from '../../shared/progressSender'
+import { syncStatusShouldPublish } from '../../src/lib/syncStatusPush'
 import type { SyncStatus, Theme } from '../../shared/types'
 
 /**
@@ -30,7 +32,14 @@ export function setWin(w: BrowserWindow | null) {
  * is a window to tell — the boot pull in the entry point reaches nobody, and
  * that is the point of it.  A status nobody is listening for is not an error.
  */
+/** The receiving-end publisher in `useLibrary` quantises document counts to
+ *  500; every API page used to cross the process boundary first. The same
+ *  predicate runs here so phase changes and the `done` / `error` answers,
+ *  which own the retirement timer and the fault line, still land. */
+const syncStatusSender = createProgressSender(syncStatusShouldPublish)
+
 export function status(s: SyncStatus) {
+  if (!syncStatusSender.shouldSend(s)) return
   // `win` is only cleared on `closed`, and the webContents is destroyed
   // before that. A sync still pushing progress while the window goes away
   // used to throw "Object has been destroyed" out of the pull, whose catch
@@ -177,6 +186,9 @@ export function createWindow() {
     if (win === w) setWin(null)
   })
   setWin(w)
+  // The boot pull can start before there is a window, and its statuses must
+  // not become the baseline for the renderer's first subscription.
+  syncStatusSender.reset()
 
   // A rejected load promise used to become an unhandled rejection in the
   // main process while the window stayed blank with no explanation at all.
