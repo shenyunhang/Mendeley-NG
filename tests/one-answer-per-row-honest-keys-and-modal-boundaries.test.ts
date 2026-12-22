@@ -395,8 +395,9 @@ describe('the index-add answer reads the library once', () => {
     const src = read('electron/main/ftops.ts')
     expect(src).toContain('localPdfTotal,')
     expect(src).toContain('const current = ftDocs()')
-    expect(src).toContain("getWin()?.webContents.send('ft:progress', ftStatus(current))")
-    expect(src).toContain('if (wasVoid && localPdfTotal(current) > 1) startBuild()')
+    expect(src).toContain('const answer = ftAddedAnswer(ftStatus(current), localPdfTotal(current), wasVoid)')
+    expect(src).toContain("getWin()?.webContents.send('ft:progress', answer.publish)")
+    expect(src).toContain('if (answer.shouldBuild) startBuild()')
     // The declaration, the build's start, its failure's terminal answer and
     // the index-added chain each read the snapshot once.
     expect((src.match(/ftDocs\(\)/g) ?? []).length).toBeLessThanOrEqual(4)

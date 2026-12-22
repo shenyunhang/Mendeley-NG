@@ -14,6 +14,7 @@ import { createDownloadLimiter } from '../../../shared/downloadLanes'
 import { claimRenameTargets } from '../../../shared/renameClaims'
 import { reattachListingError } from '../../../shared/pdfNameListing'
 import { reattachChanges, reattachProjection } from '../../../shared/reattachPlan'
+import { reattachAnswerRows, type ReattachAnswerRow } from '../../../shared/reattachAnswerPlan'
 import { writeUniquePdfAsync } from '../../../shared/uniquePdfPath'
 import {
   CLOUD_INPUT_REFUSED,
@@ -249,7 +250,7 @@ export function registerFilesIpc() {
       return { error: listingError }
     }
     const names = listing.names
-    let rows: Doc[] = []
+    let rows: ReattachAnswerRow[] = []
     await queueLibraryWrite((lib, draft) => {
       // The matcher reads only title and year and writes only localPdf, plus
       // the id that names the cell. Projecting those four fields keeps the
@@ -258,10 +259,16 @@ export function registerFilesIpc() {
       // the same files leave the twelve-megabyte table alone entirely.
       const projection = reattachProjection(lib.docs)
       matchPdfFiles(projection, pdfDir, names)
-      for (const [id, localPdf] of reattachChanges(lib.docs, projection)) {
+      const changes = reattachChanges(lib.docs, projection)
+      for (const [id, localPdf] of changes) {
         draft.replaceDoc(id, (d) => ({ ...d, localPdf }))
       }
-      rows = lib.docs
+      // The answer is the same change cells, not the whole table. Returning
+      // `lib.docs` here structured-cloned twelve megabytes of fields the
+      // renderer's narrow merge never reads, inside the invoke the caller
+      // gives a timeout to finish. A re-match with no changes now answers
+      // with an empty array and no serialization of the library at all.
+      rows = reattachAnswerRows(changes)
     })
     return rows
   })

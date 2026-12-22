@@ -1,13 +1,16 @@
 import type { Doc } from '../../shared/types'
+import type { ReattachAnswerRow } from '../../shared/reattachAnswerPlan'
 
 /**
  * The one field a `pdf:reattach` answer owns.
  *
  * Choosing a new PDF directory ends with the main process enumerating the
- * folder, clearing `localPdf` on every cached row, matching the titles and
- * answering with that whole table. The renderer used to replace `lib.docs`
- * with it. That answer is a snapshot read at the head of the write queue, up
- * to `IPC_LOCAL_WRITE_TIMEOUT_MS` before React commits it, and a star, a tag,
+ * folder, clearing `localPdf` on every cached row and matching the titles.
+ * The first version answered with that whole table and the renderer replaced
+ * `lib.docs` with it; the answer now carries only the changed cells, still
+ * `id` and `localPdf`. Even a narrow answer is a snapshot read at the head of
+ * the write queue, up to `IPC_LOCAL_WRITE_TIMEOUT_MS` before React commits it,
+ * and a star, a tag,
  * a folder move, a restored paper or a finished download in that window was
  * silently erased by a table that never saw it. This is the fourth chain
  * `librarySnapshot.ts` describes; unlike a plain cache read it has no
@@ -23,7 +26,7 @@ import type { Doc } from '../../shared/types'
  */
 export function applyReattachAnswer(
   current: Doc[],
-  proposed: readonly Doc[]
+  proposed: readonly ReattachAnswerRow[]
 ): Doc[] {
   if (!proposed.length) return current
   const answeredPaths = new Map<string, string | undefined>()

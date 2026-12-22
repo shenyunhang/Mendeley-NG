@@ -121,10 +121,14 @@ describe('the sending end uses the receiving end rule', () => {
     expect(ftops).toContain('if (!ftProgressSender.shouldSend(s)) return')
     expect(ftops).toContain("safeSend(() => getWin()?.webContents.send('ft:progress', s)")
     expect(ftops).toContain('ftProgressSender.reset()')
-    expect(ftops).toContain('ftProgressSender.accept(ftStatus(current))')
+    expect(ftops).toContain('const answer = ftAddedAnswer(ftStatus(current), localPdfTotal(current), wasVoid)')
+    expect(ftops).toContain('ftProgressSender.accept(answer.publish)')
     expect(ftops).toContain("console.error('[ft] build failed', String(e))")
     expect(ftops).toContain('sendFtProgress(ftStatus(ftDocs()))')
-    expect(ftops).toContain("getWin()?.webContents.send('ft:progress', ftStatus(current))")
+    expect(ftops).toContain("getWin()?.webContents.send('ft:progress', answer.publish)")
+    // The status is computed once and the very same object is both sent and
+    // accepted as the sender's baseline.
+    expect((ftops.match(/ftStatus\(current\)/g) ?? [])).toHaveLength(1)
 
     // The references heartbeat still needs the beats a sender would drop.
     const refs = read('electron/main/ipc/refs.ts')

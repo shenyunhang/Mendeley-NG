@@ -134,6 +134,12 @@ const FoundGroup = memo(function FoundGroup({
       {f.error && (
         <div className="err">
           <span className="err-text" role="alert">{f.error}</span>
+          <CopyValueButton
+            value={f.error}
+            failure="复制失败"
+            label="复制这条提示"
+            onErr={onErr}
+          />
           <button
             className="mini-btn"
             disabled={busy || retrying !== null}

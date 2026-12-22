@@ -5041,6 +5041,7 @@ export default function App() {
             onClear={panes.onFtClear}
             onCancel={panes.onFtCancel}
             onOpenSettings={panes.onFtOpenSettings}
+            onErr={setErr}
             onFocusSearch={panes.onFocusSearch}
             onOpen={panes.onOpen}
             onContextMenu={openRowMenu}
@@ -5066,6 +5067,7 @@ export default function App() {
             onOpen={panes.onDupesOpen}
             openId={selId}
             onMerge={panes.onDupesMerge}
+            onErr={setErr}
           />
         ) : setup ? (
           <SetupGuide
@@ -5424,6 +5426,7 @@ export default function App() {
               onClearSearch={panes.onRefsClearSearch}
               onClose={panes.onRefsClose}
               onOpenSettings={toggleSettings}
+              onErr={setErr}
               onFocusSearch={panes.onFocusSearch}
               onOpen={panes.onOpen}
               onContextMenu={openRowMenu}

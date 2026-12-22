@@ -214,7 +214,7 @@ describe('the new rules are whitelisted, documented and checked on a real run', 
   })
 
   it('the handoff records the four conventions', () => {
-    const handoff = read('HANDOFF.md').slice(-56000)
+    const handoff = read('HANDOFF.md').slice(-60000)
     expect(handoff).toContain('文件夹列表自己的答案也认「没变」')
     expect(handoff).toContain('标注表答复的渲染层身份门')
     expect(handoff).toContain('法律文献类型不再上屏内部标识符')

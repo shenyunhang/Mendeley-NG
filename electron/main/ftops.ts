@@ -17,6 +17,7 @@ import { safeSend } from '../../shared/safeSend'
 import { createProgressSender } from '../../shared/progressSender'
 import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
 import { ftDocsPlan } from '../../shared/ftDocsPlan'
+import { ftAddedAnswer } from '../../shared/ftAddedAnswer'
 
 /**
  * The full-text index, driven.
@@ -135,18 +136,21 @@ export function indexAddedMany(docs: Doc[]) {
   void ftAdd(docs, docs.map((d) => d.id))
     .then((n) => {
       if (n <= 0) return
-      // One read of the snapshot for both answers. `ftStatus` and
+      // One read of the snapshot for every answer. `ftStatus` and
       // `localPdfTotal` share a cache keyed by this very array, so the count
       // is not a second whole-library walk either; `startBuild` still asks
       // for its own list because it begins a new, long-running build.
       const current = ftDocs()
+      const answer = ftAddedAnswer(ftStatus(current), localPdfTotal(current), wasVoid)
       // A destroyed webContents used to jump into the .catch below, log
       // "index-added failed" for a successful add and skip startBuild().
-      safeSend(() => getWin()?.webContents.send('ft:progress', ftStatus(current)))
+      safeSend(() => getWin()?.webContents.send('ft:progress', answer.publish))
       // A status through this door is the sender's new baseline, exactly as
       // the renderer's publisher accepts answers from outside its channel.
-      ftProgressSender.accept(ftStatus(current))
-      if (wasVoid && localPdfTotal(current) > 1) startBuild()
+      // `accept` used to compute a second status answer here, so the
+      // baseline was a different object from the one the window received.
+      ftProgressSender.accept(answer.publish)
+      if (answer.shouldBuild) startBuild()
     })
     .catch((e) => console.error('[ft] index-added failed', String(e)))
 }

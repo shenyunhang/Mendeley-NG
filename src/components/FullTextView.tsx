@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import ResultCapHint from './ResultCapHint'
+import CopyValueButton from './CopyValueButton'
 import { type Doc, type FtHit, type FtStatus } from '../../shared/types'
 import { shownSkipCount } from '../../shared/skipSample'
 import { budgetWords, fullTextStatusLines } from '../lib/fullTextStatusLines'
@@ -15,6 +16,7 @@ import { isActivationKey } from '../lib/keyboardScope'
 import type { RowMenuAnchor } from '../lib/contextMenuKey'
 import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'
 import { useI18n } from '../lib/i18nContext'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import {
   firstPage,
   nextPage,
@@ -57,6 +59,9 @@ interface Props {
    *  down a scrolling box: the reader has been told which knob and still has
    *  to find it, which is the part they were already failing at. */
   onOpenSettings: () => void
+  /** Where a failed copy of the fault line says so. The clipboard has its
+   *  own ceiling; without this the reader sees nothing when it refuses. */
+  onErr: (message: string) => void
   /** The first screen says 输入要找的词 but the box it means lives in the
    *  toolbar. One press puts the caret there instead of leaving an empty pane
    *  with no next step. */
@@ -108,6 +113,7 @@ const FullTextRow = memo(function FullTextRow({
         className={'ft-title' + (d ? '' : ' is-gone')}
         role={d ? 'button' : undefined}
         tabIndex={d ? 0 : undefined}
+        aria-keyshortcuts={d ? SHORTCUT_ACCESSIBLE_KEYS.activation : undefined}
         onClick={d ? () => onOpen(d, list[0].page) : undefined}
         onKeyDown={d ? (e) => {
           if (!isActivationKey(e)) return
@@ -144,6 +150,7 @@ const FullTextRow = memo(function FullTextRow({
           className={'ft-hit' + (d ? '' : ' is-gone')}
           role={d ? 'button' : undefined}
           tabIndex={d ? 0 : undefined}
+          aria-keyshortcuts={d ? SHORTCUT_ACCESSIBLE_KEYS.activation : undefined}
           onClick={d ? () => onOpen(d, h.page) : undefined}
           onKeyDown={d ? (e) => {
             if (!isActivationKey(e)) return
@@ -200,6 +207,7 @@ export default memo(function FullTextView({
   onCancel,
   onClear,
   onOpenSettings,
+  onErr,
   onFocusSearch,
   onContextMenu
 }: Props) {
@@ -327,7 +335,7 @@ export default memo(function FullTextView({
           </button>
         ) : null}
         <button
-          className="pane-head-btn"
+          className="danger pane-head-btn"
           disabled={building || !status}
           title={!status ? t('还没读到索引状态，先点「重试读取状态」') : t('清空并从头重建（已删文献留下的空洞只有重建能回收）')}
           onClick={() => onBuild(true)}
@@ -335,7 +343,7 @@ export default memo(function FullTextView({
           {t('重建')}
         </button>
         <button
-          className="pane-head-btn"
+          className="danger pane-head-btn"
           disabled={building || !status}
           title={!status ? t('还没读到索引状态，先点「重试读取状态」') : t('删除索引')}
           onClick={() => onClear()}
@@ -351,9 +359,15 @@ export default memo(function FullTextView({
         // The same retry line the references panel uses. It sits above the
         // list rather than replacing it, so any hits still on screen stay
         // readable while the reader decides whether to ask again.
-        <div className="refs-error" role="alert">
+        <div className="refs-error" role="alert" title={failureText}>
           <span>{failureText}</span>
           <span className="grow" />
+          <CopyValueButton
+            value={failureText}
+            failure="复制失败"
+            label="复制这条提示"
+            onErr={onErr}
+          />
           <button className="primary pane-head-btn" onClick={onRetry}>
             {t('重试')}
           </button>
@@ -518,7 +532,7 @@ export default memo(function FullTextView({
                have. So it names how far the index read, says what that does
                not prove, and offers the one press that widens it -- or, when
                every page was read, the one that rebuilds it. */
-            <div className="empty">
+            <div className="empty" role="status">
               <p>{t('正文里没找到「{query}」。', { query })}</p>
               <p className="sub">
                 {everyPage ? (

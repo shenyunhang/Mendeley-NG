@@ -1,5 +1,7 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import ResultCapHint from './ResultCapHint'
+import CopyValueButton from './CopyValueButton'
+import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import {
   firstPage,
@@ -38,6 +40,9 @@ interface Props {
   /** The technical text, one hover away. Never the visible sentence. */
   errorDetail?: string | null
   onRetry: () => void
+  /** Where a failed copy of the fault line says so. The raw diagnostic is
+   *  one hover away; this makes it one press away too. */
+  onErr: (message: string) => void
   onCancel: () => void
   onBuild: () => void
   onClose: () => void
@@ -92,6 +97,7 @@ const RefsRow = memo(function RefsRow({
         className={'ft-title' + (d ? '' : ' is-gone')}
         role={d ? 'button' : undefined}
         tabIndex={d ? 0 : undefined}
+        aria-keyshortcuts={d ? SHORTCUT_ACCESSIBLE_KEYS.activation : undefined}
         onClick={d ? () => onOpen(d, hs[0]!.page) : undefined}
         onKeyDown={d ? (e) => {
           if (!isActivationKey(e)) return
@@ -128,6 +134,7 @@ const RefsRow = memo(function RefsRow({
           className={'ft-hit' + (d ? '' : ' is-gone')}
           role={d ? 'button' : undefined}
           tabIndex={d ? 0 : undefined}
+          aria-keyshortcuts={d ? SHORTCUT_ACCESSIBLE_KEYS.activation : undefined}
           onClick={d ? () => onOpen(d, h.page) : undefined}
           onKeyDown={d ? (e) => {
             if (!isActivationKey(e)) return
@@ -186,6 +193,7 @@ export default memo(function RefsView({
   error,
   errorDetail,
   onRetry,
+  onErr,
   onCancel,
   onBuild,
   onClose,
@@ -326,6 +334,12 @@ export default memo(function RefsView({
         <div className="refs-error" role="alert" title={errorDetail || undefined}>
           <span>{error}</span>
           <span className="grow" />
+          <CopyValueButton
+            value={errorDetail || error}
+            failure="复制失败"
+            label="复制这条提示"
+            onErr={onErr}
+          />
           <button
             className="primary pane-head-btn"
             onClick={onRetry}
@@ -389,7 +403,7 @@ export default memo(function RefsView({
           ) : searching ? (
             <div className="empty" role="status">{t('正在查找…')}</div>
           ) : !groups.length ? (
-            <div className="empty">
+            <div className="empty" role="status">
               <p>{t('参考文献里没找到「{query}」。', { query })}</p>
               <p className="sub">
                 {t('只搜每篇 PDF 末尾识别出的参考文献段；找不到该段的文献不在这次范围内。')}

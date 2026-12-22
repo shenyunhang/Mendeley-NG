@@ -109,7 +109,8 @@ export default function AskDialog({
           </div>
         )}
         <div className="modal-acts">
-          <button className="primary" disabled={!canSubmit} onClick={ok}>
+          <button className="primary" disabled={!canSubmit} onClick={ok}
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogSubmit}>
             {t('确定')}
           </button>
           <button onClick={onCancel}>{t('取消')}</button>

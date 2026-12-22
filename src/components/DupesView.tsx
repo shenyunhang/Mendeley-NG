@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react'
 import ResultCapHint from './ResultCapHint'
+import CopyValueButton from './CopyValueButton'
 import type { Doc } from '../../shared/types'
 import { pickKeeper, type DupeGroup } from '../lib/dupes'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
@@ -29,6 +30,9 @@ interface Props {
   onRestore: (ids: string[]) => void
   onClose: () => void
   onMerge: (g: DupeGroup, keeper: Doc) => Promise<void>
+  /** Where a failed copy of the merge fault says so. The clipboard channel
+   *  has its own ceiling; a refusal used to be a console line only. */
+  onErr: (message: string) => void
   /** Open one of the papers being compared.
    *
    *  Deciding which of two entries to keep is a decision about the papers,
@@ -63,6 +67,7 @@ export default memo(function DupesView({
   onRestore,
   onClose,
   onMerge,
+  onErr,
   onOpen,
   openId
 }: Props) {
@@ -177,6 +182,12 @@ export default memo(function DupesView({
         <div className="refs-error" role="alert" title={mergeError.detail}>
           <span>{mergeError.text}</span>
           <span className="grow" />
+          <CopyValueButton
+            value={mergeError.detail || mergeError.text}
+            failure="复制失败"
+            label="复制这条提示"
+            onErr={onErr}
+          />
           {mergeError.retry && (
             <button className="mini-btn" onClick={mergeError.retry}>
               {t('重试')}

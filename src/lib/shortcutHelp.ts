@@ -75,6 +75,10 @@ export const SHORTCUT_ACCESSIBLE_KEYS = {
   // in words; these two names go on the controls that own the keys.
   dialogField: 'Enter Escape',
   dialogSubmit: 'Enter',
+  // A full-text or references hit answers Enter and Space from its focused
+  // row, the same `isActivationKey` rule the catalogue's column headers use.
+  // The sheet says so in words; this is the machine-readable copy on the row.
+  activation: 'Enter Space',
   copyCitation: 'Control+Shift+C',
   smallerFont: 'Control+-',
   largerFont: 'Control+='

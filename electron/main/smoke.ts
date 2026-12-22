@@ -55,6 +55,11 @@ import { ftDocsPlan } from '../../shared/ftDocsPlan'
 // fixed rows as well as the wiring that keeps the twelve-megabyte write
 // door quiet when the folder matched the same files.
 import { reattachChanges, reattachProjection } from '../../shared/reattachPlan'
+// The answer that leaves the main process after a re-match is now the same
+// change set, and the background index-add chain computes one status answer
+// for both the send and the sender's baseline. Both rules are pure.
+import { reattachAnswerRows } from '../../shared/reattachAnswerPlan'
+import { FT_ADDED_BUILD_MIN_TOTAL, ftAddedAnswer } from '../../shared/ftAddedAnswer'
 // The receiving-end publishers for sync and full-text progress cap whole-window
 // renders; the main process now asks the same predicates before a beat crosses
 // the process boundary. Both answers are pure, so a real run checks the count
@@ -6247,6 +6252,44 @@ export async function runSmoke() {
         src('electron/main/auth.ts').includes('void swap(code).then(finish).catch(') &&
         src('src/components/TrashedDocPanel.tsx').includes('value={bitsLine}') &&
         src('src/components/FullTextView.tsx').includes('<div className="empty" role="alert">'),
+      {}
+    )
+  }
+
+  // A re-match used to answer with the whole library through structured
+  // clone, and the background add computed two status objects from one
+  // snapshot. Both boundaries are now pure answers, so a real run checks
+  // fixed rows and the wiring that keeps them the ones the product uses.
+  {
+    const filesRoot = path.join(__dirname, '../..')
+    const src = (p: string) => fs.readFileSync(path.join(filesRoot, p), 'utf8')
+    const changes = new Map<string, string | undefined>([
+      ['a', undefined],
+      ['b', '/new/b.pdf']
+    ])
+    const answerRows = reattachAnswerRows(changes)
+    const status = { indexed: 1, total: 2, building: false, done: 1, pages: 3, bytes: 0, skipped: [] }
+    const added = ftAddedAnswer(status, 2, true)
+    const filesSrc = src('electron/main/ipc/files.ts')
+    const ftopsSrc = src('electron/main/ftops.ts')
+    expect(
+      'a re-match answers with its change cells and a background add answers once',
+      answerRows.length === 2 &&
+        answerRows[0]!.id === 'a' && answerRows[0]!.localPdf === undefined &&
+        answerRows[1]!.localPdf === '/new/b.pdf' &&
+        reattachAnswerRows(new Map()).length === 0 &&
+        added.publish === status && added.shouldBuild === true &&
+        ftAddedAnswer(status, 1, true).shouldBuild === false &&
+        ftAddedAnswer(status, 3, false).shouldBuild === false &&
+        FT_ADDED_BUILD_MIN_TOTAL === 2 &&
+        filesSrc.includes('rows = reattachAnswerRows(changes)') &&
+        !filesSrc.includes('rows = lib.docs') &&
+        src('src/global.d.ts').includes('Promise<ReattachAnswerRow[] | { error: string }>') &&
+        src('src/lib/reattachAnswer.ts').includes('proposed: readonly ReattachAnswerRow[]') &&
+        ftopsSrc.includes('ftProgressSender.accept(answer.publish)') &&
+        (ftopsSrc.match(/ftStatus\(current\)/g) ?? []).length === 1 &&
+        src('src/styles/results.css').includes('.refs-error .copy-value') &&
+        src('src/components/RefsView.tsx').includes('value={errorDetail || error}'),
       {}
     )
   }

@@ -24,6 +24,7 @@ import type { PickedImportFiles } from '../../shared/importFileRules'
 import type { AnnotationEdit, AnnotationEditAnswer } from '../../shared/annotationEdit'
 import type { AnnotationSyncAnswer, AnnotationSyncIntent } from '../../shared/annotationSyncIntent'
 import type { Api } from '../../src/global'
+import type { ReattachAnswerRow } from '../../shared/reattachAnswerPlan'
 
 /** Every channel the renderer can call, checked against the one shared
  *  contract.  `satisfies` would allow extra methods to appear here without
@@ -238,7 +239,7 @@ const api: Api = {
     bytes: ArrayBuffer,
     ids: { doi?: string; arxiv?: string }
   ) => ipcRenderer.invoke('doc:importPdf', name, bytes, ids) as Promise<Doc>,
-  reattachPdfs: () => ipcRenderer.invoke('pdf:reattach') as Promise<Doc[] | { error: string }>,
+  reattachPdfs: () => ipcRenderer.invoke('pdf:reattach') as Promise<ReattachAnswerRow[] | { error: string }>,
   downloadPdf: (docId: string) =>
     ipcRenderer.invoke('pdf:download', docId) as Promise<{
       ok: boolean

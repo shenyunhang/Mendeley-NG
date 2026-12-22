@@ -5102,6 +5102,36 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   逐值核对投影与变更集、四处接线与文案，冒烟另加一条纯判据读同一份纯答案；
   `pdfindex.ts` 的结构化参数、`store.ts` 的写门与 `smoke.ts` 的稳定选择器
   均不在改动范围内。
+- **换目录的答案不再是整张库表**：`shared/reattachAnswerPlan.ts` 的
+  `reattachAnswerRows()` 把队列头算出的变更集变成 `{ id, localPdf }[]`，
+  `pdf:reattach` 回 `rows = reattachAnswerRows(changes)` 而不再回 `lib.docs`；
+  `src/global.d.ts` / `electron/preload/index.ts` 的 `reattachPdfs` 与
+  `applyReattachAnswer` 的 `proposed` 同改 `ReattachAnswerRow[]`。写侧窄化后，
+  读侧原本仍要把十二兆字节结构化克隆一次、且落在
+  `IPC_LOCAL_WRITE_TIMEOUT_MS` 的预算里，而渲染层只读 id 与 localPdf；现在
+  无变化重匹配回空数组，下载期间落地的附件也不会被旧快照抹掉。
+- **后台增量索引只算一次状态答案**：`shared/ftAddedAnswer.ts` 的
+  `ftAddedAnswer(status, total, wasVoid)` 把发送、baseline 与建索引判定收成
+  一个答案；`ftops.ts` 的 `safeSend` 与 `ftProgressSender.accept` 共用
+  `answer.publish`。此前两次 `ftStatus(current)` 各跑一次 `sortedEntries`、
+  造两个对象，发送端门的基准与窗口真正收到的状态不是同一份；注释所说的
+  「一次答案」此前只共享了 `Doc[]`。阈值 `total > 1` 与 `wasVoid` 逐值不变。
+- **四处窗格故障横幅的诊断拿得走**：`FullTextView` / `RefsView` / `DupesView` /
+  `AddByIdView` 的 `.refs-error` 与 `.err` 各补一枚 `CopyValueButton`，取
+  `errorDetail` 或可见句；`onErr` 由 App 的 `setErr`（`AddByIdView` 沿用组内
+  `setMsg`）接住八秒剪贴板钟的失败，`results.css` 给 `.refs-error .copy-value`
+  与 `.err` 同形的 `flex: 0 0 auto`。弱网与索引损坏时，报障不再只能靠 hover
+  抄 tooltip。全文面板的「清空」「重建」改用既有 `button.danger`，与「停止」
+  及「清空回收站」同级，避免五个等重小按钮里的破坏性 CTA 被误触。
+- **命中行、提交按钮与零命中终态的机读语义**：`SHORTCUT_ACCESSIBLE_KEYS`
+  新增 `activation: 'Enter Space'`，全文与参考文献各两处回答
+  `isActivationKey` 的命中行挂 `aria-keyshortcuts`；`AskDialog` 的「确定」
+  挂已定义但未接线的 `dialogSubmit`；两处「没找到」空态补 `role="status"`，
+  「正在查找…」的精确 live-region 判据逐字不动。全程零新增词典键。
+- **本轮护栏**：`tests/narrow-reattach-answer-single-ft-answer-and-fault-copy.test.ts`
+  的 19 条断言逐值对照变更集窄答案与旧整库答案、单一状态答案与旧内联表达式，
+  并锁住四处复制接线、`danger` 语言、机读键与播报；五份过期源码串护栏与
+  一条冒烟纯判据同步到新接线。
 
 ---
 

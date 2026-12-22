@@ -32,6 +32,7 @@ import type { PickedImportFiles } from '../shared/importFileRules'
 import type { AnnotationEdit, AnnotationEditAnswer } from '../shared/annotationEdit'
 import type { AnnotationSyncAnswer, AnnotationSyncIntent } from '../shared/annotationSyncIntent'
 import type { RenameProgress } from '../shared/renamePlan'
+import type { ReattachAnswerRow } from '../shared/reattachAnswerPlan'
 
 export interface Api {
   loadLibrary: () => Promise<Library | { error: string } | null>
@@ -182,7 +183,7 @@ export interface Api {
     bytes: ArrayBuffer,
     ids: { doi?: string; arxiv?: string }
   ) => Promise<Doc>
-  reattachPdfs: () => Promise<Doc[] | { error: string }>
+  reattachPdfs: () => Promise<ReattachAnswerRow[] | { error: string }>
   downloadPdf: (docId: string) => Promise<{
     ok: boolean
     path?: string

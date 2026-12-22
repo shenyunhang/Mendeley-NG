@@ -307,6 +307,13 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* A pane fault carries the technical text in a tooltip. The copy press
+   takes the whole sentence, so it must keep its own width next to a long
+   reason instead of shrinking to an unreadable stub. The .err banner above
+   uses the same rule for the global failure line. */
+.refs-error .copy-value {
+  flex: 0 0 auto;
+}
 /* A stopped build is a normal outcome, not an error: the quiet message wash
    instead of the red one, but the same 8px / 26px baseline and one real
    command. It wraps on a narrow pane like the batch bar above it. */
