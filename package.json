@@ -1,6 +1,6 @@
 {
   "name": "mendeley-ng",
-  "version": "0.1.152",
+  "version": "0.1.153",
   "description": "Mendeley NG",
   "main": "out/main/index.js",
   "author": "shenyunhang",
