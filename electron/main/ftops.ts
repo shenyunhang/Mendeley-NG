@@ -4,6 +4,7 @@ import {
   ftCancel,
   ftClear,
   ftStatus,
+  ftStatusAsync,
   ftVoid,
   initFullText,
   localPdfTotal,
@@ -152,7 +153,17 @@ export function indexAddedMany(docs: Doc[]) {
       ftProgressSender.accept(answer.publish)
       if (answer.shouldBuild) startBuild()
     })
-    .catch((e) => console.error('[ft] index-added failed', String(e)))
+    .catch(async (e) => {
+      console.error('[ft] index-added failed', String(e))
+      // A failed add leaves no terminal beat of its own: `ftBuild` answers
+      // through its own catch with an idle status, but nothing told the
+      // window this run had ended. An idle answer always passes the sender's
+      // rule, and the same send updates its baseline so the next build is
+      // not compared against a status from a run that never finished. The
+      // status read is already async here, so it uses the libuv door rather
+      // than parsing a cold twelve-megabyte snapshot on the main thread.
+      sendFtProgress(await ftStatusAsync(await ftDocsAsync()))
+    })
 }
 
 export function indexAdded(doc: Doc) {

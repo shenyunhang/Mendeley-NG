@@ -248,10 +248,10 @@ describe('Esc and the floating cards announce the keys they own', () => {
 
   it('the shortcut sheet no longer says the opposite of the filter boxes', () => {
     const labels = SHORTCUTS.map(([, label]) => label)
-    expect(labels).toContain('关闭当前面板或回到列表；在筛选框内清空筛选')
-    expect(keys.has('关闭当前面板或回到列表；在筛选框内清空筛选')).toBe(true)
+    expect(labels).toContain('关闭当前面板或回到列表；在筛选框或搜索框内清空输入')
+    expect(keys.has('关闭当前面板或回到列表；在筛选框或搜索框内清空输入')).toBe(true)
     expect(shortcutRows(makeTranslator('en')).find(([k]) => k === 'Esc')?.[1])
-      .toBe('Close the top panel or return to the list; in a filter box, clear it first')
+      .toBe('Close the top panel or return to the list; in a filter or search box, clear it first')
     expect(shortcutRows(makeTranslator('en')).at(-1)).toEqual(['Double-click a paper', 'Open the reading view'])
   })
 

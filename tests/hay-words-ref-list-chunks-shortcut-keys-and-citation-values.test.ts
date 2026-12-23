@@ -266,7 +266,7 @@ describe('wiring, ceilings, dictionary and conventions', () => {
 
   it('four controls announce their shortcut and the picker owns its example', () => {
     const toolbar = read('src/components/Toolbar.tsx')
-    expect(toolbar).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}')
+    expect(toolbar).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.searchBox}')
     expect(toolbar).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}')
     expect(toolbar).toContain('title={citeHint}')
     expect(toolbar).toContain('const citeHint = useMemo(() => citeStyleHint(t, p.citeStyle), [t, p.citeStyle])')

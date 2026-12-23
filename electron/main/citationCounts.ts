@@ -1,7 +1,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'
-import { mergeCitationCountRow } from '../../shared/citationCountsRow'
+import { changedCitationSlots } from '../../shared/citationCountsRow'
 import { isCloudIdAllowed, MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
 import {
   CITATION_COUNT_SOURCES,
@@ -129,27 +129,36 @@ function acceptedRows(
  * one rename serve every row in the batch; a batch whose answers were all
  * already on disk answers `SKIP_JSON_WRITE`.
  *
- * The returned map has the arrival order of the rows, so the caller can push
- * one change per paper in the same order the single-paper channel would.
+ * The returned map holds only the slots the queue head actually changed, in
+ * the arrival order of the rows. A repeated lookup of the same DOI during a
+ * refresh is no longer counted as freshly recorded, pushed across the process
+ * boundary or merged again in the renderer; the single-paper channel keeps
+ * its shape for the answers that really are new.
  */
 export async function recordCitationCountsBatch(
   rows: readonly { docId: string; entries: readonly CitationCountEntry[] }[]
 ): Promise<Map<string, CitationCountEntry[]>> {
   const accepted = acceptedRows(rows)
   if (!accepted.size) return new Map()
+  // Filled at the head of the queue, where the on-disk answer is known. A
+  // caller outside the queue has no business guessing which slots were news.
+  const recorded = new Map<string, CitationCountEntry[]>()
   await queueJsonTransform(cacheFile(), async () => {
     const c = await readCache()
     let changed = false
     for (const [docId, slots] of accepted) {
       const row = c.entries[docId] ?? {}
-      // A repeated lookup of the same DOI during a refresh must not rewrite
-      // the whole table for an answer that was already on disk.
-      if (mergeCitationCountRow(row, slots)) changed = true
+      // One per-slot comparison decides the write, the push and the count.
+      const news = changedCitationSlots(row, slots)
+      if (news.length) {
+        recorded.set(docId, news)
+        changed = true
+      }
       c.entries[docId] = row
     }
     return changed ? c : SKIP_JSON_WRITE
   })
-  return new Map([...accepted].map(([docId, slots]) => [docId, [...slots.values()]]))
+  return recorded
 }
 
 /** One lookup, one queued write. The shape and answer of the single-paper

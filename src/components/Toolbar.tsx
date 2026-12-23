@@ -25,7 +25,8 @@ import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
 import { type SearchScope } from '../lib/searchScope'
-import { scopeOptions } from '../lib/scopeOptions'
+import { scopeOptions, scopeSelectHint } from '../lib/scopeOptions'
+import { shouldClearSearchBox } from '../lib/paneFilterInput'
 import { searchBoxTitle, searchPlaceholderKey } from '../lib/recentSearches'
 import { updateActionFor } from '../lib/updateAction'
 import { updateCheckAnswer, updateInstallAnswer } from '../lib/updateAnswer'
@@ -188,6 +189,9 @@ export default memo(function Toolbar(p: Props) {
   const citeOptions = useMemo(() => citeStyleOptions(t), [t])
   const citeHint = useMemo(() => citeStyleHint(t, p.citeStyle), [t, p.citeStyle])
   const scopeChoices = useMemo(() => scopeOptions(t), [t])
+  // The narrow select clips its longer English labels, so the tooltip names
+  // the value that is actually selected as well as what the control is for.
+  const scopeHint = useMemo(() => scopeSelectHint(t, p.scope), [t, p.scope])
   // What the box looks in is decided by the scope selector and the 全文
   // button, so the tooltip follows them instead of promising every field.
   const searchTitle = useMemo(
@@ -669,7 +673,7 @@ export default memo(function Toolbar(p: Props) {
           className="scope-select"
           value={p.scope}
           onChange={(e) => p.onScope(e.target.value as SearchScope)}
-          title={t('选择这次搜索只查哪个范围')}
+          title={scopeHint}
           aria-label={t('搜索范围')}
         >
           {scopeChoices.map((o) => (
@@ -693,7 +697,7 @@ export default memo(function Toolbar(p: Props) {
           // Without this the accessible name is the long two-sentence title,
           // which is a description of what is searched, not a label.
           aria-label={t('搜索文献')}
-          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.searchBox}
           // The placeholder is the only guidance while the box is empty. It
           // follows the same scope and the same view precedence as the title
           // above, so it never promises fields this search will not read.
@@ -708,6 +712,16 @@ export default memo(function Toolbar(p: Props) {
           onChange={(e) => {
             const setQuery = p.view.kind === 'fulltext' ? p.onFtQuery : p.onQuery
             setQuery(clipInputText(e.target.value, MAX_SEARCH_QUERY).text)
+          }}
+          onKeyDown={(e) => {
+            // Same rule as the three pane filters: one Escape clears one box
+            // and goes no further. An empty box let the key belong to the
+            // overlay stack, so the clear branch must not claim it.
+            if (shouldClearSearchBox(e, searching.length > 0)) {
+              e.preventDefault()
+              e.stopPropagation()
+              p.onClearSearch()
+            }
           }}
           // .has-clear makes room for the ×, so a long term does not run
           // underneath it; the state belongs in a class, not an inline style

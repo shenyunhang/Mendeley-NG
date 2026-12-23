@@ -201,6 +201,8 @@ import { createSelectionScope, selectionAnswer } from './lib/selectionScope'
 import { createFolderPressEpoch } from './lib/folderAnswer'
 import { applyMergeDupesAnswer } from './lib/mergeAnswer'
 import { applyDetailsAnswer } from '../shared/detailsAnswer'
+import { filterDocumentAnswer, libraryDocsAnswer, mapDocumentAnswer, mapDocumentSetAnswer } from '../shared/documentAnswers'
+import { addFolderId, removeFolderId } from '../shared/folderMembership'
 import { applyFolderAnswer, libraryWithFolderAnswer } from '../shared/folderPatchAnswer'
 import { createProgressWatch, REFS_BUILD_STALL_MS } from './lib/progressWatch'
 import { createRefsProgressPublisher, refsBuildOutcome, refsProgressIsCurrent } from './lib/refsBuildAnswer'
@@ -1722,7 +1724,7 @@ export default function App() {
         : reason)
       return
     }
-    setLib((l) => (l ? { ...l, docs: l.docs.filter((x) => x.id !== id) } : l))
+    setLib((l) => libraryDocsAnswer(l, (docs) => filterDocumentAnswer(docs, (x) => x.id === id)))
     if (answerFor().clearSelection) setSelId(null)
   }, [askConfirm, selected, setErr, setLib, setSelId, translator])
   const detailsToggleFolder = useCallback(
@@ -1747,22 +1749,15 @@ export default function App() {
       // A newer press on the same chip has already sent the opposite request
       // and owns the answer that the cache will hold.
       if (!folderPressEpoch.current.isCurrent(id, fid, press)) return
+      // A repeated press can reach this answer with the row already in the
+      // requested state; handing back the same library keeps the derived
+      // caches keyed on `docs` identity out of a whole-window render.
       setLib((l) =>
-        l
-          ? {
-              ...l,
-              docs: l.docs.map((x) =>
-                x.id === id
-                  ? {
-                      ...x,
-                      folder_uuids: has
-                        ? (x.folder_uuids ?? []).filter((f) => f !== fid)
-                        : [...(x.folder_uuids ?? []), fid]
-                    }
-                  : x
-              )
-            }
-          : l
+        libraryDocsAnswer(l, (docs) =>
+          mapDocumentAnswer(docs, id, (x) =>
+            has ? removeFolderId(x, fid) : addFolderId(x, fid)
+          )
+        )
       )
     },
     [selected, setErr, setLib, translator]
@@ -2642,7 +2637,9 @@ export default function App() {
     }
     if (Object.keys(restored).length) {
       setLib((l) =>
-        l ? { ...l, docs: l.docs.map((d) => (d.id === id ? { ...d, ...restored } : d)) } : l
+        libraryDocsAnswer(l, (docs) =>
+          mapDocumentAnswer(docs, id, (d) => ({ ...d, ...restored }))
+        )
       )
     }
   }
@@ -2927,22 +2924,11 @@ export default function App() {
     // tests against an array made both this map and its undo quadratic.
     const movedSet = new Set(moved)
     setLib((l) =>
-      l
-        ? {
-            ...l,
-            docs: l.docs.map((d) =>
-              movedSet.has(d.id)
-                ? {
-                    ...d,
-                    folder_uuids:
-                      op === 'add'
-                        ? [...(d.folder_uuids ?? []), folderId]
-                        : (d.folder_uuids ?? []).filter((f) => f !== folderId)
-                  }
-                : d
-            )
-          }
-        : l
+      libraryDocsAnswer(l, (docs) =>
+        mapDocumentSetAnswer(docs, movedSet, (d) =>
+          op === 'add' ? addFolderId(d, folderId) : removeFolderId(d, folderId)
+        )
+      )
     )
     reportBatch(op === 'add' ? '已加入文件夹' : '已移出文件夹', n, failed)
     if (n) {
@@ -2970,22 +2956,11 @@ export default function App() {
           () => {}
         )
         setLib((l) =>
-          l
-            ? {
-                ...l,
-                docs: l.docs.map((d) =>
-                  movedSet.has(d.id)
-                    ? {
-                        ...d,
-                        folder_uuids:
-                          op === 'add'
-                            ? (d.folder_uuids ?? []).filter((f) => f !== folderId)
-                            : [...(d.folder_uuids ?? []), folderId]
-                      }
-                    : d
-                )
-              }
-            : l
+          libraryDocsAnswer(l, (docs) =>
+            mapDocumentSetAnswer(docs, movedSet, (d) =>
+              op === 'add' ? removeFolderId(d, folderId) : addFolderId(d, folderId)
+            )
+          )
         )
       }, moved.length)
     }
@@ -3151,13 +3126,14 @@ export default function App() {
         if (!got.size) return
         const g = new Map(got)
         got.clear()
+        const landed = new Set(g.keys())
         setLib((l) =>
-          l
-            ? {
-                ...l,
-                docs: l.docs.map((x) => (g.has(x.id) ? { ...x, localPdf: g.get(x.id)! } : x))
-              }
-            : l
+          libraryDocsAnswer(l, (docs) =>
+            mapDocumentSetAnswer(docs, landed, (x) => {
+              const p = g.get(x.id)!
+              return x.localPdf === p ? x : { ...x, localPdf: p }
+            })
+          )
         )
       }
       const queue = need.slice()
@@ -3579,7 +3555,7 @@ export default function App() {
     const goneIds = new Set(list.filter((d) => !failedIds.has(d.id)).map((d) => d.id))
     // only what actually left the library is taken out of it here; the rest
     // stay, which is the truthful outcome and the one that can be retried
-    setLib((l) => (l ? { ...l, docs: l.docs.filter((d) => !goneIds.has(d.id)) } : l))
+    setLib((l) => libraryDocsAnswer(l, (docs) => filterDocumentAnswer(docs, (d) => goneIds.has(d.id))))
     setMulti([])
     setSelId(null)
     reportBatch('已移入回收站', n, failed)
@@ -4129,7 +4105,9 @@ export default function App() {
    *  changed identity, and the whole pdf.js reader rebuilt anyway. */
   const readerLocalPdf = useCallback((id: string, p: string) => {
     setLib((l) =>
-      l ? { ...l, docs: l.docs.map((x) => (x.id === id ? { ...x, localPdf: p } : x)) } : l
+      libraryDocsAnswer(l, (docs) =>
+        mapDocumentAnswer(docs, id, (x) => (x.localPdf === p ? x : { ...x, localPdf: p }))
+      )
     )
   }, [setLib])
   /** Picking or renaming a folder used to change `onOpenDoc` and redraw the

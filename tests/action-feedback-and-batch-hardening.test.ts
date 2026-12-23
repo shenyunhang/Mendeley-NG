@@ -47,7 +47,7 @@ describe('whole-library batches stay bounded and linear', () => {
     expect(src).toContain('const moved = succeededIds(todo, failedItems)')
     expect(src).not.toContain('const failedLabels = new Set(failed)')
     expect(src).toContain('const movedSet = new Set(moved)')
-    expect(src).toContain('movedSet.has(d.id)')
+    expect(src).toContain('mapDocumentSetAnswer(docs, movedSet, (d) =>')
     expect(src).not.toContain('moved.includes(d.id)')
     // The tree's drop delegate reads the current rows through a live ref, so
     // its identity no longer changes with `docs` and memo(FolderTree) holds.

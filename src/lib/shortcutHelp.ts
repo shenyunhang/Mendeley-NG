@@ -35,7 +35,7 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
   ['PageUp / PageDown / Space', '阅读时翻页'],
   // Esc answers the filter boxes first: saying only "close the panel" told
   // the reader the opposite of what those three inputs do.
-  ['Esc', '关闭当前面板或回到列表；在筛选框内清空筛选'],
+  ['Esc', '关闭当前面板或回到列表；在筛选框或搜索框内清空输入'],
   ['双击一条文献', '打开阅读视图']
 ]
 
@@ -52,6 +52,10 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
  */
 export const SHORTCUT_ACCESSIBLE_KEYS = {
   paneFilter: 'Escape',
+  // The library search box answers the same Escape the three pane filters
+  // do, but only while it holds a word; an empty box leaves the key to the
+  // overlay stack. It also owns Ctrl+F, the sheet's first row.
+  searchBox: 'Control+F Escape',
   find: 'Control+F',
   // In the reading view the same key belongs to the PDF find box, whose
   // capture-phase handler takes it away from the library search and puts

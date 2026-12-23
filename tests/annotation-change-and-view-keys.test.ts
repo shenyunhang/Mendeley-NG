@@ -52,7 +52,7 @@ describe('Escape and the list shortcuts belong to a view', () => {
 
   it('the promised shortcut rows are the ones the rule covers', () => {
     const labels = SHORTCUTS.map(([, label]) => label)
-    expect(labels).toContain('关闭当前面板或回到列表；在筛选框内清空筛选')
+    expect(labels).toContain('关闭当前面板或回到列表；在筛选框或搜索框内清空输入')
     expect(labels).toContain('全选当前列表')
     expect(labels).toContain('把选中的文献移入回收站')
   })

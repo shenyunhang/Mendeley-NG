@@ -217,7 +217,7 @@ describe('every wiring point is pinned', () => {
     const counts = read('electron/main/citationCounts.ts')
     expect(counts).toContain('export async function recordCitationCountsBatch(')
     expect(counts).toContain('recordCitationCountsBatch([{ docId, entries }])')
-    expect(counts).toContain('if (mergeCitationCountRow(row, slots)) changed = true')
+    expect(counts).toContain('const news = changedCitationSlots(row, slots)')
   })
 
   it('the press has a ceiling, a cancel and a receiving-end publisher', () => {

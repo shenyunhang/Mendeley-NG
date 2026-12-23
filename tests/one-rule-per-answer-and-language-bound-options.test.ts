@@ -325,7 +325,7 @@ describe('fixed vocabularies follow the language, not the keystroke', () => {
 
   it('both owners memoise on the translator and draw from the table', () => {
     const toolbar = read('src/components/Toolbar.tsx')
-    expect(toolbar).toContain("import { scopeOptions } from '../lib/scopeOptions'")
+    expect(toolbar).toContain("import { scopeOptions, scopeSelectHint } from '../lib/scopeOptions'")
     expect(toolbar).toContain('const scopeChoices = useMemo(() => scopeOptions(t), [t])')
     expect(toolbar).toContain('{scopeChoices.map((o) => (')
     expect(toolbar).not.toContain('{SEARCH_SCOPES.map(')

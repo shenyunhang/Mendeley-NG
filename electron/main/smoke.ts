@@ -19,6 +19,8 @@ import {
   FULL_TEXT_ALL_PAGES,
   PROJECT_URL,
   type Annotation,
+  type CitationCountEntry,
+  type CitationCountSource,
   type CitationCountsTable,
   type CloudAnnotation,
   type Doc,
@@ -60,6 +62,12 @@ import { reattachChanges, reattachProjection } from '../../shared/reattachPlan'
 // for both the send and the sender's baseline. Both rules are pure.
 import { reattachAnswerRows } from '../../shared/reattachAnswerPlan'
 import { FT_ADDED_BUILD_MIN_TOTAL, ftAddedAnswer } from '../../shared/ftAddedAnswer'
+// A local edit whose row did not change now leaves the library itself alone,
+// and a citation batch answers with only the slots the queue head wrote. Both
+// rules are pure, so a real run checks fixed rows plus the wiring that makes
+// them the answers the product uses.
+import { filterDocumentAnswer, libraryDocsAnswer, mapDocumentAnswer, mapDocumentSetAnswer } from '../../shared/documentAnswers'
+import { changedCitationSlots } from '../../shared/citationCountsRow'
 // The receiving-end publishers for sync and full-text progress cap whole-window
 // renders; the main process now asks the same predicates before a beat crosses
 // the process boundary. Both answers are pure, so a real run checks the count
@@ -6290,6 +6298,46 @@ export async function runSmoke() {
         (ftopsSrc.match(/ftStatus\(current\)/g) ?? []).length === 1 &&
         src('src/styles/results.css').includes('.refs-error .copy-value') &&
         src('src/components/RefsView.tsx').includes('value={errorDetail || error}'),
+      {}
+    )
+  }
+
+  // Six local edits used to replace the docs array even when the mutator
+  // answered the very same row, and a citation write batch used to report
+  // all accepted slots as freshly recorded. One identity rule and one
+  // per-slot rule now decide the render, the push and the honest count.
+  {
+    const filesRoot = path.join(__dirname, '../..')
+    const src = (p: string) => fs.readFileSync(path.join(filesRoot, p), 'utf8')
+    const docs = [
+      { id: 'a', folder_uuids: ['f'], localPdf: '/a.pdf' },
+      { id: 'b' }
+    ] as Doc[]
+    const lib = { docs, folders: [], syncedAt: 'T0' }
+    const quietLib = libraryDocsAnswer(lib, (rows) => mapDocumentAnswer(rows, 'a', (x) => x))
+    const changedLib = libraryDocsAnswer(lib, (rows) =>
+      mapDocumentAnswer(rows, 'a', (x) => ({ ...x, localPdf: '/b.pdf' })))
+    const entry = (count: number, fetchedAt: string): CitationCountEntry => ({
+      count, source: 'crossref', doi: '10.1/a', fetchedAt
+    })
+    const row = { crossref: entry(7, 'T0') }
+    const quietSlots = changedCitationSlots(row,
+      new Map<CitationCountSource, CitationCountEntry>([['crossref', entry(7, 'T0')]]))
+    const newSlots = changedCitationSlots(row,
+      new Map<CitationCountSource, CitationCountEntry>([['crossref', entry(8, 'T1')]]))
+    expect(
+      'a quiet edit keeps the library and a citation batch answers only its news',
+      quietLib === lib &&
+        changedLib !== lib && changedLib?.docs[0]?.localPdf === '/b.pdf' &&
+        mapDocumentSetAnswer(docs, new Set(['a']), (x) => x) === docs &&
+        filterDocumentAnswer(docs, (x) => x.id === 'z') === docs &&
+        quietSlots.length === 0 && newSlots.length === 1 &&
+        newSlots[0]?.count === 8 && row.crossref?.count === 8 &&
+        src('src/App.tsx').includes('libraryDocsAnswer(l, (docs) =>') &&
+        src('electron/main/citationCounts.ts').includes('const news = changedCitationSlots(row, slots)') &&
+        src('src/components/Toolbar.tsx').includes('shouldClearSearchBox(e, searching.length > 0)') &&
+        src('src/components/Toolbar.tsx').includes('title={scopeHint}') &&
+        src('electron/main/ftops.ts').includes("console.error('[ft] index-added failed', String(e))"),
       {}
     )
   }

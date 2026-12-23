@@ -35,16 +35,38 @@ export function sameCitationCountEntry(
   )
 }
 
-/** Mutate the caller's row in place. Returns true when the row changed. */
+/**
+ * Mutate the caller's row in place and answer with only the slots that were
+ * news, in the arrival order of `accepted`.
+ *
+ * The write door used to keep a single boolean from this comparison and then
+ * hand the whole accepted batch back to its caller. A batch of twenty-four
+ * papers whose answers were all already on disk therefore built twenty-four
+ * changes, pushed them across the process boundary, merged them again in the
+ * renderer and counted them as freshly recorded in the progress line. One
+ * per-slot rule now decides the disk answer, the push answer and the honest
+ * count.
+ *
+ * `fetchedAt` stays in the comparison: the details pane shows it as
+ * 「读取于 {time}」, so a newer read of the same number is genuinely news.
+ */
+export function changedCitationSlots(
+  row: CitationCountsForDocument,
+  accepted: ReadonlyMap<CitationCountSource, CitationCountEntry>
+): CitationCountEntry[] {
+  const changed: CitationCountEntry[] = []
+  for (const [source, entry] of accepted) {
+    if (sameCitationCountEntry(row[source], entry)) continue
+    row[source] = entry
+    changed.push(entry)
+  }
+  return changed
+}
+
+/** The boolean form of the same rule, for callers that only need the write. */
 export function mergeCitationCountRow(
   row: CitationCountsForDocument,
   accepted: ReadonlyMap<CitationCountSource, CitationCountEntry>
 ): boolean {
-  let changed = false
-  for (const [source, entry] of accepted) {
-    if (sameCitationCountEntry(row[source], entry)) continue
-    row[source] = entry
-    changed = true
-  }
-  return changed
+  return changedCitationSlots(row, accepted).length > 0
 }

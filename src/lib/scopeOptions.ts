@@ -17,3 +17,18 @@ export interface ScopeOption {
 export function scopeOptions(t: Translator): ScopeOption[] {
   return SEARCH_SCOPES.map((value) => ({ value, label: t(SCOPE_LABEL[value]) }))
 }
+
+/**
+ * The select's own tooltip, with the label that was just clipped written
+ * out in full.
+ *
+ * The box is 84px wide and the English labels are longer than the Chinese
+ * ones; `Abstract only` is the first to be cut. The tooltip used to answer
+ * that hover with the control's purpose instead of the value under the
+ * cursor, so a reader could not recover the scope they had selected. This is
+ * the same rule `citeStyleHint` uses for the citation styles: name, current
+ * label, then the explanation. `aria-label` stays the short name.
+ */
+export function scopeSelectHint(t: Translator, scope: SearchScope): string {
+  return t('搜索范围') + ': ' + t(SCOPE_LABEL[scope]) + ' · ' + t('选择这次搜索只查哪个范围')
+}

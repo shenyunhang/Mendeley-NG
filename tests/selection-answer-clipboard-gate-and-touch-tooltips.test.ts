@@ -328,7 +328,7 @@ describe('wiring, dictionary, CSS, whitelist and handoff', () => {
     expect(app).toContain('answerFor().mentionThis')
     expect(app).toContain('window.api.trashDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS')
     // The library edit still happens on a switched row.
-    expect(app).toContain('docs: l.docs.filter((x) => x.id !== id)')
+    expect(app).toContain('filterDocumentAnswer(docs, (x) => x.id === id)')
   })
 
   it('the selection-free failure line names the paper it is about', () => {

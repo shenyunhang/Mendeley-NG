@@ -690,6 +690,8 @@ const EN: Record<string, string> = {
   '关闭当前面板或回到列表': 'Close the top panel or return to the list',
   '关闭当前面板或回到列表；在筛选框内清空筛选':
     'Close the top panel or return to the list; in a filter box, clear it first',
+  '关闭当前面板或回到列表；在筛选框或搜索框内清空输入':
+    'Close the top panel or return to the list; in a filter or search box, clear it first',
   '按 Esc 清空筛选': 'Press Esc to clear this filter',
   '分数越接近 1，越可能是同一篇': 'Closer to 1 means a likelier match',
   '双击一条文献': 'Double-click a paper',

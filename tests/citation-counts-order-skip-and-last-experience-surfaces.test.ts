@@ -102,7 +102,8 @@ describe('a repeated local count does not rewrite the whole table', () => {
   it('the write door can skip, and the decision is at the queue head', () => {
     const src = read('electron/main/citationCounts.ts')
     expect(src).toContain("import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'")
-    expect(src).toContain('if (mergeCitationCountRow(row, slots)) changed = true')
+    expect(src).toContain('const news = changedCitationSlots(row, slots)')
+    expect(src).toContain('if (news.length) {')
     expect(src).toContain('return changed ? c : SKIP_JSON_WRITE')
     expect(read('shared/jsonWriteQueue.ts')).toContain('if (value === SKIP_JSON_WRITE) return')
   })

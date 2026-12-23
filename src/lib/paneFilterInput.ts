@@ -43,6 +43,18 @@ export function shouldClearPaneFilter(e: PaneFilterKey): boolean {
     !e.metaKey && !e.shiftKey && !e.isComposing
 }
 
+/**
+ * The main search box owns the same Escape while it holds a word. Its `×`
+ * was the only way out for a keyboard reader: Ctrl+A then Delete, or a tab
+ * to a 26px button. The rule is deliberately the same as the three local
+ * filters, including the repeat and IME guards, and the caller still has to
+ * stop propagation so one press never also closes a sheet or leaves a view.
+ * An empty box lets Escape belong to the overlay stack as before.
+ */
+export function shouldClearSearchBox(e: PaneFilterKey, hasText: boolean): boolean {
+  return hasText && shouldClearPaneFilter(e)
+}
+
 /** `maxLength` on the DOM node is the first line; this is the second for a
  *  restored value or an input method that delivers the value whole. */
 export function clipPaneFilterText(value: unknown): string {

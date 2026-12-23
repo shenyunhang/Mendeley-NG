@@ -5132,6 +5132,41 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   的 19 条断言逐值对照变更集窄答案与旧整库答案、单一状态答案与旧内联表达式，
   并锁住四处复制接线、`danger` 语言、机读键与播报；五份过期源码串护栏与
   一条冒烟纯判据同步到新接线。
+- **八处本地编辑共用一个身份答案**：`shared/documentAnswers.ts` 的
+  `mapDocumentAnswer()` / `mapDocumentSetAnswer()` / `filterDocumentAnswer()`
+  / `libraryDocsAnswer()` 接进 `App.tsx` 的 chip 回显、字段恢复、两处文件夹
+  批量、下载 flush、阅读器 localPdf 与两处删除。原先六处 `l.docs.map`
+  与两处 `filter` 无条件造新数组新 `Library`，`commitLib` 的 `Object.is`
+  门形同虚设；以 `docs` 身份为键的 `docsById`、四张 haystack、
+  `libraryOrder.sorted` 与 `refIx` 会在重复 chip、落到同一路径的附件、
+  已在目标文件夹的行上整库重排重扫。文件夹两处改走 `addFolderId` /
+  `removeFolderId`，逐格 identity 规则与主进程同形；行序、`restored`
+  合并、epoch 门与批次进度逐字不动。
+- **被引写批只回真正写下的 slot**：`shared/citationCountsRow.ts` 新增
+  `changedCitationSlots(row, accepted)`，`mergeCitationCountRow` 改为它的
+  布尔形式；`recordCitationCountsBatch` 在队列头用同一条规则填 `recorded`
+  map 并据此决定 `SKIP_JSON_WRITE`。此前写门已有逐格比较却只留一个布尔，
+  调用方仍拿全量 `accepted` 构造 24 个 change 跨进程推送、在渲染层再
+  merge 一遍、把没落盘的答案计进「已记录 N 条」。`fetchedAt` 仍参与比较，
+  详情面板「读取于 {time}」不会冻住；`meta:lookup` 与 `citationRefresh.ts`
+  一行未改即受益，`result.recorded` 现在只数真正写下的条目。
+- **主搜索框也认 Esc，被截掉的范围写进 tooltip**：`shouldClearSearchBox`
+  复用三处筛选框的 `shouldClearPaneFilter`（含 repeat 与 IME 守卫），只在
+  框内有词时清词并 `stopPropagation`，空框仍把 Esc 留给 overlayStack；
+  `SHORTCUT_ACCESSIBLE_KEYS.searchBox` 把 `Control+F Escape` 挂到输入框，
+  Esc 行整句改为「在筛选框或搜索框内清空输入」并补 EN 译文。
+  `scopeSelectHint(t, scope)` 与 `citeStyleHint` 同形，把当前 label 写进
+  `<select title>`，英文窄窗下被 84px 裁掉的 `Abstract only` 不再只能
+  读到控件说明；`aria-label` 仍是短名，冒烟的五选项与单输入框判据不变。
+- **后台增量索引失败也有终态**：`ftops.ts` 的 `.catch` 在具名日志后经
+  `sendFtProgress(await ftStatusAsync(await ftDocsAsync()))` 补一次 idle
+  答案，与 `startBuild` 的失败终态同形。此前失败只落控制台，窗口收不到
+  任何终态、`ftProgressSender` 的 baseline 停在失败前的拍；现在 idle 必过
+  发送端门，且状态读取走 libuv 门，不新增第五处 `ftDocs()` 同步冷读。
+- **本轮护栏**：`tests/document-answer-identity-changed-slots-search-keys-and-idle-exit.test.ts`
+  的 21 条断言逐值对照身份答案、slot 变更集、真文件写批与两处 UI 规则，
+  并锁住八处接线、机读键、词典与失败终态；六份过期源码串护栏同步到新
+  接线，冒烟另加一条纯判据读同一份纯答案。
 
 ---
 
