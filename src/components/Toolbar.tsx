@@ -297,17 +297,20 @@ export default memo(function Toolbar(p: Props) {
       title: p.undoLabel
         ? t('撤销：{label}  (Ctrl+Z)', { label: p.undoLabel })
         : t('撤销上一次批量操作  (Ctrl+Z)'),
+      keyshortcuts: SHORTCUT_ACCESSIBLE_KEYS.undo,
       run: () => p.onUndo()
     },
     { sep: true },
     {
       label: t('缩小界面字号'),
-      title: t('当前 {size}px；与 A− / Ctrl+− 相同', { size: p.fontSize }),
+      title: t('当前 {size}px；与 Ctrl+- 相同', { size: p.fontSize }),
+      keyshortcuts: SHORTCUT_ACCESSIBLE_KEYS.smallerFont,
       run: () => p.onFont(-1)
     },
     {
       label: t('放大界面字号'),
       title: t('当前 {size}px；与 A+ / Ctrl+= 相同', { size: p.fontSize }),
+      keyshortcuts: SHORTCUT_ACCESSIBLE_KEYS.largerFont,
       run: () => p.onFont(1)
     },
     {
@@ -523,6 +526,7 @@ export default memo(function Toolbar(p: Props) {
         className={'reading-button' + (p.view.kind === 'reader' ? ' primary' : '')}
         onClick={p.onRead}
         aria-pressed={p.view.kind === 'reader'}
+        aria-keyshortcuts="Escape"
         disabled={p.view.kind !== 'reader' && !p.canRead}
         title={
           p.view.kind === 'reader'

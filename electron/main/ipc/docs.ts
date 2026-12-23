@@ -19,6 +19,8 @@ import { applyFolderAnswer } from '../../../shared/folderPatchAnswer'
 import { addFolderId, removeFolderId } from '../../../shared/folderMembership'
 import { safeSend } from '../../../shared/safeSend'
 import { createLookupFlights, lookupAnswerKey } from '../../../shared/lookupFlights'
+import { createResolveFlights, resolveAnswerKey } from '../../../shared/resolveFlights'
+import { createLookupCountsAnswers } from '../../../shared/lookupCountsAnswer'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   assertCloudInput,
@@ -35,9 +37,46 @@ import type { CitationCountEntry, Doc, MetaCandidate } from '../../../shared/typ
 
 /** Opening the details pane repeatedly used to start a fresh five-request
  *  lookup for the same paper every time, and every answer re-ran the count
- *  write and its push. One key per (id, doi, title) coalesces the in-flight
+ *  write and its push. One key per (id, doi, title, year) coalesces the in-flight
  *  copies, bounds the concurrent ones and keeps a short LRU of candidates. */
 const lookupFlights = createLookupFlights<MetaCandidate[]>()
+/** Only in-flight copies of one identifier resolve share a promise; an empty
+ *  answer is a network state the reader has to be able to retry. */
+const resolveFlights = createResolveFlights<MetaCandidate[]>()
+/** The count rows a lookup computed, kept out of the candidate answer. */
+interface CountsAnswer {
+  docId: string
+  entries: CitationCountEntry[]
+}
+const lookupCounts = createLookupCountsAnswers<CountsAnswer>()
+
+/** The local write is not part of the cached answer, but it has to stay on
+ *  every path to that answer. A first lookup whose queued write failed, whose
+ *  anonymous source returned a 429 or whose window closed during the push
+ *  still cached its candidates; returning those early used to freeze the
+ *  pane's "never queried" line with no way to retry. `changedCitationSlots`
+ *  makes the ordinary repeat a no-op write, so this costs one cheap queue
+ *  turn and no extra request. */
+async function publishLookupCounts(answer: CountsAnswer | null): Promise<void> {
+  if (!answer || !answer.entries.length) return
+  try {
+    // One queued write for every answer from this lookup, each under its own
+    // source. A missing source is left alone, not cleared.
+    const recorded = await recordCitationCounts(answer.docId, answer.entries)
+    if (recorded.length) {
+      // The table is already written. A window destroyed between getWin()
+      // and send must not turn this successful write into the warning below,
+      // which would send the reader looking at the wrong disk path.
+      safeSend(() =>
+        getWin()?.webContents.send('citationCounts:changed', { docId: answer.docId, entries: recorded })
+      )
+    }
+  } catch (e) {
+    // The candidate list is still an answer even if this disk write failed;
+    // the name goes to the log, not to the reader's error line.
+    console.warn('[mendeley-ng] could not record the citation counts:', String(e))
+  }
+}
 
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
@@ -251,14 +290,13 @@ export function registerDocsIpc() {
     const doc = libraryDocById(docId)
     if (!doc) return []
     // Only the candidate list is cached. The timestamp, the anonymous counts,
-    // the queued write and the push stay on the real lookup path, because
+    // the queued write and the push stay on the path *to* that answer, because
     // `fetchedAt` takes part in the citation-count equality rule and the pane
-    // says when the number was read. The key carries the DOI and title, so
-    // editing either one through `doc:patch` naturally misses.
-    const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title)
-    const cached = lookupFlights.cached(key)
-    if (cached) return cached
-    return lookupFlights.answer(key, async () => {
+    // says when the number was read. The key carries the DOI, title and year,
+    // so editing any of them through `doc:patch` naturally misses; Crossref's
+    // title query filters candidates by publication year too.
+    const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title, doc.year)
+    const candidates = await lookupFlights.answer(key, async () => {
       // The cached DOI is enough to ask OpenAlex and Semantic Scholar; neither
       // depends on the Crossref answer, so all requests run at once and a slow
       // source costs its own timeout instead of adding to the pane's wait.
@@ -281,27 +319,13 @@ export function registerDocsIpc() {
       if (isCitationLookupDoi(doi) && own?.citationCount !== undefined) {
         answers.push({ count: own.citationCount, source: 'crossref', doi, fetchedAt })
       }
-      if (answers.length) {
-        try {
-          // One queued write for every answer from this lookup, each under its
-          // own source. A missing source is left alone, not cleared.
-          const recorded = await recordCitationCounts(docId, answers)
-          if (recorded.length) {
-            // The table is already written. A window destroyed between getWin()
-            // and send must not turn this successful write into the warning
-            // below, which would send the reader looking at the wrong disk path.
-            safeSend(() =>
-              getWin()?.webContents.send('citationCounts:changed', { docId, entries: recorded })
-            )
-          }
-        } catch (e) {
-          // The candidate list is still an answer even if this disk write
-          // failed; the name goes to the log, not to the reader's error line.
-          console.warn('[mendeley-ng] could not record the citation counts:', String(e))
-        }
-      }
+      lookupCounts.remember(key, { docId, entries: answers })
       return candidates
     })
+    // A coalesced in-flight answer and a hit on the candidate LRU both pass
+    // through here, so the retry button can repair a write that never landed.
+    await publishLookupCounts(lookupCounts.for(key))
+    return candidates
   })
 
   /** Add a paper by pasting a DOI, an arXiv id or a title.  Mendeley's catalogue
@@ -318,7 +342,8 @@ export function registerDocsIpc() {
     } catch {
       /* no token: DOI resolution degrades to Crossref instead of failing */
     }
-    return resolveIdentifier(value, bearer)
+    const key = resolveAnswerKey(value, !!bearer)
+    return resolveFlights.answer(key, () => resolveIdentifier(value, bearer))
   })
 
   ipcMain.handle(

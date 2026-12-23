@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { panePageForKey, type PaneKey } from '../src/lib/readerKeyNavigation'
+import { paneAccessibleKeys, panePageForKey, type PaneKey } from '../src/lib/readerKeyNavigation'
 import { translate, translatedKeys } from '../src/lib/i18n'
 
 function repoRoot(): string {
@@ -97,9 +97,11 @@ describe('the reading pane answers every key the README promises', () => {
 
   it('is wired as the pane one key table and advertised to assistive tech', () => {
     const src = viewer()
-    expect(src).toContain("import { panePageForKey } from '../lib/readerKeyNavigation'")
+    expect(src).toContain("import { paneAccessibleKeys, panePageForKey } from '../lib/readerKeyNavigation'")
     expect(src).toContain('panePageForKey(e, pageRef.current, numPages, continuous)')
-    expect(src).toContain('aria-keyshortcuts="PageUp PageDown Space Shift+Space ArrowLeft ArrowRight ArrowUp ArrowDown Home End"')
+    expect(src).toContain('aria-keyshortcuts={paneAccessibleKeys(continuous)}')
+    expect(paneAccessibleKeys(false)).toBe('PageUp PageDown Space Shift+Space ArrowLeft ArrowRight ArrowUp ArrowDown Home End')
+    expect(paneAccessibleKeys(true)).toBe('PageUp PageDown Space Shift+Space Home End')
     expect(src).not.toContain("else if (e.key === 'PageDown'")
     expect(read('tsconfig.node.json')).toContain('"src/lib/readerKeyNavigation.ts"')
   })

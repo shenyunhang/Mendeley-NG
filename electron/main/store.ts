@@ -781,11 +781,35 @@ function annotationRows(): Annotation[] {
  *  highlight parsed a multi-megabyte table on the main process while the
  *  window was being repainted. The stat, the read and the trust rules now
  *  run on libuv, and the very same stamp cache is filled once the answer
- *  arrives, so a second read in the same quiet window still costs nothing. */
+ *  arrives, so a second read in the same quiet window still costs nothing.
+ *  One in-flight promise per cold miss keeps concurrent readers from each
+ *  parsing the same table, the same shape as `libraryReadInFlight`. */
+let annotationReadInFlight: Promise<Annotation[]> | null = null
+
 async function annotationRowsAsync(): Promise<Annotation[]> {
   const stamp = await fileStampAsync(annFile())
   if (annCache?.stamp === stamp) return annCache.rows
-  return rememberAnnotationRows(stamp, annotationRowsFromRaw(await readTableJsonAsync(annFile())))
+  // A highlight write drops `annCache`, so the sync refresh, the by-document
+  // read and the startup annotation pull can all arrive at the same cold miss.
+  if (!annotationReadInFlight) {
+    annotationReadInFlight = (async () => {
+      try {
+        const rows = annotationRowsFromRaw(await readTableJsonAsync(annFile()))
+        // A queued write or a hand edit during the await wins the cache. The
+        // caller still gets the rows it actually read, exactly as the
+        // synchronous door answers its own rows; only the shared cache stays
+        // clean. A missing file has no stamp to race and caches its empty rows.
+        const after = await fileStampAsync(annFile())
+        if (stamp === null || snapshotStampStillCurrent(stamp, after)) {
+          return rememberAnnotationRows(stamp, rows)
+        }
+        return rows
+      } finally {
+        annotationReadInFlight = null
+      }
+    })()
+  }
+  return annotationReadInFlight
 }
 
 export function loadAnnotations(): Annotation[] {

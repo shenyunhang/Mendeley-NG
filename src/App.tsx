@@ -111,7 +111,7 @@ import {
 import { createActionDeadline } from './lib/actionDeadline'
 import { downloadRunBudgetMs } from './lib/downloadRunBudget'
 import { paperForDoubleClick } from './lib/doubleClickRead'
-import { isClaimedFocus, isTreeRowFocus, modalOwnsKeys } from './lib/keyboardScope'
+import { isClaimedFocus, isTreeRowFocus, isTypingFocus, modalOwnsKeys } from './lib/keyboardScope'
 import {
   ALL_HAVE_PDF_MESSAGE_VISIBLE_MS,
   ANNOTATION_REFRESH_DEBOUNCE_MS,
@@ -1317,6 +1317,14 @@ export default function App() {
           return
         }
       }
+      // `aria-modal="true"` says the rest of the window is unavailable, so the
+      // window's own shortcut handler has to honour the same boundary. Escape
+      // stays above this line because the sheet closes with `closeTopOnEscape`;
+      // everything below it is a library command. The settings sheet puts its
+      // focus on the dialog container itself, a div with no claiming tag or
+      // role, so without this guard an arrow, Home, Enter or Delete reached the
+      // invisible table behind the veil and Delete even opened a second confirm.
+      if (modalOwnsKeys(document)) return
       // Arrow keys, Enter and Delete belong to the table only when nothing
       // else has claimed them: inside a search box, a note box or a rename box
       // they have to keep doing what they do there, and on a focused button
@@ -1438,7 +1446,9 @@ export default function App() {
       // In a search box, note box or rename field they must stay with the
       // field's own undo / copy; running the library-level undo here would
       // restore a deleted paper while the reader meant to undo a typo.
-      if (claimed) return
+      // A button or menu item is not a text field: it declares this key with
+      // `aria-keyshortcuts`, so the window still has to answer it there.
+      if (isTypingFocus(e.target)) return
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
         e.preventDefault()
         undoRef.current()

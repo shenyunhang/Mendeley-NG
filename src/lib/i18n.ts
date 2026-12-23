@@ -136,7 +136,7 @@ const EN: Record<string, string> = {
   '同步中…': 'Syncing…',
   '同步云端': 'Sync',
   '从云端拉取上次同步之后新增和改动的文献；要重新读全库请用设置里的「重新全量同步」':
-    'Fetch references added or changed since the last sync; use Full resync in Settings to read the whole library again',
+    'Fetch papers added or changed since the last sync; use Full resync in Settings to read the whole library again',
   '正在读取本地文献库…': 'Reading the local library…',
   '本地文献库读取失败。': 'Could not read the local library.',
   '未读到本地文献库。': 'No local library could be loaded.',
@@ -377,7 +377,7 @@ const EN: Record<string, string> = {
   '把当前的文件夹 + 搜索词 + 筛选存成一个虚拟文件夹':
     'Save the current folder + search + filters as a virtual folder',
   '撤销上一次批量操作  (Ctrl+Z)': 'Undo the last batch operation  (Ctrl+Z)',
-  '当前 {size}px；与 A− / Ctrl+− 相同': 'Current {size}px; same as A− / Ctrl+−',
+  '当前 {size}px；与 Ctrl+- 相同': 'Current {size}px; same as Ctrl+-',
   '当前 {size}px；与 A+ / Ctrl+= 相同': 'Current {size}px; same as A+ / Ctrl+=',
   '与工具栏 ☾ / ☀ 相同，原生滚动条和窗口控制按钮也跟着变':
     'Same as the ☾ / ☀ button; native scrollbars and window controls follow too',
@@ -581,8 +581,8 @@ const EN: Record<string, string> = {
   '报纸文章': 'Newspaper article',
   '程序': 'Computer program',
   '其他': 'Other',
-  '按{label}排序　·　': 'Sort by {label}　·　',
-  '左右拖动可以把「{label}」挪到别的位置': 'Drag left or right to move 「{label}」 elsewhere',
+  '按{label}排序　·　': 'Sort by {label} · ',
+  '左右拖动可以把「{label}」挪到别的位置': 'Drag left or right to move "{label}" elsewhere',
   '拖动改变「{label}」的宽度，双击复位': 'Drag to resize "{label}", double-click to reset',
   // Action failures: one actionable sentence, no raw Node or API text.
   '账号授权已失效，请重新授权后再试。': 'Your account authorization expired. Sign in again and retry.',
@@ -635,7 +635,7 @@ const EN: Record<string, string> = {
   '库还是空的': 'Your library is still empty',
   '授权中…': 'Authorizing…',
   '授权并接入': 'Authorize and connect',
-  '选择已有的 token 文件': 'Choose an existing token file',
+  '选择已有的授权文件': 'Choose an existing authorization file',
   '先离线使用（可以导入 PDF）': 'Use offline first (you can import PDFs)',
   '以后再说': 'Later',
   '应用编号': 'Application ID',
@@ -972,7 +972,7 @@ const EN: Record<string, string> = {
     'Mendeley has no attachment for this paper, so you will need to find one. Dropping a PDF into the window creates a new entry rather than attaching it to this one. To give this entry a local file, put the PDF in the folder chosen in Settings, name it "authors - year - title.pdf", then pick that folder in Settings again to match it by title.',
   '下载中…': 'Downloading…',
   '从云端下载 PDF': 'Download PDF from the cloud',
-  '导入授权文件后再下载': 'Import the authorisation file, then download',
+  '导入授权文件后再下载': 'Import the authorization file, then download',
   'PDF 打开失败。': 'The PDF could not be opened.',
   '正在打开 PDF…': 'Opening PDF…',
   '重试打开': 'Retry opening',

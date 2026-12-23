@@ -52,6 +52,28 @@ export function isClaimedFocus(target: unknown): boolean {
 }
 
 /**
+ * Whether a text field owns the key the browser answers for it.
+ *
+ * `isClaimedFocus` is deliberately wider: a real button or a `menuitem`
+ * answers Enter and Space itself, so the table must not also open or delete a
+ * paper from that focus. Undo and formatted citation copy are different: the
+ * window answers them, and the menu items that offer them now say so with
+ * `aria-keyshortcuts`. Guarding those two with `isClaimedFocus` made a
+ * focused menu item or toolbar button swallow the very key it advertises,
+ * while the original intent was only to leave a search box, a note box or a
+ * rename field its own undo and copy.
+ *
+ * Structural, so this pure rule typechecks in the node project without a DOM lib.
+ */
+export function isTypingFocus(target: unknown): boolean {
+  const element = target as FocusElement | null
+  if (!element) return false
+  if (typeof element.tagName === 'string' &&
+    ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName.toUpperCase())) return true
+  return !!element.isContentEditable
+}
+
+/**
  * Whether a modal dialog is open. `aria-modal="true"` already tells assistive
  * technology that the rest of the window is unavailable, so the window's own
  * shortcut handler has to honour the same boundary: Ctrl+F used to move the

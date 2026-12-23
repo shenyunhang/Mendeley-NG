@@ -291,7 +291,7 @@ describe('a modal dialog owns the window shortcuts', () => {
 
   it('Ctrl+F yields to a modal while still answering Caps Lock in the library', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain("import { isClaimedFocus, isTreeRowFocus, modalOwnsKeys } from './lib/keyboardScope'")
+    expect(app).toContain("import { isClaimedFocus, isTreeRowFocus, isTypingFocus, modalOwnsKeys } from './lib/keyboardScope'")
     expect(app).toContain('if (modalOwnsKeys(document)) return')
     const at = app.indexOf("(e.key === 'f' || e.key === 'F')")
     expect(app.slice(at, at + 480)).toContain('searchRef.current?.focus()')

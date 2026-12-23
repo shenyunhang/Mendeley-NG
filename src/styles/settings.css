@@ -17,16 +17,20 @@
 }
 .set-sec {
   font-size: var(--fs-sm);
-  color: var(--fg-dim);
+  /* A section name leads its rows, so it must not be smaller and dimmer than
+     the controls under it. The size and the 4/8 rhythm stay with the sheet. */
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--fg);
   border-bottom: 1px solid var(--border);
-  padding-bottom: 3px;
+  padding-bottom: 4px;
   margin: 12px 0 8px;
 }
 .set-row {
   display: flex;
   align-items: center;
   gap: var(--set-column-gap);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-size: var(--fs-md);
 }
 .set-key {
@@ -69,7 +73,7 @@ html[lang='en'] .settings {
 .set-note {
   font-size: var(--fs-sm);
   color: var(--fg-dim);
-  margin: 2px 0 2px var(--set-value-start);
+  margin: 4px 0 4px var(--set-value-start);
 }
 /* A note inside a row belongs to the control in front of it. The offset
    above is only for notes standing on their own; applying it here pushed the
@@ -85,7 +89,7 @@ html[lang='en'] .settings {
 .set-pending {
   font-size: var(--fs-sm);
   color: var(--accent-text);
-  margin: 2px 0 2px var(--set-value-start);
+  margin: 4px 0 4px var(--set-value-start);
 }
 /* A switch and its sentence share the control column. The box keeps its
    intrinsic size and the sentence takes the rest of the row, so a long
@@ -93,7 +97,7 @@ html[lang='en'] .settings {
 .set-check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 1;
   min-width: 0;
 }
@@ -151,8 +155,8 @@ html[lang='en'] .settings {
 .about-upd {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 8px;
 }
 .about-upd .upd-line {
   font-size: var(--fs-sm);

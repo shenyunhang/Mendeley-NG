@@ -13,6 +13,10 @@ export interface MenuItem {
    *  the button; an enabled item ignores it. */
   disabledHint?: string
   disabled?: boolean
+  /** The hardware key the window answers with the same command, in
+   *  `aria-keyshortcuts` notation. A menu item's `title` is a mouse tooltip;
+   *  this is the copy a focused button says out loud. */
+  keyshortcuts?: string
   danger?: boolean
   /** A rule rather than an action, for the item that is a different kind of
    *  thing from the ones above it. */
@@ -226,6 +230,7 @@ export default memo(function MenuButton({ label, title, disabledHint, disabled, 
                 className={'menu-item' + (it.danger ? ' danger' : '')}
                 role="menuitem"
                 disabled={it.disabled}
+                aria-keyshortcuts={it.keyshortcuts}
                 title={menuItemTitle(it.title, it.disabledHint, !!it.disabled)}
                 onFocus={() => setActive(i)}
                 onClick={() => {

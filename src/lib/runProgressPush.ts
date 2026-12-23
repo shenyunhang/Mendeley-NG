@@ -34,6 +34,12 @@ export const RUN_PROGRESS_FALLBACK_STEP = 25
 export interface RunProgress {
   done: number
   total: number
+  /** Optional so an answer that has no phase keeps the original count rule.
+   *  Both long bars do have one: `check`/`rename` for the PDF template and
+   *  `files`/`pdf`/`done` for the export. A phase change is an answer in its
+   *  own right — the sentence above the bar changes — so it must never be
+   *  swallowed just because the two counts happen to be equal. */
+  phase?: string
 }
 
 function count(value: number | undefined | null): number {
@@ -47,6 +53,9 @@ export function runProgressShouldPublish(
   steps: number = RUN_PROGRESS_STEPS
 ): boolean {
   if (previous === null) return true
+  // A late beat from the previous phase must not put the old sentence back,
+  // and the first beat of a new phase must not be quantised away.
+  if (previous.phase !== next.phase) return true
   const beforeDone = count(previous.done)
   const afterDone = count(next.done)
   const beforeTotal = count(previous.total)

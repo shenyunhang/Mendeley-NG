@@ -205,9 +205,10 @@ describe('the write door, the push and the count use the same answers', () => {
 
   it('the details pane keeps its single-paper push behind a non-empty answer', () => {
     const docs = read('electron/main/ipc/docs.ts')
-    expect(docs).toContain('const recorded = await recordCitationCounts(docId, answers)')
+    expect(docs).toContain('const recorded = await recordCitationCounts(answer.docId, answer.entries)')
     expect(docs).toContain('if (recorded.length)')
-    expect(docs).toContain("'citationCounts:changed', { docId, entries: recorded }")
+    expect(docs).toContain("'citationCounts:changed', { docId: answer.docId, entries: recorded }")
+    expect(docs).toContain('await publishLookupCounts(lookupCounts.for(key))')
   })
 })
 

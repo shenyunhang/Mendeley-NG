@@ -81,6 +81,9 @@ import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
 // receiver. Both rules are pure, so a real run checks the answers and the
 // wiring without opening a window or touching the network.
 import { createLookupFlights, lookupAnswerKey } from '../../shared/lookupFlights'
+import { createResolveFlights, resolveAnswerKey } from '../../shared/resolveFlights'
+import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
+import { createLookupCountsAnswers, LOOKUP_COUNTS_ANSWER_LIMIT } from '../../shared/lookupCountsAnswer'
 import { RUN_PROGRESS_STEPS, runProgressShouldPublish } from '../../src/lib/runProgressPush'
 // Both renderer state doors that read a whole table now ask the value
 // question before handing React a new identity, and a legal type gets a
@@ -6379,8 +6382,8 @@ export async function runSmoke() {
         lookupAnswerKey('a', '10.1/a', 'Paper A') === keyA &&
         lookupAnswerKey('a', '10.1/b', 'Paper A') !== keyA &&
         sent <= RUN_PROGRESS_STEPS + 2 && sent > 0 &&
-        src('electron/main/ipc/docs.ts').includes('const cached = lookupFlights.cached(key)') &&
-        src('electron/main/ipc/docs.ts').includes('return lookupFlights.answer(key, async () => {') &&
+        src('electron/main/ipc/docs.ts').includes('const candidates = await lookupFlights.answer(key, async () => {') &&
+        src('electron/main/ipc/docs.ts').includes('await publishLookupCounts(lookupCounts.for(key))') &&
         src('electron/main/ipc/system.ts').includes('createProgressSender<LeaveProgress>(runProgressShouldPublish)') &&
         src('src/components/PdfViewer.tsx').includes('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}') &&
         src('src/components/Toolbar.tsx').includes('aria-describedby="scope-select-hint"') &&
@@ -6389,6 +6392,73 @@ export async function runSmoke() {
       {}
     )
     for (const gate of gates) gate.resolve('done')
+  }
+
+  {
+
+    const identifierFlights = createResolveFlights<string>()
+    const identifierGates: Array<{ resolve: (value: string) => void }> = []
+    const identifierStarts: string[] = []
+    const identifierWork = (key: string) => () => {
+      identifierStarts.push(key)
+      return new Promise<string>((resolve) => { identifierGates.push({ resolve }) })
+    }
+    const anonIdentifier = resolveAnswerKey('10.1/a', false)
+    const pastedOnce = identifierFlights.answer(anonIdentifier, identifierWork('a'))
+    const pastedTwice = identifierFlights.answer(anonIdentifier, identifierWork('a'))
+    identifierFlights.answer(resolveAnswerKey('10.1/a', true), identifierWork('auth'))
+    identifierFlights.answer(resolveAnswerKey('10.1/b', false), identifierWork('b'))
+    identifierFlights.answer(resolveAnswerKey('10.1/c', false), identifierWork('c'))
+    const thisFilesRoot = path.join(__dirname, '../..')
+    const appSrc = fs.readFileSync(path.join(thisFilesRoot, 'src/App.tsx'), 'utf8')
+    const docsSrc = fs.readFileSync(path.join(thisFilesRoot, 'electron/main/ipc/docs.ts'), 'utf8')
+    expect(
+      'the identifier door coalesces one paste, the lookup key names the year, and the dialog owns its keys',
+      pastedOnce === pastedTwice &&
+        identifierStarts.length === 3 && identifierFlights.waiting() === 1 &&
+        identifierFlights.active() === 3 && identifierFlights.size() === 0 &&
+        resolveAnswerKey('10.1/a', true) !== anonIdentifier &&
+        lookupAnswerKey('a', '10.1/a', 'Paper A', 2024) !==
+          lookupAnswerKey('a', '10.1/a', 'Paper A', 2025) &&
+        docsSrc.includes('const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title, doc.year)') &&
+        docsSrc.includes('return resolveFlights.answer(key, () => resolveIdentifier(value, bearer))') &&
+        (appSrc.match(/if \(modalOwnsKeys\(document\)\) return/g) ?? []).length === 2 &&
+        appSrc.indexOf('if (modalOwnsKeys(document)) return') <
+          appSrc.indexOf('const claimed = isClaimedFocus(e.target)'),
+      { starts: identifierStarts, waiting: identifierFlights.waiting(), size: identifierFlights.size() }
+    )
+    for (const gate of identifierGates) gate.resolve('done')
+  }
+
+  {
+    // Several range requests wake on the same cold snapshot. The parse was
+    // coalesced already; the normalised path set is the second rebuild that
+    // used to happen once per request. The counts answer is the other side
+    // of a cached candidate list: the write has to stay retryable.
+    const guardFlights = createIdentityAnswerFlights<string>()
+    const snapshot = { docs: [] }
+    let builds = 0
+    const build = () => { builds++; return Promise.resolve('allowed') }
+    const firstGuard = guardFlights.answer(snapshot, build)
+    const secondGuard = guardFlights.answer(snapshot, build)
+    const counts = createLookupCountsAnswers<{ entries: string[] }>(2)
+    for (const key of ['a', 'b']) counts.remember(key, { entries: [key] })
+    counts.remember('c', { entries: ['c'] })
+    const thisRoot = path.join(__dirname, '../..')
+    const guardSrc = fs.readFileSync(path.join(thisRoot, 'electron/main/index.ts'), 'utf8')
+    const docsSrc = fs.readFileSync(path.join(thisRoot, 'electron/main/ipc/docs.ts'), 'utf8')
+    expect(
+      'one guard set per snapshot and a cached lookup still offers its counts',
+      firstGuard === secondGuard && builds === 1 &&
+        guardFlights.pending() === 1 && counts.for('a') === null &&
+        counts.for('b')?.entries[0] === 'b' &&
+        LOOKUP_COUNTS_ANSWER_LIMIT > 24 &&
+        guardSrc.includes('return knownPdfFlights.answer(lib, () => {') &&
+        docsSrc.includes('await publishLookupCounts(lookupCounts.for(key))') &&
+        !docsSrc.includes('if (cached) return cached'),
+      { builds, pending: guardFlights.pending(), size: counts.size() }
+    )
+    await firstGuard
   }
 
   // Four doors read the whole annotation table and a fifth reads one paper's

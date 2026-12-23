@@ -52,13 +52,17 @@ function deferred<T>(): Deferred<T> {
 }
 
 describe('the metadata answer key names the document as it was read', () => {
-  it('the three parts are ordered, escaped and unambiguous', () => {
-    expect(lookupAnswerKey('a', '10.1/x', 'Paper A')).toBe('["a","10.1/x","Paper A"]')
-    expect(lookupAnswerKey('a')).toBe('["a","",""]')
-    expect(lookupAnswerKey('a', '10.1/x', 'Paper A'))
-      .not.toBe(lookupAnswerKey('a', '10.1/y', 'Paper A'))
-    expect(lookupAnswerKey('a', '10.1/x', 'Paper A'))
-      .not.toBe(lookupAnswerKey('a', '10.1/x', 'Paper B'))
+  it('the four parts are ordered, escaped and unambiguous', () => {
+    expect(lookupAnswerKey('a', '10.1/x', 'Paper A', 2024)).toBe('["a","10.1/x","Paper A",2024]')
+    expect(lookupAnswerKey('a')).toBe('["a","","",""]')
+    expect(lookupAnswerKey('a', '10.1/x', 'Paper A', 2024))
+      .not.toBe(lookupAnswerKey('a', '10.1/y', 'Paper A', 2024))
+    expect(lookupAnswerKey('a', '10.1/x', 'Paper A', 2024))
+      .not.toBe(lookupAnswerKey('a', '10.1/x', 'Paper B', 2024))
+    // Crossref filters the title query by publication year: editing only the
+    // year has to miss the answer cached under the old year.
+    expect(lookupAnswerKey('a', '10.1/x', 'Paper A', 2024))
+      .not.toBe(lookupAnswerKey('a', '10.1/x', 'Paper A', 2025))
     expect(lookupAnswerKey('a', undefined, '"quoted"'))
       .not.toBe(lookupAnswerKey('a', '"', 'quoted'))
     expect(LOOKUP_FLIGHT_LANES).toBe(3)
@@ -183,11 +187,15 @@ describe('the export bar sends only the beats the renderer would show', () => {
     const sender = createProgressSender<LeaveProgress>(runProgressShouldPublish)
     sender.accept(beat('files', 0, 0))
     sender.accept(beat('pdf', 0, 5000))
-    expect(runProgressShouldPublish({ done: 500, total: 5000 }, beat('done', 700, 5000))).toBe(false)
+    expect(runProgressShouldPublish({ done: 500, total: 5000, phase: 'pdf' }, beat('pdf', 700, 5000)))
+      .toBe(false)
     const terminal = beat('done', 700, 5000)
     // The caller forces phase beats through the sender, so a done beat whose
-    // count would have been dropped by the quantiser reaches the window.
+    // count would have been dropped by the quantiser reaches the window. The
+    // phase-aware predicate now says so itself instead of relying only on the
+    // caller's bypass.
     expect(terminal.phase !== 'pdf').toBe(true)
+    expect(runProgressShouldPublish({ done: 700, total: 5000, phase: 'pdf' }, terminal)).toBe(true)
     sender.accept(terminal)
     expect(sender.shouldSend(beat('pdf', 0, 10))).toBe(true)
     sender.reset()
@@ -202,13 +210,13 @@ describe('the wiring keeps the real lookup, the leave door and the readable name
     expect(docs).toContain("import { createLookupFlights, lookupAnswerKey } from '../../../shared/lookupFlights'")
     expect(docs).toContain('const lookupFlights = createLookupFlights<MetaCandidate[]>()')
     expect(docs).toContain('const doc = libraryDocById(docId)')
-    expect(docs).toContain('const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title)')
-    expect(docs).toContain('const cached = lookupFlights.cached(key)')
-    expect(docs).toContain('if (cached) return cached')
-    expect(docs).toContain('return lookupFlights.answer(key, async () => {')
+    expect(docs).toContain('const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title, doc.year)')
+    expect(docs).toContain('const candidates = await lookupFlights.answer(key, async () => {')
+    expect(docs).toContain('lookupCounts.remember(key, { docId, entries: answers })')
+    expect(docs).toContain('await publishLookupCounts(lookupCounts.for(key))')
     expect(docs).toContain("candidates.find((c) => c.from === 'crossref-doi')")
     expect(docs).toContain('fetchAnonymousCitationCounts(cachedDoi, fetchedAt)')
-    expect(docs).toContain('recordCitationCounts(docId, answers)')
+    expect(docs).toContain('recordCitationCounts(answer.docId, answer.entries)')
     expect(docs).toContain("getWin()?.webContents.send('citationCounts:changed'")
     expect((docs.match(/safeSend\(/g) ?? [])).toHaveLength(1)
     expect(module).toContain('export const LOOKUP_FLIGHT_LANES = 3')

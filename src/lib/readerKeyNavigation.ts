@@ -25,6 +25,19 @@ export interface PaneKey {
   shiftKey?: boolean
 }
 
+/** The keys the pane really answers, in `aria-keyshortcuts` notation.
+ *
+ *  The same pure table owns both halves: in the continuous column the four
+ *  arrows are the browser's small scroll, so `panePageForKey` answers `null`
+ *  for them. A static attribute kept announcing them to assistive technology
+ *  as paging keys the focused pane would silently ignore. */
+export function paneAccessibleKeys(continuous: boolean): string {
+  const always = ['PageUp', 'PageDown', 'Space', 'Shift+Space', 'Home', 'End']
+  return continuous
+    ? always.join(' ')
+    : [...always.slice(0, 4), 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].join(' ')
+}
+
 /** The page the key asks for, or null when the pane does not claim it. */
 export function panePageForKey(
   e: PaneKey,

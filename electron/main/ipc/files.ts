@@ -33,6 +33,8 @@ import {
 } from '../../../shared/renamePlan'
 import { getWin } from '../window'
 import { safeSend } from '../../../shared/safeSend'
+import { createProgressSender } from '../../../shared/progressSender'
+import { runProgressShouldPublish } from '../../../src/lib/runProgressPush'
 
 type PdfDownloadResult =
   | { ok: false; error: string }
@@ -48,10 +50,18 @@ const RENAME_APPLY_LANES = 4
  *  library-sized stat pass the one long action in this window with no way out. */
 let activeRenameRun: { stopped: boolean; phase: RenameProgress['phase'] } | null = null
 
+/** The receiver already quantises this bar to twenty steps. The sender uses
+ *  the same predicate, so a beat that would have been thrown away never pays
+ *  for a structured clone and a subscription callback. The predicate now
+ *  includes the phase, so the `check` → `rename` switch and a terminal beat
+ *  always land and become the new baseline. */
+const renameProgressSender = createProgressSender<RenameProgress>(runProgressShouldPublish)
+
 /** Progress is pushed only on the step boundary the shared rule names, and
  *  the optional chain is the whole contract: a run that outlives the window
  *  has nobody to tell, which is not a failure of the run. */
 function sendRenameProgress(p: RenameProgress) {
+  if (!renameProgressSender.shouldSend(p)) return
   safeSend(() => getWin()?.webContents.send('rename:progress', p), (e) => {
     // The window closed while files were being checked; the original failure
     // belongs in the console, not in the run's answer.
@@ -82,6 +92,8 @@ export function registerFilesIpc() {
         phase: apply ? 'rename' : 'check'
       }
       activeRenameRun = run
+      // A second template rename starts with no earlier bar to compare against.
+      renameProgressSender.reset()
       try {
         // A template rename touches every PDF in the library. Stat and rename
         // used to be synchronous in one loop, so the main process could not

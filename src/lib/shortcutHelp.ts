@@ -18,7 +18,9 @@ export const SHORTCUTS: readonly ShortcutRow[] = [
   ['Ctrl / ⌘ + A', '全选当前列表'],
   ['Ctrl / ⌘ + Z', '撤销上一步'],
   ['Ctrl / ⌘ + Shift + C', '复制格式化引文'],
-  ['Ctrl / ⌘ + = / −', '调整界面字号'],
+  // ASCII hyphen: the handler answers e.key === '-', and the machine-readable
+  // key says Control+-. A typographic minus is a printed glyph, not a key.
+  ['Ctrl / ⌘ + = / -', '调整界面字号'],
   ['↑ / ↓', '在文献间移动'],
   ['Home / End', '跳到列表首尾'],
   ['Enter', '打开选中的文献'],
@@ -84,6 +86,11 @@ export const SHORTCUT_ACCESSIBLE_KEYS = {
   // The sheet says so in words; this is the machine-readable copy on the row.
   activation: 'Enter Space',
   copyCitation: 'Control+Shift+C',
+  // The "more" menu offers the library-level undo and the two font steps as
+  // buttons, but their keys were only in a mouse tooltip while the sheet
+  // promised them to everybody. The menu items now say the same thing to an
+  // accessibility tree that the settings sheet says to the eye.
+  undo: 'Control+Z',
   smallerFont: 'Control+-',
   largerFont: 'Control+='
 } as const

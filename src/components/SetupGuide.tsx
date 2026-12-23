@@ -216,7 +216,7 @@ export default function SetupGuide({
             {err && <p className="setup-err" role="alert">{err}</p>}
             <div className="setup-actions">
               <button disabled={busy || running} onClick={onImportToken}>
-                {t('选择已有的 token 文件')}
+                {t('选择已有的授权文件')}
               </button>
               <button onClick={onDismiss}>{t('先离线使用（可以导入 PDF）')}</button>
             </div>

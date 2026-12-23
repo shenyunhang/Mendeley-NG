@@ -78,7 +78,7 @@ function scenario(route: string) {
     }
     if (firstRun) {
       await click('接入 Mendeley 账号…')
-      await click('选择已有的 token 文件')
+      await click('选择已有的授权文件')
       await wait(() => text('[role=alert]', '当前没有已加载的本地文献'), '空库断网提示')
     } else {
       await wait(() => text('.row', local.title), '离线缓存列表')

@@ -435,7 +435,12 @@ export function registerSystemIpc(demoMode = false) {
     if (!getWin()) return null
     const r = await dialog.showOpenDialog(getWin()!, {
       properties: ['openFile'],
-      filters: [{ name: 'token.json', extensions: ['json'] }]
+      // The button that opens this dialog says "authorization file" in both
+      // languages. Naming the file type after an internal credential file
+      // put developer vocabulary into a native dialog and contradicted it.
+      // The technical name still belongs in the guide's "technical details"
+      // fold, where a reader has explicitly asked to see it.
+      filters: [{ name: 'Authorization file (JSON)', extensions: ['json'] }]
     })
     if (r.canceled || !r.filePaths[0]) return null
     try {

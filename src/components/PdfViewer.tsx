@@ -90,7 +90,7 @@ import { boundedRenderTask, isRenderCancelled } from '../lib/renderTaskCeiling'
 import { mergeMeasuredSizes } from '../lib/continuousPaintAnswer'
 import { measuredSizeBatch } from '../lib/measuredSizeBatch'
 import { MIN_FIND_QUERY_LENGTH } from '../lib/searchScope'
-import { panePageForKey } from '../lib/readerKeyNavigation'
+import { paneAccessibleKeys, panePageForKey } from '../lib/readerKeyNavigation'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
 import { localAckAnswer, runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { createClipboardGate } from '../lib/clipboardGate'
@@ -2283,7 +2283,7 @@ export default memo(function PdfViewer({
       className="pdf-pane"
       ref={paneRef}
       tabIndex={0}
-      aria-keyshortcuts="PageUp PageDown Space Shift+Space ArrowLeft ArrowRight ArrowUp ArrowDown Home End"
+      aria-keyshortcuts={paneAccessibleKeys(continuous)}
       onKeyDown={onPaneKey}
     >
       <div className="pdf-bar">

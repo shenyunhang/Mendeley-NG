@@ -10,13 +10,16 @@
  * the same five requests. Each answer also wrote the whole citation-count
  * table and pushed a `citationCounts:changed` even when nothing changed.
  *
- * The key is the document id plus the two fields the lookup actually reads,
- * DOI and title. A `doc:patch` that changes either one gets a different key,
- * so no invalidation hook has to be threaded into the write queue. Only the
- * candidate list is cached: the timestamp, the anonymous counts, the disk
- * write and the push all stay on the real lookup path, because `fetchedAt`
- * takes part in the citation-count equality rule and the pane says when the
- * number was read.
+ * The key is the document id plus the three fields the lookup actually reads:
+ * DOI, title and year. Crossref's title query filters by publication year and
+ * drops candidates more than a year away, so editing only the year through
+ * `doc:patch` used to keep serving the old year's candidate list. Any edit to
+ * one of the three gets a different key, so no invalidation hook has to be
+ * threaded into the write queue. Only the candidate list is cached: the
+ * timestamp, the anonymous counts, the disk write and the push stay outside
+ * the cached answer and run on every call that reaches it, because `fetchedAt`
+ * takes part in the citation-count equality rule, the pane says when the
+ * number was read, and a failed first write has to stay retryable.
  *
  * Excess distinct keys wait in a FIFO queue instead of starting more
  * requests; the renderer already owns a wait ceiling, and a bounded pool is
@@ -37,9 +40,16 @@ export const LOOKUP_ANSWER_CACHE_LIMIT = 24
 
 /** The cached answer belongs to a document *as it read when it was looked
  *  up*. JSON keeps a title containing the separator from colliding with a
- *  different (doi, title) pair, and an edited DOI or title simply misses. */
-export function lookupAnswerKey(docId: string, doi?: string, title?: string): string {
-  return JSON.stringify([docId, doi ?? '', title ?? ''])
+ *  different (doi, title) pair, and an edited DOI, title or year simply
+ *  misses. The year is last so an existing two-field caller still gets a
+ *  stable shape and only the answer identity changes. */
+export function lookupAnswerKey(
+  docId: string,
+  doi?: string,
+  title?: string,
+  year?: number | null
+): string {
+  return JSON.stringify([docId, doi ?? '', title ?? '', year ?? ''])
 }
 
 interface LookupJob<T> {

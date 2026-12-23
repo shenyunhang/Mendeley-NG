@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FIND_QUERY_DEBOUNCE_MS } from '../timing'
+import { modalOwnsKeys } from '../keyboardScope'
 import { MIN_FIND_QUERY_LENGTH, normaliseQuery } from '../searchScope'
 import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
@@ -348,6 +349,11 @@ export function usePdfFind(o: {
       // With no pane there is nothing to find in, so the global shortcuts
       // must stay with the library instead of being swallowed here.
       if (!paneRef.current) return
+      // Capture runs before the window's bubble handler, so the modal
+      // boundary has to be repeated here: with the find bar open, Ctrl+F
+      // over a settings dialog used to move the caret behind the veil, and
+      // Esc used to close the find bar instead of the dialog.
+      if (modalOwnsKeys(document)) return
       const t = e.target as HTMLElement | null
       const typing =
         !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || !!t.isContentEditable)

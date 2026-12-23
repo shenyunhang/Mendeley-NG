@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isTypingFocus } from '../src/lib/keyboardScope'
 
 /** Source-string guards for the shortcuts that must not cross a focus or
  *  a phase boundary.  The behaviour itself lives in an Electron window, so
@@ -21,12 +22,16 @@ const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
 describe('text fields keep their own shortcuts', () => {
-  it('library undo and citation-copy stop at a claimed target', () => {
+  it('library undo and citation-copy stop at a text field, not at a button', () => {
     const app = read('src/App.tsx')
     expect(app).toMatch(
-      /if \(claimed\) return\s+if \(\(e\.ctrlKey \|\| e\.metaKey\) && e\.key === 'z'/
+      /if \(isTypingFocus\(e\.target\)\) return\s+if \(\(e\.ctrlKey \|\| e\.metaKey\) && e\.key === 'z'/
     )
+    expect(app).toContain('const claimed = isClaimedFocus(e.target)')
     expect(app).toContain("e.shiftKey && (e.key === 'C' || e.key === 'c')")
+    expect(isTypingFocus({ tagName: 'INPUT' })).toBe(true)
+    expect(isTypingFocus({ tagName: 'BUTTON' })).toBe(false)
+    expect(isTypingFocus({ tagName: 'DIV', isContentEditable: true })).toBe(true)
   })
 
   it('find-in-pdf leaves the window alone when the pane is not mounted', () => {

@@ -113,7 +113,7 @@ describe('one message carries a whole write batch', () => {
     const ipc = read('electron/main/ipc/citationCounts.ts')
     expect(ipc).toContain("'citationCounts:changed', { changes }")
     expect(read('electron/main/ipc/docs.ts'))
-      .toContain("'citationCounts:changed', { docId, entries: recorded }")
+      .toContain("'citationCounts:changed', { docId: answer.docId, entries: recorded }")
     expect(read('electron/preload/index.ts')).toContain('cb: (change: CitationCountsChanged) => void')
     expect(read('src/global.d.ts')).toContain('cb: (change: CitationCountsChanged) => void')
     const app = read('src/App.tsx')

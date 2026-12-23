@@ -219,7 +219,7 @@ export default function Settings({
       >
         <div className="modal-head" id="settings-dialog-title">{t('设置')}</div>
 
-        <div className="set-sec">{t('外观')}</div>
+        <div className="set-sec" role="heading" aria-level={2}>{t('外观')}</div>
         <div className="set-row" role="group" aria-labelledby="settings-theme">
           <span className="set-key" id="settings-theme">{t('主题')}</span>
           <button
@@ -299,7 +299,7 @@ export default function Settings({
           <span className="set-note">{t('只影响界面，不影响 PDF 的清晰度')}</span>
         </div>
 
-        <div className="set-sec">{t('文件')}</div>
+        <div className="set-sec" role="heading" aria-level={2}>{t('文件')}</div>
         <div className="set-row">
           <span className="set-key">{t('PDF 目录')}</span>
           <span className="set-path" title={pdfDir || t('未设置')}>
@@ -346,7 +346,7 @@ export default function Settings({
           </select>
         </div>
 
-        <div className="set-sec">{t('同步')}</div>
+        <div className="set-sec" role="heading" aria-level={2}>{t('同步')}</div>
         <div className="set-row">
           <span className="set-key">{t('启动时')}</span>
           <label className="set-check">
@@ -389,7 +389,7 @@ export default function Settings({
           <span className="set-note">{t('忽略上次同步时间，重新拉全库')}</span>
         </div>
 
-        <div className="set-sec">{t('全文检索')}</div>
+        <div className="set-sec" role="heading" aria-level={2}>{t('全文检索')}</div>
         <div className="set-row">
           <span className="set-key">{t('每篇索引页数')}</span>
           <input
@@ -443,17 +443,17 @@ export default function Settings({
           {t('填「全部」索引整篇 PDF；也可以填 1–50 只索引前几页来省空间。前 3 页约 60 MB，全文约 293 MB。')}
         </div>
 
-        <div className="set-sec">{t('快捷键')}</div>
-        <div className="shortcut-list">
+        <div className="set-sec" role="heading" aria-level={2}>{t('快捷键')}</div>
+        <div className="shortcut-list" role="list" aria-label={t('快捷键')}>
           {shortcuts.map(([key, what]) => (
-            <div className="shortcut-row" key={key}>
+            <div className="shortcut-row" role="listitem" key={key}>
               <kbd>{key}</kbd>
               <span>{what}</span>
             </div>
           ))}
         </div>
 
-        <div className="set-sec">{t('关于')}</div>
+        <div className="set-sec" role="heading" aria-level={2}>{t('关于')}</div>
         <div className="about">
           <img className="about-logo" src={logoUrl} alt="" width={56} height={56} />
           <div>

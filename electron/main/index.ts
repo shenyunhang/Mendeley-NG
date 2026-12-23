@@ -25,6 +25,7 @@ import { runPerf } from './perf'
 import { loadConfig, loadLibrarySnapshotAsync } from './store'
 import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
 import { identityCacheHit, type IdentityCache } from '../../shared/pdfGuardCache'
+import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
 import { safeSend } from '../../shared/safeSend'
 import type { SystemTheme } from '../../shared/types'
 
@@ -42,6 +43,9 @@ const PDF_SERVE_TIMEOUT_MS = 30_000
  * immediately, and the cold read itself no longer stops the main process.
  */
 let knownPdfs: IdentityCache<ReadonlySet<string>> | null = null
+/** pdf.js wakes several range requests on the same snapshot. The parse is
+ *  already coalesced by the store; this coalesces the normalised Set too. */
+const knownPdfFlights = createIdentityAnswerFlights<ReadonlySet<string>>()
 /** The config read is already stamp-checked, so the root needs no TTL of its
  *  own either; a settings change now takes effect on the next range request. */
 function knownPdfRoot(): string {
@@ -53,19 +57,23 @@ async function knownLocalPdfsAsync(): Promise<ReadonlySet<string>> {
   // pdf.js asks for the same file several times, and a cold cache or a hand
   // edit used to put a synchronous twelve-megabyte read in front of every
   // range request. The handler is already async; one in-flight parse is
-  // shared by all of them and the identity rule above still amortises the
-  // normalised Set. `canServePdf` and its trust boundary do not change.
+  // shared by all of them, and the flight below shares the one rebuild of
+  // normalised paths they would otherwise each do. The identity rule above
+  // still amortises the quiet case. `canServePdf` and its trust boundary do
+  // not change.
   const lib = await loadLibrarySnapshotAsync()
   const hit = identityCacheHit(knownPdfs, lib)
   if (hit) return hit
-  const keys = new Set(
-    (lib?.docs ?? [])
-      .map((d) => d.localPdf)
-      .filter((p): p is string => typeof p === 'string' && p.length > 0)
-      .map((p) => pdfPathKey(p))
-  )
-  knownPdfs = { lib, allowed: keys }
-  return keys
+  return knownPdfFlights.answer(lib, () => {
+    const keys = new Set(
+      (lib?.docs ?? [])
+        .map((d) => d.localPdf)
+        .filter((p): p is string => typeof p === 'string' && p.length > 0)
+        .map((p) => pdfPathKey(p))
+    )
+    knownPdfs = { lib, allowed: keys }
+    return keys
+  })
 }
 
 /** The OS light/dark preference and its accent colour, if this platform has
@@ -137,10 +145,13 @@ app.whenReady().then(async () => {
     // range request pending with neither an answer nor a rejection, so pdf.js
     // sat on "loading" with nothing to render and no way to retry.  A deadline
     // turns that into a status the reader can act on, and a plain Response
-    // keeps a Node or filesystem error out of the window.
+    // keeps a Node or filesystem error out of the window. The renderer's own
+    // cancellation is the second arm: closing a document or skipping pages
+    // drops the range request on the Chromium side, and without it the main
+    // process kept a fetch nobody would read until the deadline expired.
     try {
       return await net.fetch(pathToFileURL(p).href, {
-        signal: AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)])
       })
     } catch (e) {
       console.warn('[mendeley-ng] cannot serve library PDF:', String(e))

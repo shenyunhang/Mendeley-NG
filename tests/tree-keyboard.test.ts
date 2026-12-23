@@ -69,7 +69,7 @@ describe('the global list shortcuts yield to the folder tree', () => {
     // The import grew a second pure rule when role="button" rows were
     // taught to claim their own keys, and a third when modal dialogs began
     // owning the caret; the tree rule itself is unchanged.
-    expect(app).toContain("import { isClaimedFocus, isTreeRowFocus, modalOwnsKeys } from './lib/keyboardScope'")
+    expect(app).toContain("import { isClaimedFocus, isTreeRowFocus, isTypingFocus, modalOwnsKeys } from './lib/keyboardScope'")
     expect(app).toContain('const inTreeRow = isTreeRowFocus(e.target)')
     expect(app).toContain('const claimed = isClaimedFocus(e.target)')
     expect(app).toContain(

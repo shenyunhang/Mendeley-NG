@@ -109,7 +109,7 @@ describe('the last two whole-table write doors have a bound', () => {
     const docs = read('electron/main/ipc/docs.ts')
     expect(docs).toContain('if (!isWithinLength(value, MAX_SEARCH_QUERY)) return []')
     expect(docs.indexOf('if (!isWithinLength(value, MAX_SEARCH_QUERY))'))
-      .toBeLessThan(docs.indexOf('return resolveIdentifier(value, bearer)'))
+      .toBeLessThan(docs.indexOf('return resolveFlights.answer(key, () => resolveIdentifier(value, bearer))'))
     expect(MAX_EXPORT_TEXT).toBeGreaterThan(1024 * 1024)
   })
 })

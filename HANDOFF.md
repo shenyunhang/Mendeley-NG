@@ -5196,6 +5196,56 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   的 11 组断言用延迟 Promise 实测合并、泳道上界与 FIFO、失败重试、LRU 命中
   与退场、导出条相位拍与取消终态，并锁住四处接线、词典键与机读键；八份
   既有源码串护栏各补新增接线断言，冒烟另加一条纯判据读同一份纯答案。
+- **补全答案的键要认第三个字段，粘贴也要合并在飞**：`lookupAnswerKey` 补
+  `year` 末位参数，Crossref 的题名查询按出版年过滤，只改年份的 `doc:patch`
+  不再命中旧年份的候选；JSON 序列化使旧两字段调用仍得稳定形状。新增
+  `shared/resolveFlights.ts` 的 `resolveAnswerKey(value, hasBearer)` 与
+  `createResolveFlights<T>()`，接进 `meta:resolve`：同值同凭据态合并在飞、
+  三条泳道排队、**答案缓存为 0**。`resolveIdentifier` 的 `[]` 既是查无也是
+  断网或拒绝，缓存它会把首次离线的答案冻到会话结束、拿走重试；失败由共享
+  规则删条目，下一次粘贴仍可重试。凭据态进键，匿名答案不污染授权答案。
+- **模态边界、相位身份与请求取消**：全局键盘处理器在 Escape 分支之后、
+  `const claimed` 之前统一 `if (modalOwnsKeys(document)) return`，设置面板把
+  焦点放在无声明 tag / role 的对话框容器上，此前 ↓ / Home / Delete 会穿透到
+  遮罩后的表，Delete 甚至叠出第二个确认框；内层 Ctrl+F 守卫保留作冗余。
+  `RunProgress.phase` 可选，`runProgressShouldPublish` 把相位变化当答案；
+  `ipc/files.ts` 的发送端接 `createProgressSender<RenameProgress>` 并在每轮
+  `reset()`，与接收端共用谓词。`mendeley://pdf` 的 `net.fetch` 用
+  `AbortSignal.any([req.signal, timeout])`，关文档 / 跳页取消 range 请求时
+  主进程不再空等到超时。
+- **冷标注读也只解析一次**：`store.ts` 的 `annotationRowsAsync()` 加
+  `annotationReadInFlight`，与 `libraryReadInFlight` 同形；落 `annCache` 前再
+  比一次 stamp，读输给写时答案仍交回 caller 但不回填缓存。文件不存在时
+  `stamp === null` 无争用，照旧缓存空行。`rememberAnnotationRows` 的 byId /
+  byDocId 索引与同步门逐字不动。
+- **设置面板的层级与机读键**：六个 `.set-sec` 补 `role="heading"`
+  `aria-level={2}` 与字重 / 字距 / 主色，快捷键表补 `role="list"` /
+  `listitem`；`MenuItem.keyshortcuts` 通道把 `undo` 与两枚字号键挂到「更多」
+  菜单项。`SHORTCUTS` 与词典零新增行，英文列头 tooltip 去掉中文角括号与
+  全角空格，同步按钮的 `references` 统一成 `papers`，SetupGuide 的凭据文件
+  统一叫「授权文件」。`settings.css` 的 3/6/10/2px 收进 4/8 节奏。
+- **一次快照只重建一次 PDF 白名单**：`shared/pdfGuardFlights.ts` 的
+  `createIdentityAnswerFlights<A>()` 以快照对象身份合并在飞的 `answer(lib, build)`，
+  接进 `index.ts` 的 `knownLocalPdfsAsync()`。此前 `loadLibrarySnapshotAsync()`
+  只合并冷解析，pdf.js 同一拍醒来的多个 range 请求各跑一遍 5763 次
+  `pdfPathKey`；无 TTL、无答案缓存，失败即释放航班可重试。
+- **候选答案缓存不能拿走被引重试**：`shared/lookupCountsAnswer.ts` 的
+  `createLookupCountsAnswers<A>()` 另存一次查得的 count 行（含原 `fetchedAt`），
+  `meta:lookup` 的 `publishLookupCounts` 移到 `lookupFlights.answer()` 之外，
+  缓存命中与合并在飞的答案都要经过它。首次写盘失败或匿名源 429 后，
+  详情的「未查询」不再被候选 LRU 冻住；`changedCitationSlots` 让普通重复
+  仍是 `SKIP_JSON_WRITE`，零新增网络请求。
+- **按钮拿到它声明的键，模态拦住捕获阶段**：`keyboardScope.ts` 增
+  `isTypingFocus`，Ctrl+Z / Ctrl+Shift+C 只让文本输入焦点保留自己的撤销与复制，
+  焦点在菜单项或工具栏按钮时窗口仍答这两个 `aria-keyshortcuts`；
+  `usePdfFind` 的捕获处理器补 `if (modalOwnsKeys(document)) return`，
+  查找条开着时 Ctrl+F / Esc 不再穿透到遮罩后的控件。
+- **只宣告生效的键，按下态够黑，键名与术语统一**：`paneAccessibleKeys(continuous)`
+  与 `panePageForKey` 共用一张规则，连续列不再宣告四个浏览器滚动用的方向键；
+  阅读按钮补 `aria-keyshortcuts="Escape"`；`.source-link:active` 及两个子元素
+  改 `--fg`（浅色 11.85:1、深色 7.50:1），原 `--fg-dim` 只有 3.83 / 4.17:1；
+  快捷键表与字号 tooltip 改用 ASCII `-`，授权文件统一美式拼写，
+  `dialog:importToken` 的文件类型名改成 `Authorization file (JSON)`。
 
 ---
 

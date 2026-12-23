@@ -304,7 +304,7 @@ describe('the wiring keeps every surface together', () => {
   it('the handoff records the four conventions', () => {
     // The convention window grows with the section; another round added four
     // more conventions and pushed the oldest one past 32,000 chars.
-    const tail = read('HANDOFF.md').slice(-60000)
+    const tail = read('HANDOFF.md').slice(-64000)
     expect(tail).toContain('两份大数组答案也按行级身份交回同一个数组')
     expect(tail).toContain('三个局部筛选框与两条阅读器输入共用同一套上限与清空键')
     expect(tail).toContain('两条可选失败各有具名理由')

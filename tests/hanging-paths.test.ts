@@ -71,7 +71,7 @@ describe('the PDF scheme answers a stalled local read', () => {
   it('gives net.fetch a deadline and turns a rejection into a status', () => {
     const src = index()
     expect(src).toContain('protocol.handle(\'mendeley\', async (req) => {')
-    expect(src).toContain('signal: AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)')
+    expect(src).toContain('signal: AbortSignal.any([req.signal, AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)])')
     expect(src).toContain("return new Response('pdf unavailable', { status: 504 })")
     expect(src).toContain('cannot serve library PDF:')
     expect(src).toContain('const PDF_SERVE_TIMEOUT_MS')

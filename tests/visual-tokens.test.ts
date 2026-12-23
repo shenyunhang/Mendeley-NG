@@ -167,7 +167,7 @@ describe('interaction details', () => {
       '--set-value-start: calc(var(--set-key-width) + var(--set-column-gap))'
     )
     expect(settings).toContain('flex: 0 0 var(--set-key-width)')
-    expect(settings).toContain('margin: 2px 0 2px var(--set-value-start)')
+    expect(settings).toContain('margin: 4px 0 4px var(--set-value-start)')
     expect(settings).toContain(
       'grid-template-columns: var(--set-key-width) minmax(0, 1fr)'
     )

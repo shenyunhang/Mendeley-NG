@@ -212,7 +212,7 @@ describe('every new rule is wired where it belongs', () => {
   })
 
   it('HANDOFF names the three conventions', () => {
-    const handoff = read('HANDOFF.md').slice(-60000)
+    const handoff = read('HANDOFF.md').slice(-64000)
     expect(handoff).toContain('mergeCitationCountTable')
     expect(handoff).toContain('reattachErrLine')
     expect(handoff).toContain('folderMoreLabel')

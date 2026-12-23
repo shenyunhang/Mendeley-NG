@@ -143,10 +143,18 @@
   outline-offset: 1px;
 }
 /* Hover says "this is a link"; a press needs its own answer, like the PDF
-   link and every menu item already have. */
+   link and every menu item already have. The pressed surface is much darker
+   in the light theme, so both the link's own text and the dim source label
+   move to --fg: --fg-dim clears only 3.83:1 there and 4.17:1 in the dark
+   one, while --fg reaches 11.85:1 and 7.50:1. */
 .source-link:active {
   background: var(--btn-active);
   border-color: var(--border-active);
+}
+.source-link:active,
+.source-link:active .source-link-kind,
+.source-link:active .source-link-url {
+  color: var(--fg);
 }
 .source-link-kind {
   flex: 0 0 auto;

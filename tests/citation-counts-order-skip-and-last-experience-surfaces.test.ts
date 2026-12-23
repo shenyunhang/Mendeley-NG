@@ -198,7 +198,7 @@ describe('the last four controls join the rules their siblings already use', () 
   })
 
   it('the conventions are written down next to the others', () => {
-    const handoff = read('HANDOFF.md').slice(-60000)
+    const handoff = read('HANDOFF.md').slice(-64000)
     expect(handoff).toContain('排序键之外不认计数地图的新身份')
     expect(handoff).toContain('被引次数表的重复答案不落盘')
     expect(handoff).toContain('忙提示报的是真正在跑的动作')
