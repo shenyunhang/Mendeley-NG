@@ -128,9 +128,13 @@ npm run perf               # 真实库上的按键 / 滚动测量
 npm run demo               # 造虚构库，重生成 README 的四张截图
 npm run citation:refresh   # 不开窗口，补一次本机全库被引次数（要先 build，且关掉已开的应用）
 npm run smoke:update-schedule -- windows   # 打包版更新调度离线验收
+npm run signcheck          # 按平台自查安装包签名
+npm run icon               # 从一份多边形环表重建 SVG / ICO / 两种 PNG
+npm run starfield          # 重建八张星图
+npm run starfield -- --check   # 只校验不写文件
 
 # 发布链校验（均可本地复现）
-GH_TOKEN=<只读 token> npm run verify:release-tag -- --tag v0.1.136  # 本地复核指定 tag，不绑定 HEAD
+GH_TOKEN=<只读 token> npm run verify:release-tag -- --tag <tag>  # 本地复核指定 tag，不绑定 HEAD
 node scripts/verify-update-manifest.mjs windows dist
 npm run verify:release-assets -- all
 node scripts/verify-release-assets.mjs all --list
@@ -357,7 +361,6 @@ src/
   lib/budgets.ts        下载并发、路径 flush 与批量进度的具名预算
   lib/                  与 React 无关的纯规则，可直接在 Node 里 import
   lib/overlayStack.ts   浮层优先级的纯规则 topOverlay
-  lib/searchScope.ts    搜索范围枚举、标签与 scopeHay 纯规则
   lib/configWrite.ts    渲染层所有配置写入的统一入口
   lib/batch.ts          批量动作的进度节流与失败名单，不碰 React
   styles.css            样式唯一入口，只有一串按原顺序排列的 @import
@@ -371,7 +374,11 @@ shared/                  三端共享：类型、规则常量、原子写、安�
                          pdfFontOptions.ts：pdf.js 字体资源的目录名与两种取法
                          titleBarTheme.ts：单行 chrome 的高度、两套主题色（CSS 变量的镜像）
                          与把 system 解析成深 / 浅的 resolveTheme
+                         其余纯规则按用途全名命名：答复身份门、在飞合并、等待队列上界、
+                         保存搜索范围、故障常量与进度发送门，不在此逐个列全
 tests/                   Vitest 单测：shared / renderer-pure / security / refactor-regression
+                         文档源码串护栏：约定句写进 HANDOFF 后由用例读回断言，
+                         改文档措辞要以这些断言为准
                          main-ipc-system / main-ipc-files（Electron 用替身，捕获 handler）
                          main-library / main-marks（同步 pull、标注与阅读位置的接线）
                          library-sync / overlay-stack（抽出的纯规则）
@@ -5262,8 +5269,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 每次打星 / 标已读 / 改标签仍会经 `doc:patch` → `queueLibraryWrite` 原子重写整份
   `library.json`。正常读与写后的第一次读都被缓存挡掉，深拷贝与同步写盘都已去掉，
   写队列让磁盘等待不再占住主线程（见 §4）；但十二兆字节的 `JSON.stringify` 与整份
-  替换仍在，
-  批处理里仍是一次一篇地写。要去掉它得换存储形状，不是改一次接线的事。
+  替换仍在，批处理里仍是一次一篇地写。值相同的本地编辑答复已经交回同一个
+  `Library`（§8.9），省掉的是无变化时的整窗重绘，不是这份整写。要去掉它得换存储
+  形状，不是改一次接线的事。
 - 启动时的静默补齐 PDF 不弹结果横幅，但进度条会写明「启动时按设置自动补齐」并给出
   「停止并去设置」，后者停下本次下载并打开「同步」分区，让读者能直接找到那个开关；
   手动触发的下载仍是原来的进度条加「停止」。
@@ -5280,12 +5288,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   都还留在入口：它们共享闭包状态或依赖源码串计数，拆之前要先给这些依赖解耦。
   新增子模块只能用静态 import，且必须与 `smoke.ts` 同级，否则产物里多一层目录
   会让 `__dirname` 定位的 preload / renderer / 仓库根全部失效。
-- 被引次数只在详情面板点「查 Crossref 与 arXiv 补全」时按篇取回并落本地表，启动时读回
-  已有记录；**没有全库批量刷新，也不会随同步更新**，所以一篇没点过补全的文献，列表
-  显示「—」、详情三行都显示「未查询」并不是故障。三家匿名来源统计范围不同，
-  数值并列展示而不合并，列表只按优先级取其中一个；要更高额度、cursor paging 或
-  稳定的批量能力需要用户自带 OpenAlex / Semantic Scholar API key，目前没有配置项。
-  Google Scholar 无官方 API 且禁止自动抓取，不在可接入范围内。
+- 被引次数不会随同步自动刷新，启动也只读回已有记录。除详情面板「查 Crossref 与
+  arXiv 补全」的按篇取回外，「更多 → 刷新被引次数」与 `npm run citation:refresh`
+  共用一次有界、可停的全库补查（规则见 §8.3、命令见 §2）；没点过补全也没被补查
+  到的文献，列表显示「—」、详情三行显示「未查询」并不是故障。三家匿名来源统计
+  范围不同，数值并列展示而不合并，列表只按优先级取其中一个；要更高额度、
+  cursor paging 或稳定的批量能力需要用户自带 OpenAlex / Semantic Scholar API key，
+  目前没有配置项。Google Scholar 无官方 API 且禁止自动抓取，不在可接入范围内。
 - `src/styles.css` 只按顺序列出 `src/styles/` 全部分片的 `@import`，规则逐字留在分片里。
   顺序就是层叠顺序：改动时先按顺序拼接与 `HEAD` 逐字节比对，别为了归类去重排。
   `starfield.css` 用库视图 `.body:not(.reading)` 的局部堆叠上下文，将唯一的

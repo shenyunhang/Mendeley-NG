@@ -92,18 +92,26 @@ macOS 包只出 x64，Apple Silicon 经 Rosetta 2 运行。
 
 ```bash
 npm install
-npm run build         # 产出 out/
-npm run verify:build  # 校验 out/ 产物（CI 与 release 共用同一份脚本）
-npm start             # 启动
-npm run dev           # 热重载开发
-npm test              # 纯 Node 单元测试
-npm run typecheck     # main/preload 与 renderer 双侧类型检查
-npm run perf          # 真实库上的按键、滚动与主进程 IPC 耗时，只测不判
-npm run dist          # 按当前平台打包
-npm run dist:windows  # Windows NSIS 安装包
-npm run dist:macos    # macOS dmg + 更新用 zip（x64）
-npm run dist:linux    # Linux AppImage
+npm run build              # 产出 out/
+npm run verify:build       # 校验 out/ 产物（CI 与 release 共用同一份脚本）
+npm start                  # 启动
+npm run dev                # 热重载开发
+npm test                   # 纯 Node 单元测试
+npm run typecheck          # main/preload 与 renderer 双侧类型检查
+npm run perf               # 真实库上的按键、滚动与主进程 IPC 耗时，只测不判
+npm run smoke              # 真实库 + 真实 PDF 的端到端自检
+npm run citation:refresh   # 不开窗口补一次本机全库被引次数（先 build，关掉已开的应用）
+npm run dist               # 按当前平台打包
+npm run dist:windows       # Windows NSIS 安装包
+npm run dist:macos         # macOS dmg + 更新用 zip（x64）
+npm run dist:linux         # Linux AppImage
+npm run signcheck          # 按平台自查安装包签名
+npm run icon               # 从一份多边形环表重建图标
+npm run starfield          # 重建八张星图，加 -- --check 只校验
 ```
+
+发布链的本地复核入口（tag 门禁、附件清单、更新清单、打包版更新调度、打包入口 dry-run）
+都收在 [HANDOFF.md](HANDOFF.md) 第 2 节。
 
 `npm start` 走的是 `scripts/start.mjs` 而不是直接 `electron .`：某些 shell
 （Electron 系的 IDE 终端就是）会导出 `ELECTRON_RUN_AS_NODE=1`，带着它启动
@@ -245,7 +253,7 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 
 | 功能 | 说明 |
 | --- | --- |
-| 浏览 | 三栏：文件夹树 / 文献列表 / 详情或 PDF。列表是虚拟滚动，几千行也不卡；**单实例**：再点一次图标只会把已经开着的那个窗口叫回来 |
+| 浏览 | 三栏：文件夹树 / 文献列表 / 详情或 PDF。列表是虚拟滚动，几千行也不卡；**单实例**：再点一次图标只会把已经开着的那个窗口叫回来。没有选中任何文献、又关掉了全部标签时，右栏和它左边那条分隔线一起收起，中间列表占满且记住的宽度不丢；点一行或再开一个标签就回来 |
 | 搜索 | Ctrl+F，覆盖标题、作者、发表处、citation key、DOI、摘要、标签，以及这篇上写的本地笔记；范围下拉可收窄到「仅标题 / 仅摘要 / PDF 正文 / 参考文献」。连字符被当成词间分隔，所以 `qwen cua` 能找到 `Qwen-CUA`；完全没有精确结果时，还会按词形相近兜底一次，`qwen cud` 也能找到它，卡片标「相近」并高亮真正命中的词；PDF 正文与参考文献两个范围同样按这套规则兜底 |
 | 全文检索 | 「全文」模式下搜 PDF 正文，命中按篇分组、显示页码与上下文，点一条直接翻到那页；长查询（32 个词以上）也照常工作；**搜不到时会说清读了多少页、以及这不等于库里没有**，并给出改页数的入口。建索引途中改页数或清空索引，不会留下半份对不上号的索引。整句没找到时，除了「每个词都在同一篇」的既有结果，后面还会追加词形相近的结果并标「相近」、高亮真正命中的词，两类结果都保留、同一篇只出现一次；片段仍从原索引文本切出，页码和上下文不会错位 |
 | 连续阅读 | 恢复上次读到的页、或按全文命中跳到靠后的页时，会等页面高度量齐再滚过去，页码框和滚动位置不会各说各话；翻页位置写入 `reading.json`，切换文献时立即记下刚翻到的那页，关闭窗口前再补一次，下次启动按文献恢复 |
@@ -255,7 +263,7 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | 列头拖动 | 左右拖列头换顺序，拖列头右缘改宽度（双击复位）。顺序和宽度都会记住 |
 | 文件夹 | 嵌套树：新建、重命名、删除、拖到别的文件夹改父级、拖回顶层 |
 | 归文件夹 | 把文献行拖到左侧文件夹即可加入；详情面板可勾选移出 |
-| 保存的搜索 | 把文件夹 + 搜索词 + **全部筛选开关**存成虚拟文件夹，存在本地配置里；名字、侧栏篇数、重新打开时勾上的筛选和列表四者一致 |
+| 保存的搜索 | 把文件夹 + 搜索词 + 搜索范围 + **全部筛选开关**存成虚拟文件夹，存在本地配置里；名字、侧栏篇数、重新打开时勾上的筛选和列表四者一致。范围也是问题的一部分：在「PDF 正文」下存下的搜索重新打开时会把全文面板一起带回，旧配置没写范围的按「全部字段」恢复 |
 | 标记 | 星标 / 已读 / 标签；未读加粗 |
 | 分栏拖动 | 两条竖边都能拖；双击复位，也能用 ←/→ 微调。宽度会记住，中间列表有最小宽度兜底 |
 | 行右键菜单 | 复制引文 / 复制标题 / 加星 / 标已读 / 在文件夹中显示 / 用系统程序打开 / 移入回收站 |
@@ -277,7 +285,7 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | 复制引文 | 六种样式（作者（年份）/ 全作者 / 编号 / 完整条目 / BibTeX key / BibTeX 条目），Ctrl+Shift+C |
 | 检查更新 | 安装版按[安装与运行](#安装与运行)中的规则静默检查 GitHub Releases；发现新版后在后台下载，下载完成才询问是否重启安装。设置与菜单里也能手动检查，或在下载完成后重启安装 |
 | 安装包签名 | Windows 与 macOS 的证书在 CI 里按平台分别注入，配上证书即签名；`npm run signcheck` 按平台自查，Linux AppImage 没有系统级签名可查 |
-| 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 在 Windows / macOS / Linux 三个 runner 上依次跑 `npm run typecheck`、`npm test`、`npm run build`、`node scripts/verify-build.mjs`（本地等价 `npm run verify:build`）；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
+| 提交前检查 | 每次 push / PR 由 `.github/workflows/ci.yml` 在 Windows / macOS / Linux 三个 runner 上依次跑 `npm run typecheck`、`npm test`、`npm run build`、`node scripts/verify-build.mjs`（本地等价 `npm run verify:build`）；打 tag 打包前另有一道同样的类型与单测门禁；两份 workflow 的产物校验共用 `scripts/verify-build.mjs`，不会各写一份而漂移；推 `v*` 标签时 `release.yml` 另跑版本门禁、三个平台各自打包与打包版离线验收，再核对附件清单与安装包字节、按同一份清单生成 `SHA256SUMS.txt` 后创建 Release；`npm run smoke` 要真实库和可见窗口，只在本地跑 |
 
 ### 附带（保留，但不占工具栏主位）
 
@@ -286,8 +294,8 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | 查重合并 | 按 DOI / arXiv id / 标题找重复；合并只补缺失字段，落败的进回收站而不是删掉 |
 | 批量 | Shift 选范围、Ctrl 加减选、Ctrl+A 选中当前结果全部、Esc 取消多选、点列表空白处清空选择；批量加入文件夹 / 改字段 / 移入回收站 / 导出 |
 | 回收站 | 移入回收站、恢复、彻底删除 |
-| 补全元数据 | 查 Crossref 与 arXiv，列出候选让你挑，不自动覆盖 |
-| 被引次数 | 按 DOI 查补全元数据时，顺带问三家**不需要注册、不需要 API key** 的服务并分别存进本地 `citationCounts.json`：`is-referenced-by-count`（Crossref，只统计已缴存参考文献的 Crossref 注册文献）、`cited_by_count`（OpenAlex 匿名 `/works/doi:`）、`citationCount`（Semantic Scholar 匿名 `/graph/v1/paper/DOI:`）。三家的统计范围不同，数值不合并且不能直接比较。**触发**：在详情面板点「查 Crossref 与 arXiv 补全」，查完即写本地表并当场刷新；启动时读回本机已有记录，**没有全库自动刷新**。**显示**：「列」里勾上「被引」（默认不勾，列宽 72px）后，列表显示按 Crossref → OpenAlex → Semantic Scholar 优先级取到的**一个**数，详情面板编辑字段下方的只读「被引次数」块逐条列出三个来源的数值，悬停看各自口径和读取时间。某来源没查到显示「未查询」，列表里没有任何记录显示「—」，两者都不是 0，且「—」在升降序里都排最后。只读，不写回 Mendeley。英文界面「被引」「被引次数」都是 `Cited by`，「未查询」是 `Not looked up`。Google Scholar 没有官方 API 且 `robots.txt` 禁止自动抓取，未接入 |
+| 补全元数据 | 查 Crossref 与 arXiv，列出候选让你挑，不自动覆盖；同一条文献的重复请求合并成一次在飞查询，三路排队并设 24 条等待上界，到顶拒绝且可重试，最近的候选列表留一份 24 条缓存 |
+| 被引次数 | 按 DOI 查补全元数据时，顺带问三家**不需要注册、不需要 API key** 的服务并分别存进本地 `citationCounts.json`：`is-referenced-by-count`（Crossref，只统计已缴存参考文献的 Crossref 注册文献）、`cited_by_count`（OpenAlex 匿名 `/works/doi:`）、`citationCount`（Semantic Scholar 匿名 `/graph/v1/paper/DOI:`）。三家的统计范围不同，数值不合并且不能直接比较。**触发**：在详情面板点「查 Crossref 与 arXiv 补全」按篇查，查完即写本地表并当场刷新；或「更多 → 刷新被引次数」跑一次有界、可停的全库补查——只问各来源还没回答的缺口、6000 篇封顶、三路并发，进度与停止都在工具栏下方一条独立进度条里，命令行等价入口是 `npm run citation:refresh`。启动时只读回本机已有记录，**不会随同步自动刷新**，一篇没点过补全也没被补查到的文献显示「—」并不是故障。**显示**：「列」里勾上「被引」（默认不勾，列宽 72px）后，列表显示按 Crossref → OpenAlex → Semantic Scholar 优先级取到的**一个**数，详情面板编辑字段下方的只读「被引次数」块逐条列出三个来源的数值，悬停看各自口径和读取时间。某来源没查到显示「未查询」，列表里没有任何记录显示「—」，两者都不是 0，且「—」在升降序里都排最后。只读，不写回 Mendeley。英文界面「被引」「被引次数」都是 `Cited by`，「未查询」是 `Not looked up`。Google Scholar 没有官方 API 且 `robots.txt` 禁止自动抓取，未接入 |
 | 撤销 | Ctrl+Z：覆盖删除、合并、批量加文件夹、批量改字段 |
 
 ### 应用本身
@@ -299,10 +307,10 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 | 主题 | 默认跟随系统的深浅色与系统强调色；设置面板可固定深色 / 浅色，「更多 → 跟随系统主题」可回到跟随，工具栏 ☾ / ☀ 在深浅之间切换。选择会记住，旧配置里显式写过的深 / 浅保持不变；原生滚动条、表单与窗口控制按钮也跟着变 |
 | 设置 | 主题（深色 / 浅色 / 跟随系统）、界面语言（中文 / English，切换即时生效并记住）、字号、PDF 目录、命名模板、引文样式、全文索引页数集中在一处 |
 | 工具栏 | 恒为一行，按钮不挤不折行；身份、命令、窗口按钮都在这一行，不常用的命令收在「更多」里 |
-| 状态行 | 同步结果和更新提示排在工具栏下面独占一行，整句换行显示、不截断；「已是最新版本」读过后自动收起 |
+| 状态行 | 同步结果和更新提示排在工具栏下面独占一行，整句换行显示、不截断；「已是最新版本」读过后自动收起。离线转在线是正常态而不是报错，冷读还没完时状态行带忙碌圆点，空库的主按钮直接给「按标识符添加…」，同步与查重两条失败横幅都能一键复制原句 |
 | 长文字 | 标题、命中片段和标注句子最多两行，超出的部分悬停看全文；所有单行省略号都带完整内容的提示，不会再静默吞掉尾字 |
 | 来源链接 | 详情面板把 `url`、每条 `websites[i]`、`identifiers.doi` / `doi`、`identifiers.arxiv` / `arxiv` 逐条列成可打开的链接，标签直接是字段名；不同字段指向同一地址也各占一条。这组链接只读，不写回云端 |
-| 全部字段 | 详情面板底部按字段名逐行列出完整缓存记录，含 `identifiers.*`、`websites[i]`、日期、地点与各项标志；元数据字段可编辑，改动与上方表单一起保存到云端，云端不接受的字段保存后会弹回原值；表单已有字段与系统字段只读，区块可收起 |
+| 全部字段 | 详情面板同一条滚动流的末尾按字段名逐行列出完整缓存记录，含 `identifiers.*`、`websites[i]`、日期、地点与各项标志；元数据字段可编辑，改动与上方表单一起保存到云端，云端不接受的字段保存后会弹回原值；表单已有字段与系统字段只读，标题吸顶、整段展开不再折叠出第二层滚动盒。较长的只读值悬停看整值，编辑框到上限时有可见提示 |
 | 图标 | Mendeley 官方图形标记（三个圆点 + 两个上瓣 + 中央圆孔），换成 NG 的紫→青渐变；`npm run icon` 从 `scripts/make-icon.mjs` 里的一份多边形环表生成 SVG / ICO / 两种 PNG |
 | 视觉 | 蓝黑井底与磨砂面板的深浅两套配色，冰蓝强调色与图标的紫→青渐变；软 wash、焦点环、多选底色这些派生色都由 `--accent` 经 `color-mix()` 生成，跟随系统主题时只覆盖这一处就能整体换色。统一的圆角与浮层阴影，选中行与主命令用柔和的强调色而不是整块亮蓝；列头、字段标签和活动标签有清晰的层级，空状态是安静的虚线卡片；焦点环、细滚动条和 140ms 过渡，系统设为「减少动态效果」时自动关闭；井底是一幅**每次启动随机选择**的生成星图：横向银河带、斜向银河带、旋涡星系、深空星野四种构图，每种深 / 浅两套 SVG 共 8 张。星带由星云团块串成、亮度统一驱动星点的大小与不透明度（大星必是亮星）、亮星带彩色光晕与四芒星、深色版另有气辉与角落星点稀疏化，无尘埃带；两套配色共用坐标，暗星按亮度与色调批绘；`npm run starfield` 重建，`npm run starfield -- --check` 校验。主星图只在库面板后绘制一次，近景星点轻微呼吸并沿随机方位无缝漂移；阅读模式不绘制星空，可在外观设置切为静态或关闭 |
 
@@ -324,7 +332,7 @@ error 1010，`/oauth/token` 也一样。把响应里的 `access_token` / `refres
 
 ## 开发与验证
 
-从源码跑：`npm install && npm run build && npm start`。提交前至少跑 `npm run typecheck` 与 `npm test`；`npm run verify:build` 校验产物，`npm run smoke` 用真实库做端到端自检，`npm run demo` 重生成上面四张图。
+从源码跑：`npm install && npm run build && npm start`。提交前至少跑 `npm run typecheck` 与 `npm test`；完整顺序是 `typecheck` → `npm test` → `npm run build` → `npm run verify:build` → `npm run smoke`，不能换——产物校验读的是刚构建的 `out/`，`npm run smoke` 跑的也是 `out/` 里那一版，它不替你构建。`npm run demo` 重生成上面四张图，发布链校验与自检口径见 HANDOFF 第 2 节。
 
 发版步骤、发布门禁、代码签名与公证的操作、目录结构、API 的坑和改代码前的约定都收在 [HANDOFF.md](HANDOFF.md)：
 
