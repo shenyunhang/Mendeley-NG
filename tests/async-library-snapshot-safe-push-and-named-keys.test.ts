@@ -91,6 +91,8 @@ describe('every remaining push uses the one notification rule', () => {
     expect(read('electron/main/ipc/refs.ts')).toContain("safeSend(() => getWin()?.webContents.send('refs:progress', p))")
     expect(read('electron/main/ipc/files.ts')).toContain("safeSend(() => getWin()?.webContents.send('rename:progress', p)")
     expect(read('electron/main/ipc/system.ts')).toContain("safeSend(() => getWin()?.webContents.send('leave:progress', p)")
+    expect(read('electron/main/ipc/system.ts')).toContain('createProgressSender<LeaveProgress>(runProgressShouldPublish)')
+    expect(read('electron/main/ipc/system.ts')).toContain("if (p.phase !== 'pdf') leaveProgressSender.accept(p)")
     expect(read('electron/main/window.ts')).toContain("safeSend(() => win?.webContents.send('sync:status', s)")
     expect(read('electron/main/index.ts')).toContain("safeSend(() => getWin()?.webContents.send('updater:state', s))")
     const send = () => {

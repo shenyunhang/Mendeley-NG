@@ -227,6 +227,8 @@ describe('one answer for the three sentences an annotation row repeats', () => {
     expect(notes).toContain('aria-label={labels.openHint}')
     expect(notes).toContain('title={labels.openHint}')
     expect(notes).toContain('{labels.text}')
+    expect(notes).toContain('aria-describedby={textHintId}')
+    expect(notes).toContain('const textHintId = useId()')
     expect(notes).toContain('aria-label={labels.copyHint}')
     expect(notes).toContain('export function shownAnnotationLabel(')
   })

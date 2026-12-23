@@ -457,6 +457,10 @@ describe('the wiring that keeps the counts local', () => {
     expect(src).toContain('fetchAnonymousCitationCounts(cachedDoi, fetchedAt)')
     expect(src).toContain('recordCitationCounts(docId, answers)')
     expect(src).toContain("getWin()?.webContents.send('citationCounts:changed', { docId, entries: recorded })")
+    expect(src).toContain('const lookupFlights = createLookupFlights<MetaCandidate[]>()')
+    expect(src).toContain('const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title)')
+    expect(src).toContain('if (cached) return cached')
+    expect(src).toContain('return lookupFlights.answer(key, async () => {')
     expect(read('electron/main/ipc/index.ts')).toContain('registerCitationCountsIpc()')
   })
 

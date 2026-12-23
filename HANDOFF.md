@@ -5167,6 +5167,35 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   的 21 条断言逐值对照身份答案、slot 变更集、真文件写批与两处 UI 规则，
   并锁住八处接线、机读键、词典与失败终态；六份过期源码串护栏同步到新
   接线，冒烟另加一条纯判据读同一份纯答案。
+- **一篇文献一次在飞补全，候选答案短缓存**：`shared/lookupFlights.ts` 的
+  `lookupAnswerKey(docId, doi, title)` / `createLookupFlights<T>()` 接进
+  `meta:lookup`。键带 DOI 与标题，`doc:patch` 改任一字段自然 miss，无需给
+  写队列加作废接线；在飞同键合并，不同键按 `LOOKUP_FLIGHT_LANES=3` 排队，
+  答案走 `LOOKUP_ANSWER_CACHE_LIMIT=24` 的删除-重插 LRU，失败即删条目以便
+  重试。此前反复开合详情面板、连点短名单每次都发三条 Crossref/arXiv 与
+  两条匿名被引请求，撞匿名池 429，并重复走被引写表与 `citationCounts:changed`
+  推送。只缓存 `MetaCandidate[]`：`fetchedAt`、匿名被引、落盘与推送全部留在
+  真实查询路径上，`fetchedAt` 参与 `changedCitationSlots` 的相等比较，详情面板
+  「读取于 {time}」不会被冻住。冒烟整体替换 `meta:lookup` handler，门放在
+  handler 体内，换桩语义与屏障不变。
+- **导出条发送端认同一条二十步规则**：`ipc/system.ts` 的 `say` 接
+  `createProgressSender<LeaveProgress>(runProgressShouldPublish)`，与渲染层
+  `createRunProgressPublisher` 共用谓词。五千份 PDF 原先每 50 份发一次
+  `leave:progress`，接收端再把约 80 次结构化克隆扔掉；现在只有二十步会被
+  送出。`files` 与 `done` 相位拍强制放行并 `accept` 成基线：它们决定进度条
+  的文案与退休，取消时 `done < total` 若被量化掉，条会永远挂在屏上。
+  `safeSend` 串、`export:leaveCancel` 与保序复制池逐字不动。
+- **机读语义最后一公里**：`SHORTCUT_ACCESSIBLE_KEYS.find` 从「已定义却零接线」
+  挂到 PDF 查找按钮，批量条「复制引文」挂 `copyCitation` 与 Toolbar 同形；
+  Toolbar 两个 `<select>` 各用静态 id 的 `sr-only` 整句承载 `citeHint` /
+  `scopeHint`，`NotesView` 与 `TrashView` 的行按钮用 `useId()` +
+  `aria-describedby` 的 `sr-only` 承载高亮原文与作者/年份/PDF 行。被
+  `aria-label` 盖掉的元数据现在进可访问树，`title` 仍只服务 hover。
+  零新增词典键，既有精确串判据逐字不动。
+- **本轮护栏**：`tests/lookup-flights-leave-sender-and-readable-metadata.test.ts`
+  的 11 组断言用延迟 Promise 实测合并、泳道上界与 FIFO、失败重试、LRU 命中
+  与退场、导出条相位拍与取消终态，并锁住四处接线、词典键与机读键；八份
+  既有源码串护栏各补新增接线断言，冒烟另加一条纯判据读同一份纯答案。
 
 ---
 

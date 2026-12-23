@@ -576,6 +576,7 @@ export default memo(function Toolbar(p: Props) {
           }}
           title={citeHint}
           aria-label={t('引文样式')}
+          aria-describedby="cite-style-hint"
         >
           {citeOptions.map((c) => (
             <option key={c.key} value={c.key} title={c.sample}>
@@ -583,6 +584,9 @@ export default memo(function Toolbar(p: Props) {
             </option>
           ))}
         </select>
+        {/* `aria-label` is the short name; the whole sentence, including the
+            sample citation, still belongs in the accessibility tree. */}
+        <span id="cite-style-hint" className="sr-only">{citeHint}</span>
       </span>
 
       <MenuButton
@@ -675,6 +679,7 @@ export default memo(function Toolbar(p: Props) {
           onChange={(e) => p.onScope(e.target.value as SearchScope)}
           title={scopeHint}
           aria-label={t('搜索范围')}
+          aria-describedby="scope-select-hint"
         >
           {scopeChoices.map((o) => (
             <option key={o.value} value={o.value}>
@@ -682,6 +687,9 @@ export default memo(function Toolbar(p: Props) {
             </option>
           ))}
         </select>
+        {/* English long labels are clipped by the 84px selector; the whole
+            sentence is still read by assistive technology. */}
+        <span id="scope-select-hint" className="sr-only">{scopeHint}</span>
         {/* A native suggestion list, not another floating card: it follows
             the input's own focus and keyboard, adds no layer to the Esc
             stack, and is invisible when there is nothing to suggest. */}

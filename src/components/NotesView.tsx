@@ -1,4 +1,4 @@
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import ResultCapHint from './ResultCapHint'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
@@ -107,6 +107,9 @@ const NoteRowView = memo(function NoteRowView({
   onCopyRow
 }: NoteRowProps) {
   const { a, doc, page } = row
+  // The button's `aria-label` hides every child from its accessible name;
+  // the highlighted sentence is still read through a description outside it.
+  const textHintId = useId()
   return (
     <div
       data-id={doc?.id ?? ''}
@@ -122,6 +125,7 @@ const NoteRowView = memo(function NoteRowView({
         type="button"
         className="notes-row-open"
         aria-label={labels.openHint}
+        aria-describedby={textHintId}
         title={labels.openHint}
         onClick={(e) => {
           e.stopPropagation()
@@ -135,6 +139,7 @@ const NoteRowView = memo(function NoteRowView({
         </span>
         <span className="grow" />
       </button>
+      <span id={textHintId} className="sr-only">{labels.text}</span>
       <button
         className="notes-act"
         title={labels.copyHint}

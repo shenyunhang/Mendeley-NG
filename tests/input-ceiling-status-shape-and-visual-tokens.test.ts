@@ -316,6 +316,7 @@ describe('contrast, touch and discoverability use the shared answers', () => {
       .toBe('Open the actions menu for the selected row')
     expect(shortcutRows(makeTranslator('en')).at(-1)).toEqual(['Double-click a paper', 'Open the reading view'])
     expect(read('src/App.tsx')).toContain("title={translator('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}")
+    expect(read('src/App.tsx')).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}')
     expect(read('src/lib/hooks/usePdfFind.ts')).toBeTruthy()
   })
 

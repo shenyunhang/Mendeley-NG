@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useMemo, useState } from 'react'
+import { memo, useDeferredValue, useId, useMemo, useState } from 'react'
 import ResultCapHint from './ResultCapHint'
 import type { Doc } from '../../shared/types'
 import { createTrashHayCache } from '../lib/trashHay'
@@ -66,6 +66,9 @@ const TrashRow = memo(function TrashRow({
   d, openId, openHint, restoringId, labels, onOpen, onRestore, onPurge
 }: TrashRowProps) {
   const meta = trashRowMetaLine(d, labels)
+  // The open button's `aria-label` hides the author/year/PDF line from its
+  // accessible name; the line is what decides whether to restore the paper.
+  const metaHintId = useId()
   return (
     <div
       // which paper a row is cannot be asked by position: the same
@@ -85,6 +88,7 @@ const TrashRow = memo(function TrashRow({
         type="button"
         className="trash-row-open"
         aria-label={openHint}
+        aria-describedby={metaHintId}
         aria-current={d.id === openId ? 'true' : undefined}
         onClick={(e) => {
           e.stopPropagation()
@@ -94,6 +98,7 @@ const TrashRow = memo(function TrashRow({
         <span className="t">{d.title || labels.untitled}</span>
         <span className="n" title={meta}>{meta}</span>
       </button>
+      <span id={metaHintId} className="sr-only">{meta}</span>
       <button
         className="pane-head-btn"
         disabled={restoringId != null}

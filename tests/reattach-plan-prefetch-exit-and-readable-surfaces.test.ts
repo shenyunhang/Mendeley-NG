@@ -168,6 +168,7 @@ describe('the last hover-only and silent surfaces are readable', () => {
     expect(viewer).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFindPrev}')
     expect(viewer).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFindNext}')
     expect(viewer).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.pdfFindClose}')
+    expect(viewer).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}')
     expect(viewer).toContain("title={t('上一个 (Shift+Enter)')}")
     expect(viewer).toContain("title={t('下一个 (Enter / F3)')}")
   })

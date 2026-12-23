@@ -268,6 +268,8 @@ describe('the main search box owns Escape and names its clipped scope', () => {
     expect(toolbar).toContain("import { shouldClearSearchBox } from '../lib/paneFilterInput'")
     expect(toolbar).toContain('const scopeHint = useMemo(() => scopeSelectHint(t, p.scope), [t, p.scope])')
     expect(toolbar).toContain('title={scopeHint}')
+    expect(toolbar).toContain('aria-describedby="scope-select-hint"')
+    expect(toolbar).toContain('<span id="scope-select-hint" className="sr-only">{scopeHint}</span>')
     expect(toolbar).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.searchBox}')
     expect(toolbar).toContain('shouldClearSearchBox(e, searching.length > 0)')
     expect(toolbar).toContain('e.stopPropagation()')

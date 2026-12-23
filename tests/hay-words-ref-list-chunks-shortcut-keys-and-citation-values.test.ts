@@ -271,6 +271,8 @@ describe('wiring, ceilings, dictionary and conventions', () => {
     expect(toolbar).toContain('title={citeHint}')
     expect(toolbar).toContain('const citeHint = useMemo(() => citeStyleHint(t, p.citeStyle), [t, p.citeStyle])')
     expect(toolbar).toContain('aria-label={t(' + "'引文样式'" + ')}')
+    expect(toolbar).toContain('aria-describedby="cite-style-hint"')
+    expect(toolbar).toContain('<span id="cite-style-hint" className="sr-only">{citeHint}</span>')
     const settings = read('src/components/Settings.tsx')
     expect(settings).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.smallerFont}')
     expect(settings).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.largerFont}')

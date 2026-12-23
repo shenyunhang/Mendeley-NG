@@ -76,6 +76,12 @@ import { changedCitationSlots } from '../../shared/citationCountsRow'
 import { createProgressSender } from '../../shared/progressSender'
 import { syncStatusShouldPublish } from '../../src/lib/syncStatusPush'
 import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
+// One metadata key now owns one in-flight lookup, a bounded lane pool and a
+// short answer cache; the export bar's sender uses the same predicate as its
+// receiver. Both rules are pure, so a real run checks the answers and the
+// wiring without opening a window or touching the network.
+import { createLookupFlights, lookupAnswerKey } from '../../shared/lookupFlights'
+import { RUN_PROGRESS_STEPS, runProgressShouldPublish } from '../../src/lib/runProgressPush'
 // Both renderer state doors that read a whole table now ask the value
 // question before handing React a new identity, and a legal type gets a
 // plain label. Fixed inputs are enough to check all three on a real run.
@@ -6340,6 +6346,49 @@ export async function runSmoke() {
         src('electron/main/ftops.ts').includes("console.error('[ft] index-added failed', String(e))"),
       {}
     )
+  }
+
+  // Opening a details pane again used to start five fresh external requests
+  // and a citation write for the same paper. One key now coalesces the
+  // in-flight copies, bounds the lane pool and keeps a short LRU, while the
+  // export bar's sending half shares its receiving half's twenty-step rule.
+  {
+    const filesRoot = path.join(__dirname, '../..')
+    const src = (p: string) => fs.readFileSync(path.join(filesRoot, p), 'utf8')
+    const flights = createLookupFlights<string>(2, 2)
+    const gates: Array<{ resolve: (value: string) => void }> = []
+    const starts: string[] = []
+    const work = (key: string) => () => {
+      starts.push(key)
+      return new Promise<string>((resolve) => { gates.push({ resolve }) })
+    }
+    const keyA = lookupAnswerKey('a', '10.1/a', 'Paper A')
+    const first = flights.answer(keyA, work('a'))
+    const second = flights.answer(keyA, work('a'))
+    flights.answer(lookupAnswerKey('b'), work('b'))
+    flights.answer(lookupAnswerKey('c'), work('c'))
+    const sender = createProgressSender<{ done: number; total: number }>(runProgressShouldPublish)
+    let sent = 0
+    for (let done = 50; done <= 5000; done += 50) {
+      if (sender.shouldSend({ done, total: 5000 })) sent++
+    }
+    expect(
+      'one metadata key owns one flight and the export sender names its twenty steps',
+      first === second && starts.length === 2 && flights.waiting() === 1 &&
+        flights.active() === 2 && flights.size() === 0 &&
+        lookupAnswerKey('a', '10.1/a', 'Paper A') === keyA &&
+        lookupAnswerKey('a', '10.1/b', 'Paper A') !== keyA &&
+        sent <= RUN_PROGRESS_STEPS + 2 && sent > 0 &&
+        src('electron/main/ipc/docs.ts').includes('const cached = lookupFlights.cached(key)') &&
+        src('electron/main/ipc/docs.ts').includes('return lookupFlights.answer(key, async () => {') &&
+        src('electron/main/ipc/system.ts').includes('createProgressSender<LeaveProgress>(runProgressShouldPublish)') &&
+        src('src/components/PdfViewer.tsx').includes('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}') &&
+        src('src/components/Toolbar.tsx').includes('aria-describedby="scope-select-hint"') &&
+        src('src/components/NotesView.tsx').includes('aria-describedby={textHintId}') &&
+        src('src/components/TrashView.tsx').includes('aria-describedby={metaHintId}'),
+      {}
+    )
+    for (const gate of gates) gate.resolve('done')
   }
 
   // Four doors read the whole annotation table and a fifth reads one paper's

@@ -231,6 +231,8 @@ describe('the wiring keeps the overlap and the honest trash semantics', () => {
     expect(view).toContain('className="trash-row-open"')
     expect(view).toContain("aria-current={d.id === openId ? 'true' : undefined}")
     expect(view).toContain('aria-label={openHint}')
+    expect(view).toContain('aria-describedby={metaHintId}')
+    expect(view).toContain('const metaHintId = useId()')
     expect(view).toContain('e.stopPropagation()')
     const css = read('src/styles/tree-actions.css')
     expect(css).toContain('.trash-row-open {')

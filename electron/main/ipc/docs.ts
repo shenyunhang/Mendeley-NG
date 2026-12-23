@@ -18,6 +18,7 @@ import { patchedRow } from '../../../shared/patchedRow'
 import { applyFolderAnswer } from '../../../shared/folderPatchAnswer'
 import { addFolderId, removeFolderId } from '../../../shared/folderMembership'
 import { safeSend } from '../../../shared/safeSend'
+import { createLookupFlights, lookupAnswerKey } from '../../../shared/lookupFlights'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   assertCloudInput,
@@ -30,7 +31,14 @@ import {
   MAX_EXPORT_PATH_LENGTH,
   MAX_SEARCH_QUERY
 } from '../../../shared/ipcInputCaps'
-import type { CitationCountEntry, Doc } from '../../../shared/types'
+import type { CitationCountEntry, Doc, MetaCandidate } from '../../../shared/types'
+
+/** Opening the details pane repeatedly used to start a fresh five-request
+ *  lookup for the same paper every time, and every answer re-ran the count
+ *  write and its push. One key per (id, doi, title) coalesces the in-flight
+ *  copies, bounds the concurrent ones and keeps a short LRU of candidates. */
+const lookupFlights = createLookupFlights<MetaCandidate[]>()
+
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
     // Both shapes become one cloud request body and then one merged row in the
@@ -242,48 +250,58 @@ export function registerDocsIpc() {
     // returns.
     const doc = libraryDocById(docId)
     if (!doc) return []
-    // The cached DOI is enough to ask OpenAlex and Semantic Scholar; neither
-    // depends on the Crossref answer, so all requests run at once and a slow
-    // source costs its own timeout instead of adding to the pane's wait.
-    const cachedDoi = documentDoi(doc)?.id
-    const fetchedAt = new Date().toISOString()
-    const [candidates, anonymousCounts] = await Promise.all([
-      lookup(doc),
-      isCitationLookupDoi(cachedDoi)
-        ? fetchAnonymousCitationCounts(cachedDoi, fetchedAt)
-        : Promise.resolve<CitationCountEntry[]>([])
-    ])
-    // Only the DOI-matched candidate describes THIS document. The title
-    // candidates are other people's works, so their counts must never be
-    // written under docId. Crossref's own DOI is the exact identifier its
-    // count belongs to; the cached one is a fallback for a response that
-    // omitted it.
-    const own = candidates.find((c) => c.from === 'crossref-doi')
-    const doi = own?.patch.identifiers?.doi ?? cachedDoi
-    const answers: CitationCountEntry[] = [...anonymousCounts]
-    if (isCitationLookupDoi(doi) && own?.citationCount !== undefined) {
-      answers.push({ count: own.citationCount, source: 'crossref', doi, fetchedAt })
-    }
-    if (answers.length) {
-      try {
-        // One queued write for every answer from this lookup, each under its
-        // own source. A missing source is left alone, not cleared.
-        const recorded = await recordCitationCounts(docId, answers)
-        if (recorded.length) {
-          // The table is already written. A window destroyed between getWin()
-          // and send must not turn this successful write into the warning
-          // below, which would send the reader looking at the wrong disk path.
-          safeSend(() =>
-            getWin()?.webContents.send('citationCounts:changed', { docId, entries: recorded })
-          )
-        }
-      } catch (e) {
-        // The candidate list is still an answer even if this disk write
-        // failed; the name goes to the log, not to the reader's error line.
-        console.warn('[mendeley-ng] could not record the citation counts:', String(e))
+    // Only the candidate list is cached. The timestamp, the anonymous counts,
+    // the queued write and the push stay on the real lookup path, because
+    // `fetchedAt` takes part in the citation-count equality rule and the pane
+    // says when the number was read. The key carries the DOI and title, so
+    // editing either one through `doc:patch` naturally misses.
+    const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title)
+    const cached = lookupFlights.cached(key)
+    if (cached) return cached
+    return lookupFlights.answer(key, async () => {
+      // The cached DOI is enough to ask OpenAlex and Semantic Scholar; neither
+      // depends on the Crossref answer, so all requests run at once and a slow
+      // source costs its own timeout instead of adding to the pane's wait.
+      const cachedDoi = documentDoi(doc)?.id
+      const fetchedAt = new Date().toISOString()
+      const [candidates, anonymousCounts] = await Promise.all([
+        lookup(doc),
+        isCitationLookupDoi(cachedDoi)
+          ? fetchAnonymousCitationCounts(cachedDoi, fetchedAt)
+          : Promise.resolve<CitationCountEntry[]>([])
+      ])
+      // Only the DOI-matched candidate describes THIS document. The title
+      // candidates are other people's works, so their counts must never be
+      // written under docId. Crossref's own DOI is the exact identifier its
+      // count belongs to; the cached one is a fallback for a response that
+      // omitted it.
+      const own = candidates.find((c) => c.from === 'crossref-doi')
+      const doi = own?.patch.identifiers?.doi ?? cachedDoi
+      const answers: CitationCountEntry[] = [...anonymousCounts]
+      if (isCitationLookupDoi(doi) && own?.citationCount !== undefined) {
+        answers.push({ count: own.citationCount, source: 'crossref', doi, fetchedAt })
       }
-    }
-    return candidates
+      if (answers.length) {
+        try {
+          // One queued write for every answer from this lookup, each under its
+          // own source. A missing source is left alone, not cleared.
+          const recorded = await recordCitationCounts(docId, answers)
+          if (recorded.length) {
+            // The table is already written. A window destroyed between getWin()
+            // and send must not turn this successful write into the warning
+            // below, which would send the reader looking at the wrong disk path.
+            safeSend(() =>
+              getWin()?.webContents.send('citationCounts:changed', { docId, entries: recorded })
+            )
+          }
+        } catch (e) {
+          // The candidate list is still an answer even if this disk write
+          // failed; the name goes to the log, not to the reader's error line.
+          console.warn('[mendeley-ng] could not record the citation counts:', String(e))
+        }
+      }
+      return candidates
+    })
   })
 
   /** Add a paper by pasting a DOI, an arXiv id or a title.  Mendeley's catalogue

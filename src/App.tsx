@@ -56,6 +56,7 @@ import { createCitationCountValuesCache } from './lib/citationCountValues'
 import { createThemeAnswer } from './lib/themeAnswer'
 import { applyCitationCountChanges } from '../shared/citationCountsChanged'
 import { readImportBytes, runBoundCancel, boundedLocalRead } from './lib/boundedLocalRead'
+import { SHORTCUT_ACCESSIBLE_KEYS } from './lib/shortcutHelp'
 import { rowMenuFacts } from './lib/rowMenuFacts'
 import { rowMenuDisabledHint } from './lib/rowMenuHints'
 import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'
@@ -5215,6 +5216,7 @@ export default function App() {
               <button
                 onClick={() => copyCitation(selectedDocs)}
                 title={translator('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
+                aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}
               >
                 {translator('复制引文')}
               </button>

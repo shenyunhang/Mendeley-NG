@@ -29,6 +29,8 @@ import {
 import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
 import { pdfGuardCacheHit, type PdfGuardCache } from '../../../shared/pdfGuardCache'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
+import { runProgressShouldPublish } from '../../../src/lib/runProgressPush'
+import { createProgressSender } from '../../../shared/progressSender'
 import { LEAVE_COPY_LANES as EXPORT_LEAVE_COPY_LANES } from '../../../src/lib/exportBudget'
 import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
 
@@ -278,7 +280,17 @@ export function registerSystemIpc(demoMode = false) {
       files: { name: string; text: string }[],
       copies: { from: string; to: string }[]
     ) => {
+      // The renderer's publisher already quantises this bar to twenty steps.
+      // Sending every fiftieth PDF across the process boundary only paid for
+      // structured clones that the receiving end threw away. The two halves
+      // use the same predicate, so a beat React would have shown is never
+      // dropped. `files` and `done` beats own the phase shown on the bar and
+      // its retirement, so they always pass and become the new baseline;
+      // gating them would leave a cancelled run's bar on screen forever.
+      const leaveProgressSender = createProgressSender<LeaveProgress>(runProgressShouldPublish)
       const say = (p: LeaveProgress) => {
+        if (p.phase === 'pdf' && !leaveProgressSender.shouldSend(p)) return
+        if (p.phase !== 'pdf') leaveProgressSender.accept(p)
         safeSend(() => getWin()?.webContents.send('leave:progress', p), (e) => {
           // The window went away; what is on disk is still the truth.
           console.warn('[mendeley-ng] export progress had no receiver:', String(e))

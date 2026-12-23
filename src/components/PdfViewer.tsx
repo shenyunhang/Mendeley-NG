@@ -2408,6 +2408,7 @@ export default memo(function PdfViewer({
           className={findOpen ? 'primary' : ''}
           aria-pressed={findOpen}
           title={t('在这篇 PDF 里查找文字  (Ctrl+F)')}
+          aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}
           onClick={() => {
             setFindOpen((v) => {
               if (!v) scheduleFrame(() => findInput.current?.focus())
