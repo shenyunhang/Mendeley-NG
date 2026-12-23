@@ -3,7 +3,6 @@ import {
   ftBuild,
   ftCancel,
   ftClear,
-  ftStatus,
   ftStatusAsync,
   ftVoid,
   initFullText,
@@ -19,6 +18,7 @@ import { createProgressSender } from '../../shared/progressSender'
 import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
 import { ftDocsPlan } from '../../shared/ftDocsPlan'
 import { ftAddedAnswer } from '../../shared/ftAddedAnswer'
+import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
 
 /**
  * The full-text index, driven.
@@ -65,18 +65,33 @@ export function ftDocs(): Doc[] {
 /** The same answer for a status that is itself already async. `ft:status`
  *  warms the offset table on libuv; doing that while the synchronous door
  *  still parsed twelve megabytes on the main thread kept the cold-start win
- *  from reaching this channel. The synchronous door stays for the command
- *  handlers, the build's terminal status and the smoke run's polling. */
+ *  from reaching this channel. The synchronous door stays for the smoke
+ *  run's polling and for the few synchronous entry points in tests. */
 export async function ftDocsAsync(): Promise<Doc[]> {
   const all = (await loadLibrarySnapshotAsync())?.docs ?? []
   return ftDocsPlan(all, Number(process.env.MENDELEY_FT_LIMIT || 0))
 }
 
-/**
- * Start a build and answer with the status the panel shows while it goes.
- * A build cannot be awaited by whoever asked: it reads every local PDF, which
- * takes minutes on a large library.
- */
+/** One status answer for the exact snapshot a caller just read.
+ *
+ *  `loadLibrarySnapshotAsync()` already coalesces the cold parse, but several
+ *  callers can wake on that same array on the same tick: `ft:status`,
+ *  `ft:cancel`, `ft:clear`, a build's first answer and a failed build's
+ *  terminal answer. Each used to warm the offset table and build a status
+ *  object of its own. The identity flight shares that answer for the life of
+ *  the array without caching it: a later write produces a new array, and a
+ *  failed flight is released so the next press is a real retry. */
+const ftStatusFlights = createIdentityAnswerFlights<FtStatus>()
+
+function statusAnswerAsync(docs: Doc[]): Promise<FtStatus> {
+  return ftStatusFlights.answer(docs, () => ftStatusAsync(docs))
+}
+
+/** The one async answer every full-text command returns. */
+export async function ftStatusAnswerAsync(): Promise<FtStatus> {
+  return statusAnswerAsync(await ftDocsAsync())
+}
+
 /** The renderer's publisher caps state writes to a twenty-step bar, but a
  *  build pings three times a second for minutes. The same predicate here
  *  keeps the process boundary from paying for beats that publisher would
@@ -94,20 +109,27 @@ function sendFtProgress(s: FtStatus) {
   })
 }
 
-export function startBuild(rebuild = false): FtStatus {
-  const docs = ftDocs()
+/** Start a build and answer with the status the panel shows while it goes.
+ *  A build cannot be awaited by whoever asked: it reads every local PDF,
+ *  which takes minutes on a large library. But the *answer* it returns can be
+ *  read on libuv, so pressing the button no longer parses the whole library
+ *  on the main thread before starting the run. */
+export async function startBuildAsync(rebuild = false): Promise<FtStatus> {
+  const docs = await ftDocsAsync()
+  const answer = await statusAnswerAsync(docs)
   ftProgressSender.reset()
   // A background build has no caller to report to; at least name the failure
   // in the main-process log instead of dropping a rejected promise silently.
-  void ftBuild(docs, sendFtProgress, rebuild).catch((e) => {
+  void ftBuild(docs, sendFtProgress, rebuild).catch(async (e) => {
     console.error('[ft] build failed', String(e))
     // A rejected run clears `building` in `fulltext.ts`'s `finally` but
     // throws before the terminal `publish`, so the bar stayed up for the
     // rest of the session and an empty search was never asked again. An
-    // idle answer always passes the sender's rule.
-    sendFtProgress(ftStatus(ftDocs()))
+    // idle answer always passes the sender's rule, and the read is async
+    // so the failure cannot stall the main thread either.
+    sendFtProgress(await ftStatusAnswerAsync())
   })
-  return ftStatus(docs)
+  return answer
 }
 
 /**
@@ -135,23 +157,25 @@ export function indexAddedMany(docs: Doc[]) {
   // once per moved PDF, and each call reopened the index file, rewrote the
   // whole metadata table and re-parsed that PDF with pdf.js.
   void ftAdd(docs, docs.map((d) => d.id))
-    .then((n) => {
+    .then(async (n) => {
       if (n <= 0) return
-      // One read of the snapshot for every answer. `ftStatus` and
+      // One read of the snapshot for every answer, now through the libuv
+      // door: this chain wakes in the tick right after an import or a
+      // template rename, which is exactly when a synchronous twelve-megabyte
+      // parse would stall the reader's next press. `ftStatus` and
       // `localPdfTotal` share a cache keyed by this very array, so the count
-      // is not a second whole-library walk either; `startBuild` still asks
-      // for its own list because it begins a new, long-running build.
-      const current = ftDocs()
-      const answer = ftAddedAnswer(ftStatus(current), localPdfTotal(current), wasVoid)
+      // is not a second whole-library walk either.
+      const current = await ftDocsAsync()
+      const answer = ftAddedAnswer(await statusAnswerAsync(current), localPdfTotal(current), wasVoid)
       // A destroyed webContents used to jump into the .catch below, log
-      // "index-added failed" for a successful add and skip startBuild().
+      // "index-added failed" for a successful add and skip the build.
       safeSend(() => getWin()?.webContents.send('ft:progress', answer.publish))
       // A status through this door is the sender's new baseline, exactly as
       // the renderer's publisher accepts answers from outside its channel.
       // `accept` used to compute a second status answer here, so the
       // baseline was a different object from the one the window received.
       ftProgressSender.accept(answer.publish)
-      if (answer.shouldBuild) startBuild()
+      if (answer.shouldBuild) await startBuildAsync()
     })
     .catch(async (e) => {
       console.error('[ft] index-added failed', String(e))
@@ -160,9 +184,8 @@ export function indexAddedMany(docs: Doc[]) {
       // window this run had ended. An idle answer always passes the sender's
       // rule, and the same send updates its baseline so the next build is
       // not compared against a status from a run that never finished. The
-      // status read is already async here, so it uses the libuv door rather
-      // than parsing a cold twelve-megabyte snapshot on the main thread.
-      sendFtProgress(await ftStatusAsync(await ftDocsAsync()))
+      // one async answer door is also shared with the other commands.
+      sendFtProgress(await ftStatusAnswerAsync())
     })
 }
 

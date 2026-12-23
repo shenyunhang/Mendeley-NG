@@ -89,6 +89,15 @@ import { DEFAULT_WORK_QUEUE_LIMIT } from '../../shared/workQueueCeiling'
 import { createResolveFlights, resolveAnswerKey } from '../../shared/resolveFlights'
 import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
 import { createLookupCountsAnswers, LOOKUP_COUNTS_ANSWER_LIMIT } from '../../shared/lookupCountsAnswer'
+// A saved search finally keeps the scope it was asked in, and every failure
+// banner (including the structured sync one) has one bounded copy press.
+// Both rules are pure, so a real run checks the answers and the wiring.
+import {
+  SAVED_SEARCH_SCOPES,
+  savedSearchScopeOr,
+  savedSearchScopeOwnsFullText
+} from '../../shared/savedSearchScope'
+import { failureCopyValue } from '../../src/lib/failureCopyValue'
 import { RUN_PROGRESS_STEPS, runProgressShouldPublish } from '../../src/lib/runProgressPush'
 // Both renderer state doors that read a whole table now ask the value
 // question before handing React a new identity, and a legal type gets a
@@ -6309,7 +6318,7 @@ export async function runSmoke() {
         src('src/global.d.ts').includes('Promise<ReattachAnswerRow[] | { error: string }>') &&
         src('src/lib/reattachAnswer.ts').includes('proposed: readonly ReattachAnswerRow[]') &&
         ftopsSrc.includes('ftProgressSender.accept(answer.publish)') &&
-        (ftopsSrc.match(/ftStatus\(current\)/g) ?? []).length === 1 &&
+        (ftopsSrc.match(/statusAnswerAsync\(current\)/g) ?? []).length === 1 &&
         src('src/styles/results.css').includes('.refs-error .copy-value') &&
         src('src/components/RefsView.tsx').includes('value={errorDetail || error}'),
       {}
@@ -6450,6 +6459,51 @@ export async function runSmoke() {
     for (const gate of lookupGates) gate.resolve('done')
     for (const gate of limiterGates) gate()
     await heldDownload
+  }
+
+  {
+    // The last synchronous full-text readers move onto libuv, a saved search
+    // keeps its scope, and the structured sync failure gets the same copy
+    // press the plain-string banners already had.
+    const thisFilesRoot = path.join(__dirname, '../..')
+    const src = (p: string) => fs.readFileSync(path.join(thisFilesRoot, p), 'utf8')
+    const ftopsSrc = src('electron/main/ftops.ts')
+    const filesSrc = src('electron/main/ipc/files.ts')
+    const appSrc = src('src/App.tsx')
+    const toolbarSrc = src('src/components/Toolbar.tsx')
+    const statusFlights = createIdentityAnswerFlights<string>()
+    let statusBuilds = 0
+    const snapshot = ['a']
+    const buildStatus = () => { statusBuilds++; return 'idle' }
+    const first = statusFlights.answer(snapshot, buildStatus)
+    const second = statusFlights.answer(snapshot, buildStatus)
+    void first
+    expect(
+      'one snapshot builds one status answer, saved searches keep their scope, and every failure is copyable',
+      statusBuilds === 1 && first === second &&
+        SAVED_SEARCH_SCOPES.length === 5 &&
+        savedSearchScopeOr(undefined) === 'all' &&
+        savedSearchScopeOr('nonsense') === 'all' &&
+        savedSearchScopeOr('abstract') === 'abstract' &&
+        SAVED_SEARCH_SCOPES.filter(savedSearchScopeOwnsFullText).join(',') === 'body' &&
+        failureCopyValue(null) === null &&
+        failureCopyValue('a local read failed') === 'a local read failed' &&
+        failureCopyValue({ reason: 'ETIMEDOUT', full: false }, '检查网络后重试') === '检查网络后重试' &&
+        failureCopyValue({ reason: 'ETIMEDOUT', full: false }) === 'ETIMEDOUT' &&
+        src('shared/pathPolicy.ts').includes('if (v.scope !== undefined && !isSavedSearchScope(v.scope)) return false') &&
+        appSrc.includes('const restoredScope = savedSearchScopeOr(s.scope)') &&
+        appSrc.includes('const failureCopyLine = failureCopyValue(err, syncFailure?.text)') &&
+        appSrc.includes('value={failureCopyLine}') &&
+        appSrc.includes('className="pane-head-btn" aria-keyshortcuts="Escape"') &&
+        toolbarSrc.includes('{toggleView.busy ? t(FULL_TEXT_TOGGLE_KEYS.reading) : \'\'}') &&
+        toolbarSrc.includes('<span className="sr-only">{t(\'当前筛选结果 / 库内总数\')}</span>') &&
+        ftopsSrc.includes('const ftStatusFlights = createIdentityAnswerFlights<FtStatus>()') &&
+        ftopsSrc.includes('export async function ftStatusAnswerAsync(): Promise<FtStatus>') &&
+        ftopsSrc.includes('export async function startBuildAsync(rebuild = false): Promise<FtStatus>') &&
+        filesSrc.includes('return ftStatusAnswerAsync()') &&
+        src('src/lib/hooks/usePdfFind.ts').includes('ignoreFailure(FAILURE.findScanOptional, e)'),
+      { statusBuilds, scopes: SAVED_SEARCH_SCOPES.length }
+    )
   }
 
   {
@@ -7140,7 +7194,7 @@ export async function runSmoke() {
       // that used to say nothing about why it was safe. A note write that
       // did not land names the same kind of door in its own module, so the
       // reader's banner and the tally can still be told apart.
-      reasons.length === 24 &&
+      reasons.length === 25 &&
         new Set(reasons).size === reasons.length &&
         reasons.every((r) => typeof r === 'string' && r.length > 0),
       { count: reasons.length, reasons }
@@ -7226,6 +7280,7 @@ export async function runSmoke() {
       'src/lib/hooks/useLibrary.ts',
       'src/lib/hooks/usePdfAnnotations.ts',
       'src/lib/hooks/usePdfRefs.ts',
+      'src/lib/hooks/usePdfFind.ts',
       'src/lib/pdfMetaIds.ts',
       'src/lib/documentNotes.ts',
       'electron/main/fulltext.ts'
@@ -7237,7 +7292,7 @@ export async function runSmoke() {
       texts[f] = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null
     }
     expect(
-      'the eight product files can be read from this checkout',
+      'the nine product files can be read from this checkout',
       failureFiles.every((f) => texts[f] !== null),
       { missing: failureFiles.filter((f) => texts[f] === null) }
     )
@@ -7265,8 +7320,10 @@ export async function runSmoke() {
       // The citation-count refresh's post-ceiling stop got its own named
       // best-effort door. A local note save that did not land is named in
       // `documentNotes.ts` rather than hidden in an empty catch, so the
-      // count is now twenty-five ignores, seven reports.
-      swallowed.length === 0 && ignores.length === 25 && reports.length === 7,
+      // count is now twenty-seven ignores, seven reports: restoring a
+      // body-scoped saved search takes the same best-effort status door,
+      // and the debounced in-paper find scan names its own optional failure.
+      swallowed.length === 0 && ignores.length === 27 && reports.length === 7,
       { swallowed: swallowed.length, ignores, reports }
     )
 
@@ -7289,7 +7346,8 @@ export async function runSmoke() {
       'bitmapPrefetchOptional',
       'pdfOutlineOptional',
       'pdfMetaIdsOptional',
-      'noteSaveFailed'
+      'noteSaveFailed',
+      'findScanOptional'
     ]
     const REPORT_KEYS = [
       'undoFolderRemove',

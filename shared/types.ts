@@ -1,3 +1,5 @@
+import type { SavedSearchScope } from './savedSearchScope'
+
 export interface Author {
   first_name?: string
   last_name?: string
@@ -278,6 +280,9 @@ export interface SavedSearch {
   /** Every list filter that was on when the search was saved. `starred` is
    *  kept for configs written before this field existed. */
   filters?: string[]
+  /** The scope the question was asked in. Older configs omit it and still
+   *  restore to "all", which is what they always did. */
+  scope?: SavedSearchScope
 }
 
 /** Local preferences.  Shared so the renderer never has to guess the shape. */

@@ -20,7 +20,7 @@ import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { duplicateGroupsFor } from '../lib/duplicateScan'
 import { EXPORT_FORMAT_LABEL, exportFormatTitle } from '../lib/exportFormatTitles'
 import { menuDisabledHint } from '../lib/menuDisabledHint'
-import { fullTextToggleView } from '../lib/fullTextToggle'
+import { FULL_TEXT_TOGGLE_KEYS, fullTextToggleView } from '../lib/fullTextToggle'
 import type { Entry } from '../lib/import'
 import type { ColKey, SortKey } from '../lib/columns'
 import type { ListFilter } from '../lib/filters'
@@ -526,7 +526,6 @@ export default memo(function Toolbar(p: Props) {
         className={'reading-button' + (p.view.kind === 'reader' ? ' primary' : '')}
         onClick={p.onRead}
         aria-pressed={p.view.kind === 'reader'}
-        aria-keyshortcuts="Escape"
         disabled={p.view.kind !== 'reader' && !p.canRead}
         title={
           p.view.kind === 'reader'
@@ -561,16 +560,16 @@ export default memo(function Toolbar(p: Props) {
           title={!p.target.length
             ? menuDisabledHint(t, 'noSelectionToCopy')
             : t('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
-          aria-describedby={!p.target.length ? 'cite-disabled-hint' : undefined}
           aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}
         >
           {t('复制引文')}
+          {/* A disabled button is not a focus stop, so an external
+              aria-describedby target is never reached. The reason joins the
+              accessible name the way MenuButton's opener already does. */}
+          {!p.target.length && (
+            <span className="sr-only"> · {menuDisabledHint(t, 'noSelectionToCopy')}</span>
+          )}
         </button>
-        {!p.target.length && (
-          <span id="cite-disabled-hint" className="sr-only">
-            {menuDisabledHint(t, 'noSelectionToCopy')}
-          </span>
-        )}
         <select
           value={p.citeStyle}
           onChange={(e) => {
@@ -821,6 +820,12 @@ export default memo(function Toolbar(p: Props) {
         {toggleView.busy && <span className="busy-dot" />}
         {t('全文')}
       </button>
+      {/* A disabled control is not a focus stop, so its tooltip and busy dot
+          never reach a screen reader. The one whole sentence the other busy
+          controls announce belongs in the accessibility tree too. */}
+      <span className="sr-only" role="status">
+        {toggleView.busy ? t(FULL_TEXT_TOGGLE_KEYS.reading) : ''}
+      </span>
       {/* The empty middle is a drag handle; the window controls are pinned to
           the corner by CSS and the bar's right padding reserves their space.
           Font size, theme and 撤销 moved into 更多 to pay for this row, while
@@ -837,6 +842,10 @@ export default memo(function Toolbar(p: Props) {
         {p.searching
           ? <><span className="busy-dot" />{t('正在筛选…')}</>
           : <>{p.filtered.length} / {p.docs.length}</>}
+        {/* The visible badge is two numbers. Without the sentence already in
+            its title, a live-region announcement is just "12 / 3456" with no
+            way to tell a count from a fraction. */}
+        <span className="sr-only">{t('当前筛选结果 / 库内总数')}</span>
       </span>
       <TitleBarControls />
     </div>

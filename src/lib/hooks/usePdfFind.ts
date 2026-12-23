@@ -13,6 +13,7 @@ import { appendFindHits } from '../findHitCap'
 import { rememberRecentSearch } from '../recentSearches'
 import { FIND_LANES, findWalkBatches, readFindBatch } from '../findLanes'
 import { consumeOrderedBatches } from '../orderedBatchLanes'
+import { FAILURE, ignoreFailure } from '../../../shared/failures'
 import {
   answerBusy,
   answerHits,
@@ -302,7 +303,18 @@ export function usePdfFind(o: {
   // something to report.
   useEffect(() => {
     if (!findOpen && !queryDriven.current) return
-    const t = setTimeout(() => runFind(findQ), FIND_QUERY_DEBOUNCE_MS)
+    // `runFind` is async and its own derived chain can reject: `readFindBatch`
+    // only names the failure of one page, not a `consume` callback, a publish
+    // or a cache write. A bare async timer callback used to turn that into a
+    // global unhandled rejection and a misleading "an action did not finish"
+    // banner, with the find bar left mid-scan. Name the swallowed failure and
+    // retire the walk so its terminal state cannot be forgotten.
+    const t = setTimeout(() => {
+      void runFind(findQ).catch((e) => {
+        ignoreFailure(FAILURE.findScanOptional, e)
+        scan.current?.cancel()
+      })
+    }, FIND_QUERY_DEBOUNCE_MS)
     return () => {
       clearTimeout(t)
       // Clearing the timer only stops a scan that has not started.  One that

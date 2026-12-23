@@ -291,9 +291,10 @@ describe('the wiring stays at the boundary, in the reader and in the CSS', () =>
 
   it('every best-effort status read has a named catch', () => {
     const app = read('src/App.tsx')
-    // Three status reads plus the two index commands whose confirmation
-    // chain is an async IIFE; all five are best-effort and named.
-    expect(app.match(/\.catch\(\(e\) => ignoreFailure\(FAILURE\.indexStatusOptional, e\)\)/g) ?? []).toHaveLength(5)
+    // Three status reads, the two index commands whose confirmation chain is
+    // an async IIFE, and restoring a body-scoped saved search; all six are
+    // best-effort and named.
+    expect(app.match(/\.catch\(\(e\) => ignoreFailure\(FAILURE\.indexStatusOptional, e\)\)/g) ?? []).toHaveLength(6)
     expect(read('shared/failures.ts')).toContain('indexStatusOptional')
   })
 

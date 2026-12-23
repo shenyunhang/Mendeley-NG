@@ -396,12 +396,12 @@ describe('the index-add answer reads the library once', () => {
   it('ftops reuses one snapshot for the status and the build decision', () => {
     const src = read('electron/main/ftops.ts')
     expect(src).toContain('localPdfTotal,')
-    expect(src).toContain('const current = ftDocs()')
-    expect(src).toContain('const answer = ftAddedAnswer(ftStatus(current), localPdfTotal(current), wasVoid)')
+    expect(src).toContain('const current = await ftDocsAsync()')
+    expect(src).toContain('const answer = ftAddedAnswer(await statusAnswerAsync(current), localPdfTotal(current), wasVoid)')
     expect(src).toContain("getWin()?.webContents.send('ft:progress', answer.publish)")
-    expect(src).toContain('if (answer.shouldBuild) startBuild()')
-    // The declaration, the build's start, its failure's terminal answer and
-    // the index-added chain each read the snapshot once.
+    expect(src).toContain('if (answer.shouldBuild) await startBuildAsync()')
+    // The declaration is the only synchronous door left; every live chain
+    // reads its snapshot through the async door.
     expect((src.match(/ftDocs\(\)/g) ?? []).length).toBeLessThanOrEqual(4)
   })
 

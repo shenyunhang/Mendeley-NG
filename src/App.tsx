@@ -60,6 +60,7 @@ import { SHORTCUT_ACCESSIBLE_KEYS } from './lib/shortcutHelp'
 import { rowMenuFacts } from './lib/rowMenuFacts'
 import { rowMenuDisabledHint } from './lib/rowMenuHints'
 import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'
+import { savedSearchScopeOr, savedSearchScopeOwnsFullText } from '../shared/savedSearchScope'
 import { makeTranslator, translate } from './lib/i18n'
 import { I18nProvider } from './lib/i18nContext'
 import type { Language } from '../shared/types'
@@ -165,6 +166,7 @@ import { useFullText } from './lib/hooks/useFullText'
 import { useUndo } from './lib/hooks/useUndo'
 import { useLibrary } from './lib/hooks/useLibrary'
 import { describeSyncFailure, libraryStartView, type ManualSyncError } from './lib/offline'
+import { failureCopyValue } from './lib/failureCopyValue'
 import { describeActionFailure, failureDetail, friendlyError } from './lib/actionFailure'
 import { runAcknowledgedAction } from './lib/openAction'
 import { localAckAnswer, runBoundAcknowledgedAction } from './lib/localAckAnswer'
@@ -1524,6 +1526,9 @@ export default function App() {
     : view.kind === 'library' && (startView === 'token' || startView === 'sync') ? startView : null
   const syncFailure = err && typeof err !== 'string'
     ? describeSyncFailure(err.reason, docs.length, translator) : null
+  // One bounded copy press for every banner, including the sync failure that
+  // carries a friendly sentence instead of the raw reason.
+  const failureCopyLine = failureCopyValue(err, syncFailure?.text)
 
   const tree = useMemo(() => buildTree(folders), [folders])
   /** Which ids the selected folder stands for is a function of the tree and
@@ -1948,7 +1953,10 @@ export default function App() {
         query: query.trim(),
         folderId,
         starred: filters.includes('star'),
-        filters: [...filters]
+        filters: [...filters],
+        // The scope is part of the question. Without it, reopening a search
+        // saved under "PDF 正文" silently asked the whole catalogue instead.
+        scope
       }
     ]
     setSaved(next)
@@ -1963,10 +1971,24 @@ export default function App() {
   const applySearch = useCallback((s: SavedSearch) => {
     // A saved search is a question about the catalogue table. Restoring it
     // has to bring that table back, or the highlighted name and its count
-    // describe a list that is not on screen.
-    setScope('all')
-    setView(LIBRARY)
+    // describe a list that is not on screen. The scope is restored with it:
+    // the badge counts use the live scope's haystack, so a search saved under
+    // a narrower scope must not come back with "all" under its old name.
+    const restoredScope = savedSearchScopeOr(s.scope)
+    setScope(restoredScope)
+    const inFullText = savedSearchScopeOwnsFullText(restoredScope)
+    setView(inFullText ? { kind: 'fulltext' } : LIBRARY)
     setQuery(s.query)
+    if (inFullText) {
+      // The same three side effects `onScope` owns when the reader picks the
+      // body scope: carry the term over, read the local index and publish
+      // through the epoch-gated door. Otherwise the panel opens empty over
+      // a query the saved search already answered.
+      setFtQuery((q) => (q.trim() ? q : s.query.trim()))
+      void readFtStatus()
+        .then((st) => { if (st) setFtStat(st) })
+        .catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))
+    }
     setFolderId(s.folderId)
     // Before `filters` existed only the star switch survived a save, while
     // the name and the count still claimed "未读 / 没有本地 PDF" etc.
@@ -1977,7 +1999,7 @@ export default function App() {
     )
     setActiveSearch(s.id)
     setMulti([])
-  }, [])
+  }, [setFtQuery, readFtStatus, setFtStat])
 
   const deleteSearch = useCallback(async (id: string) => {
     const s = saved.find((x) => x.id === id)
@@ -4836,7 +4858,9 @@ export default function App() {
               failures have a retry button, so the rest used to offer nothing
               but a close × with a sentence the reader may need to paste into
               a bug report. One bounded copy press gives every one of them an
-              actionable next step without guessing which action failed. */}
+              actionable next step without guessing which action failed; the
+              sync banner copies its visible friendly sentence, not the raw
+              reason hidden behind it. */}
           {typeof err === 'string' && err === reattachErrLine && (
             <button
               onClick={() => { setReattachErrLine(null); setErr(null); void pickDir() }}
@@ -4844,9 +4868,9 @@ export default function App() {
               {translator('改目录')}
             </button>
           )}
-          {typeof err === 'string' && (
+          {failureCopyLine !== null && (
             <CopyValueButton
-              value={err}
+              value={failureCopyLine}
               failure="复制失败"
               label="复制这条提示"
               onErr={setErr}
@@ -4919,7 +4943,11 @@ export default function App() {
       {view.kind === 'reader' && selected ? (
         <div className="body reading">
           <div className="pane-head">
-            <button className="pane-head-btn" onClick={() => setView(LIBRARY)}>
+            {/* Escape leaves the whole-window reader from App's key handler;
+                this is the visible control that key activates, so the
+                accessible key belongs here rather than on the reading button
+                that only opens the view. */}
+            <button className="pane-head-btn" aria-keyshortcuts="Escape" onClick={() => setView(LIBRARY)}>
               {translator('← 回到列表')}
             </button>
             <span className="grow" />

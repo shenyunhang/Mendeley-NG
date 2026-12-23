@@ -4,8 +4,8 @@ import path from 'node:path'
 import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
 import { matchPdfFiles, readPdfNamesStrict } from '../pdfindex'
-import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync, warmFullTextMeta } from '../fulltext'
-import { ftDocs, ftDocsAsync, indexAdded, indexAddedMany, startBuild } from '../ftops'
+import { ftCancel, ftClear, ftSearchAsync, ftStatusAsync, warmFullTextMeta } from '../fulltext'
+import { ftDocsAsync, ftStatusAnswerAsync, indexAdded, indexAddedMany, startBuildAsync } from '../ftops'
 import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshotAsync, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import { DOWNLOAD_LANES } from '../../../src/lib/budgets'
@@ -367,12 +367,13 @@ export function registerFullTextIpc() {
   // minutes on a large library, so it is started on request and reports
   // progress rather than blocking an invoke for the whole run.
   ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))
-  // The three commands below end in a synchronous `ftStatus`/`ftVoid`. Warm
-  // the offset table through libuv first, or the first press after a cold
-  // start parses a multi-megabyte file on the main thread inside the handler.
+  // All three commands now answer through one async door. Warm the offset
+  // table through libuv first, or the first press after a cold start parses a
+  // multi-megabyte file on the main thread inside the handler; the library
+  // snapshot behind the answer used to be parsed synchronously as well.
   ipcMain.handle('ft:build', async (_e, rebuild?: boolean) => {
     await warmFullTextMeta()
-    return startBuild(!!rebuild)
+    return startBuildAsync(!!rebuild)
   })
   // Stopping a build has to be its own call.  The build is answered
   // immediately and runs in the background, so "cancel" cannot arrive on the
@@ -380,12 +381,12 @@ export function registerFullTextIpc() {
   ipcMain.handle('ft:cancel', async () => {
     await warmFullTextMeta()
     ftCancel()
-    return ftStatus(ftDocs())
+    return ftStatusAnswerAsync()
   })
   ipcMain.handle('ft:clear', async () => {
     await warmFullTextMeta()
     ftClear()
-    return ftStatus(ftDocs())
+    return ftStatusAnswerAsync()
   })
   // The scan is driven across event-loop turns, so a slow phrase does not
   // keep config writes, reading positions and progress events waiting.

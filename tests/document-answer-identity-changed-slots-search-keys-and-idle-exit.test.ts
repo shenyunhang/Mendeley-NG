@@ -296,10 +296,10 @@ describe('a failed background add still publishes a terminal answer', () => {
     expect(ftops).toContain('ftStatusAsync,')
     expect(ftops).toContain(".catch(async (e) => {")
     expect(ftops).toContain("console.error('[ft] index-added failed', String(e))")
-    expect(ftops).toContain('sendFtProgress(await ftStatusAsync(await ftDocsAsync()))')
-    expect(ftops).toContain('sendFtProgress(ftStatus(ftDocs()))')
+    expect(ftops).toContain('sendFtProgress(await ftStatusAnswerAsync())')
+    expect(ftops).toContain('const ftStatusFlights = createIdentityAnswerFlights<FtStatus>()')
     expect((ftops.match(/ftDocs\(\)/g) ?? []).length).toBeLessThanOrEqual(4)
-    expect((ftops.match(/ftStatus\(current\)/g) ?? [])).toHaveLength(1)
+    expect((ftops.match(/statusAnswerAsync\(current\)/g) ?? [])).toHaveLength(1)
     expect((ftops.match(/safeSend\(/g) ?? [])).toHaveLength(2)
   })
 

@@ -5346,6 +5346,28 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   说「仍在读」，空库主按钮给零门槛的「按标识符添加…」。`.err-close`、
   `.menu-item`、`.row-menu-item` 补 `var(--t)` 过渡与按下态，reduced-motion
   的全局降级已覆盖它们。
+- `ftops.ts` 的 `ftDocs()` 只剩冒烟轮询与测试这一条同步门。`ft:build`、
+  `ft:cancel`、`ft:clear`、后台 `indexAddedMany` 链和建索引失败的终态答案
+  统一走 `ftStatusAnswerAsync()`：先 `ftDocsAsync()` 读 libuv 快照，再由
+  `createIdentityAnswerFlights` 按数组身份合并 `ftStatusAsync`，同一快照只造
+  一个状态对象，无缓存、无 TTL、失败即释放航班可重试。`startBuildAsync`
+  返回的是开始前的状态，构建本身仍不可等待；`ftProgressSender.accept`
+  与窗口收到的 `answer.publish` 仍是同一对象。
+- `shared/savedSearchScope.ts` 是保存搜索范围的唯一规则：五个值与
+  `SEARCH_SCOPES` 一致，旧配置缺字段或手改非法值都回 `all`，
+  `savedSearchScopeOwnsFullText` 决定恢复时是否把全文面板一起带回。
+  `pathPolicy.validSavedSearch` 用同一白名单，非法值整行丢弃而不是抹平字段。
+  `applySearch` 在 body 范围复用 `onScope` 的三步副作用（带词、读状态、
+  epoch 门），依赖只有三个稳定函数，不给 memo 化的 `FolderTree` 加抖动。
+- `src/lib/failureCopyValue.ts` 让两种失败横幅共用一次有界复制：纯字符串
+  抄原句，结构化同步故障抄屏幕上的友好句，没生成描述时退回原始 `reason`。
+  `aria-keyshortcuts="Escape"` 归到真正被 Esc 激活的「← 回到列表」，
+  `复制引文` 的禁用原因与 `MenuButton` 同形放进按钮内的 `sr-only`。
+  全文切换忙态与计数徽章各补一条 `sr-only` 整句，按钮矩形与 `select` 宽度不变。
+- `FAILURE.findScanOptional` 是篇内查找防抖定时器的具名失败出口：
+  `runFind` 的派生链拒绝不再变成全局未处理拒绝与误导性横幅，
+  失败时 `scan.current?.cancel()` 给这次扫描一个终态。
+  每个被吞掉的失败依旧要有名字，`shared/failures.ts` 的常量集是唯一来源。
 
 ---
 

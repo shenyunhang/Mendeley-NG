@@ -105,6 +105,7 @@
     "src/lib/exportRunLife.ts",
     "src/lib/exportTypes.ts",
     "src/lib/extraTypeLabels.ts",
+    "src/lib/failureCopyValue.ts",
     "src/lib/filters.ts",
     "src/lib/folderRowLabels.ts",
     "src/lib/findHitCap.ts",

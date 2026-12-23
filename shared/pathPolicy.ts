@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { isSavedSearchScope } from './savedSearchScope'
 import { isSkyMode, MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, type AppConfig } from './types'
 import { isAllowedColWidth } from './colWidthCaps'
 import { isAllowedFontSize } from './fontSize'
@@ -260,8 +261,9 @@ function validSort(v: unknown): boolean {
 }
 
 /** One saved search: id/name/query strings, a nullable folder, a boolean
- *  starred and an optional list of string filters. Older configs may omit
- *  starred/folderId, so those are allowed to be absent. */
+ *  starred, an optional list of string filters and an optional scope. Older
+ *  configs may omit starred/folderId/scope, so those are allowed to be absent;
+ *  a present scope must name one of the scopes the selector can hold. */
 function validSavedSearch(v: unknown): boolean {
   if (!isPlainObject(v)) return false
   if (!isConfigText(v.id, MAX_PAPER_ID_LENGTH) ||
@@ -272,6 +274,7 @@ function validSavedSearch(v: unknown): boolean {
   if (v.starred !== undefined && typeof v.starred !== 'boolean') return false
   if (v.filters !== undefined &&
       !isShortStringArray(v.filters, MAX_CONFIG_LIST_ITEMS, MAX_CONFIG_TEXT)) return false
+  if (v.scope !== undefined && !isSavedSearchScope(v.scope)) return false
   return true
 }
 

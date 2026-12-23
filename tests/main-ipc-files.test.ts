@@ -127,13 +127,15 @@ vi.mock('../electron/main/store', async () => {
 
 vi.mock('../electron/main/ftops', () => ({
   ftDocs: () => [],
+  ftDocsAsync: async () => [],
+  ftStatusAnswerAsync: async () => ({ indexed: false }),
   indexAdded: (d: Doc) => {
     stub.state.indexed.push(d)
   },
   indexAddedMany: (docs: Doc[]) => {
     stub.state.indexed.push(...docs)
   },
-  startBuild: () => {}
+  startBuildAsync: async () => ({ indexed: false })
 }))
 
 vi.mock('../electron/main/fulltext', () => ({

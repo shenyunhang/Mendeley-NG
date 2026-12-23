@@ -217,8 +217,10 @@ describe('the row menu title stays whole where it can be read', () => {
 describe('every failure banner has an actionable next step', () => {
   it('the string branch offers a bounded copy of the whole reason', () => {
     const app = read('src/App.tsx')
-    expect(app).toContain('{typeof err === \'string\' && (')
-    expect(app).toContain('value={err}')
+    expect(app).toContain('{typeof err === \'string\' && err === reattachErrLine && (')
+    expect(app).toContain("const failureCopyLine = failureCopyValue(err, syncFailure?.text)")
+    expect(app).toContain('{failureCopyLine !== null && (')
+    expect(app).toContain('value={failureCopyLine}')
     expect(app).toContain('failure="复制失败"')
     expect(app).toContain('label="复制这条提示"')
     expect(app).toContain('onErr={setErr}')

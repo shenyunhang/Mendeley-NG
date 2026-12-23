@@ -151,10 +151,12 @@ describe('a control answers only the keys it really owns', () => {
       .toContain('aria-keyshortcuts={paneAccessibleKeys(continuous)}')
   })
 
-  it('the sheet names the ASCII key and the reading button names Escape', () => {
+  it('the sheet names the ASCII key and the control Escape activates names it', () => {
     expect(SHORTCUTS.map(([key]) => key)).toContain('Ctrl / ⌘ + = / -')
     expect(SHORTCUTS.map(([key]) => key).join(' ')).not.toContain('−')
-    expect(read('src/components/Toolbar.tsx')).toContain('aria-keyshortcuts="Escape"')
+    expect(read('src/components/Toolbar.tsx')).not.toContain('aria-keyshortcuts="Escape"')
+    expect(read('src/App.tsx'))
+      .toContain('className="pane-head-btn" aria-keyshortcuts="Escape"')
   })
 })
 

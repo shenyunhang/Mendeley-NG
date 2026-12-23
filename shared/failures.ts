@@ -45,7 +45,8 @@ export const FAILURE = {
   bitmapPrefetchOptional: 'a warmed bitmap ahead of the reader is optional',
   pdfOutlineOptional: 'a PDF without a readable outline is optional',
   pdfMetaIdsOptional: 'identifiers from an imported PDF are optional',
-  noteSaveFailed: 'a local note save did not land'
+  noteSaveFailed: 'a local note save did not land',
+  findScanOptional: 'a best-effort in-paper find scan is optional'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

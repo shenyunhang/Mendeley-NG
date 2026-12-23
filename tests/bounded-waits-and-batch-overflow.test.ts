@@ -118,8 +118,10 @@ describe('every full-text status entry shares one bounded reader', () => {
     expect(source).toContain('window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,')
     expect(source.slice(source.indexOf('const readFtStatus'), source.indexOf('const buildRefs')))
       .toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
-    expect(source.match(/await readFtStatus\(\)|void readFtStatus\(\)/g) ?? []).toHaveLength(2)
-    // The Settings refresh opts out of the view gate: it is the fourth door
+    // The scope picker, the empty state's "search PDFs" action and restoring
+    // a saved search that was made in the body scope all use the one reader.
+    expect(source.match(/await readFtStatus\(\)|void readFtStatus\(\)/g) ?? []).toHaveLength(3)
+    // The Settings refresh opts out of the view gate: it is another door
     // into the same bounded reader, not a second unbounded read.
     expect(source).toContain('const stat = await readFtStatus({ outsideView: true })')
     expect(source).toContain('const mine = statusReadEpoch.claim()')
