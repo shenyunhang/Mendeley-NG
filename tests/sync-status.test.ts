@@ -147,7 +147,11 @@ describe('the translated hover label needs no document-wide listener', () => {
     expect(bar).toContain("root.style.setProperty('--own-label'")
     expect(bar).toContain('t(syncNote.key, syncNote.vars)')
     expect(bar).not.toContain('pointerover')
-    expect(bar).not.toContain('addEventListener')
+    // The row does own two listeners now, but only for `online` / `offline`:
+    // the document-wide capturing hover listener this rule forbids is still
+    // absent.
+    expect(bar).not.toContain('document.addEventListener')
+    expect((bar.match(/addEventListener\(/g) ?? [])).toHaveLength(2)
     expect(bar).not.toContain('data-own-label')
     expect(bar).not.toContain('status?.message')
   })

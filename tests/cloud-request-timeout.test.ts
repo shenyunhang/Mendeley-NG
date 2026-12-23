@@ -75,6 +75,33 @@ describe('every cloud request has a clock', () => {
     expect(fs.existsSync(UNWRITABLE)).toBe(false)
   })
 
+  it('a whole call answers before the renderer has given up on it', async () => {
+    vi.useFakeTimers()
+    try {
+      const calls: string[] = []
+      vi.stubGlobal('fetch', async (url: string) => {
+        calls.push(url)
+        return new Promise(() => {})
+      })
+      const work = new Mendeley(UNWRITABLE, TOKEN()).request('GET', '/documents')
+      const refused = expect(work).rejects.toThrow('timeout')
+      // A catalogue call gets two of its own clocks; a signed download is
+      // capped at the same budget the renderer allows the PDF channel.
+      await vi.advanceTimersByTimeAsync(CLOUD_REQUEST_TIMEOUT_MS * 3)
+      await refused
+      expect(calls).toHaveLength(1)
+      expect(CLOUD_DOWNLOAD_TIMEOUT_MS + CLOUD_REQUEST_TIMEOUT_MS)
+        .toBeGreaterThan(CLOUD_REQUEST_TIMEOUT_MS * 2)
+    } finally {
+      vi.useRealTimers()
+    }
+    const src = fs.readFileSync('electron/main/mendeley.ts', 'utf8').replace(/\r\n/g, '\n')
+    expect(src).toContain('raceWithTimeout(')
+    expect(src).toContain('function wholeRequestCeiling(timeoutMs: number): number')
+    expect(src).toContain('const once = (headers: Record<string, string>) =>')
+    expect((src.match(/AbortSignal\.timeout\(/g) ?? []).length).toBeGreaterThanOrEqual(4)
+  })
+
   it('both halves of a signed download carry the longer life', async () => {
     const calls: { url: string; signal: AbortSignal | null | undefined }[] = []
     vi.stubGlobal('fetch', async (url: string, init: Init) => {

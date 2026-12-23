@@ -5327,6 +5327,25 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   与产物校验，不启动窗口，也不跑 smoke。`release.yml` 的三个 package job 会启动
   打包版窗口做离线验收（Windows 另有更新调度验收），但都不碰真实库与网络；
   真实库冒烟仍只在本地跑。
+- `shared/workQueueCeiling.ts` 是两处 lane pool 背后 FIFO 的唯一上界
+  （`DEFAULT_WORK_QUEUE_LIMIT = 24`）。`createLookupFlights` 第三参、
+  `createDownloadLimiter` 第二参默认接它，接线处都不命名常量。到顶时
+  `answer` / `acquire` 直接拒绝，不进 `flights`、不进 `waiting`，所以重试
+  是一次真请求；错误文案不带 `timeout`，避免被归类成网络故障。
+- 冷库快照只剩写门、`libraryDocById`、`ftDocs`、`citationRefresh`、CLI 与
+  测试用同步读者。`refsindex.candidatesAsync`、`system.libraryPdfGuard`、
+  `ipc/files.ts` 的模板改名都改走 `loadLibrarySnapshotAsync()`，四个调用者
+  本来就是 async handler；`candidateCache` 与 `pdfGuardCache` 的 identity
+  规则不变，因为异步门填的是同一个 `libCache`。
+- `Mendeley.send()` 只负责整次钟（`wholeRequestCeiling`，上界
+  `CLOUD_DOWNLOAD_TIMEOUT_MS + CLOUD_REQUEST_TIMEOUT_MS`），`sendOnce()`
+  保留每次 attempt 各自的 `AbortSignal.timeout` 与 401 刷新；外层
+  `raceWithTimeout` 的败者已有 handler，不会变成未处理拒绝。
+- `StatusBar` 的 `online` 是两个 window 事件驱动的正常状态，不是错误：
+  hook 全部在 bailout 之前，卸载时成对移除。冷读空态用共享 `.busy-dot`
+  说「仍在读」，空库主按钮给零门槛的「按标识符添加…」。`.err-close`、
+  `.menu-item`、`.row-menu-item` 补 `var(--t)` 过渡与按下态，reduced-motion
+  的全局降级已覆盖它们。
 
 ---
 

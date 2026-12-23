@@ -116,6 +116,10 @@ vi.mock('../electron/main/store', () => ({
     docs: stub.store.knownPdfs.map((p, i) => ({ id: 'd' + i, localPdf: p })),
     folders: []
   }),
+  loadLibrarySnapshotAsync: async () => ({
+    docs: stub.store.knownPdfs.map((p, i) => ({ id: 'd' + i, localPdf: p })),
+    folders: []
+  }),
   saveConfig: () => {},
   saveLibrary: () => {},
   saveLibraryFromSync: () => {},

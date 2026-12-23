@@ -56,7 +56,7 @@ describe('status prose has a row of its own', () => {
     const bar = read('src/components/StatusBar.tsx')
     const body = bar.slice(bar.indexOf('export default memo(function StatusBar('))
     const hooks = [...body.matchAll(/\buse[A-Z]\w*\(/g)].map((m) => m.index ?? 0)
-    const bailout = body.indexOf('  if (!updateText && !syncText) return null')
+    const bailout = body.indexOf('  if (!updateText && !syncText && online) return null')
     const rendered = body.indexOf('return (\n    <div className="status-bar"')
     expect(hooks.length).toBeGreaterThan(0)
     expect(bailout).toBeGreaterThan(0)

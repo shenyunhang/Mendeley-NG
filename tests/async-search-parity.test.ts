@@ -27,7 +27,8 @@ vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
 vi.mock('../electron/main/store', () => ({
   dataDir: m.dataDir,
   loadLibrary: m.loadLibrary,
-  loadLibrarySnapshot: m.loadLibrary
+  loadLibrarySnapshot: m.loadLibrary,
+  loadLibrarySnapshotAsync: m.loadLibrary
 }))
 
 let dir = ''

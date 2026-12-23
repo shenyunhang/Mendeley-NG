@@ -23,12 +23,22 @@
  *
  * Excess distinct keys wait in a FIFO queue instead of starting more
  * requests; the renderer already owns a wait ceiling, and a bounded pool is
- * what keeps a fast reader from opening unbounded sockets. A refused lookup
- * is removed from both maps, so the next press can retry rather than being
- * stuck with a rejected promise.
+ * what keeps a fast reader from opening unbounded sockets. The FIFO has a
+ * ceiling of its own (`shared/workQueueCeiling.ts`), so a burst cannot leave
+ * an unbounded number of pending closures alive on a weak network. A refused
+ * lookup is removed from both maps, and one turned away at the ceiling never
+ * enters them, so the next press can retry rather than being stuck with a
+ * rejected promise.
  *
  * Pure: no Electron, no network, no clock.
  */
+
+import {
+  DEFAULT_WORK_QUEUE_LIMIT,
+  normalizedQueueLimit,
+  queueAtCeiling,
+  queueOverflowError
+} from './workQueueCeiling'
 
 /** Crossref's anonymous pool is rate limited; three lanes match the other
  *  catalogue pools in this app (`src/lib/catalogLanes.ts`). */
@@ -75,10 +85,12 @@ export interface LookupFlights<T> {
 
 export function createLookupFlights<T>(
   lanes: number = LOOKUP_FLIGHT_LANES,
-  cacheLimit: number = LOOKUP_ANSWER_CACHE_LIMIT
+  cacheLimit: number = LOOKUP_ANSWER_CACHE_LIMIT,
+  queueLimit: number = DEFAULT_WORK_QUEUE_LIMIT
 ): LookupFlights<T> {
   const maxActive = Math.max(1, Math.floor(Number.isFinite(lanes) ? lanes : 1))
   const limit = Math.max(0, Math.floor(Number.isFinite(cacheLimit) ? cacheLimit : 0))
+  const maxWaiting = normalizedQueueLimit(queueLimit)
   // Map iteration order is insertion order: delete-and-reinsert on a hit is
   // the whole LRU rule, with no timestamps or second index to maintain.
   const answers = new Map<string, T>()
@@ -134,6 +146,12 @@ export function createLookupFlights<T>(
       }
       const held = flights.get(key)
       if (held) return held.promise
+      // Refuse before creating the job: neither `queued` nor `flights` learns
+      // about this key, so the next press is a fresh lookup rather than a
+      // replay of the same rejection.
+      if (queueAtCeiling(queued.length, maxWaiting)) {
+        return Promise.reject(queueOverflowError('lookup'))
+      }
       let job!: LookupJob<T>
       const promise = new Promise<T>((resolve, reject) => {
         // The executor must not touch `promise`: it is still in its TDZ.

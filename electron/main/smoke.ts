@@ -81,6 +81,11 @@ import { ftProgressShouldPublish } from '../../src/lib/ftProgressPush'
 // receiver. Both rules are pure, so a real run checks the answers and the
 // wiring without opening a window or touching the network.
 import { createLookupFlights, lookupAnswerKey } from '../../shared/lookupFlights'
+// Both lane pools share one ceiling for the FIFO behind them, and the last
+// cold library reads now answer over the async snapshot door. The rules are
+// pure enough to check in a real run without a window or a network.
+import { createDownloadLimiter } from '../../shared/downloadLanes'
+import { DEFAULT_WORK_QUEUE_LIMIT } from '../../shared/workQueueCeiling'
 import { createResolveFlights, resolveAnswerKey } from '../../shared/resolveFlights'
 import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
 import { createLookupCountsAnswers, LOOKUP_COUNTS_ANSWER_LIMIT } from '../../shared/lookupCountsAnswer'
@@ -6392,6 +6397,59 @@ export async function runSmoke() {
       {}
     )
     for (const gate of gates) gate.resolve('done')
+  }
+
+  {
+    // A bounded lane pool with an unbounded waiting queue still holds one
+    // closure per press. Both doors refuse at the shared ceiling and leave
+    // the flight map, the FIFO and the lane count clean for a retry.
+    const thisFilesRoot = path.join(__dirname, '../..')
+    const src = (p: string) => fs.readFileSync(path.join(thisFilesRoot, p), 'utf8')
+    // A named swallow keeps the suite's 'no anonymous empty catch' rule true.
+    const swallow = (e: unknown) => { void e }
+    const lookupGates: Array<{ resolve: (value: string) => void }> = []
+    const heldWork = () => new Promise<string>((resolve) => { lookupGates.push({ resolve }) })
+    const smallFlights = createLookupFlights<string>(1, 0, 2)
+    void smallFlights.answer('a', heldWork).catch(swallow)
+    void smallFlights.answer('b', heldWork).catch(swallow)
+    void smallFlights.answer('c', heldWork).catch(swallow)
+    const refusedKeys: string[] = []
+    await smallFlights.answer('d', heldWork).catch((e: Error) => { refusedKeys.push(e.message) })
+    await smallFlights.answer('d', heldWork).catch((e: Error) => { refusedKeys.push(e.message) })
+    const limiterGates: Array<() => void> = []
+    const smallLimiter = createDownloadLimiter<string>(1, 2)
+    const heldDownload = smallLimiter.run(() => new Promise<string>((resolve) => {
+      limiterGates.push(() => resolve('ok'))
+    }))
+    void smallLimiter.run(async () => 'one').catch(swallow)
+    void smallLimiter.run(async () => 'two').catch(swallow)
+    const refusedDownloads: string[] = []
+    await smallLimiter.run(async () => 'overflow')
+      .catch((e: Error) => { refusedDownloads.push(e.message) })
+    const appSrc = src('src/App.tsx')
+    const statusSrc = src('src/components/StatusBar.tsx')
+    expect(
+      'both queues refuse at one ceiling, cold reads go async, and offline is a visible state',
+      DEFAULT_WORK_QUEUE_LIMIT === 24 &&
+        smallFlights.waiting() === 2 && smallFlights.active() === 1 &&
+        refusedKeys.length === 2 && refusedKeys.every((m) => m.includes('lookup queue is full')) &&
+        smallLimiter.queued() === 2 && smallLimiter.active() === 1 &&
+        refusedDownloads[0]?.includes('download queue is full') &&
+        src('shared/workQueueCeiling.ts').includes('export const DEFAULT_WORK_QUEUE_LIMIT = 24') &&
+        src('electron/main/refsindex.ts').includes('const snapshot = await loadLibrarySnapshotAsync()') &&
+        src('electron/main/ipc/system.ts').includes('const lib = await loadLibrarySnapshotAsync()') &&
+        src('electron/main/ipc/files.ts').includes('(await loadLibrarySnapshotAsync())?.docs ?? []') &&
+        src('electron/main/mendeley.ts').includes('function wholeRequestCeiling(timeoutMs: number): number') &&
+        appSrc.includes('<span className="busy-dot" />{translator(\'正在读取本地文献库…\')}') &&
+        appSrc.includes('<button className="primary" onClick={() => setView({ kind: \'add\' })}>') &&
+        statusSrc.includes('if (!updateText && !syncText && online) return null') &&
+        statusSrc.includes('window.removeEventListener(\'online\', onChange)') &&
+        src('src/styles/results.css').includes('.err-close:active:not(:disabled) {'),
+      { refusedKeys, refusedDownloads, waiting: smallFlights.waiting(), queued: smallLimiter.queued() }
+    )
+    for (const gate of lookupGates) gate.resolve('done')
+    for (const gate of limiterGates) gate()
+    await heldDownload
   }
 
   {

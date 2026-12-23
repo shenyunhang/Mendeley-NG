@@ -97,6 +97,7 @@ vi.mock('../electron/main/store', async () => {
   loadConfig: () => ({ pdfDir: stub.state.pdfDir, pdfNameTemplate: '{title}' }),
   loadLibrary: () => ({ docs: stub.state.docs, folders: [] }),
   loadLibrarySnapshot: () => ({ docs: stub.state.docs, folders: [] }),
+  loadLibrarySnapshotAsync: async () => ({ docs: stub.state.docs, folders: [] }),
   // The harness answers the indexed single-row question over its own rows,
   // so the two doors cannot disagree about what the "file" holds.
   libraryDocById: (id: string) => stub.state.docs.find((d) => d.id === id) ?? null,

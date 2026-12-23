@@ -226,6 +226,10 @@ html[lang='en'] {
      sort card all stay on the 26px pointer target used across the app. */
   box-sizing: border-box;
   min-height: 26px;
+  /* The menu is arrow-key driven, so its focus wash changes as often as a
+     list row's. Without the shared 140ms step it was the only interactive
+     surface in the toolbar that snapped between colours. */
+  transition: background-color var(--t) ease, color var(--t) ease;
 }
 .menu-item:hover:not(:disabled) {
   background: var(--accent-soft);

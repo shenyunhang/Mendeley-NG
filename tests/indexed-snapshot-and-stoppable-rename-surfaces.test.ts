@@ -65,7 +65,7 @@ describe('one row after an await is an indexed answer', () => {
     expect(docs).toContain('const doc = libraryDocById(docId)')
     expect(files + docs).not.toContain('docs.find((d) => d.id === ')
     // The rename still needs the whole read-only snapshot for its plan.
-    expect(files).toContain('const rows = loadLibrarySnapshot()?.docs ?? []')
+    expect(files).toContain('const rows = (await loadLibrarySnapshotAsync())?.docs ?? []')
   })
 })
 

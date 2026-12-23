@@ -6,7 +6,7 @@ import { pdfNameFor } from '../pdfname'
 import { matchPdfFiles, readPdfNamesStrict } from '../pdfindex'
 import { ftCancel, ftClear, ftSearchAsync, ftStatus, ftStatusAsync, warmFullTextMeta } from '../fulltext'
 import { ftDocs, ftDocsAsync, indexAdded, indexAddedMany, startBuild } from '../ftops'
-import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshot, queueLibraryWrite } from '../store'
+import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshotAsync, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import { DOWNLOAD_LANES } from '../../../src/lib/budgets'
 import type { Doc } from '../../../shared/types'
@@ -99,7 +99,7 @@ export function registerFilesIpc() {
         // used to be synchronous in one loop, so the main process could not
         // answer anything else for the length of the whole batch. The rows are
         // read-only here: never mutate what the snapshot returns.
-        const rows = loadLibrarySnapshot()?.docs ?? []
+        const rows = (await loadLibrarySnapshotAsync())?.docs ?? []
         const candidates = rows.filter((d) => d.localPdf)
         const checkTotal = candidates.length
         const checkEvery = renameProgressEvery(checkTotal)

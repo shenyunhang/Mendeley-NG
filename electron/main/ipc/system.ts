@@ -4,7 +4,7 @@ import path from 'node:path'
 import { importTokenFrom } from '../mendeley'
 import { authorize } from '../auth'
 import { resetClient } from '../library'
-import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshot, saveConfig } from '../store'
+import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshotAsync, saveConfig } from '../store'
 import { getWin } from '../window'
 import { safeSend } from '../../../shared/safeSend'
 import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../../../shared/pathPolicy'
@@ -96,9 +96,12 @@ let pdfGuardCache: PdfGuardCache<(p: string) => boolean> | null = null
  * the mendeley:// scheme and pdf:openExternal is reused, so the trust boundary
  * stays in one place.
  */
-function libraryPdfGuard(): (p: string) => boolean {
+async function libraryPdfGuard(): Promise<(p: string) => boolean> {
   const cfg = loadConfig()
-  const lib = loadLibrarySnapshot()
+  // Every caller is an async handler. A cold twelve-megabyte parse here used
+  // to block the main process in front of a single "show in folder" press;
+  // the async door shares `libCache` with the writes and the pdf.js guard.
+  const lib = await loadLibrarySnapshotAsync()
   const hit = pdfGuardCacheHit(pdfGuardCache, lib, cfg.pdfDir)
   if (hit) return hit
   const roots = [cfg.pdfDir]
@@ -217,7 +220,7 @@ export function registerSystemIpc(demoMode = false) {
     // dialog never quotes a plan that silently left files out.
     const plan = limitExportPlanFiles(Array.isArray(files) ? files : [])
     const planFiles = plan.files
-    const allowed = libraryPdfGuard()
+    const allowed = await libraryPdfGuard()
     // Statting is read-only and can run a few at a time, but the answers are
     // put back in input order: the target names are handed out in that order,
     // and two papers with the same basename must keep their -2/-3 suffixes
@@ -317,7 +320,7 @@ export function registerSystemIpc(demoMode = false) {
           if (!abs || typeof f?.text !== 'string') throw new Error(`不安全的导出文件名: ${String(f?.name)}`)
           return { name: f.name, text: f.text, abs }
         })
-        const allowed = libraryPdfGuard()
+        const allowed = await libraryPdfGuard()
         const safeCopies = copies.map((c) => {
           const abs = resolveInside(root, c?.to)
           if (!abs || typeof c?.from !== 'string') throw new Error(`不安全的 PDF 目标名: ${String(c?.to)}`)
@@ -628,7 +631,7 @@ export function registerSystemIpc(demoMode = false) {
     // The same trust boundary as pdf:openExternal: a renderer-supplied path
     // must not turn "show in folder" into a way to locate an arbitrary file
     // on the machine. Only library PDFs may be revealed.
-    const allowed = libraryPdfGuard()(p)
+    const allowed = (await libraryPdfGuard())(p)
     if (!allowed) return { ok: false, error: 'path is not a library PDF' }
     // showItemInFolder answers void on every platform, and on most of them a
     // PDF that was moved or deleted makes it do nothing at all without an
@@ -654,7 +657,7 @@ export function registerSystemIpc(demoMode = false) {
     // shell.openPath launches the file with the reader's default program, so
     // this channel must not become a way to run an arbitrary path the page
     // supplied.  The same rule as the mendeley:// protocol applies.
-    const allowed = libraryPdfGuard()(p)
+    const allowed = (await libraryPdfGuard())(p)
     if (!allowed) return { ok: false, error: 'path is not a library PDF' }
     // shell.openPath resolves to '' on success and to an error string on
     // failure; the renderer contract is {ok, error}, not a bare string.

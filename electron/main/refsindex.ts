@@ -20,7 +20,7 @@ import {
 import { nearSpansInWindows } from '../../src/lib/nearWindowRules'
 import type { Doc, RefHit } from '../../shared/types'
 import { pdfFontOptions } from './pdfFonts'
-import { dataDir, loadLibrarySnapshot } from './store'
+import { dataDir, loadLibrarySnapshot, loadLibrarySnapshotAsync } from './store'
 
 /**
  * A small index of the trailing References section of every local PDF.
@@ -420,7 +420,11 @@ function candidates(): Doc[] {
  * rather than each statting the library again.
  */
 async function candidatesAsync(): Promise<Doc[]> {
-  const snapshot = loadLibrarySnapshot()
+  // Both callers answer over an async IPC boundary, so the cold table parse
+  // belongs on libuv with the other async snapshot readers. It fills the same
+  // `libCache`, so `candidates()` and the identity of `candidateCache` keep
+  // one answer.
+  const snapshot = await loadLibrarySnapshotAsync()
   const cached = cachedCandidates(snapshot, Date.now())
   if (cached) return cached
   if (candidatesInFlight && candidatesInFlight.snapshot === snapshot) {

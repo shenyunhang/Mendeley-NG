@@ -14,18 +14,32 @@
  * failure wording: the caller still deduplicates by id, still builds the
  * `{ ok, error }` answer, and still decides what to write. A synchronous
  * throw from `work` is turned into a rejection before the slot is released,
- * so a bad caller cannot leak a lane forever.
+ * so a bad caller cannot leak a lane forever. The FIFO shares the ceiling in
+ * `shared/workQueueCeiling.ts` with the metadata lookup pool, so a burst of
+ * thousands of ids cannot leave a Buffer-sized closure waiting behind every
+ * lane on a weak network.
  *
  * Pure: no Electron, no filesystem, no clock.
  */
+import {
+  DEFAULT_WORK_QUEUE_LIMIT,
+  normalizedQueueLimit,
+  queueAtCeiling,
+  queueOverflowError
+} from './workQueueCeiling'
+
 export interface DownloadLimiter<T> {
   run(work: () => Promise<T>): Promise<T>
   active(): number
   queued(): number
 }
 
-export function createDownloadLimiter<T>(lanes: number): DownloadLimiter<T> {
+export function createDownloadLimiter<T>(
+  lanes: number,
+  queueLimit: number = DEFAULT_WORK_QUEUE_LIMIT
+): DownloadLimiter<T> {
   const limit = Number.isFinite(lanes) ? Math.max(1, Math.floor(lanes)) : 1
+  const maxWaiting = normalizedQueueLimit(queueLimit)
   let running = 0
   const waiting: (() => void)[] = []
 
@@ -33,6 +47,11 @@ export function createDownloadLimiter<T>(lanes: number): DownloadLimiter<T> {
     if (running < limit) {
       running += 1
       return Promise.resolve()
+    }
+    // A refused acquire never enters `waiting` and never calls release(), so
+    // the lane count and the FIFO of real work both stay intact.
+    if (queueAtCeiling(waiting.length, maxWaiting)) {
+      return Promise.reject(queueOverflowError('download'))
     }
     // The slot is transferred by release(), which leaves `running` at the
     // limit; resolving here must not increment it a second time.

@@ -2399,7 +2399,12 @@ export default function App() {
   const emptyState = useMemo(() => {
     if (!docs.length) {
       if (startView === 'loading') {
-        return <div className="empty" role="status">{translator('正在读取本地文献库…')}</div>
+        // A cold twelve-megabyte read, or the same read on a network drive,
+        // can take seconds. One static sentence gave the reader no way to
+        // tell "still reading" from "stuck", which is exactly when they
+        // restart the app and start the read over. The shared dot says the
+        // work is alive without reserving its own row.
+        return <div className="empty" role="status"><span className="busy-dot" />{translator('正在读取本地文献库…')}</div>
       }
       const canRetry = startView === 'failed' || startView === 'unavailable'
       return (
@@ -2421,15 +2426,17 @@ export default function App() {
             </>
           )}
           {startView !== 'failed' && (
-            <button className="primary" onClick={() => void openImportFiles()}>
+            <button onClick={() => void openImportFiles()}>
               {translator('导入 PDF…')}
             </button>
           )}
           {/* The magic-wand path is the shortest way into this app for a
               reader with no files and no account. Hiding it in 导入 ▾ made
-              the empty library offer only the two heavier options. */}
+              the empty library offer only the two heavier options, and
+              putting `primary` on the button that needs a local PDF argued
+              against the sentence directly above it. */}
           {startView !== 'failed' && (
-            <button onClick={() => setView({ kind: 'add' })}>
+            <button className="primary" onClick={() => setView({ kind: 'add' })}>
               {translator('按标识符添加…')}
             </button>
           )}

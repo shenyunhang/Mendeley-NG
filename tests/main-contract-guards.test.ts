@@ -25,7 +25,7 @@ describe('opening a PDF externally answers the declared contract', () => {
     const block = src.slice(src.indexOf("ipcMain.handle('pdf:openExternal'"))
     const handler = block.slice(0, block.indexOf('\n  })'))
     expect(handler).toContain('async (_e, p: string)')
-    expect(handler).toContain('libraryPdfGuard()(p)')
+    expect(handler).toContain('(await libraryPdfGuard())(p)')
     expect(src).toContain('canServePdf({ candidate: p, roots, knownSet })')
     expect(src).not.toContain('knownFiles: (lib?.docs ?? []).map((d) => d.localPdf)')
     expect(handler).toContain('await shell.openPath(p)')

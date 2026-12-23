@@ -259,6 +259,8 @@ html[lang='en'] .settings {
   color: var(--fg);
   font: inherit;
   cursor: pointer;
+  /* Same rhythm as the toolbar menu: roving focus should not flash. */
+  transition: background-color var(--t) ease, color var(--t) ease;
 }
 .row-menu-item:hover:not(:disabled) {
   background: var(--accent-soft);

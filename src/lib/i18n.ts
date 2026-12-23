@@ -138,6 +138,8 @@ const EN: Record<string, string> = {
   '从云端拉取上次同步之后新增和改动的文献；要重新读全库请用设置里的「重新全量同步」':
     'Fetch papers added or changed since the last sync; use Full resync in Settings to read the whole library again',
   '正在读取本地文献库…': 'Reading the local library…',
+  '当前没有联网，同步和下载暂不可用；本地文献照常能读。':
+    'No internet connection right now; sync and downloads are unavailable, but your local library still works.',
   '本地文献库读取失败。': 'Could not read the local library.',
   '未读到本地文献库。': 'No local library could be loaded.',
   '请检查文献库文件的读取权限或从备份恢复后重试。重新读取不会覆盖文件。':

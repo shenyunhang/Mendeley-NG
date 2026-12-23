@@ -43,6 +43,15 @@
   padding-left: 8px;
 }
 
+/* Offline is a standing condition, not an error. The thin accent edge says
+   "take notice" without the red wash the failed-update line uses, and the
+   sentence says explicitly what still works so nobody retries a sync just
+   to find out. */
+.status-line.offline {
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 8px;
+}
+
 /* After 稍后 the installer is still staged, and the status line is the one
    place that stays on screen.  A small button there keeps the deferred
    decision reachable without a trip through the settings sheet. */

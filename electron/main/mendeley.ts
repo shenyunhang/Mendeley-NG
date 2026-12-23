@@ -7,9 +7,25 @@ import { collectFileDocumentIds, type FilePageRow } from '../../shared/filePages
 import { collectPaged } from '../../shared/paged'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_DOWNLOAD_TIMEOUT_MS, CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
+import { raceWithTimeout } from '../../src/lib/ipcTimeout'
 
 const BASE = 'https://api.mendeley.com'
 const TOKEN_URL = BASE + '/oauth/token'
+
+/**
+ * One ceiling for a whole `send`, on top of the per-attempt clocks.
+ *
+ * `ensureFresh` may refresh, a 401 may refresh again, and each of the three
+ * fetches owns a full `timeoutMs`: on a weak network the same call could hold
+ * a Buffer, a queued write and the sync button's busy flag for three clocks
+ * in a row, while the renderer has already given up on it. The ceiling never
+ * exceeds the renderer's PDF download budget, so main-process work cannot
+ * outlive the call that asked for it.
+ */
+const WHOLE_REQUEST_CEILING_MS = CLOUD_DOWNLOAD_TIMEOUT_MS + CLOUD_REQUEST_TIMEOUT_MS
+function wholeRequestCeiling(timeoutMs: number): number {
+  return Math.min(timeoutMs * 2, WHOLE_REQUEST_CEILING_MS)
+}
 
 const CT_DOC = 'application/vnd.mendeley-document.1+json'
 const CT_FOLDER = 'application/vnd.mendeley-folder.1+json'
@@ -135,11 +151,30 @@ export class Mendeley {
    *
    *  The JSON, download and upload paths each used to hand-roll this retry;
    *  the two raw-byte ones never went through request() at all and so could
-   *  drift in both their error format and their retry behaviour. */
-  private async send(
+   *  drift in both their error format and their retry behaviour.
+   *
+   *  `send()` adds the whole-call ceiling; `sendOnce()` keeps the per-attempt
+   *  signals that the 401 retry needs. Promise.race attaches a handler to the
+   *  losing branch, so a late answer cannot become an unhandled rejection. */
+  private send(
     url: string,
     build: (headers: Record<string, string>) => RequestInit,
     timeoutMs = CLOUD_REQUEST_TIMEOUT_MS
+  ): Promise<Response> {
+    const ceiling = wholeRequestCeiling(timeoutMs)
+    return raceWithTimeout(
+      this.sendOnce(url, build, timeoutMs),
+      ceiling,
+      // The ASCII marker lets the shared classifier say "check the
+      // connection" instead of the neutral "try again later" line.
+      () => new Error(`cloud request did not answer within ${ceiling} ms (timeout)`)
+    )
+  }
+
+  private async sendOnce(
+    url: string,
+    build: (headers: Record<string, string>) => RequestInit,
+    timeoutMs: number
   ): Promise<Response> {
     await this.ensureFresh()
     // A connection that never answers is the one failure that leaves the sync

@@ -135,7 +135,7 @@ describe('the main process does less work for the same answers', () => {
     expect(block).toContain('pdfGuardCacheHit(pdfGuardCache, lib, cfg.pdfDir)')
     expect(block).toContain('pdfGuardCache = { lib, pdfDir: cfg.pdfDir, allowed }')
     expect(block).not.toContain('PDF_GUARD_TTL_MS')
-    expect(block).toContain('libraryPdfGuard(): (p: string) => boolean')
+    expect(block).toContain('async function libraryPdfGuard(): Promise<(p: string) => boolean>')
     const rule = read('shared/pdfGuardCache.ts')
     expect(rule).toContain('cache.lib !== lib')
     expect(rule).toContain('cache.pdfDir !== pdfDir')

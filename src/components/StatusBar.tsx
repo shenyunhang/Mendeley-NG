@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
 import { updateDetailKey, updateLine } from '../lib/updateText'
 import { syncDetailLine, syncLine } from '../lib/syncLine'
@@ -31,6 +31,20 @@ export default memo(function StatusBar({
   onRetryUpdate?: () => void
 }) {
   const t = useI18n()
+  // Being offline is a normal state for a local-first library, not a failure
+  // the reader should discover only after a sync has timed out. Both
+  // listeners are removed on unmount, so remounting the row cannot pile up
+  // handlers that keep answering after the window changed.
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const onChange = () => setOnline(navigator.onLine)
+    window.addEventListener('online', onChange)
+    window.addEventListener('offline', onChange)
+    return () => {
+      window.removeEventListener('online', onChange)
+      window.removeEventListener('offline', onChange)
+    }
+  }, [])
   // A download pushes `percent` over and over while `status` has not moved;
   // keeping the two lines on their own inputs stops each push from answering
   // the other one's structured sentence and interpolating it again.
@@ -79,7 +93,7 @@ export default memo(function StatusBar({
   // sentence names a stage, and the dictionary says it in the interface
   // language. An unrecognised sentence (or a raw error) is a diagnostic for
   // the log, never a tooltip in a language the reader did not choose.
-  if (!updateText && !syncText) return null
+  if (!updateText && !syncText && online) return null
 
   return (
     <div className="status-bar" role="status" aria-live="polite">
@@ -106,6 +120,11 @@ export default memo(function StatusBar({
               {t('重试')}
             </button>
           )}
+        </div>
+      )}
+      {!online && (
+        <div className="status-line offline">
+          {t('当前没有联网，同步和下载暂不可用；本地文献照常能读。')}
         </div>
       )}
       {syncText && (

@@ -277,10 +277,21 @@
      the 3:1 floor the other non-text indicators in this project keep.
      Hover and focus-visible used to be the only states that measured up. */
   opacity: 1;
+  transition: background-color var(--t) ease, color var(--t) ease;
 }
+/* Resting already sat at full opacity and the shell was reset with
+   `background: none`, so the old hover rule repeated both values and the
+   pointer saw no change at all. It also outranked the generic press wash.
+   A background step plus the shared 140ms transition makes the one control
+   a reader reaches for during a failure behave like every other button. */
 .err-close:hover:not(:disabled) {
-  background: none;
+  background: var(--btn-hover);
+  color: var(--fg);
   opacity: 1;
+}
+.err-close:active:not(:disabled) {
+  background: var(--btn-active);
+  color: var(--fg);
 }
 /* Every failure with a plain-string reason now has a bounded copy press,
    so the banner is a flex row with two controls. The text keeps its wrap
