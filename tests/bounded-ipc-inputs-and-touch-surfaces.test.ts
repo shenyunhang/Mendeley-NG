@@ -266,7 +266,7 @@ describe('an early cloud refusal does not abandon the bin listing', () => {
 describe('the wiring stays at the boundary, in the reader and in the CSS', () => {
   it('the same caps own both annotation edit doors', () => {
     expect(read('shared/annotationEdit.ts')).toContain('MAX_ANNOTATION_ROW_ID_LENGTH')
-    expect(read('shared/ipcInputCaps.ts')).toContain('items.every(isAnnotationRowAllowed)')
+    expect(read('shared/ipcInputCaps.ts')).toContain('if (!isAnnotationRowAllowed(row)) return false')
     expect(read('electron/main/ipc/marks.ts')).toContain('if (!isAnnotationTableAllowed(list))')
   })
 

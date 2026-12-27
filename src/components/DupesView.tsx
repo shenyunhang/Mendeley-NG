@@ -1,4 +1,5 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 import ResultCapHint from './ResultCapHint'
 import CopyValueButton from './CopyValueButton'
 import type { Doc } from '../../shared/types'
@@ -106,6 +107,19 @@ export default memo(function DupesView({
   const keeperOf = (g: DupeGroup) =>
     g.docs.find((d) => d.id === keep[g.key]) ?? pickKeeper(g.docs)
 
+  /** A merge is a cloud batch, and the pane's own 返回 button unmounts it
+   *  while that batch can still be in flight. A late answer would otherwise
+   *  write a fault line -- and a retry closure holding the old group -- into
+   *  a component nobody is looking at any more. React 18 StrictMode reuses
+   *  the ref after its first cleanup, so the flag is revived on mount. */
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+
   /** One press path for the group button and for the failure banner's retry.
    *  A fault line above the groups used to offer only 「忽略」: the group it
    *  belonged to was often scrolled out of the window by then, so the only
@@ -117,14 +131,15 @@ export default memo(function DupesView({
     try {
       await onMerge(g, keeper)
     } catch (e) {
+      if (!alive.current) return
       console.warn('[mendeley-ng] merge:', failureDetail(e))
       setMergeError({
         text: describeActionFailure(e, t),
         detail: failureDetail(e),
-        retry: () => { void attemptMerge(g, keeper) }
+        retry: () => { void attemptMerge(g, keeper).catch((err) => ignoreFailure(FAILURE.mergeAnswerTail, err)) }
       })
     } finally {
-      setBusy(null)
+      if (alive.current) setBusy(null)
     }
   }
 
@@ -232,7 +247,7 @@ export default memo(function DupesView({
                   // flight.
                   disabled={busy !== null}
                   aria-busy={busy === g.key || undefined}
-                  onClick={() => { void attemptMerge(g, keeper) }}
+                  onClick={() => { void attemptMerge(g, keeper).catch((e) => ignoreFailure(FAILURE.mergeAnswerTail, e)) }}
                 >
                   {busy === g.key ? labels.mergeBusy : labels.merge}
                 </button>

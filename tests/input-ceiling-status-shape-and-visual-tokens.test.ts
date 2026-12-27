@@ -259,14 +259,14 @@ describe('the four input boxes share the ceiling and its visible sentence', () =
     // whole-list hint check; it shares the same ceiling under a different
     // constant so the two MAX_NOTE_TEXT counts above stay at two.
     expect(details.match(/atInputCap\(/g) ?? []).toHaveLength(6)
-    expect(details).toContain('id="abstract-cap-hint" className="cap-hint" role="status"')
-    expect(details).toContain('id="notes-cap-hint" className="cap-hint" role="status"')
-    expect(details).toContain('id="all-fields-cap-hint" className="cap-hint" role="status"')
+    expect(details).toContain('id="abstract-cap-hint" className="cap-hint" aria-live="off"')
+    expect(details).toContain('id="notes-cap-hint" className="cap-hint" aria-live="off"')
+    expect(details).toContain('id="all-fields-cap-hint" className="cap-hint" aria-live="off"')
     const batch = read('src/components/BatchEdit.tsx')
     expect(batch).toContain('maxLength={MAX_CLOUD_BODY_STRING}')
     expect(batch).toContain('clipInputText(e.target.value, MAX_CLOUD_BODY_STRING).text')
     expect(batch).toContain('const atCap = atInputCap(val, MAX_CLOUD_BODY_STRING)')
-    expect(batch).toContain('className="cap-hint be-cap-hint" role="status"')
+    expect(batch).toContain('className="cap-hint be-cap-hint" aria-live="off"')
     expect(read('tsconfig.node.json')).toContain('"src/lib/inputCeiling.ts"')
   })
 
@@ -276,7 +276,11 @@ describe('the four input boxes share the ceiling and its visible sentence', () =
     // the row would be clipped by the same scroll container.
     expect(css.slice(0, css.indexOf('.toolbar > *'))).toContain('overflow-x: auto;')
     const chip = css.slice(css.indexOf('.search-cap-hint {')).split('}')[0]
-    expect(chip).toContain('flex: 0 0 auto;')
+    // The chip yields to the input instead of pinning the row: a fixed-width
+    // sibling crushed the search box at the 1000px window floor.
+    expect(chip).toContain('flex: 0 1 auto;')
+    expect(chip).toContain('min-width: 0;')
+    expect(chip).toContain('text-overflow: ellipsis;')
     expect(chip).toContain('white-space: nowrap;')
     expect(chip).toContain('margin-right: 26px;')
     expect(chip).not.toContain('position: absolute;')

@@ -120,8 +120,15 @@ export async function keepLocalPdfPathsAsync<
    *  the other lanes would keep claiming paths in the same microtask drain
    *  and the whole batch would finish before the event loop got a turn. */
   let gate: Promise<void> | null = null
+  // `lanes` is a public parameter used as an Array.from length. NaN makes
+  // that length 0, so no check ever runs and every old path is reported as
+  // missing; Infinity would open one promise per path. The other lane rules
+  // in this tree normalise a non-finite width before allocating anything.
+  const width = Number.isFinite(lanes)
+    ? Math.max(1, Math.min(Math.floor(lanes), paths.length))
+    : Math.min(8, paths.length)
   await Promise.all(
-    Array.from({ length: Math.min(Math.max(1, lanes), paths.length) }, async () => {
+    Array.from({ length: width }, async () => {
       while (cursor < paths.length) {
         if (gate) {
           await gate

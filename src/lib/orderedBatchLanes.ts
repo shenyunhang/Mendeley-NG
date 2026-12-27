@@ -77,17 +77,26 @@ export async function consumeOrderedBatches<T, R>(
   // signal and the wait for the reads already in flight.
   const settled = Promise.all(workers).then(() => undefined)
   let hit = false
-  for (let i = 0; i < batches.length; i++) {
-    if (stopped || !keepGoing()) break
-    await Promise.race([ready[i]!, settled])
-    if (slots[i] === undefined || !keepGoing()) break
-    if (await consume(batches[i]!, slots[i]!)) {
-      hit = true
-      stopped = true
-      break
+  try {
+    for (let i = 0; i < batches.length; i++) {
+      if (stopped || !keepGoing()) break
+      await Promise.race([ready[i]!, settled])
+      if (slots[i] === undefined || !keepGoing()) break
+      if (await consume(batches[i]!, slots[i]!)) {
+        hit = true
+        stopped = true
+        break
+      }
     }
+  } finally {
+    // `consume` is injected and may throw (a malformed reference line, or a
+    // publish callback). Leaving `stopped` false in that case let the workers
+    // keep claiming and reading batches after the consumer had given up, and
+    // `settled` -- the only promise that says every read in flight is done --
+    // lost its only waiter. `settled` is derived from workers that never
+    // reject, so awaiting it here cannot mask the original failure.
+    stopped = true
+    await settled
   }
-  stopped = true
-  await settled
   return hit
 }

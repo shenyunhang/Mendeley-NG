@@ -8,9 +8,10 @@
  * mouse, so the pointer-owned drags, the citation tap controller and the
  * modal veils keep their event order unchanged.
  *
- * The bubble itself is `pointer-events: none`, `role="tooltip"` and an
- * `aria-live` region: it cannot intercept the finger that is still down, and
- * a screen reader is told the sentence a mouse would have got on hover.
+ * The bubble itself is `pointer-events: none` and `role="tooltip"`: it
+ * cannot intercept the finger that is still down, and the sentence a mouse
+ * would have got on hover is read as the focused control's description
+ * rather than queued as a second announcement.
  *
  * A `focusin` listener shares the same bubble with keyboard focus. Chromium
  * never shows a native `title` for a Tab, so a reader navigating the dense
@@ -21,6 +22,7 @@
  */
 import { memo, useEffect, useRef, useState } from 'react'
 import { realTimeoutClock } from '../../shared/clocks'
+import { createFrameSchedule } from '../lib/frameSchedule'
 import {
   createTooltipPress,
   tooltipBox,
@@ -100,19 +102,28 @@ function TouchTooltip() {
     document.addEventListener('pointerup', onUp, true)
     document.addEventListener('pointercancel', onCancel, true)
     // A capture-phase scroll listener sees scrolling inside a pane too;
-    // `window`'s own scroll event does not bubble from an element.
-    document.addEventListener('scroll', invalidate, true)
+    // `window`'s own scroll event does not bubble from an element. Inertial
+    // scrolling delivers many of them per frame, and `press.invalidate()`
+    // clears two clocks and hides the bubble unconditionally, so coalesce
+    // just this arm to one frame. Keydown, focusout and resize stay immediate.
+    const scrollInvalidate = createFrameSchedule(
+      requestAnimationFrame,
+      cancelAnimationFrame,
+      invalidate
+    )
+    document.addEventListener('scroll', scrollInvalidate.schedule, true)
     document.addEventListener('keydown', invalidate, true)
     document.addEventListener('focusin', onFocusIn, true)
     document.addEventListener('focusout', clearTip, true)
     window.addEventListener('resize', invalidate)
     return () => {
       press.dispose()
+      scrollInvalidate.dispose()
       document.removeEventListener('pointerdown', onDown, true)
       document.removeEventListener('pointermove', onMove, true)
       document.removeEventListener('pointerup', onUp, true)
       document.removeEventListener('pointercancel', onCancel, true)
-      document.removeEventListener('scroll', invalidate, true)
+      document.removeEventListener('scroll', scrollInvalidate.schedule, true)
       document.removeEventListener('keydown', invalidate, true)
       document.removeEventListener('focusin', onFocusIn, true)
       document.removeEventListener('focusout', clearTip, true)
@@ -122,11 +133,13 @@ function TouchTooltip() {
 
   if (!tip) return null
   const box = tooltipBox(tip.x, tip.y, window.innerWidth, window.innerHeight)
+  // tip.title is read from the control's native `title`, which a screen
+  // reader already speaks as the accessible description on focusin. A polite
+  // live region on this bubble announced the same sentence a second time.
   return (
     <div
       className="touch-tooltip"
       role="tooltip"
-      aria-live="polite"
       style={{ left: box.left, top: box.top }}
     >
       {tip.title}

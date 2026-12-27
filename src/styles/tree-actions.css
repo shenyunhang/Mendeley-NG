@@ -2,6 +2,11 @@
 .folder-row.drag {
   background: var(--accent-soft);
   outline: 1px solid var(--accent);
+  /* The drop target is usually an *unselected* row, so `.folder-row.sel`'s
+     ink re-point does not apply here. --fg-dim on this wash is 4.23–4.43:1
+     in the light theme, below 1.4.3 for the twisty and the paper count --
+     exactly the two marks a reader uses to choose where to drop. */
+  --fg-dim: var(--fg);
 }
 .folder-row .twisty {
   width: 12px;
@@ -71,6 +76,9 @@ button.danger:hover:not(:disabled) {
 }
 .trash-row .t {
   flex: 1;
+  /* Same min-width:auto trap as `.trash-row .n` below: the nowrap title
+     must give way to the 恢复 / 彻底删除 buttons rather than paint over them. */
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -284,15 +292,28 @@ button.danger:hover:not(:disabled) {
 .pdf-link {
   cursor: pointer;
   text-decoration: none;
+  /* Both badges below sit at top: -0.55em, outside the link's tinted box
+     and so on pdf.js's white paper. In the dark theme --accent-text is the
+     ice-blue --accent, which base.css itself calls out as 1.85:1 there;
+     the tenth coarse pass made those badges permanently visible on touch,
+     so the arrow and 库内 were unreadable exactly where they matter most.
+     --paper-ring is the solid paper-facing blue already used by this link's
+     focus outline (6.7:1 on white) and equals --accent-text in the light
+     theme, so only the dark theme's small text changes. */
+  --accent-text: var(--paper-ring);
 }
+/* The comment above says the hover ring is the whole answer to "is this a
+   link", so it is state information, not decoration, and 1.4.11's 3:1
+   applies. --accent on the white paper is 1.85:1 in the dark theme; use the
+   solid paper-facing token (6.63:1) and keep focus's 2px outline as the
+   difference between the two states. */
 .pdf-link:hover {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--paper-ring);
   outline-offset: -1px;
   background: var(--accent-soft);
 }
-/* The decorative hover ring is a light accent on white paper. A keyboard
-   focus indicator has to clear 3:1 against that paper, so it gets its own
-   solid token and a 2px outline instead. */
+/* A keyboard focus indicator has to clear 3:1 against that paper, so it gets
+   its own solid token and a 2px outline instead. */
 .pdf-link:focus-visible {
   outline: 2px solid var(--paper-ring);
   outline-offset: 0;
@@ -336,6 +357,10 @@ button.danger:hover:not(:disabled) {
 .dupe-head {
   display: flex;
   align-items: center;
+  /* At the 1000px minimum the middle column is ~286px. The two action
+     buttons are non-shrinking; without the same wrap the pane heads use,
+     the count and the "title-only" warning shrink to zero width. */
+  flex-wrap: wrap;
   gap: 8px;
   padding: 5px 10px;
   background: var(--panel-head);
@@ -385,8 +410,28 @@ button.mini:disabled {
 .dupe-group .trash-row:active,
 .trash-list .trash-row:active {
   background: var(--btn-hover);
+  /* The second line is small --fg-dim text: on the pressed wash it falls
+     below 4.5:1 in the light theme. The same re-point the other pressed
+     row surfaces already use. The 保留 badge in a duplicate group is
+     --accent-text on its own --accent-soft wash, which composites over
+     this pressed well to 4.34:1 in the dark theme; full-strength ink is
+     6.56:1 there and 11.64:1 in the light one. */
+  --fg-dim: var(--fg);
+  --accent-text: var(--fg);
 }
 /* a paper's title, read in the bin, is set in the book face */
 .trash-doc-title {
   font-family: var(--font-serif);
+}
+
+/* The hovered recycle-bin / duplicate row sits on --hover as well as the
+   pressed one below. Its --fs-sm `.n` line is --fg-dim, which reaches only
+   4.55:1 on the light hover well; the 保留 badge shares --accent-text.
+   Re-point on the row so both the small text and the badge lift together. */
+.dupe-group .trash-row:hover,
+.trash-list .trash-row:hover,
+.dupe-group .trash-row:focus-within,
+.trash-list .trash-row:focus-within {
+  --fg-dim: var(--fg);
+  --accent-text: var(--fg);
 }

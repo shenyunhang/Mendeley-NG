@@ -96,7 +96,8 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
     expect(source).toContain("dialogLabel(labels?.all, '参考文献与 PDF')")
     expect(source).toContain('isPdfImportFileName(name)')
     expect(source).toContain('const raw = await fsp.readFile(p)')
-    expect(source).toContain("return { name, text: await fsp.readFile(p, 'utf-8') }")
+    expect(source).toContain("const text = await fsp.readFile(p, 'utf-8')")
+    expect(source).toContain('return { name, text }')
     expect(source).toContain('PICKED_FILE_LANES,')
   })
 

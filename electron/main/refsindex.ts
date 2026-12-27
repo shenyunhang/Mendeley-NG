@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { app } from 'electron'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { progressAllowed, sameIndexedFile, snippetAroundWithOffset } from '../../shared/indexedFileRules'
 import { isRefHead } from '../../src/lib/refly'
@@ -20,7 +21,13 @@ import {
 import { nearSpansInWindows } from '../../src/lib/nearWindowRules'
 import type { Doc, RefHit } from '../../shared/types'
 import { pdfFontOptions } from './pdfFonts'
-import { dataDir, loadLibrarySnapshot, loadLibrarySnapshotAsync } from './store'
+import { currentLibrarySnapshot, dataDir, loadLibrarySnapshot, loadLibrarySnapshotAsync } from './store'
+import {
+  boundedUtf8,
+  MAX_REFS_CACHE_BYTES,
+  MAX_REFS_CACHE_ENTRIES,
+  MAX_REF_ENTRY_TEXT
+} from '../../shared/readBudget'
 
 /**
  * A small index of the trailing References section of every local PDF.
@@ -40,6 +47,10 @@ const DOC_TIMEOUT_MS = 20_000
 const SNIPPET_HALF = 80
 /** Nobody reads more than this many hits, or this many from one paper. */
 const MAX_HITS = 200
+/** `page` is a 1-based PDF page number; 0 means no References heading was
+ *  found. A hand-edited cache with -1 or 999999 would otherwise be shown as
+ *  a real page and offered as a jump target. */
+const MAX_REF_ENTRY_PAGE = 100_000
 /** The renderer does not render the reasons, so do not ship thousands of
  *  "no References" strings across the IPC boundary for a whole library. */
 export const MAX_REFS_SKIPPED = 30
@@ -130,8 +141,8 @@ function isEntry(x: unknown): x is RefEntry {
   return (
     typeof e.mtime === 'number' && Number.isFinite(e.mtime) &&
     typeof e.size === 'number' && Number.isFinite(e.size) &&
-    typeof e.text === 'string' &&
-    typeof e.page === 'number' && Number.isFinite(e.page) &&
+    typeof e.text === 'string' && isWithinLength(e.text, MAX_REF_ENTRY_TEXT) &&
+    Number.isInteger(e.page) && e.page >= 0 && e.page <= MAX_REF_ENTRY_PAGE &&
     (e.hay === undefined || typeof e.hay === 'string')
   )
 }
@@ -147,7 +158,7 @@ function parseCache(raw: string): RefsCache {
       throw new Error('shape')
     }
     const entries: Record<string, RefEntry> = {}
-    for (const [id, e] of Object.entries(c.entries)) {
+    for (const [id, e] of Object.entries(c.entries).slice(0, MAX_REFS_CACHE_ENTRIES)) {
       if (isEntry(e)) entries[id] = e
     }
     return { version: 1, entries }
@@ -160,7 +171,8 @@ function loadCache(): RefsCache {
   if (cache) return cache
   let loaded: RefsCache
   try {
-    loaded = parseCache(fs.readFileSync(cacheFile(), 'utf-8'))
+    const raw = boundedUtf8(fs.readFileSync(cacheFile()), MAX_REFS_CACHE_BYTES)
+    loaded = raw === null ? emptyCache() : parseCache(raw)
   } catch {
     loaded = emptyCache()
   }
@@ -172,9 +184,28 @@ let readingCache: Promise<RefsCache> | null = null
 async function loadCacheAsync(): Promise<RefsCache> {
   if (cache) return cache
   if (!readingCache) {
-    readingCache = fsp.readFile(cacheFile(), 'utf-8')
-      .then((raw) => (cache ?? adoptCache(parseCache(raw))))
-      .catch(() => (cache ?? adoptCache(emptyCache())))
+    readingCache = fsp.readFile(cacheFile())
+      .then((bytes) => {
+        if (cache) return cache
+        const raw = boundedUtf8(bytes, MAX_REFS_CACHE_BYTES)
+        // An oversize table is a failed read, not an empty index. Adopting
+        // an empty answer made `cache` permanent -- nothing clears it -- and
+        // let the next build overwrite the intact on-disk table with it.
+        if (raw === null) throw new Error('references.json 超出读取上限')
+        return adoptCache(parseCache(raw))
+      })
+      .catch((e) => {
+        if (cache) return cache
+        // Only a file that does not exist is genuinely an empty index. A
+        // transient lock (EBUSY), a permission error or an EIO used to be
+        // folded into the same permanent empty table, so a build or a search
+        // kept answering "0 indexed" until the app was restarted. The IPC
+        // wrapper already turns a rejection into { error } with a retry.
+        if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+          return adoptCache(emptyCache())
+        }
+        throw e
+      })
       .finally(() => {
         readingCache = null
       })
@@ -229,7 +260,7 @@ function ensureWorker() {
  *  for the normal exit and for a document abandoned by the timeout, so neither
  *  path can leave a worker behind. */
 function cleanupDoc(doc: PdfDoc | null): Promise<void> | undefined {
-  return doc?.destroy().catch(() => undefined)
+  return doc?.destroy().catch((e) => ignoreFailure(FAILURE.workerCleanup, e))
 }
 
 interface TextItem {
@@ -276,7 +307,8 @@ interface Extracted {
  * The text is stored whitespace-collapsed, so searchRefs' offsets stay aligned
  * with a lower-cased `includes` scan.
  */
-async function extract(file: string, shouldStop: () => boolean): Promise<Extracted> {
+/** `null` means the parse hit DOC_TIMEOUT_MS; it is not a paper with no list. */
+async function extract(file: string, shouldStop: () => boolean): Promise<Extracted | null> {
   ensureWorker()
   const empty: Extracted = { text: '', page: 0, found: false }
   // held in a box so TypeScript does not narrow it to null inside the timer.
@@ -353,13 +385,20 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
       new Promise<null>((resolve) => {
         timer = setTimeout(() => {
           stopped = true
-          void box.doc?.destroy().catch(() => undefined)
+          void box.doc?.destroy().catch((e) => ignoreFailure(FAILURE.workerCleanupTimedOut, e))
           box.doc = null // the normal exit must not destroy it a second time
           resolve(null)
         }, DOC_TIMEOUT_MS)
+        // Same quit rule as fulltext's parse clock: a twenty-second timer
+        // must not be the last libuv handle keeping a quitting process alive,
+        // and its callback must not destroy a worker during teardown.
+        timer.unref?.()
       })
     ])
-    return got ?? { text: '', page: 0, found: false }
+    // The timeout is kept distinct from `empty`: folding the two together
+    // would write a "no References" entry to disk, and the next build's
+    // sameIndexedFile check would never read that PDF again.
+    return got
   } finally {
     if (timer) clearTimeout(timer)
     await cleanupDoc(box.doc)
@@ -444,7 +483,13 @@ async function candidatesAsync(): Promise<Doc[]> {
     }
   }).then((rows) => {
     const list = rows.filter((d): d is Doc => d !== null)
-    candidateCache = { snapshot, at: Date.now(), list }
+    // The stat pool walks 5,472 paths. A queued write during that window
+    // replaces the snapshot with a new object; caching the old answer in the
+    // single slot would leave no entry for the current snapshot, so the next
+    // synchronous `candidates()` would stat every path on the main thread.
+    if (currentLibrarySnapshot() === snapshot) {
+      candidateCache = { snapshot, at: Date.now(), list }
+    }
     return list
   }).finally(() => {
     if (candidatesInFlight === box) candidatesInFlight = null
@@ -581,7 +626,12 @@ export async function buildRefsIndex(
         // "no References" entry for a paper that was never finished; the next
         // run has to retry it.
         if (cancelled) return null
-        if (!got.found || !got.text) {
+        if (!got) {
+          // A timed-out parse is a transient failure, not a paper without a
+          // References section: record it and leave it WITHOUT a cache entry
+          // so the next build retries it, exactly like an unreadable paper.
+          reason = `${d.id}: 读超时`
+        } else if (!got.found || !got.text) {
           // Cache the empty result too, so a paper with no list is not re-read
           // on every run; the reason travels back in `skipped`.
           entrySetVersion = bumpForEntrySet(entrySetVersion, d.id in c.entries)
@@ -767,6 +817,9 @@ export async function searchRefsAsync(query: string): Promise<RefHit[]> {
   while (!r.done) {
     if (mine !== searchGeneration) return []
     await nextTurn()
+    // Same post-yield recheck as ftSearchAsync: do not spend one more
+    // synchronous slice on a scan a newer query has already replaced.
+    if (mine !== searchGeneration) return []
     r = it.next()
   }
   return r.done ? r.value : []

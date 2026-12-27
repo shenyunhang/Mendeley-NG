@@ -33,6 +33,9 @@ import {
 import { PrefetchCache } from '../lib/pdfcache'
 import { BITMAP_CACHE_MAX_BYTES, bitmapBytes } from '../lib/bitmapBudget'
 import { destroyLoadingTask } from '../lib/pdfTaskCleanup'
+import { shouldCommitOnEnter } from '../lib/compositionKey'
+import { isComposingKey } from '../lib/compositionKey'
+import { isSingleEscapePress } from '../lib/compositionKey'
 import { noteForSelection, pendingNoteFlush, type NoteDraft } from '../lib/annotationNote'
 import { bitmapPixelSize, devicePixelRatioOrOne } from '../lib/bitmapPixelSize'
 import { COLUMN_FIT_GRACE_MS, IPC_PDF_DOWNLOAD_TIMEOUT_MS, IPC_STATUS_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
@@ -101,6 +104,13 @@ import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import type { CiteMark } from '../lib/pdfrefs'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+
+/** The page box is a narrow control in a fixed bar. `inputMode` only asks a
+ *  soft keyboard for digits; a desktop paste of any length still reached the
+ *  controlled `pageDraft` and scrolled a long string inside that box. Ten
+ *  characters cover any page count a PDF can really have; commit overwrites
+ *  the draft with the clamped page anyway. */
+const PAGE_DRAFT_CAP = 10
 
 /** The reader bar's mode hint.  One wording for both the visible text and its
  *  tooltip, so a squeezed bar cannot show one sentence and offer another.
@@ -292,8 +302,15 @@ export default memo(function PdfViewer({
   /** Two boxes in here used to feed a full-document scan and a local write
    *  door without knowing their caps. Both sentences come from the same
    *  dictionary key the other capped boxes use. */
-  const findCapMessage = inputCapMessage(t, t('这段内容'), MAX_SEARCH_QUERY)
-  const noteCapMessage = inputCapMessage(t, t('这段内容'), MAX_NOTE_TEXT)
+  const capMessages = useMemo(
+    () => ({
+      find: inputCapMessage(t, t('这段内容'), MAX_SEARCH_QUERY),
+      note: inputCapMessage(t, t('这段内容'), MAX_NOTE_TEXT)
+    }),
+    [t]
+  )
+  const findCapMessage = capMessages.find
+  const noteCapMessage = capMessages.note
   /** Every deferred scroll or focus in here is a frame that belongs to this
    *  component.  Closing the reader while one is queued used to let it run
    *  against refs that no longer point at a mounted pane. */
@@ -703,6 +720,10 @@ export default memo(function PdfViewer({
       .finally(() => {
         if (!dead) setResumeReady(true)
       })
+      // The hydrate arm's catch already names a missing position, but the
+      // promise returned by `.finally` is a derived answer of its own: name
+      // that tail too, so a throwing reporter cannot raise the app banner.
+      .catch((e: unknown) => ignoreFailure(FAILURE.readingPositionReadOptional, e))
     return () => { dead = true }
   }, [])
 
@@ -824,6 +845,11 @@ export default memo(function PdfViewer({
     y: number
   } | null>(null)
 
+  /** The newest pointer position of a pinch burst. The hit test that turns it
+   *  into an anchor is deliberately deferred to the one scale write of the
+   *  frame rather than repeated for every wheel event in the burst. */
+  const wheelPoint = useRef<{ x: number; y: number } | null>(null)
+
   /**
    * Ctrl + wheel, which is the zoom gesture on every platform and the shape
    * Chromium reports a trackpad pinch in as well.
@@ -841,6 +867,27 @@ export default memo(function PdfViewer({
       (run) => window.setTimeout(run, ZOOM_WHEEL_FRAME_MS),
       (id) => window.clearTimeout(id),
       (sum) => {
+        // A pinch is a burst of wheel events, but one scale write. Take the
+        // anchor from the newest event of that burst here, so the hit test
+        // and the forced layout happen once per frame instead of once per
+        // event; the layout effect below consumes exactly one anchor.
+        const point = wheelPoint.current
+        if (point) {
+          const el = document.elementFromPoint(point.x, point.y) as HTMLElement | null
+          const page = el?.closest('.pg-box, canvas') as HTMLElement | null
+          if (page) {
+            const r = page.getBoundingClientRect()
+            if (r.width && r.height) {
+              anchor.current = {
+                el: page,
+                fx: (point.x - r.left) / r.width,
+                fy: (point.y - r.top) / r.height,
+                x: point.x,
+                y: point.y
+              }
+            }
+          }
+        }
         setZoomMode('manual')
         setScale((s) => clampScale(s * zoomWheelFactor(sum)))
       }
@@ -854,26 +901,14 @@ export default memo(function PdfViewer({
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1
       const d = e.deltaY * unit
       if (!d) return
-      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null
-      const page = el?.closest('.pg-box, canvas') as HTMLElement | null
-      if (page) {
-        const r = page.getBoundingClientRect()
-        if (r.width && r.height) {
-          anchor.current = {
-            el: page,
-            fx: (e.clientX - r.left) / r.width,
-            fy: (e.clientY - r.top) / r.height,
-            x: e.clientX,
-            y: e.clientY
-          }
-        }
-      }
+      wheelPoint.current = { x: e.clientX, y: e.clientY }
       // exponential, so one notch feels the same at 50% as at 400%
       wheel.push(d)
     }
     window.addEventListener('wheel', onWheel, { passive: false, capture: true })
     return () => {
       wheel.dispose()
+      wheelPoint.current = null
       window.removeEventListener('wheel', onWheel, { capture: true })
     }
   }, [])
@@ -1411,9 +1446,18 @@ export default memo(function PdfViewer({
     continuous ? (contLayer.current.get(n) ?? null) : n === page ? layerRef.current : null
 
   useEffect(() => {
+    // Every await inside `render()` checks `still()` on the way out, but a
+    // rejection is thrown *out of* an await: a 15 s `getPage` or a text-layer
+    // read that times out skips every one of those checks. `invalidate()` in
+    // the cleanup only invalidates the generation, so without the epoch the
+    // old draw's `.catch` still wrote `setErr(...)`, which replaces a
+    // perfectly good reader with the "PDF 打开失败" page and never clears
+    // itself until the document is switched or the retry button is pressed.
+    const epoch = generation.current.retireEpoch()
     render().catch((e) => {
       // cancelling is a normal part of switching zoom, not a failure
       if (isRenderCancelled(e)) return
+      if (generation.current.retireEpoch() !== epoch) return
       console.warn('[mendeley-ng] render pdf:', failureDetail(e))
       setErr(describeActionFailure(e, t))
     })
@@ -1495,7 +1539,16 @@ export default memo(function PdfViewer({
       // a real text selection wins: it follows the words rather than a box
       const picked = selectionRects(selLayers(), page)
       if (picked.rects.length) {
-        setJustMade(await commitHighlight(picked.rects, picked.page, picked.text))
+        // The viewer does not remount on a paper switch, and `setJustMade`
+        // carries the docId of the render that started this gesture. An A ->
+        // B -> A round trip would otherwise hang a seconds-old undo button
+        // and its 「已高亮」 announcement back on A, with the timeout only
+        // starting once A is shown again. The same epoch as download and
+        // citation-copy decides who may write that receipt.
+        const at = downloadScope.current.epoch()
+        const id = doc.id
+        const made = await commitHighlight(picked.rects, picked.page, picked.text)
+        if (downloadScope.current.isCurrent(id, at)) setJustMade(made)
         window.getSelection()?.removeAllRanges()
       } else if (drawn && drawn.w > 0.01 && drawn.h > 0.005) {
         // a band drawn over the page: no selection to read, so the words are
@@ -1753,8 +1806,9 @@ export default memo(function PdfViewer({
     links: Record<number, LinkBox[]>
     marking: boolean
     version: number | undefined
+    translator: typeof t
     out: Record<number, ReactNode>
-  }>({ links: {}, marking: false, version: undefined, out: {} })
+  }>({ links: {}, marking: false, version: undefined, translator: t, out: {} })
 
   const linkLayers = useMemo(() => {
     const last = built.current
@@ -1777,7 +1831,13 @@ export default memo(function PdfViewer({
         last.out[n] !== undefined &&
         last.links[n] === links[n] &&
         last.marking === marking &&
-        last.version === linkVersion
+        last.version === linkVersion &&
+        // A language change reaches this memo through context, but a cached
+        // element tree holds the translator that built its `title` strings.
+        // Without the translator in the identity, switching the interface
+        // language kept every link's old-language title until the library
+        // or the marking mode happened to change.
+        last.translator === t
       ) {
         out[n] = last.out[n]
         continue
@@ -1829,9 +1889,9 @@ export default memo(function PdfViewer({
         )
       })
     }
-    built.current = { links, marking, version: linkVersion, out }
+    built.current = { links, marking, version: linkVersion, translator: t, out }
     return out
-  }, [links, marking, linkVersion, doc.id])
+  }, [links, marking, linkVersion, doc.id, t])
 
   const linkMarks = (n: number) => linkLayers[n] ?? null
 
@@ -1881,6 +1941,13 @@ export default memo(function PdfViewer({
    *  tap and a second press on the same marker all leave no pin and no
    *  pending hide. */
   const closeCite = () => {
+    // A pinch or a trackpad scroll delivers a burst of wheel events per
+    // frame (see createZoomWheelSchedule). Without an early exit each one
+    // cancels the reach timer and schedules two state setters even though
+    // there is no card to close. The handler below is mounted only while a
+    // card exists; this guard covers the same turn in which the pin outlives
+    // the card by one frame.
+    if (!cite && !citePinned && citeTap.pinned() === null) return
     citeTap.clear()
     setCitePinned(false)
     clearCard()
@@ -1945,16 +2012,25 @@ export default memo(function PdfViewer({
   const copyCiteItems = async (items: { n: number; text: string }[]) => {
     const text = citeCardCopyText(items)
     if (!text || !citeCopyGate.current.claim()) return
+    // The clipboard channel carries an eight-second ceiling. The reader can
+    // switch papers while it is out, and the viewer does not remount on a
+    // row change: the receipt, the failure line and the busy state all have
+    // to be checked against the epoch that asked for them, like download.
+    const id = doc.id
+    const at = downloadScope.current.epoch()
+    const current = () => downloadScope.current.isCurrent(id, at)
     setCiteCopying(true)
     try {
       const ok = await runBoundAcknowledgedAction(
         () => window.api.copyText(text),
-        '复制失败', t, setMsg
+        '复制失败', t, (message) => { if (current()) setMsg(message) }
       )
-      if (ok) setMsg(t('已复制'))
+      if (ok && current()) setMsg(t('已复制'))
     } finally {
+      // The gate is a ref, so it always has to come back; the state belongs
+      // to this document alone.
       citeCopyGate.current.release()
-      setCiteCopying(false)
+      if (current()) setCiteCopying(false)
     }
   }
 
@@ -2005,8 +2081,9 @@ export default memo(function PdfViewer({
     marks: Record<number, CiteMark[]>
     entries: Map<number, string> | null
     marking: boolean
+    translator: typeof t
     out: Record<number, ReactNode>
-  }>({ marks: {}, entries: null, marking: false, out: {} })
+  }>({ marks: {}, entries: null, marking: false, translator: t, out: {} })
 
   const citeLayers = useMemo(() => {
     const last = citeBuilt.current
@@ -2018,7 +2095,11 @@ export default memo(function PdfViewer({
         last.out[n] !== undefined &&
         last.marks[n] === marks[n] &&
         last.entries === ents &&
-        last.marking === marking
+        last.marking === marking &&
+        // `aria-label` is the accessible name of every citation hotspot.
+        // It is translated when the element is built, so a cached layer
+        // must not outlive the translator that produced it.
+        last.translator === t
       ) {
         out[n] = last.out[n]
         continue
@@ -2060,17 +2141,19 @@ export default memo(function PdfViewer({
                   onBlur={dropCite}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
-                      // One Escape closes only the citation card. Without
-                      // stopPropagation the window-level handler sees the same
-                      // key and throws the reader back to the list as well.
+                      if (!isSingleEscapePress(e)) return
+                      // One Escape closes only the citation card; without
+                      // stopPropagation the window leaves the reader too.
                       e.preventDefault()
                       e.stopPropagation()
                       closeCite()
-                    } else if (e.key === 'Enter' || e.key === ' ') {
+                    } else if (isActivationKey(e)) {
                       e.preventDefault()
                       e.stopPropagation()
                       // and pressing one turns to the list, which is where the
-                      // entry is written out in full
+                      // entry is written out in full. The shared rule also
+                      // refuses key repeat, so a held Enter cannot keep
+                      // switching the right pane to the references view.
                       if (refPage) revealRef.current(refPage)
                     }
                   }}
@@ -2083,9 +2166,9 @@ export default memo(function PdfViewer({
             })
       )
     }
-    citeBuilt.current = { marks, entries: ents, marking, out }
+    citeBuilt.current = { marks, entries: ents, marking, translator: t, out }
     return out
-  }, [marks, list, marking, refPage])
+  }, [marks, list, marking, refPage, t])
 
   const citeMarks = (n: number) => (refPage ? (citeLayers[n] ?? null) : null)
 
@@ -2143,6 +2226,16 @@ export default memo(function PdfViewer({
    */
   if (!doc.localPdf) {
     const noToken = downloadNeedsToken
+    /** The message is focusable so a keyboard reader can dismiss it. The
+     *  pane is not mounted on this branch, so the caret has to go to the one
+     *  action still here rather than falling back to <body> and restarting
+     *  the Tab order from the top of the window. */
+    const dismissMsg = (box: HTMLDivElement) => {
+      const wasHere = document.activeElement === box
+      const next = box.parentElement?.querySelector<HTMLButtonElement>('.ft-empty-action:not(:disabled)')
+      setMsg(null)
+      if (wasHere) next?.focus()
+    }
     return (
       <div className="empty">
         <p>{t('这篇还没有本地 PDF。')}</p>
@@ -2217,9 +2310,7 @@ export default memo(function PdfViewer({
         {/* The download and credential-import failures are the last pdf-msg
             that could not be put aside. It stayed until the paper changed,
             which on a failed download is the whole session, and it was the
-            only press surface in the well without a coarse 44px answer
-            area. The pane is not mounted on this branch, so dismissal does
-            not need to hand the caret to paneRef. */}
+            only press surface in the well without a coarse 44px answer area. */}
         {msg && (
           <div
             className="pdf-msg"
@@ -2227,12 +2318,13 @@ export default memo(function PdfViewer({
             tabIndex={0}
             aria-label={msg}
             title={msg}
-            onClick={() => setMsg(null)}
+            onClick={(e) => dismissMsg(e.currentTarget)}
             onKeyDown={(e) => {
-              if (!isActivationKey(e) && e.key !== 'Escape') return
+              // No bare key comparison: a held Escape used to dismiss twice.
+              if (!isActivationKey(e) && !isSingleEscapePress(e)) return
               e.preventDefault()
               e.stopPropagation()
-              setMsg(null)
+              dismissMsg(e.currentTarget)
             }}
           >
             {msg}
@@ -2301,11 +2393,26 @@ export default memo(function PdfViewer({
           aria-label={t('页码输入框')}
           aria-describedby="pdf-total-pages"
           aria-keyshortcuts="Enter Escape"
-          onChange={(e) => setPageDraft(e.target.value)}
+          maxLength={PAGE_DRAFT_CAP}
+          onChange={(e) => setPageDraft(clipInputText(e.target.value, PAGE_DRAFT_CAP).text)}
           onBlur={commitPageDraft}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); commitPageDraft(); e.currentTarget.blur() }
-            else if (e.key === 'Escape') { setPageDraft(String(page)); e.currentTarget.blur() }
+            // Enter that confirms an IME candidate is not a page jump.
+            if (shouldCommitOnEnter(e)) { e.preventDefault(); commitPageDraft(); paneRef.current?.focus() }
+            else if (e.key === 'Escape') {
+              // A held Escape or a composition's cancelling Escape must not
+              // discard the draft over and over; the window-level handler
+              // owns nothing on this key either.
+              if (!isSingleEscapePress(e)) return
+              // One Escape gives up the draft only. Without stopPropagation the
+              // window-level handler sees the same key and leaves the reader.
+              e.preventDefault()
+              e.stopPropagation()
+              setPageDraft(String(page))
+              // Blur used to hand the caret to <body>, where the pane's
+              // paging keys stop answering. onBlur still commits the draft.
+              paneRef.current?.focus()
+            }
           }}
         />
         <span id="pdf-total-pages" role="status" aria-live="polite">
@@ -2440,9 +2547,13 @@ export default memo(function PdfViewer({
               <button
                 className="mini-btn"
                 title={t('撤销这条高亮')}
-                onClick={() => void undoHighlight(justMade).catch((e) =>
-                  setMsg(friendlyError(e, t('撤销失败'), t))
-                )}
+                onClick={() => void undoHighlight(justMade)
+                  .catch((e) => setMsg(friendlyError(e, t('撤销失败'), t)))
+                  // The report above is itself a derived answer. A throwing
+                  // translator or reporter used to reach App's global
+                  // unhandledrejection banner over one optional edit.
+                  .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
+                }
               >
                 {t('撤销')}
               </button>
@@ -2484,20 +2595,26 @@ export default memo(function PdfViewer({
           title={msg}
           onClick={() => setMsg(null)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
-              e.preventDefault()
-              // Dismissing this status line must not also answer the
-              // window-level Escape and leave the reading view.
-              e.stopPropagation()
-              // The line is focusable so a keyboard reader can dismiss it.
-              // Unmounting it used to drop the caret on <body>, where the
-              // pane's Space / PageDown / Home / End keys stop answering
-              // until the page is clicked again.
-              const box = e.currentTarget
-              const wasHere = document.activeElement === box
-              setMsg(null)
-              if (wasHere) paneRef.current?.focus()
-            }
+            // The error line above already uses `isActivationKey`: a press on
+            // the line itself, once, with no IME candidate being confirmed.
+            // This status line used a hand-written key list instead, so a
+            // held Enter repeated the dismissal and a CJK composition's
+            // confirming Enter closed the status line too.
+            if (isComposingKey(e)) return
+            const activation = isActivationKey(e)
+            if (!activation && !(e.key === 'Escape' && !e.repeat && e.target === e.currentTarget)) return
+            e.preventDefault()
+            // Dismissing this status line must not also answer the
+            // window-level Escape and leave the reading view.
+            e.stopPropagation()
+            // The line is focusable so a keyboard reader can dismiss it.
+            // Unmounting it used to drop the caret on <body>, where the
+            // pane's Space / PageDown / Home / End keys stop answering
+            // until the page is clicked again.
+            const box = e.currentTarget
+            const wasHere = document.activeElement === box
+            setMsg(null)
+            if (wasHere) paneRef.current?.focus()
           }}
         >
           {msg}
@@ -2523,18 +2640,20 @@ export default memo(function PdfViewer({
               className="swatch"
               style={{ background: c }}
               data-selected={selected.color === c ? 'true' : undefined}
-              onClick={() => void recolor(selected.id, c).catch((e) =>
-                setMsg(friendlyError(e, t('修改高亮颜色失败'), t))
-              )}
+              onClick={() => void recolor(selected.id, c)
+                .catch((e) => setMsg(friendlyError(e, t('修改高亮颜色失败'), t)))
+                .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
+              }
               title={c}
               aria-label={t('把高亮改成 {color}', { color: c })}
               aria-pressed={selected.color === c}
             />
           ))}
           <span className="grow" />
-          <button className="danger" onClick={() => void remove(selected.id).catch((e) =>
-            setMsg(friendlyError(e, t('删除标注失败'), t))
-          )}>
+          <button className="danger" onClick={() => void remove(selected.id)
+            .catch((e) => setMsg(friendlyError(e, t('删除标注失败'), t)))
+            .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
+          }>
             {t('删除')}
           </button>
           <input
@@ -2549,12 +2668,14 @@ export default memo(function PdfViewer({
             }}
             onBlur={commitNote}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') commitNote()
+              // A note typed with an input method ends its candidate with
+              // Enter; that press must not save the half-composed note.
+              if (shouldCommitOnEnter(e)) commitNote()
             }}
             className="pdf-note-input"
           />
           {atInputCap(note, MAX_NOTE_TEXT) && (
-            <span id="pdf-note-cap-hint" className="cap-hint sr-only" role="status">
+            <span id="pdf-note-cap-hint" className="cap-hint sr-only" aria-live="off">
               {noteCapMessage}
             </span>
           )}
@@ -2593,9 +2714,10 @@ export default memo(function PdfViewer({
             onChange={(e) => setFindQ(clipInputText(e.target.value, MAX_SEARCH_QUERY).text)}
           />
           {atInputCap(findQ, MAX_SEARCH_QUERY) && (
-            // The find bar is a nowrap scrolling row: an sr-only status line
-            // keeps the buttons and the hit count exactly where they were.
-            <span id="pdf-find-cap-hint" className="cap-hint sr-only" role="status">
+            // The find bar is a nowrap scrolling row: an sr-only described
+            // line keeps the buttons and the hit count exactly where they
+            // were, without a second live announcement on focus.
+            <span id="pdf-find-cap-hint" className="cap-hint sr-only" aria-live="off">
               {findCapMessage}
             </span>
           )}
@@ -2615,7 +2737,7 @@ export default memo(function PdfViewer({
           >
             ↓
           </button>
-          <span className="find-count" role="status" title={findCountLine}>
+          <span className="find-count" aria-live="off" title={findCountLine}>
             {findCountLine}
           </span>
           <button
@@ -2634,7 +2756,7 @@ export default memo(function PdfViewer({
 
       {/* a card is pinned to a spot on the page, so the page moving out from
           under it has to take it with it */}
-      <div className="pdf-body" onWheel={closeCite}>
+      <div className="pdf-body" onWheel={cite || citePinned ? closeCite : undefined}>
         {side !== 'none' && (
           <div className="pdf-outline">
             {side === 'outline'
@@ -2789,9 +2911,15 @@ export default memo(function PdfViewer({
           onBlur={dropCite}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
+              // A held or composing Escape is not a dismissal.
+              if (isComposingKey(e) || e.repeat) return
               e.preventDefault()
               e.stopPropagation()
+              // Hand the caret back to the pane.
+              const card = e.currentTarget
+              const wasInside = card.contains(document.activeElement)
               closeCite()
+              if (wasInside) paneRef.current?.focus()
             }
           }}
         >
@@ -2806,7 +2934,7 @@ export default memo(function PdfViewer({
               title={t('复制引文')}
               disabled={citeCopying}
               aria-busy={citeCopying || undefined}
-              onClick={() => void copyCiteItems(cite.items)}
+              onClick={() => void copyCiteItems(cite.items).catch((e) => ignoreFailure(FAILURE.clipboardAnswerTail, e))}
             >
               {t('复制引文')}
             </button>

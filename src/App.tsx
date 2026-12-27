@@ -1,6 +1,10 @@
 import {
   isPdfImportFileName,
+  limitPickedFilePaths,
   MAX_PICKED_FILES,
+  MAX_PICKED_TOTAL_BYTES,
+  pickedFileByteCap,
+  pickedSizeVerdict,
   splitPickedImportFiles,
   type PickedImportPdf
 } from '../shared/importFileRules'
@@ -1021,7 +1025,7 @@ export default function App() {
       if (dead) return
       const accepted = countsAnswer.read(counts)
       if (accepted) setCitationCounts(accepted)
-    })
+    }).catch((e: unknown) => ignoreFailure(FAILURE.optionalReadTail, e))
     const offCounts = window.api.onCitationCountsChanged((change) => {
       if (dead) return
       countsAnswer.observe()
@@ -1352,6 +1356,9 @@ export default function App() {
       // and while the focus sits anywhere but the sidebar: a press meant for
       // the document list must not rename whatever folder happens to be open.
       if (e.key === 'F2') {
+        // A repeat is the same rename request to a reader, but each one
+        // resets the draft to the old folder name inside FolderTree.
+        if (e.repeat) return
         const a = document.activeElement as HTMLElement | null
         const inTree = !a || a === document.body || !!a.closest?.('.pane-left')
         if (!claimed && folderId && inTree) {
@@ -1361,6 +1368,12 @@ export default function App() {
         return
       }
       if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+        // One "select all" is one array of ids and one repaint, not one per
+        // autorepeat over the whole filtered library.
+        if (e.repeat) {
+          e.preventDefault()
+          return
+        }
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
         // "全选当前列表" is about the list the reader can see. The global
         // handle below still points at the library while another view owns
@@ -1427,6 +1440,12 @@ export default function App() {
       // find already answers both cases, and the shortcut help promises one
       // key, so the library search must not silently ignore half of them.
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        // Re-focusing and `select()`ing on every repeat wipes the reader's
+        // caret and partial selection in the box they just landed in.
+        if (e.repeat) {
+          e.preventDefault()
+          return
+        }
         // A modal dialog owns the caret. Focus the search box behind its veil
         // and the words meant for a rename or a confirm value go into the
         // library filter instead, out of sight.
@@ -1436,11 +1455,25 @@ export default function App() {
         searchRef.current?.select()
         return
       }
+      // Font size is a global chrome key, but it is not a text operation:
+      // in a note, filter or rename field the field keeps its own zoom keys.
+      // An autorepeat is one press to the reader, and each repeat used to pay
+      // a setFontSize + a config write + a whole-window reflow.
       if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
+        if (isTypingFocus(e.target)) return
+        if (e.repeat || e.isComposing) {
+          e.preventDefault()
+          return
+        }
         e.preventDefault()
         bumpFont(1)
       }
       if ((e.ctrlKey || e.metaKey) && e.key === '-') {
+        if (isTypingFocus(e.target)) return
+        if (e.repeat || e.isComposing) {
+          e.preventDefault()
+          return
+        }
         e.preventDefault()
         bumpFont(-1)
       }
@@ -1452,12 +1485,23 @@ export default function App() {
       // `aria-keyshortcuts`, so the window still has to answer it there.
       if (isTypingFocus(e.target)) return
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        // A held Ctrl+Z would walk the whole undo stack, one cloud call per
+        // repeat. The gate only blocks *concurrent* undos; the window still
+        // has to answer one press per autorepeat.
+        if (e.repeat) {
+          e.preventDefault()
+          return
+        }
         e.preventDefault()
         undoRef.current()
       }
       // Ctrl+C stays the browser's own copy; Shift is what asks for a
       // formatted citation instead of whatever text happens to be selected
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'C' || e.key === 'c')) {
+        if (e.repeat) {
+          e.preventDefault()
+          return
+        }
         e.preventDefault()
         copyRef.current()
       }
@@ -2279,6 +2323,17 @@ export default function App() {
     return filtered
   }, [multi.length, selected, filtered, selectedDocs])
 
+  /** What `复制引文` and its Ctrl+Shift+C shortcut apply to. Exporting the
+   *  whole view when nothing is selected is useful (the button says so), but
+   *  the same fallback on a clipboard command replaced everything the reader
+   *  had copied with the citations of every visible row — and left the toolbar
+   *  enabled while its own disabled reason says 先选中一条文献. A clipboard
+   *  command needs an explicit selection, never a default population. */
+  const citationTarget = useMemo(() => {
+    if (multi.length > 1) return selectedDocs
+    return selected ? [selected] : []
+  }, [multi.length, selected, selectedDocs])
+
   /**
    * How a batch ends.  A clean run is a momentary note; a run that lost
    * something goes to the banner that stays, and names what was lost,
@@ -2307,13 +2362,17 @@ export default function App() {
   }
 
   /** One progress line for every batch, so a long run never reports its
-   *  counts in a language the reader has already switched away from. */
-  const batchProgress = (what: string, done: number, total: number) =>
-    showBatch(
+   *  counts in a language the reader has already switched away from. The
+   *  stage is set once per run (only `what` changes it), so the screen
+   *  reader hears one sentence rather than each increment. */
+  const batchProgress = (what: string, done: number, total: number) => {
+    setBatchProgressLine(
       translator('{what} {done}/{total}…', {
         what: translator(what), done, total
       })
     )
+    setBatchStage(translator(what))
+  }
 
   /** Drop every condition that is narrowing the list, so an empty table is
    *  not a dead end. */
@@ -2524,10 +2583,37 @@ export default function App() {
 
   const {
     message: batchMsg,
-    flash: flashBatch,
-    show: showBatch,
-    clear: clearBatch
+    flash: flashBatchMessage,
+    show: showBatchMessage,
+    clear: clearBatchMessage
   } = useFlashMessage()
+
+  /** A counted progress line is a visual counter, not a status announcement.
+   *  `pdf-msg` is the one row that carries short, one-shot receipts and has a
+   *  polite region for them; `runBatch` used to overwrite it with `3/20…`,
+   *  `4/20…` on every completed item, so a twenty-item batch announced the
+   *  same sentence twenty times. The counted line now has its own state with
+   *  `aria-live="off"`, and the sr-only region says the stage once. Every
+   *  one-shot message (flash, show or clear) retires the progress line, so
+   *  a finished batch never leaves a stale counter behind. */
+  const [batchProgressLine, setBatchProgressLine] = useState<string | null>(null)
+  const [batchStage, setBatchStage] = useState<string | null>(null)
+  const retireBatchProgress = () => {
+    setBatchProgressLine(null)
+    setBatchStage(null)
+  }
+  const flashBatch = (message: string, ms: number) => {
+    retireBatchProgress()
+    flashBatchMessage(message, ms)
+  }
+  const showBatch = (message: string) => {
+    retireBatchProgress()
+    showBatchMessage(message)
+  }
+  const clearBatch = () => {
+    retireBatchProgress()
+    clearBatchMessage()
+  }
 
   /** The citation press and the three row-menu clipboard presses share one
    *  short visible duration, so the named constant keeps one call site. */
@@ -3104,7 +3190,13 @@ export default function App() {
     )
   }
 
-  const batchTrash = () => trashDocs(selectedDocs)
+  // React drops a promise returned from onClick. The two selections below
+  // were the only handlers handing an async function straight to it, so a
+  // late throw past the batch's own catches reached the global rejection
+  // banner instead of the named line the action already owns.
+  const batchTrash = () => void trashDocs(selectedDocs).catch((e) =>
+    setErr(friendlyError(e, translator('移入回收站失败'), translator))
+  )
 
   /** Which of a list are worth a download: the cloud has a file and the disk
    *  does not.  Counting them is the whole point of the number on the button
@@ -3212,6 +3304,12 @@ export default function App() {
             console.warn('[mendeley-ng] downloadPdf:', failureDetail(e))
             failed.push(d.title || translator('(无标题)'))
           }
+          // `deadline.race(pool)` retires the bar and returns as soon as the
+          // run's clock is gone, but this lane can still be inside its own
+          // 330 s per-file ceiling. Publishing progress or flushing paths on
+          // the way out resurrected a bar with no run behind it and wrote to
+          // the library after the batch gate had been released.
+          if (deadline.expired()) return
           done++
           if (shouldPublishProgress(done, need.length, every)) {
             setDlRun({ done, total: need.length, quiet })
@@ -3243,12 +3341,20 @@ export default function App() {
       // A launch nobody was told about does not announce its result. The bar
       // already showed the count and the stop button while it ran.
       if (!quiet) reportBatch('已下载', okN, failed)
+    } catch (e) {
+      // The outer try had only a finally, so a throw from a progress
+      // callback, the result line or the flash became an unhandled rejection
+      // and the generic "nothing changed" banner — even though applyPull may
+      // already have changed the library. Name it where the reader started it.
+      if (!quiet) setErr(friendlyError(e, translator('下载 PDF'), translator))
     } finally {
       dlRunning.current.finish()
       if (!dlStop.current && dlPending.current.size) {
         const next = [...dlPending.current.values()]
         dlPending.current.clear()
-        queueMicrotask(() => { void batchDownload(next) })
+        queueMicrotask(() => { void batchDownload(next).catch((e) =>
+          ignoreFailure(FAILURE.queuedPdfDownload, e)
+        ) })
       }
     }
   }
@@ -3867,7 +3973,7 @@ export default function App() {
   // selection through a ref instead of a stale closure
   const copyRef = useRef<(list?: Doc[]) => void>(() => {})
   copyRef.current = () => {
-    void copyCitation(target)
+    void copyCitation(citationTarget)
   }
 
   const [dropping, setDropping] = useState(false)
@@ -4026,8 +4132,41 @@ export default function App() {
       isPdfImportFileName(f.name)
     )
     if (!files.length) return
+    /** One dialog is capped on count and on the sum of the bytes it reads;
+     *  a drop was capped on neither, yet both feed the same three-lane pool
+     *  and hold a whole buffer per lane. Use the picker's own rules so the
+     *  two entrances to the import cannot disagree about what one batch is.
+     *  `limitPickedFilePaths` answers the overflow count; the files stay
+     *  objects here because their read thunk is what the pool needs. */
+    const { overflow } = limitPickedFilePaths(files.map((f) => f.name))
+    const kept = files.slice(0, MAX_PICKED_FILES)
+    let used = 0
+    const accepted: typeof files = []
+    const overBudget: string[] = []
+    for (const f of kept) {
+      const verdict = pickedSizeVerdict(f.size, used, pickedFileByteCap(f.name), MAX_PICKED_TOTAL_BYTES)
+      // An unknown size is not a refusal: the post-read `importPdfFiles`
+      // guard still owns that boundary, same as in the picker.
+      if (verdict === 'unknown-size' || verdict === 'ok') {
+        accepted.push(f)
+        if (verdict === 'ok') used += f.size
+      } else overBudget.push(f.name)
+    }
+    const notices: string[] = []
+    if (overBudget.length) {
+      notices.push(translator('一次拖入的文件加起来太大，已跳过 {n} 个：{names}。请分批再拖一次。', {
+        n: overBudget.length, names: formatFileNames(overBudget)
+      }))
+    }
+    if (overflow) {
+      notices.push(translator('一次最多选 {n} 个文件，另外 {m} 个还没导入，请分批再选一次。', {
+        n: MAX_PICKED_FILES, m: overflow
+      }))
+    }
+    if (notices.length) setErr(notices.join(' '))
+    if (!accepted.length) return
     await importPdfFiles(
-      files.map((f) => ({ name: f.name, size: f.size, readBytes: () => f.arrayBuffer() }))
+      accepted.map((f) => ({ name: f.name, size: f.size, readBytes: () => f.arrayBuffer() }))
     )
   }
 
@@ -4240,9 +4379,16 @@ export default function App() {
   }, [setCiteStyle])
   const selectView = useCallback((v: View) => {
     // The 全文 button is another way into the body scope; keep the selector
-    // in step with it rather than showing two answers at once.
-    if (v.kind === 'fulltext') setScope('body')
-    else if (view.kind === 'fulltext') setScope('all')
+    // in step with it rather than showing two answers at once. A scope change
+    // is a change of question, so the highlighted saved search has to go too:
+    // its name, badge and saved scope describe a filter no longer on screen.
+    if (v.kind === 'fulltext') {
+      setScope('body')
+      setActiveSearch(null)
+    } else if (view.kind === 'fulltext') {
+      setScope('all')
+      setActiveSearch(null)
+    }
     setView(v)
   }, [view.kind])
   const restartUpdate = useCallback(() => void runAcknowledgedAction(
@@ -4327,14 +4473,14 @@ export default function App() {
    *  press happens after commit, so it always sees the current closures. */
   const chromeLive = useRef({
     setShowSetup, setView, openImportFiles, exportNotes, exportAnnotations,
-    leaveLibrary, copyCitation, target, openNotes,
+    leaveLibrary, copyCitation, target, citationTarget, openNotes,
     syncAndFetchPdfs, importPickedPdfs, exportBib, exportRis, exportEndnote,
     onScope, onQuery, toggleFilter, saveView, applyView, deleteView,
     openTrash, saveSearch, toggleTheme, followSystemTheme, refreshCitationCounts
   })
   chromeLive.current = {
     setShowSetup, setView, openImportFiles, exportNotes, exportAnnotations,
-    leaveLibrary, copyCitation, target, openNotes,
+    leaveLibrary, copyCitation, target, citationTarget, openNotes,
     syncAndFetchPdfs, importPickedPdfs, exportBib, exportRis, exportEndnote,
     onScope, onQuery, toggleFilter, saveView, applyView, deleteView,
     openTrash, saveSearch, toggleTheme, followSystemTheme, refreshCitationCounts
@@ -4374,9 +4520,15 @@ export default function App() {
     onExportNotes: () => void chromeLive.current.exportNotes(),
     onExportAnnotations: () => void chromeLive.current.exportAnnotations(),
     onLeave: () => void chromeLive.current.leaveLibrary(),
-    onCopyCitation: () => void chromeLive.current.copyCitation(chromeLive.current.target),
+    onCopyCitation: () => void chromeLive.current.copyCitation(chromeLive.current.citationTarget),
     onNotes: () => void chromeLive.current.openNotes(),
-    onSync: (full: boolean) => void chromeLive.current.syncAndFetchPdfs(full),
+    // This delegate is built once to keep memo(Toolbar) props stable, so a
+    // captured `translator` would keep the failure banner in the language the
+    // window had at mount. `tr` is the live ref the once-installed listeners
+    // already use.
+    onSync: (full: boolean) => void chromeLive.current.syncAndFetchPdfs(full).catch((e) =>
+      setErr(friendlyError(e, translatorRef.current('同步失败'), translatorRef.current))
+    ),
     onImportPdfs: (pdfs: PickedImportPdf[]) => chromeLive.current.importPickedPdfs(pdfs),
     onExportBib: () => chromeLive.current.exportBib(),
     onExportRis: () => chromeLive.current.exportRis(),
@@ -4712,6 +4864,10 @@ export default function App() {
       className={'app' + (dropping ? ' dropping' : '')}
       onDragOver={(e) => {
         e.preventDefault()
+        // dragover is delivered once per frame for the whole crossing. Once
+        // the hint is up, the only work left is preventDefault above; the
+        // DataTransfer array and the state write used to run every frame.
+        if (dropping) return
         // Only a drag that is carrying files is a request to import.  A
         // document being dragged out of the table carries no files, and
         // telling the reader "松手即导入 PDF" for that is what made dragging
@@ -4759,6 +4915,7 @@ export default function App() {
         docs={docs}
         filtered={filtered}
         target={target}
+        citationTarget={citationTarget}
         onCopyCitation={chrome.onCopyCitation}
         citeStyle={citeStyle}
         onCiteStyle={selectCiteStyle}
@@ -4848,7 +5005,9 @@ export default function App() {
             <button
               disabled={busy}
               aria-busy={busy}
-              onClick={() => void syncAndFetchPdfs(err.full)}
+              onClick={() => void syncAndFetchPdfs(err.full).catch((e) =>
+                setErr(friendlyError(e, translator('同步失败'), translator))
+              )}
             >
               {translator('重试同步')}
             </button>
@@ -4929,6 +5088,7 @@ export default function App() {
       )}
       {confirm && (
         <ConfirmDialog
+          key={confirm.id}
           title={confirm.req.title}
           body={confirm.req.body}
           vars={confirm.req.vars}
@@ -5143,12 +5303,22 @@ export default function App() {
                 .catch((e: unknown) => ({ intent: 'report' as const, failure: e }))
               if (!tokenScope.current.mayReport(from)) return
               if (answer.intent === 'sync') {
-                await syncAfterAuthorization()
+                // SetupGuide's `() => void` prop does not consume the async
+                // answer. The `.catch` above only covers importToken(), so a
+                // rejected post-import sync used to become a global
+                // unhandled rejection with no line on the guide or the banner.
+                try {
+                  await syncAfterAuthorization()
+                } catch (e) {
+                  setErr(friendlyError(e, what, translator))
+                }
               } else if (answer.intent === 'report') {
                 setErr(friendlyError(answer.failure, what, translator))
               }
             }}
-            onSync={() => void syncAndFetchPdfs(false)}
+            onSync={() => void syncAndFetchPdfs(false).catch((e) =>
+              setErr(friendlyError(e, translator('同步失败'), translator))
+            )}
             onDismiss={() => {
               setShowSetup(false)
               if (view.kind === 'reauthorize') setView(LIBRARY)
@@ -5259,7 +5429,9 @@ export default function App() {
                 items={batchExportItems}
               />
               <button
-                onClick={() => copyCitation(selectedDocs)}
+                onClick={() => void copyCitation(selectedDocs).catch((e) =>
+                  setErr(friendlyError(e, translator('复制失败'), translator))
+                )}
                 title={translator('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
                 aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}
               >
@@ -5267,7 +5439,9 @@ export default function App() {
               </button>
               <button
                 disabled={!needPdfCount || !!dlRun}
-                onClick={() => void batchDownload(selectedDocs)}
+                onClick={() => void batchDownload(selectedDocs).catch((e) =>
+                  setErr(friendlyError(e, translator('下载 PDF'), translator))
+                )}
                 title={
                   needPdfCount
                     ? translator('把选中的 {n} 篇里本地还没有的 PDF 从云端下载下来', { n: needPdfCount })
@@ -5286,9 +5460,12 @@ export default function App() {
               <button onClick={() => setMulti([])}>{translator('取消选择')}</button>
             </div>
           )}
+          {/** The run's own stage is spoken once from the sr-only line below.
+               *  A polite span here reread every increment, the "正在停止…"
+               *  button label and the counter dozens of times in one run. */}
           {importRun && (
-            <div className="batch-bar">
-              <span role="status">
+            <div className="batch-bar" aria-live="off">
+              <span>
                 {translator('正在导入 PDF {done} / {total}…', {
                   done: importRun.done, total: importRun.total
                 })}
@@ -5311,8 +5488,8 @@ export default function App() {
             </div>
           )}
           {dlRun && (
-            <div className="batch-bar">
-              <span role="status">
+            <div className="batch-bar" aria-live="off">
+              <span>
                 {translator('正在下载 PDF {done} / {total}…', {
                   done: dlRun.done, total: dlRun.total
                 })}
@@ -5348,8 +5525,8 @@ export default function App() {
             </div>
           )}
           {renameRun && (
-            <div className="batch-bar">
-              <span role="status">
+            <div className="batch-bar" aria-live="off">
+              <span>
                 {renameRun.total > 0
                   ? translator(
                     renameRun.phase === 'check'
@@ -5379,8 +5556,8 @@ export default function App() {
             </div>
           )}
           {citationRefreshRun && (
-            <div className="batch-bar">
-              <span role="status">
+            <div className="batch-bar" aria-live="off">
+              <span>
                 {citationRefreshRun.total > 0
                   ? translator('正在补查被引次数 {done} / {total}…', {
                     done: citationRefreshRun.done, total: citationRefreshRun.total
@@ -5399,8 +5576,8 @@ export default function App() {
             </div>
           )}
           {leaveRun && (
-            <div className="batch-bar">
-              <span role="status">
+            <div className="batch-bar" aria-live="off">
+              <span>
                 {translator('复制 PDF {done}/{total}…', {
                   done: leaveRun.done, total: leaveRun.total
                 })}
@@ -5415,6 +5592,12 @@ export default function App() {
                 {leaveStopping ? translator('正在停止…') : translator('停止')}
               </button>
             </div>
+          )}
+          {batchStage && (
+            <span className="sr-only" role="status" aria-live="polite">{batchStage}</span>
+          )}
+          {batchProgressLine && (
+            <div className="pdf-msg" aria-live="off" title={batchProgressLine}>{batchProgressLine}</div>
           )}
           {batchMsg && <div className="pdf-msg" role="status" title={batchMsg}>{batchMsg}</div>}
           {/*

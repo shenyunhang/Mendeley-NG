@@ -25,8 +25,16 @@ import { inputCapMessage } from '../lib/inputCeiling'
 import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
 import { shouldHandoffFocus } from '../lib/focusTrap'
+import { shouldCommitOnEnter } from '../lib/compositionKey'
+import { isSingleEscapePress } from '../lib/compositionKey'
 import { useI18n } from '../lib/i18nContext'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
+import {
+  isCloudIdAllowed,
+  isWithinLength,
+  MAX_CLOUD_ID_LENGTH,
+  MAX_EXPORT_PLAN_FILES
+} from '../../shared/ipcInputCaps'
 import {
   FOLDER_PAGE_SIZE,
   firstPage,
@@ -74,6 +82,13 @@ interface Props {
   renameRequest?: { id: string; n: number } | null
 }
 
+/** One drag carries a selection, and the largest legitimate selection is a
+ *  whole library of local PDFs. External pages can set the same custom MIME
+ *  types, so the payload is bounded before `JSON.parse`, before the `Set` in
+ *  `dropOnFolder`, and per id by the cloud-id shape of the ids that are
+ *  actually acted on. */
+const MAX_DRAGGED_IDS_TEXT = MAX_EXPORT_PLAN_FILES * (MAX_CLOUD_ID_LENGTH + 3)
+
 /**
  * The documents a drag is carrying.  Several travel as one JSON list because
  * the gesture means the selection, not the row it started on; a single one is
@@ -81,16 +96,20 @@ interface Props {
  */
 function draggedDocs(dt: DataTransfer): string[] {
   const many = dt.getData('text/doc-ids')
-  if (many) {
+  if (many && isWithinLength(many, MAX_DRAGGED_IDS_TEXT)) {
     try {
       const ids: unknown = JSON.parse(many)
-      if (Array.isArray(ids)) return ids.filter((x): x is string => typeof x === 'string')
+      if (Array.isArray(ids)) {
+        return ids.slice(0, MAX_EXPORT_PLAN_FILES).filter(
+          (x): x is string => typeof x === 'string' && isCloudIdAllowed(x)
+        )
+      }
     } catch {
       /* not our payload, or truncated; fall back to the single id */
     }
   }
   const one = dt.getData('text/doc-id')
-  return one ? [one] : []
+  return one && isCloudIdAllowed(one) ? [one] : []
 }
 
 export default memo(function FolderTree({
@@ -237,10 +256,11 @@ export default memo(function FolderTree({
     setDraft(f.name)
     renameReturnId.current = f.id
     setEditing(f.id)
-    // `rows` is deliberately not a dependency: it is derived state, and
+    // `shownRows` is deliberately not a dependency: it is derived state, and
     // re-running this because the column changed would reopen the box over a
-    // reader who had just closed it
-  }, [renameRequest])
+    // reader who had just closed it. `folders` is a real dependency: an F2
+    // pressed before the folder list arrived must not be dropped forever.
+  }, [renameRequest, folders])
 
   // One tab stop for the whole tree: the selected row owns it.  Arrow keys
   // move between visible rows and Enter/Space select.  These keys stop here so
@@ -289,9 +309,14 @@ export default memo(function FolderTree({
     // aria-expanded is only honest if a keyboard reader can change it.  The
     // twisty is a span with aria-hidden, so Left/Right are its keyboard form.
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      // Only a row with children has an aria-expanded to change. Swallowing
+      // the key on "全部文献", on saved searches and on leaf folders used to
+      // leave a keyboard reader with a completely dead key and no way for
+      // the window to answer it either.
+      if (!folderId || !hasChildren) return
       e.preventDefault()
       e.stopPropagation()
-      if (folderId && hasChildren) setFolderCollapsed(folderId, e.key === 'ArrowLeft')
+      setFolderCollapsed(folderId, e.key === 'ArrowLeft')
       return
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -341,7 +366,7 @@ export default memo(function FolderTree({
           <span
             id="folder-filter-cap-hint"
             className="cap-hint search-cap-hint"
-            role="status"
+            aria-live="off"
             title={capMessage}
           >
             {t('已达上限')}
@@ -469,15 +494,28 @@ export default memo(function FolderTree({
                   onChange={(e) => setDraft(clipFolderName(e.target.value).text)}
                   onBlur={() => commitRename(f.id)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRename(f.id)
-                    if (e.key === 'Escape') setEditing(null)
+                    // Enter can be the IME's "take this candidate" key. Commit
+                    // only when the folder name itself is finished, so one
+                    // press never submits a draft and unmounts the box twice.
+                    if (shouldCommitOnEnter(e)) {
+                      e.stopPropagation()
+                      commitRename(f.id)
+                    }
+                    if (isSingleEscapePress(e)) {
+                      // Cancel the rename only: the window-level Escape also
+                      // clears the multi-selection in the library view.
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setEditing(null)
+                    }
                   }}
                   onClick={(e) => e.stopPropagation()}
                 />
                 {renameAtCap && (
                   // sr-only keeps the tree row's grid and touch targets as
-                  // they were; role=status says the whole ceiling sentence.
-                  <span id={FOLDER_RENAME_CAP_HINT_ID} className="cap-hint sr-only" role="status">
+                  // they were; aria-describedby names the whole ceiling
+                  // sentence once instead of a live region saying it twice.
+                  <span id={FOLDER_RENAME_CAP_HINT_ID} className="cap-hint sr-only" aria-live="off">
                     {t('已达上限')}
                     <span className="sr-only">{renameCapMessage}</span>
                   </span>
@@ -492,7 +530,8 @@ export default memo(function FolderTree({
               <span className="acts">
                 <button
                   className="mini"
-                  title={rowLabels.renameTitle} aria-label={rowLabels.renameTitle}
+                  title={rowLabels.renameTitle}
+                  aria-label={`${rowLabels.renameTitle} ${f.name}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     setDraft(f.name)
@@ -503,7 +542,8 @@ export default memo(function FolderTree({
                 </button>
                 <button
                   className="mini"
-                  title={rowLabels.deleteTitle} aria-label={rowLabels.deleteTitle}
+                  title={rowLabels.deleteTitle}
+                  aria-label={`${rowLabels.deleteTitle} ${f.name}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     onDelete?.(f.id)
@@ -547,7 +587,8 @@ export default memo(function FolderTree({
                 <span className="acts">
                   <button
                     className="mini"
-                    title={t('删除这个保存的搜索')} aria-label={t('删除这个保存的搜索')}
+                    title={t('删除这个保存的搜索')}
+                    aria-label={`${t('删除这个保存的搜索')} ${s.name}`}
                     onClick={(e) => {
                       e.stopPropagation()
                       onDeleteSearch?.(s.id)

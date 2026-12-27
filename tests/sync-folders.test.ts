@@ -61,7 +61,7 @@ vi.mock('../electron/main/mendeley', () => ({
 vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadLibrary: () => stub.state.library,
-  readLibraryForUpdate: () => stub.state.library,
+  readLibraryForUpdateAsync: async () => stub.state.library,
   saveLibraryFromSync: async (
     reconcile: (current: { docs: Doc[]; folders: Folder[]; syncedAt: string }) => {
       docs: Doc[]

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../lib/i18nContext'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 
 /**
  * One press surface for every value the reader can see but could not take.
@@ -62,14 +63,23 @@ export default function CopyValueButton({ value, failure, label, onErr, text }: 
       t,
       onErr
     ).then((ok) => {
-      if (!alive.current) return
-      setBusy(false)
-      if (!ok) return
+      if (!alive.current || !ok) return
       setCopied(true)
       receipt.current = setTimeout(() => {
         receipt.current = null
         if (alive.current) setCopied(false)
       }, RECEIPT_MS)
+    }).finally(() => {
+      // The reporter inside the acknowledged action can throw, and so can a
+      // state write in the receipt arm above. Keeping the reset inside the
+      // `.then` made those two exits skip the only release of `busy`, which
+      // left `aria-busy` and the busy dot on a button the reader could no
+      // longer press. `finally` runs on every exit of the original chain.
+      if (alive.current) setBusy(false)
+    }).catch((e: unknown) => {
+      // `.finally` answers with a derived promise of its own. Without a tail
+      // it becomes the unhandled rejection that raises the app error banner.
+      ignoreFailure(FAILURE.copyReceiptTail, e)
     })
   }
 

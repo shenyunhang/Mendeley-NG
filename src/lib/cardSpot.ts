@@ -51,10 +51,11 @@ export function spotFor(anchor: Box, card: Box, view: Viewport): Spot {
   if (top + card.height > view.height - GAP) {
     top = Math.max(GAP, anchor.top - card.height - GAP)
   }
-  let left = anchor.left
-  if (left + card.width > view.width - GAP) {
-    left = Math.max(GAP, view.width - card.width - GAP)
-  }
+  // The anchor can be left of the window when the toolbar has scrolled
+  // sideways. Clamping only inside the right-overflow branch left that
+  // reading at a negative `left`, cutting off the card's checkboxes and
+  // column names with no later reading to pull it back.
+  const left = Math.max(GAP, Math.min(anchor.left, view.width - card.width - GAP))
   return { top: Math.round(top), left: Math.round(left) }
 }
 

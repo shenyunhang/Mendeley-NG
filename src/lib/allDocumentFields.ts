@@ -1,4 +1,5 @@
 import type { Doc } from '../../shared/types'
+import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
 
 /**
  * Every field the cached record carries for one paper.
@@ -154,8 +155,14 @@ export function documentFieldsToPatch(
     const indexed = /^(.+)\[(\d+)\]$/.exec(name)
     if (indexed) {
       const [, base, at] = indexed
+      const index = Number(at)
+      // The name comes from a field the renderer generated, but a hand-edited
+      // or replayed edit can carry `keywords[4294967294]`. Assigning that to
+      // `next[i]` builds a 4-billion-slot sparse array on this side of the
+      // IPC boundary, before the main-process array cap can refuse it.
+      if (!Number.isSafeInteger(index) || index >= MAX_CLOUD_BODY_ARRAY) continue
       const items = arrays.get(base) ?? new Map<number, string>()
-      items.set(Number(at), next)
+      items.set(index, next)
       arrays.set(base, items)
     } else if (name.startsWith('identifiers.')) {
       identifiers[name.slice('identifiers.'.length)] = coerce(next, rawByName.get(name))

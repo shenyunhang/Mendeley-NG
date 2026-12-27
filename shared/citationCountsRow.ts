@@ -22,6 +22,22 @@ import type {
  * Electron; the caller still owns the queue and the cache shape.
  */
 
+/** A cited-by count is a whole number of papers. 1e12 is far above any real
+ *  corpus, but stops a damaged third-party answer (a fraction, Infinity or a
+ *  floating-point blow-up) from being stored, pushed and drawn as a number.
+ *  The network side and the disk side read the same rule so an answer cannot
+ *  be accepted by one and refused by the other. */
+export const MAX_CITATION_COUNT = 1e12
+
+export function isCitationCount(x: unknown): x is number {
+  return (
+    typeof x === 'number' &&
+    Number.isSafeInteger(x) &&
+    x >= 0 &&
+    x <= MAX_CITATION_COUNT
+  )
+}
+
 export function sameCitationCountEntry(
   a: CitationCountEntry | undefined,
   b: CitationCountEntry

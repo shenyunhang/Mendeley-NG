@@ -11,6 +11,7 @@ import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../l
 import { replacePickedForQuery } from '../lib/retryPicks'
 import { pasteAtCap, splitQueryBatch } from '../lib/queryBatches'
 import { MAX_ID_PASTE_TEXT } from '../../shared/ipcInputCaps'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 import { CATALOG_LANES, runCatalogLanes } from '../lib/catalogLanes'
 import { createCatalogProgressPublisher, type CatalogProgress } from '../lib/catalogProgress'
 import { raceWithTimeout } from '../lib/ipcTimeout'
@@ -405,7 +406,12 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
   /** The row-facing delegate never changes identity; the async body above
    *  still reads the freshest answers through this one live object. */
   const retryLive = useRef<(qi: number) => void>(() => {})
-  retryLive.current = (qi) => { void retryOne(qi) }
+  // The row delegate is called from a memoised child and from the keyboard,
+  // neither of which can own a rejection. The body above names its own per-
+  // row failure; this names a throw from the reporting arm itself.
+  retryLive.current = (qi) => {
+    void retryOne(qi).catch((e) => ignoreFailure(FAILURE.identifierAnswerTail, e))
+  }
   const onRetry = useCallback((qi: number) => retryLive.current(qi), [])
   /** Stable, so a progress tick does not repaint every memoised group. */
   const onBackToInput = useCallback(() => pasteRef.current?.focus(), [])
@@ -533,7 +539,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter' || e.repeat) return
             if (busy || !text.trim()) return
             e.preventDefault()
-            void resolve()
+            void resolve().catch((e) => ignoreFailure(FAILURE.identifierAnswerTail, e))
           }}
           maxLength={MAX_ID_PASTE_TEXT}
           aria-describedby={atCap ? 'paste-cap-hint' : undefined}
@@ -561,7 +567,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             {progress?.phase === 'resolve' ? t('查询中…') : t('查询')}
           </button>
           {atCap ? (
-            <span id="paste-cap-hint" className="cand-hint" role="status">
+            <span id="paste-cap-hint" className="cand-hint" aria-live="off">
               {t('粘贴的内容太长了，输入框只收下了前面一部分；分几次粘贴就行。')}
               <span className="sr-only">
                 {inputCapMessage(t, t('这段内容'), MAX_ID_PASTE_TEXT)}

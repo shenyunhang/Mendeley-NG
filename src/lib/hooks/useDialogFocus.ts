@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react'
-import { FOCUSABLE, nextFocusIndex } from '../focusTrap'
+import { FOCUSABLE, nextFocusIndex, shouldHandoffFocus } from '../focusTrap'
 
 /**
  * Keep the keyboard in one dialog and give it back when the dialog goes.
@@ -46,7 +46,12 @@ export function useDialogFocus(
       box.removeEventListener('keydown', onKeyDown)
       // The node that opened the box may itself have been unmounted by the
       // action that closed it; focus() on a detached node is a harmless no-op.
-      if (previous?.isConnected) previous.focus()
+      // Only take the focus back when closing left it with nobody: a veil press
+      // or a layer opened on top may already have moved it to another control,
+      // and restoring `previous` then would steal that control's focus.
+      if (shouldHandoffFocus(document.activeElement as HTMLElement | null)) {
+        if (previous?.isConnected) previous.focus()
+      }
     }
   }, [dialog, initial])
 }

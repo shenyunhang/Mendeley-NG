@@ -17,6 +17,12 @@ import { workerCount } from './workerCount'
  * the untouched entries selected as an exact retry, instead of guessing from
  * a sparse array with holes in it.
  *
+ * A rejection ends the batch the same way a stop does, for the reason
+ * `parallelInOrder` spells out: `Promise.all` rejects immediately while the
+ * other workers are still pulling indices, so the caller could release its
+ * busy gate and retry on top of calls nobody is waiting for. Workers in
+ * flight cannot be cancelled from here, so the batch settles them first.
+ *
  * Nothing here imports React, Electron, a clock or a network client.
  */
 export interface StoppableAnswer<R> {
@@ -39,18 +45,33 @@ export async function runStoppableBatch<T, R>(
   const limit = workerCount(items.length, concurrency)
   let next = 0
   let stopped = false
+  let failed = false
   const worker = async (): Promise<void> => {
     for (;;) {
+      if (failed) return
       if (shouldStop()) {
         stopped = true
         return
       }
       const index = next++
       if (index >= items.length) return
-      out[index] = await work(items[index]!, index)
+      try {
+        out[index] = await work(items[index]!, index)
+      } catch (error) {
+        failed = true
+        throw error
+      }
     }
   }
-  await Promise.all(Array.from({ length: limit }, () => worker()))
+  const workers = Array.from({ length: limit }, () => worker())
+  try {
+    await Promise.all(workers)
+  } catch (error) {
+    // `Promise.all` already attached a handler to every worker, so this is
+    // only the wait for the calls that were in flight when the first failed.
+    await Promise.allSettled(workers)
+    throw error
+  }
   // `next` is one past the last pull; a worker that found the list empty may
   // have pushed it beyond the length. Only whole answers are handed back.
   const attempted = Math.min(next, items.length)

@@ -76,6 +76,17 @@
   background: var(--star-off);
   opacity: 1;
 }
+/* 1.4.11 on the wash states: --star-off is calibrated for the resting
+   wells, but a selected, multi-selected or pressed row lifts the surface
+   under the dot. On dark --btn-hover it falls to 2.79:1, so the 7px status
+   image disappears into the pressed row. The row already re-points
+   --fg-dim to --fg for its small labels; the dot takes the same lift, and
+   stays on its own token everywhere else. */
+.row.sel .pdf-dot.no-pdf,
+.row.multi .pdf-dot.no-pdf,
+.row:active .pdf-dot.no-pdf {
+  background: var(--fg-dim);
+}
 
 /* The header and the rows are two scroll boxes; the one below drives this
    one, so a row dragged wider than the pane cannot leave the two out of step.
@@ -128,6 +139,10 @@
 }
 .col-head > div:active {
   background: var(--btn-hover);
+  /* An unsorted column head is --fg-dim small text; on the light --btn-hover
+     press well that is 4.25:1. DocTable sets the colour inline with a
+     var(), so the token has to move rather than a `color` rule. */
+  --fg-dim: var(--fg);
 }
 /* The catalogue is the deepest well: the side panes are raised surfaces, the
    chrome above them is neutral, and the list the reader actually scans sits

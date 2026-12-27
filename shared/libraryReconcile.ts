@@ -39,22 +39,36 @@ interface SyncReconcile<T extends { id: string }> {
  * once, into a string whose object keys are sorted; the result is cached by
  * reference (these rows come from the immutable store snapshot). This is one
  * serialisation per object, as before, rather than a field-by-field deep
- * comparison on every document. Scalars keep the Object.is fast path.
+ * comparison on every document. Scalars keep the Object.is fast path, and a
+ * depth valve stops an unexpectedly deep value before the recursion does.
  */
 const canonicalCache = new WeakMap<object, string>()
-const canonical = (v: unknown): string => {
+/** The same safety valve `sameJsonValue` uses for the write gates: a document
+ *  field is normally a scalar, an array of small objects or a shallow object.
+ *  A cloud or library.json value that is deeper than this is not worth a
+ *  stack overflow in the middle of a pull's three-way merge. */
+export const MAX_CANONICAL_DEPTH = 4
+let canonicalDepthRefusals = 0
+const canonical = (v: unknown, depth = 0): string => {
   if (v === null || typeof v !== 'object') return typeof v + ':' + String(JSON.stringify(v))
+  if (depth > MAX_CANONICAL_DEPTH) {
+    // A refused subtree must never look equal to another refused subtree, or
+    // `same()` would skip a real edit. A fresh, uncached token takes the
+    // conservative "changed / always write" path, just like the depth valve
+    // in shared/jsonValue.ts.
+    return '\u0000depth:' + (++canonicalDepthRefusals)
+  }
   const hit = canonicalCache.get(v)
   if (hit !== undefined) return hit
   let out: string
   if (Array.isArray(v)) {
-    out = '[' + v.map(canonical).join(',') + ']'
+    out = '[' + v.map((x) => canonical(x, depth + 1)).join(',') + ']'
   } else {
     const o = v as Record<string, unknown>
     out = '{' +
       Object.keys(o)
         .sort()
-        .map((k) => JSON.stringify(k) + ':' + canonical(o[k]))
+        .map((k) => JSON.stringify(k) + ':' + canonical(o[k], depth + 1))
         .join(',') +
       '}'
   }

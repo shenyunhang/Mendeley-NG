@@ -110,15 +110,16 @@ describe('a warm cache cannot starve the event loop', () => {
 describe('the template rename has a stop that keeps the library honest', () => {
   const files = read('electron/main/ipc/files.ts')
 
-  it('one run owns the stop target, named by phase and released only by itself', () => {
-    expect(files).toContain("let activeRenameRun: { stopped: boolean; phase: RenameProgress['phase'] } | null = null")
-    expect(files).toContain("phase: apply ? 'rename' : 'check'")
-    expect(files).toContain('activeRenameRun = run')
-    expect(files).toContain('if (activeRenameRun === run) activeRenameRun = null')
+  it('every in-flight run owns a stop target, named by phase and released by identity', () => {
+    expect(files).toContain('const activeRenameRuns = new Set<RenameRun>()')
+    expect(files).toContain('const shouldApply = apply === true')
+    expect(files).toContain("phase: shouldApply ? 'rename' : 'check'")
+    expect(files).toContain('activeRenameRuns.add(run)')
+    expect(files).toContain('activeRenameRuns.delete(run)')
     expect(files).toContain("ipcMain.handle('pdf:renameCancel'")
-    expect(files).toContain('if (!activeRenameRun) return { ok: false }')
-    expect(files).toContain('activeRenameRun.stopped = true')
-    expect(files).toContain('return { ok: true, phase: activeRenameRun.phase }')
+    expect(files).toContain('if (!activeRenameRuns.size) return { ok: false }')
+    expect(files).toContain('run.stopped = true')
+    expect(files).toContain('return { ok: true, phase }')
   })
 
   it('both pools ask about the stop and a stopped stat pass moves nothing', () => {

@@ -148,24 +148,25 @@ describe('the wiring lands where the cost or the promise is paid', () => {
       .toBeLessThan(app.indexOf('if (modalOwnsKeys(document)) return', app.indexOf('const claimed')))
   })
 
-  it('the rename sender shares the phase-aware predicate and resets per run', () => {
+  it('the rename sender is owned by the run and shares the phase-aware predicate', () => {
     const files = read('electron/main/ipc/files.ts')
     expect(files).toContain('createProgressSender<RenameProgress>(runProgressShouldPublish)')
-    expect(files).toContain('if (!renameProgressSender.shouldSend(p)) return')
-    expect(files).toContain('renameProgressSender.reset()')
+    expect(files).toContain('if (!sender.shouldSend(p)) return')
+    expect(files).toContain('sender.reset()')
     expect(files).toContain("safeSend(() => getWin()?.webContents.send('rename:progress', p)")
   })
 
   it('a cancelled range request cancels the main-process fetch too', () => {
     const index = read('electron/main/index.ts')
-    expect(index).toContain('signal: AbortSignal.any([req.signal, AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)])')
+    expect(index).toContain("req.signal.removeEventListener('abort', cancel)")
+    expect(index).toContain('signal: ctl.signal')
     expect(index).toContain("return new Response('pdf unavailable', { status: 504 })")
   })
 
   it('one cold annotation read fills the same stamp cache', () => {
     const store = read('electron/main/store.ts')
-    expect(store).toContain('let annotationReadInFlight: Promise<Annotation[]> | null = null')
-    expect(store).toContain('if (!annotationReadInFlight) {')
+    expect(store).toContain('let annotationReadInFlight: { stamp: string | null; promise: Promise<Annotation[]> } | null = null')
+    expect(store).toContain('if (annotationReadInFlight?.stamp === stamp) return annotationReadInFlight.promise')
     expect(store).toContain('if (stamp === null || snapshotStampStillCurrent(stamp, after)) {')
     expect(store).toContain('annotationReadInFlight = null')
   })

@@ -20,7 +20,9 @@ import type {
 import { recordCitationCountsBatch, loadCitationCounts } from './citationCounts'
 import { fetchAnonymousCitationCounts, isCitationLookupDoi } from './citationCountSources'
 import { crossrefCitationCount } from './lookup'
-import { loadLibrarySnapshot } from './store'
+import { loadLibrarySnapshotAsync } from './store'
+import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling } from '../../shared/workQueueCeiling'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 
 /**
  * One bounded refresh of the local citation-count table.
@@ -47,6 +49,13 @@ export interface CitationRefreshSinks {
 
 interface ActiveCitationRefresh {
   stopped: boolean
+  /** One entry per caller that joined the run; the CLI pass and the window
+   *  press must both see its progress and its changes. */
+  sinks: CitationRefreshSinks[]
+  /** The last beat handed to `sinks`. A caller that joins halfway through a
+   *  minutes-long run gets this one reading, so its bar does not start from
+   *  an imagined zero. */
+  lastProgress: CitationRefreshProgress
   promise: Promise<CitationRefreshResult>
 }
 
@@ -75,20 +84,42 @@ async function answersFor(
   return answers
 }
 
-function documentsWithDoi(): { id: string; doi?: string | null }[] {
+/** Through the libuv door: this is the first read of a 12 MB table after a
+ *  cold start, and the IPC handler used to parse it synchronously before the
+ *  awaited count-table read and before the network pool even started. */
+async function documentsWithDoi(): Promise<{ id: string; doi?: string | null }[]> {
   const out: { id: string; doi?: string | null }[] = []
-  for (const document of loadLibrarySnapshot()?.docs ?? []) {
+  for (const document of (await loadLibrarySnapshotAsync())?.docs ?? []) {
     const doi = documentDoi(document)?.id
     if (doi && isCitationLookupDoi(doi)) out.push({ id: document.id, doi })
   }
   return out
 }
 
+/** Both reads are independent and both are on the libuv path: the library
+ *  snapshot and the count table are asked for together, before any lane
+ *  starts, instead of one blocking the other on the main thread. */
+function readRefreshInputs() {
+  return Promise.all([
+    documentsWithDoi(), loadCitationCounts()
+  ])
+}
+
 async function runRefresh(
   active: ActiveCitationRefresh,
-  sinks: CitationRefreshSinks
+  sinks: readonly CitationRefreshSinks[]
 ): Promise<CitationRefreshResult> {
-  const targets = citationRefreshTargets(documentsWithDoi(), await loadCitationCounts())
+  // A corrupt library or count table rejects here, before the first beat was
+  // ever constructed. The renderer's timeout is the only thing that would
+  // retire its bar, so give every sink the honest zero baseline on the way
+  // out, then let the caller see the original error.
+  const [docs, counts] = await readRefreshInputs().catch((error: unknown) => {
+    for (const sink of sinks) {
+      safeSend(() => sink.onProgress?.({ done: 0, total: 0, recorded: 0 }))
+    }
+    throw error
+  })
+  const targets = citationRefreshTargets(docs, counts)
   const every = progressEvery(targets.length, BATCH_PROGRESS_STEPS)
   const result: CitationRefreshResult = {
     done: 0, total: targets.length, recorded: 0, failed: 0, stopped: false
@@ -97,12 +128,26 @@ async function runRefresh(
   // log callback throws, cannot change `recorded`, `failed` or `done`: one
   // call sits inside the write batch's try and one in the worker's finally.
   const push = (send: () => void) => safeSend(send)
-  push(() => sinks.onProgress?.({ done: 0, total: result.total, recorded: 0 }))
+  // One safeSend per sink: a log callback that throws must not stop the
+  // window's progress bar, and neither failure may change the answer.
+  const each = (send: (sink: CitationRefreshSinks) => void) => {
+    for (const sink of sinks) push(() => send(sink))
+  }
+  const initial: CitationRefreshProgress = { done: 0, total: result.total, recorded: 0 }
+  active.lastProgress = initial
+  each((s) => s.onProgress?.({ done: 0, total: result.total, recorded: 0 }))
+  let publishedAt = -1
   const publish = () => {
+    // The worker's finally and the post-drain tail can ask with the same
+    // `done`. Remember the last beat so a stopped run does not push it twice
+    // to every sink, and does not repaint the whole window for a duplicate.
+    if (result.done === publishedAt) return
     if (shouldPublishProgress(result.done, result.total, every)) {
-      push(() => sinks.onProgress?.({
+      publishedAt = result.done
+      active.lastProgress = {
         done: result.done, total: result.total, recorded: result.recorded
-      }))
+      }
+      each((s) => s.onProgress?.(active.lastProgress))
     }
   }
   // Six thousand papers used to mean six thousand whole-table writes and
@@ -119,11 +164,13 @@ async function runRefresh(
         result.recorded += entries.length
         changes.push({ docId, entries })
       }
-      if (sinks.onChanges && changes.length) {
-        push(() => sinks.onChanges?.(changes))
-      } else {
-        for (const { docId, entries } of changes) {
-          push(() => sinks.onChange?.(docId, entries))
+      for (const sink of sinks) {
+        if (sink.onChanges && changes.length) {
+          push(() => sink.onChanges?.(changes))
+        } else {
+          for (const { docId, entries } of changes) {
+            push(() => sink.onChange?.(docId, entries))
+          }
         }
       }
     } catch (error) {
@@ -164,14 +211,40 @@ async function runRefresh(
 export function refreshCitationCounts(
   sinks: CitationRefreshSinks = {}
 ): Promise<CitationRefreshResult> {
-  if (activeRefresh) return activeRefresh.promise
+  if (activeRefresh) {
+    const inFlight = activeRefresh
+    // Joining a run is not the same as starting one: the second caller still
+    // owes its own progress and change sinks to the reader it answers. A run
+    // over 6,000 papers can last minutes, and every beat walks the whole
+    // array, so repeated presses get the answer of the in-flight run without
+    // leaving an unbounded number of live sink closures behind.
+    if (!queueAtCeiling(activeRefresh.sinks.length, DEFAULT_WORK_QUEUE_LIMIT)) {
+      activeRefresh.sinks.push(sinks)
+      // The run captured the sinks array by reference, so later beats reach
+      // this caller too. The beats already sent cannot: replay the last one
+      // for a caller joining after the run started. A caller that joins
+      // before the first beat needs no replay and must not get a duplicate.
+      if (inFlight.lastProgress.done > 0 || inFlight.lastProgress.total > 0) {
+        safeSend(() => sinks.onProgress?.(inFlight.lastProgress))
+      }
+    }
+    return activeRefresh.promise
+  }
   const active: ActiveCitationRefresh = {
     stopped: false,
+    sinks: [sinks],
+    lastProgress: { done: 0, total: 0, recorded: 0 },
     promise: Promise.resolve({ done: 0, total: 0, recorded: 0, failed: 0, stopped: false })
   }
-  active.promise = runRefresh(active, sinks).finally(() => {
+  active.promise = runRefresh(active, active.sinks).finally(() => {
     if (activeRefresh === active) activeRefresh = null
   })
+  // `finally` derives a second promise, and this one is both stored on the
+  // active run and handed to every joiner. Give the rejection an owned arm so
+  // a fire-and-forget caller cannot leave it unhandled. Attaching an arm does
+  // not change the answer: a caller that awaits `active.promise` still sees
+  // the original error and reports it in the reader's language.
+  void active.promise.catch((e) => ignoreFailure(FAILURE.citationRefreshTail, e))
   activeRefresh = active
   return active.promise
 }

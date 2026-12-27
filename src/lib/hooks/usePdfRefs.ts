@@ -46,6 +46,9 @@ export function usePdfRefs(o: {
   useEffect(() => {
     if (!pdf || !numPages) return
     let dead = false
+    // The walk names its own failure, but the IIFE's derived promise still
+    // needs an owner: a throwing publisher would otherwise turn one
+    // optional background read into the app-wide rejection banner.
     void (async () => {
       // "This paper has no readable reference list" and "the walk failed"
       // used to return the same null. The reader gets the same quiet pane,
@@ -55,7 +58,7 @@ export function usePdfRefs(o: {
         return null
       })
       if (!dead) setList(got)
-    })()
+    })().catch((e) => ignoreFailure(FAILURE.refListReadTail, e))
     return () => {
       dead = true
     }

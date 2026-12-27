@@ -229,7 +229,8 @@ describe('one answer for the three sentences an annotation row repeats', () => {
     expect(notes).toContain('{labels.text}')
     expect(notes).toContain('aria-describedby={textHintId}')
     expect(notes).toContain('const textHintId = useId()')
-    expect(notes).toContain('aria-label={labels.copyHint}')
+    expect(notes).toContain('aria-label={`${labels.copyHint} · ${rowIdentity}`}')
+    expect(notes).toContain('aria-label={`${staticLabels.deleteHint} · ${rowIdentity}`}')
     expect(notes).toContain('export function shownAnnotationLabel(')
   })
 })
@@ -294,8 +295,8 @@ describe('a modal dialog owns the window shortcuts', () => {
     expect(app).toContain("import { isClaimedFocus, isTreeRowFocus, isTypingFocus, modalOwnsKeys } from './lib/keyboardScope'")
     expect(app).toContain('if (modalOwnsKeys(document)) return')
     const at = app.indexOf("(e.key === 'f' || e.key === 'F')")
-    expect(app.slice(at, at + 480)).toContain('searchRef.current?.focus()')
-    expect(app.slice(at, at + 480)).toContain("(e.key === 'f' || e.key === 'F')")
+    expect(app.slice(at, at + 700)).toContain('searchRef.current?.focus()')
+    expect(app.slice(at, at + 700)).toContain("(e.key === 'f' || e.key === 'F')")
   })
 
   it('one long press closes one layer and does not re-click a folder row', () => {

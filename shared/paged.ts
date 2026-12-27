@@ -18,7 +18,14 @@
  * therefore a named failure, never a partial answer that looks complete.
  *
  * Nothing here touches the network: the caller injects the page fetcher.
+ *
+ * The third guard is a row ceiling. `limit` is a request parameter and
+ * `maxPages` counts requests, so neither one bounds what an endpoint can
+ * answer with: `out` and `seen` are cumulative for the whole walk, and a
+ * page of unbounded rows would be spread into `out.push(...fresh)` before
+ * any existing rule could look at it.
  */
+import { MAX_PAGED_ROWS, pagedPageRowsAllowed, pagedTotalRowsAllowed } from './readBudget'
 
 /** Injected clock and ceiling, so a walk of hundreds of pages can be tested
  *  without waiting for a real network or a real three minutes. */
@@ -41,6 +48,13 @@ export class PagedCollectTimeoutError extends Error {
   constructor(public readonly ms: number) {
     super(`paged cloud request did not finish in ${ms} ms (timeout)`)
     this.name = 'PagedCollectTimeoutError'
+  }
+}
+
+export class PagedCollectOverflowError extends Error {
+  constructor(public readonly scope: 'page' | 'walk', public readonly rows: number) {
+    super(`paged cloud answer exceeded its ${scope} row ceiling (${rows} rows)`)
+    this.name = 'PagedCollectOverflowError'
   }
 }
 
@@ -69,6 +83,13 @@ export async function collectPaged<T extends { id?: string | null }>(
     const rows = await fetchPage(marker)
     withinBudget(now, deadline, budget)
     if (!rows || rows.length === 0) break
+    // A named failure, never a truncated answer that looks like a catalogue.
+    if (!pagedPageRowsAllowed(rows.length, limit)) {
+      throw new PagedCollectOverflowError('page', rows.length)
+    }
+    if (!pagedTotalRowsAllowed(out.length + rows.length, MAX_PAGED_ROWS)) {
+      throw new PagedCollectOverflowError('walk', out.length + rows.length)
+    }
     // An endpoint that does not give ids at all still deserves its one page.
     // There is nothing to page with in that case, so stop after taking it.
     if (rows.every((r) => !r.id)) {

@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createUndoGate, raceUndoStep, undoStepBudget } from '../undoStep'
+import { FAILURE, ignoreFailure } from '../../../shared/failures'
 
 /**
  * One step of undo.  `run` is a closure rather than a description of the
@@ -35,6 +36,16 @@ export function useUndo(onError: (error: unknown) => void) {
   const [undoing, setUndoing] = useState(false)
   const stackRef = useRef<UndoEntry[]>([])
   const gate = useRef(createUndoGate())
+  /** The keydown listener is installed once for the whole window, so an
+   *  inverse cloud batch can still be in flight when this hook unmounts.
+   *  React 18 StrictMode reuses refs after its first cleanup, hence revive. */
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   /** Most recent last, capped: an undo stack that grows without bound is a
    *  memory leak dressed up as a feature. `poolItems` is the size of the
@@ -79,10 +90,12 @@ export function useUndo(onError: (error: unknown) => void) {
     } catch (e) {
       // The app names this action in the reader's language. A Node error code
       // is neither a sentence nor something to do next.
-      onError(e)
+      if (alive.current) onError(e)
     } finally {
+      // The gate always has to come back: it is a ref, not a state, so no
+      // unmount will release it for us.
       gate.current.release()
-      setUndoing(false)
+      if (alive.current) setUndoing(false)
     }
   }, [onError])
 
@@ -90,7 +103,10 @@ export function useUndo(onError: (error: unknown) => void) {
   // render: it has to be handed the current stack, not the one at mount
   const undoRef = useRef<() => void>(() => {})
   undoRef.current = () => {
-    void doUndo()
+    // The listener has no caller to hand a rejection to. The try/catch/
+    // finally above owns the step itself, but its own arms can still throw;
+    // name that tail instead of letting it reach the window's banner.
+    void doUndo().catch((e) => ignoreFailure(FAILURE.undoTail, e))
   }
 
   return { undo, undoing, pushUndo, doUndo, undoRef }

@@ -45,9 +45,10 @@ describe('one Escape closes the citation card, not the reading view too', () => 
 
   it('dismissing the status line with Escape also stops at that layer', () => {
     const viewer = read('src/components/PdfViewer.tsx')
-    const branch = viewer.slice(
-      viewer.indexOf("e.key === 'Enter' || e.key === ' ' || e.key === 'Escape'")
-    )
+    const start = viewer.indexOf('const activation = isActivationKey(e)')
+    const branch = viewer.slice(start)
+    expect(start).toBeGreaterThan(viewer.indexOf('if (isComposingKey(e)) return'))
+    expect(branch.slice(0, 900)).toContain("e.key === 'Escape' && !e.repeat")
     expect(branch.slice(0, 900)).toContain('e.stopPropagation()')
     expect(branch.slice(0, 900)).toContain('setMsg(null)')
     // Taking the line away must hand the caret back to the pane, or the
@@ -58,9 +59,10 @@ describe('one Escape closes the citation card, not the reading view too', () => 
 
   it('the hot-spot activation key does not fall through to the global Enter handler', () => {
     const viewer = read('src/components/PdfViewer.tsx')
-    const enter = viewer.slice(viewer.indexOf("} else if (e.key === 'Enter' || e.key === ' ') {"))
+    const enter = viewer.slice(viewer.indexOf('} else if (isActivationKey(e)) {'))
     expect(enter.slice(0, 260)).toContain('e.stopPropagation()')
     expect(enter.slice(0, 260)).toContain('e.preventDefault()')
+    expect(read('src/lib/keyboardScope.ts')).toContain('!e.repeat')
   })
 })
 

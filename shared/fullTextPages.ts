@@ -28,6 +28,23 @@ export function isFullTextAllPages(budget: number): boolean {
 }
 
 /**
+ * A budget a config file may persist unchanged.
+ *
+ * `clampFullTextPages()` is a *read* rule: it turns anything into a usable
+ * number, which is right for the index builder but wrong for a write policy.
+ * Writing the raw value and clamping it later leaves config.json, the
+ * Settings field and the index describing one entry with three different
+ * numbers. Only the sentinel or a whole page count inside the shared range
+ * can be written as-is; anything else is dropped by `safeConfigPatch` so the
+ * caller keeps the previous setting rather than persisting a lie.
+ */
+export function isAllowedPageBudget(value: unknown): boolean {
+  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value)) return false
+  return isFullTextAllPages(value) ||
+    (value >= FULL_TEXT_MIN_PAGES && value <= FULL_TEXT_MAX_PAGES)
+}
+
+/**
  * Hold any input within the budget, including what a config file can really
  * contain: a numeric string, `null`, `undefined`, `NaN`, either infinity.
  *

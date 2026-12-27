@@ -117,8 +117,13 @@ describe('controls that used to need a pointer', () => {
 describe('results and failures are announced', () => {
   it('status regions cover the reader, the details pane and the index progress', () => {
     expect(read('src/components/DetailsPanel.tsx')).toContain('role="status"')
-    expect(read('src/components/RefsView.tsx')).toContain('<div className="batch-bar" role="status">')
-    expect(read('src/components/PdfViewer.tsx')).toContain('<span className="find-count" role="status" title={findCountLine}>')
+    // The build bar itself is no longer a live region: its counted line and
+    // 停止 button changed on every push. One stable sr-only stage sentence
+    // announces the build instead.
+    expect(read('src/components/RefsView.tsx'))
+      .toContain('<span className="sr-only" role="status" aria-live="polite">')
+    expect(read('src/components/RefsView.tsx')).toContain('<div className="batch-bar" aria-live="off">')
+    expect(read('src/components/PdfViewer.tsx')).toContain('<span className="find-count" aria-live="off" title={findCountLine}>')
     expect(read('src/App.tsx')).toContain('<div className="pdf-msg" role="status" title={importMsg}>')
     expect(read('src/styles/first-run.css')).toContain('.pdf-msg[tabindex]:focus-visible')
   })

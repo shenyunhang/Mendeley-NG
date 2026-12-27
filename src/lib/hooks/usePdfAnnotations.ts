@@ -1,4 +1,4 @@
-import { reportFailure, FAILURE } from '../../../shared/failures'
+import { ignoreFailure, reportFailure, FAILURE } from '../../../shared/failures'
 import { progressEveryCeil, shouldPublishIntermediateProgress } from '../../../shared/progressSteps'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -394,6 +394,11 @@ export function usePdfAnnotations(o: {
      *  can still report a step. A late progress line must not cover the
      *  classified failure the reader needs to act on. */
     let settled = false
+    /** The write queue outlives the pane, but the status line and the busy
+     *  flag do not: a sync that answers after the reader was closed must not
+     *  put a late line on the next document or reset a busy flag another
+     *  action has since raised. */
+    const say = (line: string) => { if (alive.current && !settled) o.onMsg(line) }
     let pushed = 0
     let cloudCount = 0
     /** A refused upload leaves its highlight local-only for the next
@@ -434,7 +439,7 @@ export function usePdfAnnotations(o: {
         const reportStep = () => {
           if (settled) return
           if (shouldPublishIntermediateProgress(attempted, total, every)) {
-            o.onMsg(statusLine('正在与云端同步… 已处理 {done}/{total} 条', {
+            say(statusLine('正在与云端同步… 已处理 {done}/{total} 条', {
               done: attempted,
               total
             }))
@@ -487,38 +492,43 @@ export function usePdfAnnotations(o: {
       // The clock releases the busy flag even if the queue is still held;
       // the gate above keeps a second press from stacking another run.
       syncHeld.current = true
+      // `deadline.race(run)` consumes `run`'s rejection, but this release is
+      // a second, independent derived chain. Its reporter can throw, so the
+      // finally arm needs its own named tail or that second answer reaches
+      // the app's unhandled-rejection banner on every manual cloud sync.
       void run.finally(() => { syncHeld.current = false })
+        .catch((e: unknown) => ignoreFailure(FAILURE.annotationSyncTail, e))
       const saved = await deadline.race(run)
       // A failed write says its own classified reason here; a success line
       // would cover it with an answer that never reached disk.
       if (!saved) {
         if (syncFailure) {
-          o.onMsg(o.describeFailure
+          say(o.describeFailure
             ? o.describeFailure(syncFailure, '同步失败')
             : friendlyError(syncFailure, '同步失败'))
         }
         return
       }
       if (failed) {
-        o.onMsg(statusLine('云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去', {
+        say(statusLine('云端 {n} 条 · 新上传 {pushed} 条 · {failed} 条没传上去', {
           n: cloudCount,
           pushed,
           failed
         }))
         return
       }
-      o.onMsg(
+      say(
         hash
           ? statusLine('云端 {n} 条 · 新上传 {pushed} 条', { n: cloudCount, pushed })
           : statusLine('云端 {n} 条 · 云端没认出这个文件，本地高亮暂未上传', { n: cloudCount })
       )
     } catch (e) {
-      o.onMsg(o.describeFailure
+      say(o.describeFailure
         ? o.describeFailure(e, '同步失败')
         : friendlyError(e, '同步失败'))
     } finally {
       settled = true
-      o.onBusy(false)
+      if (alive.current) o.onBusy(false)
     }
   }
 

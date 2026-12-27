@@ -138,7 +138,8 @@ describe('the update row speaks the interface language', () => {
 
   it('the status row wires the spoken line separately from the tooltip', () => {
     const bar = read('src/components/StatusBar.tsx')
-    expect(bar).toContain('import { updateDetailKey, updateLine }')
+    expect(bar).toContain('import { updateDetailKey, updateLine, updateSpokenLine }')
+    expect(bar).toContain('syncSpokenLine(status)')
     expect(bar).toContain('const updateDetail = useMemo(() => (detail ? updateDetailKey(upd) : null), [detail, upd])')
     expect(bar).toContain('const updateSpoken = updateDetail ? t(updateDetail) : null')
     expect(bar).toContain("aria-describedby={updateSpoken ? 'status-update-detail' : undefined}")

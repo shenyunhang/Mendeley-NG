@@ -1,3 +1,4 @@
+import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import { restoredFontSize } from '../../../shared/fontSize'
 import { nextFontSize } from '../../../shared/fontStep'
 import { writeConfig } from '../configWrite'
@@ -198,6 +199,11 @@ export function useConfig() {
       // for the console, and `finally` still opens the gate.
       console.warn('[mendeley-ng] getConfig:', e)
     }).finally(() => { if (!dead) setConfigHydrated(true) })
+      // `.catch` covers the hydrate callback and the timed-out invoke, but a
+      // `.finally` returns a *derived* promise of its own. Naming its tail
+      // keeps one failed gate write from reaching the window's
+      // unhandledrejection banner as if the library had been touched.
+      .catch((e: unknown) => ignoreFailure(FAILURE.optionalReadTail, e))
     return () => { dead = true }
   }, [])
 
@@ -240,7 +246,7 @@ export function useConfig() {
         if (dead || !s) return
         const accepted = answer.read(s)
         if (accepted) setSystemTheme(accepted)
-      })
+      }).catch((e: unknown) => ignoreFailure(FAILURE.optionalReadTail, e))
       off = window.api.onSystemTheme((s) => {
         if (dead) return
         answer.observe()

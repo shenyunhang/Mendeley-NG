@@ -13,6 +13,7 @@ import { lookupWithTimeout } from '../localLookupTimeout'
 import { sameFtStatus } from '../ftStatusShape'
 import { createFtProgressPublisher } from '../ftProgressPush'
 import { createFtStatusReadEpoch } from '../ftStatusRead'
+import { FAILURE, ignoreFailure } from '../../../shared/failures'
 
 /**
  * Full-text search, as a state of its own.
@@ -149,6 +150,12 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    * above: a run short enough never to report progress still has to end the
    * search's wait, or the answer "not found" stays up over a library that has
    * since been read in full.
+   *
+   * All three commands are named tails: `onError` composes a translated line
+   * and writes it into App state, so the terminal `catch` arm can itself
+   * reject. Nothing consumes the derived promise (these are button handlers),
+   * and an unhandled rejection there would show the generic failure banner on
+   * top of the specific index line.
    */
   const build = useCallback((rebuild: boolean) => {
     const mine = commandEpoch.current.send()
@@ -167,7 +174,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // what the index is really doing. The reader still needs one line: a
       // refused build used to look exactly like a button that did nothing.
       onError(e)
-    })
+    }).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
   }, [onError])
 
   const cancel = useCallback(() => {
@@ -182,7 +189,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // As above: the next progress event is the authority on the index,
       // but a refused stop must not be silent.
       onError(e)
-    })
+    }).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
   }, [onError])
 
   /** The index goes, and the hits go with it: they are hits into text that is
@@ -205,7 +212,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // The hits stay up until a progress event proves the index changed;
       // a failed clear must not quietly blank a working search either.
       onError(e)
-    })
+    }).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
   }, [onError])
 
   // The search runs in the main process against the whole corpus, so it is

@@ -14,6 +14,8 @@
  * the hook clears its own state, and a stale read that can no longer deliver
  * is already invisible.
  */
+
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 export interface PageAnswer<Q, V> {
   doc: Q
   page: number
@@ -37,7 +39,10 @@ export function createLazyPages<Q, V>(
       if (busy.has(page)) return
       busy.add(page)
       const mine = generation
-      load(page).then(
+      // `busy` is released in both arms before rendering; a throwing
+      // renderer still rejects the derived `.then` answer, so it gets one
+      // named tail rather than reaching the app's rejection banner.
+      void load(page).then(
         (value) => {
           if (mine !== generation) return
           busy.delete(page)
@@ -48,7 +53,7 @@ export function createLazyPages<Q, V>(
           busy.delete(page)
           render({ doc, page, value: fallback })
         }
-      )
+      ).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
     },
     isBusy: (page) => busy.has(page),
     invalidate() {

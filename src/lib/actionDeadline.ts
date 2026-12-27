@@ -62,6 +62,11 @@ export function createActionDeadline(
       if (budget !== Infinity && remaining() <= 0) throw fail()
     },
     race<T>(work: Promise<T>): Promise<T> {
+      // `Infinity` is the explicit opt-out for a caller that owns its clock.
+      // `check()` already honours it; without the same gate here the real
+      // clock's setTimeout(Infinity) is clamped to ~1ms and rejects the step
+      // on the next turn of the event loop.
+      if (budget === Infinity) return work
       const left = remaining()
       if (left <= 0) return Promise.reject(fail())
       return raceWithTimeout(work, left, fail, options.clock)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as pdfjs from 'pdfjs-dist'
+import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import { createLazyPages, type LazyPages } from '../lazyPages'
 import { createPageWalk } from '../pageWalk'
 import { createLazyPageScope } from '../lazyPageScope'
@@ -132,7 +133,14 @@ export function useLazyPdfPages<T>(o: {
       publish: (batch) =>
         setValues((prev) => pruneLazyPageValues(prev, batch, pageRef.current))
     })
+    // The walk swallows a failed page read on its own, but `consume` reaches
+    // `setValues`' updater, which can throw. `consumeOrderedBatches` awaits
+    // `consume`, so that throw rejects the walk; without a handler the
+    // window's unhandledrejection listener would put "有个操作没能完成" on
+    // screen for an optional background read that nobody asked for. Claims
+    // are already released in the walk's own finally.
     void walk.walk(lastPage, (n) => loadRef.current(pdf, n))
+      .catch((e: unknown) => ignoreFailure(FAILURE.pageWalkOptional, e))
     return () => {
       dead = true
     }

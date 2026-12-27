@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useDragX } from '../lib/useDragX'
 import { useI18n } from '../lib/i18nContext'
-import { createDoublePressReset, resetKeyAction } from '../lib/resetPress'
+import { createDoublePressReset, resetKeyEventAction } from '../lib/resetPress'
 
 interface Props {
   /** Called with the pointer's viewport x on every move of the drag. */
@@ -60,7 +60,15 @@ export default function Splitter({
       onPointerCancel={() => presses.current.cancel()}
       onDoubleClick={() => onReset?.()}
       onKeyDown={(e) => {
-        const action = resetKeyAction(e.key)
+        if (e.target !== e.currentTarget) return
+        const action = resetKeyEventAction(e)
+        if (!action) return
+        // `role="separator"` is not one of the roles `isClaimedFocus` knows,
+        // so the window's library shortcuts answer the same key a second
+        // time: Home both reset this edge and jumped to the first paper, and
+        // Enter both reset it and opened a paper. The column grips already
+        // stop the press here; ownership has to match on both handles.
+        e.stopPropagation()
         if (action === 'reset') {
           e.preventDefault()
           onReset?.()

@@ -224,6 +224,9 @@ button.ol-row:hover:not(:disabled) {
 .ol-row:active,
 button.ol-row:active:not(:disabled) {
   background: var(--btn-hover);
+  /* The --fs-sm page number in `.ol-row .pg` is --fg-dim: only 4.25:1 on the
+     light press well. Every other wash that holds one re-points the token. */
+  --fg-dim: var(--fg);
   border: 0;
   box-shadow: none;
 }

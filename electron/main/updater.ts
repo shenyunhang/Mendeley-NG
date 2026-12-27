@@ -4,6 +4,8 @@ import { IpcTimeoutError, raceWithTimeout } from '../../src/lib/ipcTimeout'
 import { updateStateShouldPublish } from '../../src/lib/updateStatePush'
 import { settledWork } from '../../shared/settledWork'
 import { safeSend } from '../../shared/safeSend'
+import { ignoreFailure, FAILURE } from '../../shared/failures'
+import { MAX_RELEASE_NOTES_ENTRIES, MAX_RELEASE_NOTES_TEXT } from '../../shared/readBudget'
 
 // One definition, in shared/types, re-exported so callers that imported it
 // from here keep working.  Two interfaces with the same name drift: the field
@@ -256,26 +258,43 @@ function releaseStalledSlot(kind: 'check' | 'download'): void {
 function startDownload(): Promise<void> | null {
   if (downloadInFlight || downloaded) return null
   downloadInFlight = true
-  const transfer = autoUpdater.downloadUpdate()
-  // `raceWithTimeout` gives up on a stalled transfer but cannot cancel it:
-  // electron-updater's HttpExecutor keeps its socket and its handlers until
-  // the real promise settles. Releasing the flag on the race's loser let a
-  // timed-out download still in progress overlap with a retry, a quiet
-  // scheduled check or a second update-available event -- two transfers
-  // writing the same installer. The flag belongs to the raw transfer, and
-  // the held answer keeps a late rejection from becoming an unhandled one.
-  const held = settledWork(transfer)
-  void held.then(() => {
+  try {
+    const transfer = autoUpdater.downloadUpdate()
+    // `raceWithTimeout` gives up on a stalled transfer but cannot cancel it:
+    // electron-updater's HttpExecutor keeps its socket and its handlers until
+    // the real promise settles. Releasing the flag on the race's loser let a
+    // timed-out download still in progress overlap with a retry, a quiet
+    // scheduled check or a second update-available event -- two transfers
+    // writing the same installer. The flag belongs to the raw transfer, and
+    // the held answer keeps a late rejection from becoming an unhandled one.
+    const held = settledWork(transfer)
+    const release = () => { downloadInFlight = false }
+    // Two arms, not one: settledWork is meant never to reject, but if its
+    // contract changes the flag still has to be released and the failure
+    // named rather than left as an unhandled rejection in the main process.
+    void held.then(release, (e: unknown) => {
+      ignoreFailure(FAILURE.settledAnswerTail, e)
+      release()
+    })
+    return raceWithTimeout(
+      transfer,
+      UPDATE_DOWNLOAD_TIMEOUT_MS,
+      () => new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)
+    ).catch((e: unknown) => {
+      if (e instanceof IpcTimeoutError) releaseStalledSlot('download')
+      throw e
+    }).then(() => undefined)
+  } catch (e) {
+    // electron-updater throws synchronously ("Please check update first", or
+    // an unconfigured provider) before a transfer exists. Without this arm
+    // `held` is never installed and `downloadInFlight` stays true forever:
+    // every later press and every update-available event answers "started"
+    // while nothing is downloading. Return the rejection through the same
+    // channel as a failed transfer so the caller's reportUpdateError path
+    // still produces the declared { ok: false, error } answer.
     downloadInFlight = false
-  })
-  return raceWithTimeout(
-    transfer,
-    UPDATE_DOWNLOAD_TIMEOUT_MS,
-    () => new IpcTimeoutError(UPDATE_DOWNLOAD_TIMEOUT_MS)
-  ).catch((e: unknown) => {
-    if (e instanceof IpcTimeoutError) releaseStalledSlot('download')
-    throw e
-  }).then(() => undefined)
+    return Promise.reject(e)
+  }
 }
 
 /**
@@ -310,12 +329,18 @@ async function runCheck(): Promise<CheckResult> {
  *  row has to be a string.  Flatten the list into one string; an absent,
  *  null or empty value means no message rather than a non-string one. */
 function releaseNotesText(notes: UpdateInfo['releaseNotes']): string {
-  if (typeof notes === 'string') return notes
+  // `message` crosses IPC on every state push and ends up in a title
+  // attribute and a live-region dependency in StatusBar. fullChangelog mode
+  // can hand us the entire history of the project, so the flattened string
+  // needs the same sort of ceiling the other IPC strings already have.
+  if (typeof notes === 'string') return notes.slice(0, MAX_RELEASE_NOTES_TEXT)
   if (Array.isArray(notes)) {
     return notes
+      .slice(0, MAX_RELEASE_NOTES_ENTRIES)
       .map((n) => (typeof n?.note === 'string' ? n.note : ''))
       .filter((note) => note.length > 0)
       .join('\n')
+      .slice(0, MAX_RELEASE_NOTES_TEXT)
   }
   return ''
 }
@@ -390,11 +415,29 @@ function installHandlers() {
 export async function checkForUpdate(quiet = false): Promise<CheckResult> {
   if (activeCheck) {
     if (!quiet && isQuietCycle()) {
+      const adopted = activeCheck
+      const adoptedCycle = cycle
       loudCycle = true
       // The adopted cycle owes the reader an answer even if a quiet one was
       // already given while the check was in flight.
       reportedCycle = -1
       send({ phase: 'checking' })
+      // A quiet `update-not-available` or `error` event may have retired
+      // this cycle *before* the press arrived. No later event will come, and
+      // `runCheck` only reports a quiet no-update, so the adopted answer was
+      // the last event of the cycle: the row sat on "checking" forever. Give
+      // the adopted result its own terminal beat, but only while the window
+      // is still on the checking state — an `available`, `downloading` or
+      // `downloaded` push means the events already described the outcome.
+      void adopted.result
+        .then((r: CheckResult) => {
+          if (cycle !== adoptedCycle || currentState?.phase !== 'checking') return
+          if ('error' in r) reportUpdateError(r.error)
+          else if ('unsupported' in r) reportTerminal({ phase: 'unsupported' })
+          else if (!r.available) reportTerminal({ phase: 'not-available' })
+          else send({ phase: 'available', version: r.version ?? undefined })
+        })
+        .catch((e: unknown) => { ignoreFailure(FAILURE.updateCheckOptional, e) })
     }
     return activeCheck.result
   }
@@ -458,7 +501,10 @@ export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
     return
   }
   installHandlers()
-  ipcMain.handle('updater:check', (_event, quiet?: boolean) => checkForUpdate(quiet))
+  // IPC arguments are only typed at compile time. A truthy non-boolean here
+  // would turn a manual press into a silent scheduled cycle, with no
+  // "checking" beat and no "not available" answer for the reader to see.
+  ipcMain.handle('updater:check', (_event, quiet?: unknown) => checkForUpdate(quiet === true))
   /** Replay the whole snapshot, including `deferred`, rather than rebuilding
    *  only a downloaded answer that might no longer be the state on screen. */
   ipcMain.on('updater:subscribed', (event) => {

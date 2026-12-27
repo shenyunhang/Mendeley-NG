@@ -12,6 +12,11 @@ import { createSelectionFollower } from '../lib/virtualSelection'
 import type { Translator } from '../lib/i18n'
 import { dragIdsForRow, resultCardStyle, selectionClassNames } from '../lib/listRowFacts'
 
+/** One screenful holds a couple of dozen cards. A bounded least-recently-used
+ *  window keeps a long scroll from turning the per-card match cache into a
+ *  second copy of the whole library's rendered labels. */
+const MATCH_CACHE_LIMIT = 512
+
 interface Props {
   docs: Doc[]
   /** The same id -> position map App uses for arrow keys. It belongs to the
@@ -254,7 +259,7 @@ export default memo(function SearchResults({
 
   useEffect(() => {
     v.measure()
-  }, [cardH])
+  }, [cardH, v])
 
   // The same arrow keys that step through the table step through these cards,
   // and only the window plus twelve overscan cards are mounted. Without a
@@ -290,9 +295,20 @@ export default memo(function SearchResults({
     return (i: number): DocMatch => {
       const d = docs[i]
       const hit = cache.get(d.id)
-      if (hit) return hit
+      if (hit) {
+        // Map iteration order is insertion order, so delete-and-reinsert on
+        // a hit is the whole LRU rule (same convention as countLabelCache).
+        cache.delete(d.id)
+        cache.set(d.id, hit)
+        return hit
+      }
       const made = matchDoc(d, q, noteMap[d.id], nearTerms?.get(d.id), t)
       cache.set(d.id, made)
+      while (cache.size > MATCH_CACHE_LIMIT) {
+        const oldest = cache.keys().next()
+        if (oldest.done) break
+        cache.delete(oldest.value)
+      }
       return made
     }
     // The cache holds rendered labels, so a language switch has to rebuild it.

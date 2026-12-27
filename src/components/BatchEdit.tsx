@@ -9,6 +9,7 @@ import { BATCH_APPLY_TIMEOUT_MS } from '../lib/timing'
 import { MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
+import { shouldCommitOnEnter } from '../lib/compositionKey'
 
 export type BatchOp = 'tag-add' | 'tag-del' | 'type' | 'starred' | 'read'
 
@@ -207,14 +208,16 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
               aria-describedby={atCap ? 'be-cap-hint' : undefined}
               onChange={(e) => setVal(clipInputText(e.target.value, MAX_CLOUD_BODY_STRING).text)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void run()
+                // A composing Enter would write half a pinyin word to every
+                // selected paper before the reader could finish the value.
+                if (shouldCommitOnEnter(e)) void run()
               }}
             />
           )}
         </div>
         <div className="be-hint">{t(def.hint)}</div>
         {atCap && (
-          <div id="be-cap-hint" className="cap-hint be-cap-hint" role="status">
+          <div id="be-cap-hint" className="cap-hint be-cap-hint" aria-live="off">
             {inputCapMessage(t, t('这段内容'), MAX_CLOUD_BODY_STRING)}
           </div>
         )}

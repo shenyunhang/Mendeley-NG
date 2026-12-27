@@ -90,8 +90,10 @@ describe('one plan serves the synchronous and the async full-text door', () => {
     expect(ftops).toContain('const all = loadLibrarySnapshot()?.docs ?? []')
     expect(ftops).toContain('export async function ftDocsAsync(): Promise<Doc[]>')
     expect(ftops).toContain('const all = (await loadLibrarySnapshotAsync())?.docs ?? []')
-    expect((ftops.match(/ftDocsPlan\(all, Number\(process\.env\.MENDELEY_FT_LIMIT \|\| 0\)\)/g) ?? []))
-      .toHaveLength(2)
+    // One normalised env read for both doors: NaN used to reach ftDocsPlan
+    // as a real slice bound and make the whole index cover no papers.
+    expect((ftops.match(/ftDocsPlan\(all, ftEnvLimit\(\)\)/g) ?? [])).toHaveLength(2)
+    expect(ftops).toContain('return Number.isFinite(n) ? n : 0')
     expect(ftops).toContain('sendFtProgress(await ftStatusAnswerAsync())')
     expect(ftops).toContain('const ftStatusFlights = createIdentityAnswerFlights<FtStatus>()')
     const files = read('electron/main/ipc/files.ts')

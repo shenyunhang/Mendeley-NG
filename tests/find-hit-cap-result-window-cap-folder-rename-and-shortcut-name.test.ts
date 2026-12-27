@@ -105,7 +105,7 @@ describe('the paper-wide find stops accumulating at one ceiling', () => {
     expect(viewer).toContain("import { findCountLine as answerFindCountLine } from '../lib/findHitCap'")
     expect(viewer).toContain('answerFindCountLine(t, findAt + 1, findHits.length)')
     expect(viewer).toContain('const findCountLine = findBusy || findPending')
-    expect(viewer).toContain('<span className="find-count" role="status" title={findCountLine}>')
+    expect(viewer).toContain('<span className="find-count" aria-live="off" title={findCountLine}>')
   })
 })
 
@@ -208,7 +208,7 @@ describe('F2 renaming knows the ceiling its sibling dialogs use', () => {
     expect(tree).toContain('maxLength={FOLDER_NAME_CAP}')
     expect(tree).toContain('aria-describedby={renameAtCap ? FOLDER_RENAME_CAP_HINT_ID : undefined}')
     expect(tree).toContain('setDraft(clipFolderName(e.target.value).text)')
-    expect(tree).toContain('id={FOLDER_RENAME_CAP_HINT_ID} className="cap-hint sr-only" role="status"')
+    expect(tree).toContain('id={FOLDER_RENAME_CAP_HINT_ID} className="cap-hint sr-only" aria-live="off"')
     expect(tree).toContain('<span className="sr-only">{renameCapMessage}</span>')
     expect(tree).toContain('aria-label={rowLabels.renameLabel}')
     expect(tree).toContain('const capMessage =')

@@ -10,7 +10,7 @@ import { describeLookupFailure } from '../lib/localLookupTimeout'
 import { readerFailureLine } from '../lib/readerFailureLine'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
-import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
+import { HITS_PER_PAPER, annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
 import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
 import type { RowMenuAnchor } from '../lib/contextMenuKey'
@@ -173,13 +173,18 @@ const FullTextRow = memo(function FullTextRow({
           </span>
         </div>
       ))}
-      {list.length > shownHits && (
+      {/* The press stays mounted after the fold opens, as it does in NotesView.
+          Unmounting it dropped the caret on document.body, and aria-expanded
+          could never be true. `list.length > HITS_PER_PAPER` is the same fold
+          rule shownHitCount uses, so the button exists only where it does
+          something. */}
+      {list.length > HITS_PER_PAPER && (
         <button
           className="ft-more"
           aria-expanded={openIds.has(id)}
           onClick={() => onExpand(id)}
         >
-          {labels.moreHits(list.length - shownHits)}
+          {openIds.has(id) ? labels.foldHits : labels.moreHits(list.length - shownHits)}
         </button>
       )}
     </div>
@@ -258,7 +263,8 @@ export default memo(function FullTextView({
   const onExpand = useCallback((id: string) => {
     setExpanded((prev) => {
       const ids = new Set(prev.key === query ? prev.ids : [])
-      ids.add(id)
+      if (ids.has(id)) ids.delete(id)
+      else ids.add(id)
       return { key: query, ids }
     })
   }, [query])
@@ -375,28 +381,37 @@ export default memo(function FullTextView({
       ) : null}
 
       {building && (
-        <div className="batch-bar" role="status" aria-live="polite">
-          <span>
-            {t('正在读取 PDF 正文 {done} / {total}（{pct}%）', {
-              done: status?.done ?? 0,
-              total: status?.total ?? 0,
-              pct
-            })}
+        <>
+          {/* One stable sentence for assistive technology. The visible bar
+              changes on every progress push and holds a focusable 停止
+              button, so making the whole row polite announced 停止 and the
+              counted line dozens of times during one build. */}
+          <span className="sr-only" role="status" aria-live="polite">
+            {t('正在建立全文索引…')}
           </span>
-          {/* which file is the only honest answer to "is it stuck?": a bar
-              that has not moved for a minute looks exactly like a hang */}
-          <span className="ft-current" title={status?.current}>
-            {status?.current || ''}
-          </span>
-          <span className="grow" />
-          <button
-            className="danger pane-head-btn"
-            title={t('停下。已经读进去的会留着，下次接着读')}
-            onClick={onCancel}
-          >
-            {t('停止')}
-          </button>
-        </div>
+            <div className="batch-bar" aria-live="off">
+              <span>
+                {t('正在读取 PDF 正文 {done} / {total}（{pct}%）', {
+                  done: status?.done ?? 0,
+                  total: status?.total ?? 0,
+                  pct
+                })}
+              </span>
+              {/* which file is the only honest answer to "is it stuck?": a bar
+                  that has not moved for a minute looks exactly like a hang */}
+              <span className="ft-current" title={status?.current}>
+                {status?.current || ''}
+              </span>
+              <span className="grow" />
+              <button
+                className="danger pane-head-btn"
+                title={t('停下。已经读进去的会留着，下次接着读')}
+                onClick={onCancel}
+              >
+                {t('停止')}
+              </button>
+            </div>
+        </>
       )}
 
       {/*

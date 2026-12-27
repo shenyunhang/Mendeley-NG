@@ -41,7 +41,8 @@ describe('the shortcut list is findable and honest', () => {
     expect(column).toContain('PageUp / PageDown / Space')
     expect(SHORTCUTS.find(([key]) => key === 'Ctrl / ⌘ + F')?.[1])
       .toBe('聚焦搜索框；阅读时在 PDF 里查找')
-    expect(read('src/lib/hooks/usePdfFind.ts')).toContain("e.key === 'F3'")
+    expect(read('src/lib/compositionKey.ts')).toContain("e.key === 'F3'")
+    expect(read('src/lib/hooks/usePdfFind.ts')).toContain('findWalkDelta({')
     expect(read('src/App.tsx')).toContain("e.key === 'Delete'")
   })
 

@@ -249,16 +249,21 @@ export function useLibrary(
       window.api.appVersion(), '',
       (e) => { if (!dead) ignoreFailure(FAILURE.appVersionCosmetic, e) }
     ).then((v) => { if (!dead) setVersion(v) })
+      // The read's own rejection is already a fallback. This is the derived
+      // answer: a state updater that throws has nobody left above it, and the
+      // window's unhandledrejection door would turn one cosmetic start-up
+      // read into "有个操作没能完成，文献库没有改动".
+      .catch((e: unknown) => ignoreFailure(FAILURE.optionalReadTail, e))
     // `hasToken` gates the quiet start-up pull and the first-run entry. A
     // lost channel is not a rejection, so the existing `.catch(() => false)`
     // never ran and the gate stayed null for the session. The short local
     // ceiling is enough: the handler only reads a token file.
-    raceWithTimeout(
+    void raceWithTimeout(
       window.api.hasToken(), IPC_STATUS_TIMEOUT_MS,
       () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
     ).catch(() => false).then((found) => {
       if (!dead) setHasToken((known) => known ?? found)
-    })
+    }).catch((e: unknown) => ignoreFailure(FAILURE.optionalReadTail, e))
     // 手动失败有可操作的提示，启动失败保持安静，不在状态栏另留一条原始错误。
     syncStatus.current.reset()
     const offSync = window.api.onSyncStatus((s) => {

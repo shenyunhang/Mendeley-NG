@@ -5,6 +5,7 @@ import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { useVeilArm } from '../lib/hooks/useVeilArm'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
+import { shouldCommitOnEnter } from '../lib/compositionKey'
 
 interface Props {
   title: string
@@ -93,17 +94,23 @@ export default function AskDialog({
           onChange={(e) => {
             const got = clipInputText(e.target.value, MAX_DIALOG_TEXT)
             setV(got.text)
-            if (got.clipped) setClipped(true)
+            // The hint describes the value in the box now, not one that was
+            // clipped earlier. A latch kept aria-describedby pointing at a
+            // ceiling sentence long after the text had been deleted.
+            setClipped(got.clipped)
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') ok()
+            // Enter that confirms an IME candidate belongs to the input
+            // method, not to the dialog's submit button.
+            if (shouldCommitOnEnter(e)) ok()
           }}
         />
         {(atCap || clipped) && (
           // A line under the field, not a card hanging below the veil: the
-          // dialog is centred and scrollable, and role="status" announces the
-          // ceiling even when the reader is not looking at the chip.
-          <div id="ask-cap-hint" className="cap-hint ask-cap-hint" role="status">
+          // dialog is centred and scrollable, and aria-describedby names the
+          // ceiling when the reader reaches the field. A live role here would
+          // announce the same sentence twice.
+          <div id="ask-cap-hint" className="cap-hint ask-cap-hint" aria-live="off">
             {t('已达上限')}
             <span className="sr-only">{capMessage}</span>
           </div>

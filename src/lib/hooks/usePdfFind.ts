@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FIND_QUERY_DEBOUNCE_MS } from '../timing'
 import { modalOwnsKeys } from '../keyboardScope'
+import { findWalkDelta } from '../compositionKey'
+import { isCaptureEscapePress } from '../compositionKey'
 import { MIN_FIND_QUERY_LENGTH, normaliseQuery } from '../searchScope'
 import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
@@ -122,10 +124,18 @@ export function usePdfFind(o: {
     scan.current?.cancel()
     // Changing the paper closes the bar too, but the word is still worth
     // keeping: the same term often has to be checked in the next paper.
+    // `closeFind` already returns the caret to the pane when it unmounts a
+    // focused input; this is the second path that unmounts it. Without the
+    // same rule, changing a paper while the find box had focus dropped the
+    // caret on <body> and Space / PageDown / Home / End stopped answering
+    // until the reader clicked the page again. Only move focus when the find
+    // box itself owned it, exactly as `closeFind` does.
+    const returning = !!paneRef.current && findInput.current === document.activeElement
     setFindRecent((prev) => rememberRecentSearch(prev, findTerm.current))
     setFindQ('')
     setFindAt(0)
     setFindOpen(false)
+    if (returning) paneRef.current?.focus()
   }, [o.docKey])
 
   /**
@@ -372,6 +382,12 @@ export function usePdfFind(o: {
       const mine = !!t && paneRef.current.contains(t)
 
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        // A held Ctrl+F would re-arm the focus frame on every repeat and
+        // re-select the box the reader has started typing into.
+        if (e.repeat) {
+          e.preventDefault()
+          return
+        }
         // The library search owns Ctrl+F only while the caret is in it.  While
         // the user is reading, the same key has to mean "find in this PDF",
         // which is what every other reader does.  A press over the list, the
@@ -390,17 +406,27 @@ export function usePdfFind(o: {
         return
       }
       if (!findOpen) return
-      if (e.key === 'Escape') {
+      if (isCaptureEscapePress(e)) {
         e.preventDefault()
         e.stopPropagation()
         closeFind()
         return
       }
-      // only the find box answers Enter: the note box has its own meaning for
-      // it, and swallowing that would silently stop notes from saving
-      if (e.key === 'F3' || (e.key === 'Enter' && t === findInput.current)) {
+      // Only the find box answers Enter: the note box has its own meaning for
+      // it, and swallowing that would silently stop notes from saving. F3
+      // belongs to this pane, not to another pane's search box, and an IME
+      // composition owns both keys until the candidate is finished.
+      const delta = findWalkDelta({
+        key: e.key,
+        isComposing: e.isComposing,
+        keyCode: e.keyCode,
+        shiftKey: e.shiftKey,
+        targetIsFindInput: t === findInput.current,
+        targetIsMine: mine
+      })
+      if (delta !== null) {
         e.preventDefault()
-        gotoRef.current(findAtRef.current + (e.shiftKey ? -1 : 1))
+        gotoRef.current(findAtRef.current + delta)
       }
     }
     // Capture, because App installs the library-wide Ctrl+F on window first and
@@ -424,6 +450,15 @@ export function usePdfFind(o: {
     d.findHits = String(findHits.length)
     d.findPages = String(findPageCount)
     d.findPage = findHits.length ? String(findHits[findAt]?.page ?? '') : ''
+    // These three keys live on <html>, outside the pane React unmounts. The
+    // `docKey` cleanup below does not touch them, so closing the reader used
+    // to leave the previous paper's hit counts on the document element for
+    // the next paper's smoke assertions and diagnostics to read.
+    return () => {
+      delete d.findHits
+      delete d.findPages
+      delete d.findPage
+    }
   }, [findHits, findAt, findPageCount])
 
   return {

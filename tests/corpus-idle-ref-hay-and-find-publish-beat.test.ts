@@ -78,7 +78,7 @@ describe('the idle clock for the resident corpus', () => {
     expect(src).toContain('corpusIdle.retire()')
     expect((src.match(/keepCorpusAlive\(\)/g) ?? [])).toHaveLength(7)
     expect((src.match(/invalidateCorpus\(\)/g) ?? [])).toHaveLength(8)
-    expect(src).toContain('const startedAt = corpusGeneration.value')
+    expect(src).toContain('const startedAt = flight.generation')
     expect(src).toContain('if (!current()) return blob ?? \'\'')
     expect(src).toContain('await Promise.all([textAsync(), loadMetaAsync()])')
   })

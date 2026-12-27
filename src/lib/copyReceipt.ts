@@ -1,4 +1,5 @@
 import type { Translator } from './i18n'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 
 /**
  * A receipt for the short clipboard presses that close their own menu.
@@ -41,9 +42,10 @@ export function copyReceiptLine(kind: CopyReceiptKind, count: number, t: Transla
 /**
  * Show a receipt only for a successful answer. `runBoundAcknowledgedAction`
  * resolves to a boolean and already reports both failure shapes, so this
- * adds one `.then` and keeps every ceiling, error line and busy door as it
- * was. The late answer still has a handler, so nothing becomes an unhandled
- * rejection when the channel answers after the window closed the menu.
+ * adds one `.then` and one named tail, keeping every ceiling, error line and
+ * busy door as it was. The late answer still has a handler, so nothing
+ * becomes an unhandled rejection when the channel answers after the window
+ * closed the menu or when the flash line itself throws.
  */
 export function copyReceiptAfter(
   work: Promise<boolean>,
@@ -58,5 +60,11 @@ export function copyReceiptAfter(
       if (line) show(line)
     }
     return ok
+  }).catch((e: unknown) => {
+    // All five presses call this with `void`; a throwing `show` or a late
+    // answer after the menu closed would otherwise be an unhandled rejection.
+    // `runBoundAcknowledgedAction` already reported the failure itself.
+    ignoreFailure(FAILURE.copyReceiptTail, e)
+    return false
   })
 }

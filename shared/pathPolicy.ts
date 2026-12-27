@@ -3,6 +3,8 @@ import { isSavedSearchScope } from './savedSearchScope'
 import { isSkyMode, MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, type AppConfig } from './types'
 import { isAllowedColWidth } from './colWidthCaps'
 import { isAllowedFontSize } from './fontSize'
+import { isAllowedPageBudget } from './fullTextPages'
+import { isAllowedPaneWidth } from './paneBounds'
 import {
   isWithinLength,
   MAX_CLOUD_ID_LENGTH,
@@ -235,10 +237,26 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
+/** The four nested object values are written verbatim by `saveConfig` and
+ *  walked by `configWriteNeeded`'s deep comparison on every preference write.
+ *  Checking only their named fields left every extra key free: one edited
+ *  `window` or saved search could carry an unbounded blob (and its own
+ *  `__proto__` own key from JSON.parse), which the top-level CONFIG_KEYS
+ *  whitelist cannot see. The whitelist itself bounds the key count. */
+function hasOnlyKeys(v: Record<string, unknown>, keys: readonly string[]): boolean {
+  const own = Object.keys(v)
+  return own.length <= keys.length &&
+    own.every((k) => !FORBIDDEN.has(k) && keys.includes(k))
+}
+const WINDOW_KEYS = ['x', 'y', 'width', 'height', 'maximized'] as const
+const SORT_KEYS = ['key', 'dir'] as const
+const SAVED_SEARCH_KEYS = ['id', 'name', 'query', 'folderId', 'starred', 'filters', 'scope'] as const
+const SAVED_VIEW_KEYS = ['id', 'name', 'cols'] as const
+
 /** window: x/y inside a plausible desktop range, width/height positive and
  *  bounded, maximized a boolean when present. */
 function validWindow(v: unknown): boolean {
-  if (!isPlainObject(v)) return false
+  if (!isPlainObject(v) || !hasOnlyKeys(v, WINDOW_KEYS)) return false
   if (
     !isAllowedWindowNumber(v.x) ||
     !isAllowedWindowNumber(v.y) ||
@@ -248,14 +266,20 @@ function validWindow(v: unknown): boolean {
   return v.maximized === undefined || typeof v.maximized === 'boolean'
 }
 
-/** colWidths: each column width is inside the range the renderer clamps to. */
+/** colWidths: each column width is inside the range the renderer clamps to.
+ *  The keys are column ids, so the set cannot outgrow `cols` (64). Without
+ *  that gate this was the only collection key with no item count: one
+ *  hand-edited object made the synchronous `config:set` stringify and the
+ *  `configWriteNeeded` deep comparison walk an unbounded number of keys. */
 function validColWidths(v: unknown): boolean {
-  return isPlainObject(v) && Object.values(v).every(isAllowedColWidth)
+  if (!isPlainObject(v)) return false
+  const keys = Object.keys(v)
+  return keys.length <= MAX_CONFIG_LIST_ITEMS && keys.every((k) => isAllowedColWidth(v[k]))
 }
 
 /** sort: exactly { key: short string, dir: 1 | -1 }. */
 function validSort(v: unknown): boolean {
-  return isPlainObject(v) &&
+  return isPlainObject(v) && hasOnlyKeys(v, SORT_KEYS) &&
     isConfigText(v.key, MAX_PAPER_ID_LENGTH) &&
     (v.dir === 1 || v.dir === -1)
 }
@@ -265,7 +289,7 @@ function validSort(v: unknown): boolean {
  *  configs may omit starred/folderId/scope, so those are allowed to be absent;
  *  a present scope must name one of the scopes the selector can hold. */
 function validSavedSearch(v: unknown): boolean {
-  if (!isPlainObject(v)) return false
+  if (!isPlainObject(v) || !hasOnlyKeys(v, SAVED_SEARCH_KEYS)) return false
   if (!isConfigText(v.id, MAX_PAPER_ID_LENGTH) ||
       !isConfigText(v.name, MAX_CONFIG_TEXT) ||
       !isConfigText(v.query, MAX_SEARCH_QUERY)) return false
@@ -280,7 +304,7 @@ function validSavedSearch(v: unknown): boolean {
 
 /** One view: id, name and an ordered list of column keys. */
 function validSavedView(v: unknown): boolean {
-  return isPlainObject(v) &&
+  return isPlainObject(v) && hasOnlyKeys(v, SAVED_VIEW_KEYS) &&
     isConfigText(v.id, MAX_PAPER_ID_LENGTH) &&
     isConfigText(v.name, MAX_CONFIG_TEXT) &&
     isShortStringArray(v.cols, MAX_CONFIG_LIST_ITEMS, MAX_PAPER_ID_LENGTH)
@@ -313,7 +337,15 @@ function isRecentSearches(v: unknown): boolean {
 export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: Record<string, unknown> = {}
-  for (const key of Object.keys(raw)) {
+  // Walk the whitelist, not the caller's object. `config:set` hands the
+  // renderer's patch straight to this function and `saveConfig` then writes
+  // synchronously on the main thread; a hand-edited config.json (bounded by
+  // MAX_CONFIG_BYTES) reaches `restoreConfigAnswer` the same way. Only the
+  // 25 CONFIG_KEYS can survive, so enumerating the caller's key list first
+  // allocated a string array proportional to its key count and then dropped
+  // every extra key. The whitelist is a fixed shape, so the work is bounded
+  // without a second cap or a new rejection path.
+  for (const key of Object.keys(CONFIG_KEYS)) {
     if (FORBIDDEN.has(key) || !(key in CONFIG_KEYS)) continue
     const value = (raw as Record<string, unknown>)[key]
     if (value === undefined) continue
@@ -321,8 +353,15 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
     if (NUMERIC.has(key)) {
       if (typeof value !== 'number' || !Number.isFinite(value)) continue
       // fontSize scales the root size of every rem in the window, so a
-      // finite but absurd number is not a safe patch either.
+      // finite but absurd number is not a safe patch either. The other three
+      // numeric keys have their own shared ranges: writing a value the
+      // renderer or the index builder would immediately clamp leaves the
+      // config file and the running app describing the same entry with two
+      // different numbers.
       if (key === 'fontSize' && !isAllowedFontSize(value)) continue
+      if (key === 'ftPages' && !isAllowedPageBudget(value)) continue
+      if (key === 'paneLeft' && !isAllowedPaneWidth(value, 'left')) continue
+      if (key === 'paneRight' && !isAllowedPaneWidth(value, 'right')) continue
     } else if (TEXT.has(key)) {
       if (typeof value !== 'string') continue
       // `config:set` writes synchronously on the main thread, and a rename
@@ -330,6 +369,12 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
       // than persisting a string that would cost that on every later rename.
       if (key === 'pdfNameTemplate' && !isWithinLength(value, MAX_PDF_NAME_TEMPLATE)) continue
       if ((key === 'pdfDir' || key === 'exportDir') && !isWithinLength(value, MAX_EXPORT_PATH_LENGTH)) continue
+      // The citation style and the last-sync marker are short labels, but
+      // they were the only TEXT keys with no bound at all: `saveConfig`
+      // writes them synchronously and `restoreConfigAnswer` copies them to
+      // the renderer on every launch. Use the same 500-character shape the
+      // saved-view and saved-search names already use.
+      if ((key === 'citeStyle' || key === 'lastSync') && !isWithinLength(value, MAX_CONFIG_TEXT)) continue
       if (key === 'theme' && value !== 'dark' && value !== 'light' && value !== 'system') continue
       if (key === 'skyMode' && !isSkyMode(value)) continue
       if (key === 'language' && value !== 'zh' && value !== 'en') continue

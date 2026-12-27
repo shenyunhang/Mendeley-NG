@@ -210,11 +210,13 @@ describe('the last fault line is dismissible and the update error has a command'
     expect(failure).toContain('role="alert"')
     expect(failure).toContain('tabIndex={0}')
     expect(failure).toContain('aria-label={msg}')
-    expect(failure).toContain('onClick={() => setMsg(null)}')
+    expect(failure).toContain('onClick={(e) => dismissMsg(e.currentTarget)}')
     expect(failure).toContain('isActivationKey(e)')
     expect(failure).toContain('e.stopPropagation()')
-    // The pane is not mounted on this branch, so there is no caret to return.
+    // The pane is not mounted on this branch, so the caret goes to the one
+    // action that is, not to paneRef.
     expect(failure).not.toContain('paneRef.current?.focus()')
+    expect(viewer).toContain(".ft-empty-action:not(:disabled)")
     expect((viewer.match(/role="alert"/g) ?? [])).toHaveLength(4)
     const coarse = read('src/styles/first-run.css')
     expect(coarse).toContain('.pdf-msg[tabindex] {')

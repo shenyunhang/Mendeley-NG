@@ -115,7 +115,11 @@
   flex: 1 1 15em;
   min-width: 0;
   padding: 5px 9px;
-  border: 1px solid var(--border);
+  /* These two are the only credential fields, and an empty 1px edge is the
+     sole signal of where to paste. --border is 1.58:1 / 1.28:1 on --bg-3;
+     the field token clears 3:1 in both themes. This file is imported last,
+     so its (0,1,0) rule wins over the global input edge. */
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   background: var(--bg-3);
   color: var(--fg);
@@ -253,6 +257,10 @@
 }
 .cand-row .t {
   flex: 1;
+  /* flex items default to min-width:auto, which refuses to shrink below a
+     nowrap title's min-content width. The sibling `.n` and badges then get
+     pushed out of the card instead of the title showing its ellipsis. */
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -291,9 +299,14 @@
 .pdf-msg[tabindex] {
   cursor: pointer;
 }
+/* The dismissible line's hover is its only "this is a control" cue, so the
+   translucent --accent-ring (1.44:1 light / 2.17:1 dark on --msg-bg) is
+   below the 3:1 WCAG 1.4.11 state floor. The solid focus token is 5.78:1 /
+   5.54:1; focus still adds its 2px outer ring, so the two states stay
+   distinguishable without the low-contrast inset. */
 .pdf-msg[tabindex]:hover {
   color: var(--fg);
-  box-shadow: inset 0 0 0 1px var(--accent-ring);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 /* Hover and focus used to share one 1px translucent inset, so tabbing to the
    dismissible line looked exactly like pointing at it and was only 1.44:1 on
@@ -442,8 +455,13 @@
 .cite-hot {
   cursor: help;
 }
+/* The ring is the whole answer, so WCAG 1.4.11 measures it against the
+   pdf.js white paper it sits on. --accent is 1.85:1 there in the dark theme;
+   --paper-ring is the same solid blue the focus outline already uses (6.63:1)
+   and equals the light accent's 5.23:1 answer closely enough to keep one
+   hue. Hover and focus stay distinguishable by the 2px focus outline. */
 .cite-hot:hover {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--paper-ring);
   outline-offset: -1px;
   background: var(--accent-soft);
 }
@@ -533,6 +551,11 @@
 }
 .cand-row:active:not([aria-disabled='true']) {
   background: var(--btn-hover);
+  /* The source, type and 已在库中 badges carry --accent-text on their own
+     --accent-soft wash. Composited over the dark pressed well that is
+     4.34:1 for --fs-sm text; the press takes the full-strength ink, the
+     same answer .row:active gives its small labels. */
+  --accent-text: var(--fg);
 }
 /* These two outrank the global native-control ring and clear its outline,
    so a translucent 2.19:1 / 1.44:1 mix was the only indicator the setup
@@ -634,6 +657,40 @@
   .folders .ft-more-pager .ft-empty-action {
     min-height: 44px;
     min-width: 44px;
+  }
+  /* The × becomes a 44px square here, but the two inputs still reserved
+     room for the 26px mouse target: 24px in the toolbar, 30px in a pane.
+     With the button at right:3px it covers 47px of the search box, and at
+     right:11px inside an 8px-padded pane it covers 47px of that input, so
+     the last ~23px / ~17px of typed text sat under the button. Reserve the
+     touch target instead of changing its position or the 4/8px rhythm. */
+  .search-wrap > .search.has-clear {
+    padding-right: 48px;
+  }
+  .pane-search input {
+    padding-right: 48px;
+  }
+  /* The notes filter owns the fifth 44px × but its own `padding-right: 30px`
+     and the chip's `margin-right: 26px` were left behind: 17px of typed text
+     sat under the button and the cap chip overlapped it by 21px. Give this
+     field and its chip the same 48px reservation as the two above; geometry
+     of the button and the 4/8px rhythm stay untouched. */
+  .notes-filter input {
+    padding-right: 48px;
+  }
+  .notes-filter .search-cap-hint {
+    margin-right: 48px;
+  }
+  /* The chip got the same treatment in all three fields, not just the notes
+     filter. At the cap the query is non-empty, so the chip and the 44px ×
+     are always on screen together: `margin-right: 26px` left 21px of the
+     ceiling sentence under the button on the toolbar (right: 3px, so 48px)
+     and in a pane (right: 11px inside the 8px padding, so 55px). */
+  .search-wrap .search-cap-hint {
+    margin-right: 48px;
+  }
+  .pane-search .search-cap-hint {
+    margin-right: 55px;
   }
   /* Eight controls where height alone is the answer: seven declare the 26px
      floor but cannot take the min-width half of the rule, and the duplicate
@@ -1078,4 +1135,15 @@
   .setup-actions button {
     flex: 1 1 auto;
   }
+}
+
+/* The candidate card's hover / keyboard-focus well is --cand-hover. The
+   --fs-sm badge sits on --accent-soft over that well, where --accent-text
+   composites to 4.78:1 and --fg-dim to 4.01:1 on the light theme; the
+   pressed state already re-points both tokens. Hover and focus draw the
+   same surfaces, so they take the same full-strength ink. */
+.cand-row:hover,
+.cand-row:focus-visible {
+  --fg-dim: var(--fg);
+  --accent-text: var(--fg);
 }

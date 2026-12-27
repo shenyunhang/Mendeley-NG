@@ -90,9 +90,12 @@ export function usePaneWidths({
     if (!box || box.width <= 0) return
     // the right pane is a share of the window, so the drag is converted to a
     // percentage: the width the user chose then survives a resize
-    const hi = ((box.width - effective.leftW - MID_MIN) / box.width) * 100
+    // `dragLeft` takes Math.max(LEFT_MIN, ...) so its upper bound can never
+    // fall below the lower one; clampNum would otherwise answer `hi` itself
+    // on a narrow window and persist a width the config door refuses.
+    const hi = Math.max(RIGHT_MIN, Math.min(RIGHT_MAX, ((box.width - effective.leftW - MID_MIN) / box.width) * 100))
     const pct = ((box.right - x) / box.width) * 100
-    setRightPct(Math.round(clampNum(pct, RIGHT_MIN, Math.min(RIGHT_MAX, hi)) * 10) / 10)
+    setRightPct(Math.round(clampNum(pct, RIGHT_MIN, hi) * 10) / 10)
   }
 
   /**

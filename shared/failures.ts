@@ -37,6 +37,7 @@ export const FAILURE = {
   pageMeasurementOptional: 'one page measurement is optional',
   startupAnnotationSync: 'start-up annotation sync is best effort',
   startupPdfSync: 'start-up PDF download is best effort',
+  queuedPdfDownload: 'a queued PDF download restart is best effort',
   renameStopAfterTimeout: 'rename stop after a lost channel was not delivered',
   citationRefreshStopAfterTimeout: 'citation-count stop after a lost channel was not delivered',
   indexStatusOptional: 'a best-effort index status refresh is optional',
@@ -46,7 +47,23 @@ export const FAILURE = {
   pdfOutlineOptional: 'a PDF without a readable outline is optional',
   pdfMetaIdsOptional: 'identifiers from an imported PDF are optional',
   noteSaveFailed: 'a local note save did not land',
-  findScanOptional: 'a best-effort in-paper find scan is optional'
+  findScanOptional: 'a best-effort in-paper find scan is optional',
+  pageWalkOptional: 'a best-effort continuous page walk is optional',
+  optionalReadTail: 'the tail of a one-shot optional read has no owner',
+  clipboardAnswerTail: 'the tail of a clipboard answer has no owner',
+  copyReceiptTail: 'the tail of a copy receipt has no owner',
+  redirectCopyTail: 'the tail of the redirect URL copy has no owner',
+  annotationSyncTail: 'the tail of an annotation sync flag release has no owner',
+  settledAnswerTail: 'the tail of a two-arm derived answer has no owner',
+  catalogueBearerOptional: 'a catalogue token is optional for identifier resolution',
+  citationRefreshTail: 'the tail of a joined citation refresh answer has no owner',
+  updateCheckOptional: 'a scheduled optional update check did not answer',
+  configWriteTail: 'the tail of a config write report has no owner',
+  refListReadTail: 'the tail of a reference-list read has no owner',
+  undoTail: 'the tail of an undo step has no owner',
+  identifierAnswerTail: 'the tail of an identifier lookup has no owner',
+  mergeAnswerTail: 'the tail of a duplicate merge has no owner',
+  annotationEditTail: 'the tail of an annotation edit answer has no owner'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

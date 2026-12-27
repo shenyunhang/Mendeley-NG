@@ -1,3 +1,5 @@
+import { isComposingKey, type CompositionKeyEvent } from './compositionKey'
+
 /**
  * A second way to put a dragged edge back where it started.
  *
@@ -33,6 +35,23 @@ export function resetKeyAction(key: string): ResetKeyAction {
   if (key === 'ArrowLeft') return 'nudge-left'
   if (key === 'ArrowRight') return 'nudge-right'
   return null
+}
+
+/** The event shape the separator needs. React's synthetic event fits through
+ *  `nativeEvent`; a native DOM keydown fits directly. */
+export interface ResetKeyEvent extends CompositionKeyEvent {
+  repeat?: boolean
+}
+
+/** One press, one reset. A held Home/Enter used to re-run `onReset` on every
+ *  repeat, and an IME confirmation of Enter closed the dragged edge back to
+ *  its default. Arrow repeats deliberately stay live: holding an arrow is how
+ *  a keyboard reader moves the edge, so only `reset` is repeat-gated. */
+export function resetKeyEventAction(e: ResetKeyEvent): ResetKeyAction {
+  if (isComposingKey(e)) return null
+  const action = resetKeyAction(e.key)
+  if (action === 'reset' && e.repeat) return null
+  return action
 }
 
 export interface ResetPressPoint {

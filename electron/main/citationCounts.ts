@@ -1,7 +1,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'
-import { changedCitationSlots } from '../../shared/citationCountsRow'
+import { changedCitationSlots, isCitationCount } from '../../shared/citationCountsRow'
 import { isCloudIdAllowed, MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
 import {
   CITATION_COUNT_SOURCES,
@@ -35,13 +35,25 @@ interface CitationCountsCache {
 const cacheFile = () => path.join(dataDir(), 'citationCounts.json')
 const emptyCache = (): CitationCountsCache => ({ version: 2, entries: {} })
 
+/** A real table is a few thousand documents with three short slots each.
+ *  Both numbers bound the read before `JSON.parse`: a broken or hostile file
+ *  must not turn a queued write into an unbounded main-thread parse and
+ *  stringify. 16 MiB leaves an order of magnitude over a full 20,000-row
+ *  table; the row ceiling matches the annotation table's own cap. */
+export const MAX_CITATION_COUNTS_BYTES = 16 * 1024 * 1024
+export const MAX_CITATION_COUNTS_DOCS = 20_000
+/** The refresh drains 24 rows at a time; 1024 is well above any real batch
+ *  and 32 entries per row well above the three sources that exist. */
+export const MAX_CITATION_COUNTS_BATCH = 1024
+export const MAX_CITATION_COUNTS_ENTRIES = 32
+
 /** Each slot has to agree with the source named inside the entry; a row that
  *  says `openalex` under the `crossref` key would mislabel the number. */
 function isEntryFor(x: unknown, source: CitationCountSource): x is CitationCountEntry {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return false
   const e = x as Partial<CitationCountEntry>
   return (
-    typeof e.count === 'number' && Number.isFinite(e.count) && e.count >= 0 &&
+    isCitationCount(e.count) &&
     e.source === source &&
     typeof e.doi === 'string' && e.doi.length > 0 && e.doi.length <= MAX_CLOUD_ID_LENGTH &&
     typeof e.fetchedAt === 'string' && !Number.isNaN(Date.parse(e.fetchedAt))
@@ -72,7 +84,7 @@ function parseCache(raw: string): CitationCountsCache {
       return emptyCache()
     }
     const entries: CitationCountsTable = {}
-    for (const [id, row] of Object.entries(c.entries)) {
+    for (const [id, row] of Object.entries(c.entries).slice(0, MAX_CITATION_COUNTS_DOCS)) {
       if (!isCloudIdAllowed(id)) continue
       const group = c.version === 1 ? { crossref: row } : row
       const sources = sourceEntries(group)
@@ -86,10 +98,34 @@ function parseCache(raw: string): CitationCountsCache {
 
 async function readCache(): Promise<CitationCountsCache> {
   try {
-    return parseCache(await fsp.readFile(cacheFile(), 'utf-8'))
+    const buf = await fsp.readFile(cacheFile())
+    if (buf.byteLength > MAX_CITATION_COUNTS_BYTES) return emptyCache()
+    return parseCache(buf.toString('utf-8'))
   } catch {
     return emptyCache()
   }
+}
+
+/** `loadCitationCounts` may show an empty column while the file is locked by
+ *  a backup or the antivirus; the read-modify-write below may not use that
+ *  answer as its baseline. One EBUSY or one file over the size ceiling used
+ *  to make the next single-paper lookup rename a whole table down to the one
+ *  row that happened to arrive, with no recovery path. Only ENOENT is a
+ *  genuinely empty table to create; a broken *parse* stays the existing
+ *  recovery, since that file is already unusable. */
+function missingFile(e: unknown): boolean {
+  return (e as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+}
+
+async function readCacheForUpdate(): Promise<CitationCountsCache | null> {
+  let buf: Buffer
+  try {
+    buf = await fsp.readFile(cacheFile())
+  } catch (e) {
+    return missingFile(e) ? emptyCache() : null
+  }
+  if (buf.byteLength > MAX_CITATION_COUNTS_BYTES) return null
+  return parseCache(buf.toString('utf-8'))
 }
 
 /** What the renderer draws the column and the details pane from. */
@@ -104,14 +140,14 @@ function acceptedRows(
   rows: readonly { docId: string; entries: readonly CitationCountEntry[] }[]
 ): Map<string, Map<CitationCountSource, CitationCountEntry>> {
   const accepted = new Map<string, Map<CitationCountSource, CitationCountEntry>>()
-  for (const row of rows) {
+  for (const row of rows.slice(0, MAX_CITATION_COUNTS_BATCH)) {
     if (!isCloudIdAllowed(row.docId)) continue
     let slots = accepted.get(row.docId)
     if (!slots) {
       slots = new Map()
       accepted.set(row.docId, slots)
     }
-    for (const e of row.entries) {
+    for (const e of row.entries.slice(0, MAX_CITATION_COUNTS_ENTRIES)) {
       if (CITATION_COUNT_SOURCES.includes(e?.source) && isEntryFor(e, e.source)) {
         slots.set(e.source, e)
       }
@@ -144,9 +180,20 @@ export async function recordCitationCountsBatch(
   // caller outside the queue has no business guessing which slots were news.
   const recorded = new Map<string, CitationCountEntry[]>()
   await queueJsonTransform(cacheFile(), async () => {
-    const c = await readCache()
+    const c = await readCacheForUpdate()
+    // Rejecting here leaves the on-disk table untouched and lets the caller's
+    // own answer handling name the failure; the queue still frees its slot.
+    if (!c) throw new Error('citationCounts.json 暂时读不出来，本次被引次数未写入。')
     let changed = false
+    // The read door admits at most MAX_CITATION_COUNTS_DOCS rows, and an
+    // over-budget file makes readCacheForUpdate refuse every later write.
+    // Writing past that same ceiling used to be permanent: the next parse
+    // silently dropped the newest rows and then all lookups failed to save.
+    // Count once here rather than asking Object.keys on every accepted id.
+    let docs = Object.keys(c.entries).length
     for (const [docId, slots] of accepted) {
+      const known = Object.hasOwn(c.entries, docId)
+      if (!known && docs >= MAX_CITATION_COUNTS_DOCS) continue
       const row = c.entries[docId] ?? {}
       // One per-slot comparison decides the write, the push and the count.
       const news = changedCitationSlots(row, slots)
@@ -155,6 +202,7 @@ export async function recordCitationCountsBatch(
         changed = true
       }
       c.entries[docId] = row
+      if (!known) docs++
     }
     return changed ? c : SKIP_JSON_WRITE
   })

@@ -137,6 +137,11 @@
 .source-link:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
+  /* The light accent wash lifts the surface so --fg-dim reaches only
+     4.02:1 over --bg-3 and 4.24:1 over --panel for the --fs-sm kind label.
+     The press already moves its ink to --fg; hover draws the same kind of
+     wash, so it takes the same full-strength token. */
+  --fg-dim: var(--fg);
 }
 .source-link:focus-visible {
   outline: 2px solid var(--accent);
@@ -220,6 +225,10 @@
 .all-fields-row[data-edited='true'] {
   box-shadow: inset 2px 0 0 var(--accent);
   background: var(--accent-soft);
+  /* The 0.733rem field names sit on the same accent wash as the selected
+     rows in overlays.css: light --fg-dim falls to ~4.3:1 there. Re-point it
+     only inside the edited state, leaving the resting row untouched. */
+  --fg-dim: var(--fg);
 }
 .all-fields-name {
   min-width: 0;

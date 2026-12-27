@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks'
 import { ipcMain } from 'electron'
 import { createTimingRing } from '../../../shared/timingRing'
+import { ignoreFailure, FAILURE } from '../../../shared/failures'
 
 /**
  * How long an IPC handler kept the main process to itself.
@@ -64,10 +65,12 @@ export function installIpcTiming() {
       const syncMs = performance.now() - t0
       if (answer && typeof (answer as PromiseLike<unknown>).then === 'function') {
         const p = answer as Promise<unknown>
-        p.then(
+        // Measuring must not add an unhandled rejection of its own: if a push
+        // throws, name it through the same two-arm tail the other modules use.
+        void p.then(
           () => push(channel, syncMs, 'resolved', performance.now() - t0),
           () => push(channel, syncMs, 'rejected', performance.now() - t0)
-        )
+        ).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
         return answer
       }
       push(channel, syncMs, 'sync', syncMs)
@@ -106,13 +109,18 @@ export function slowestIpc(
   list: readonly IpcTimingRecord[],
   n = 8
 ): IpcTimingSummary['slowest'] {
-  if (n <= 0) return []
+  // NaN and Infinity pass `n <= 0`, then fail every `at >= n` /
+  // `top.length >= n` comparison: the bounded insertion stops being bounded
+  // and appends the whole 4,000-record ring. `--perf` normally passes 8, but
+  // the exported rule answers any caller with a finite, integer room.
+  if (!Number.isFinite(n) || n <= 0) return []
+  const room = Math.min(MAX_RECORDS, Math.max(1, Math.floor(n)))
   const top: IpcTimingRecord[] = []
   for (const r of list) {
     let at = 0
     while (at < top.length && top[at]!.syncMs >= r.syncMs) at++
-    if (at >= n) continue
-    if (top.length >= n) top.length = n - 1
+    if (at >= room) continue
+    if (top.length >= room) top.length = room - 1
     top.splice(at, 0, r)
   }
   return top.map((r) => ({ channel: r.channel, syncMs: r.syncMs, settled: r.settled }))

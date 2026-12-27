@@ -59,7 +59,7 @@ describe('status lines are announced and do not pretend to be buttons', () => {
     expect(failure).toContain('role="alert"')
     expect(failure).toContain('tabIndex={0}')
     expect(failure).toContain('aria-label={msg}')
-    expect(failure).toContain('onClick={() => setMsg(null)}')
+    expect(failure).toContain('onClick={(e) => dismissMsg(e.currentTarget)}')
     expect(failure).toContain('isActivationKey(e)')
   })
 
@@ -96,7 +96,8 @@ describe('the last pointer-only controls answer the keyboard', () => {
     expect(src).toContain('aria-valuemax={MAX_PX}')
     expect(src).toContain('aria-label={labels?.gripLabel ?? \'\'}')
     expect(src).toContain('columnHeadLabelTable(defs, t)')
-    expect(src).toContain("if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')")
+    expect(src).toContain('const action = resetKeyEventAction(e)')
+    expect(src).toContain("action === 'nudge-right'")
     expect(src).toContain('const step = e.shiftKey ? 48 : 16')
     expect(src).toContain("onColWidth?.(c.key, null)")
     expect(read('src/styles/panes.css')).toContain('.col-grip:focus-visible {')

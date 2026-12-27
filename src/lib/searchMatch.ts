@@ -277,6 +277,14 @@ export function matchQuery(
   }
 
   if (corpusWords && !wanted.some((word) => corpusWords.has(word))) return null
+  // `nearSpans` and both corpus indexes already bound their word-level
+  // anchor scan to MAX_NEAR_WORDS. This string fallback was the one path
+  // without it: a 500-character query (MAX_SEARCH_QUERY) could make every
+  // one of the 5700 papers split its cached folded hay and run a
+  // wanted x words anchor walk inside the render-blocking search memo.
+  // Keep the exact, folded and compact answers above untouched; bound only
+  // the fallback whose cost grows with the query length.
+  if (wanted.length > MAX_NEAR_WORDS) return null
   const words = folded.split(' ').filter(Boolean)
   const positions = matchWords(words, wanted)
   if (!positions) return null

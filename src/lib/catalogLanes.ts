@@ -69,8 +69,14 @@ export async function runCatalogLanes<T, R>(
       try {
         out[index] = await work(items[index]!, index)
       } catch (error) {
+        // The pool stops here and the prefix is thrown away, but the item was
+        // attempted and did settle. Leaving `done` short means the bar never
+        // reaches a terminal count for the one failure that escaped the two
+        // callers' own error rows.
         failed = true
         firstError = error
+        done += 1
+        onAnswer?.(done, items.length)
         return
       }
       done += 1

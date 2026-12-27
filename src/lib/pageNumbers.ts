@@ -12,8 +12,17 @@
  *
  * Pure: no Electron, no filesystem, no clock, no React.
  */
+import { MAX_READING_PAGE } from '../../shared/readingPage'
 
+/** The count comes from pdf.js's parsed `/Pages /Count`, not from the app.
+ *  `Number.isFinite` alone still lets a small, damaged PDF declare a billion
+ *  pages and turn the next render into a synchronous `Array.from` of that
+ *  size plus one DOM wrapper per entry, on the main thread. The reading
+ *  position door already owns the one ceiling for this number: use it here
+ *  so the reader, the saved position and the wrapper list agree. */
 export function pageNumbers(count: number): number[] {
-  const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+  const n = Number.isFinite(count)
+    ? Math.min(MAX_READING_PAGE, Math.max(0, Math.floor(count)))
+    : 0
   return Array.from({ length: n }, (_, i) => i + 1)
 }

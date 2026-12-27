@@ -165,7 +165,7 @@ describe('a progress tick no longer redraws the whole result window', () => {
     const view = byId()
     expect(view).toContain('const toggle = useCallback(')
     expect(view).toContain('const retryLive = useRef<(qi: number) => void>')
-    expect(view).toContain('retryLive.current = (qi) => { void retryOne(qi) }')
+    expect(view).toContain('void retryOne(qi).catch((e) => ignoreFailure(FAILURE.identifierAnswerTail, e))')
     expect(view).toContain('const onRetry = useCallback((qi: number) => retryLive.current(qi), [])')
     expect(view).toContain('onToggle={toggle}')
     expect(view).toContain('retryOne={onRetry}')

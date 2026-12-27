@@ -7,6 +7,13 @@ import {
 
 import { getIpcTimings, resetIpcTimings, summariseIpcTimings } from './ipc/timing'
 import { setWin } from './window'
+
+/** A long perf run should not grow two sample arrays without a ceiling: the
+ *  harness calls `app.exit(0)` when it is done, so neither the observer nor
+ *  the rAF loop has an unload path to clean them up. Reset clears both at the
+ *  start of every experiment; this caps the gap between two resets. */
+const MAX_PERF_SAMPLES = 4096
+
 /**
  * `--perf` measures the same interactions the reader complains about, on the
  * real library, and prints the numbers.  It is how "it feels slow" becomes a
@@ -57,12 +64,14 @@ export async function runPerf() {
 
   await js(
     '(()=>{'
-    + 'window.__lt=[];window.__fr=[];'
+    + `window.__lt=[];window.__fr=[];const CAP=${MAX_PERF_SAMPLES};`
     + 'try{new PerformanceObserver(l=>{for(const e of l.getEntries())'
-    + 'window.__lt.push(Math.round(e.duration))}).observe({entryTypes:["longtask"]});'
+    + 'if(window.__lt.length<CAP)window.__lt.push(Math.round(e.duration))})'
+    + '.observe({entryTypes:["longtask"]});'
     + 'window.__ltOk=true}catch(e){window.__ltOk=String(e)};'
     + 'let last=performance.now();'
-    + 'const tick=()=>{const n=performance.now();window.__fr.push(n-last);last=n;'
+    + 'const tick=()=>{const n=performance.now();'
+    + 'if(window.__fr.length<CAP)window.__fr.push(n-last);last=n;'
     + 'requestAnimationFrame(tick)};requestAnimationFrame(tick);'
     + 'return 1})()'
   )

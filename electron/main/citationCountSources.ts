@@ -1,5 +1,7 @@
 import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
+import { isCitationCount } from '../../shared/citationCountsRow'
+import { readBoundedResponseJson } from '../../shared/readBudget'
 import type { CitationCountEntry, CitationCountSource } from '../../shared/types'
 
 /**
@@ -23,19 +25,25 @@ const SOURCE_UA = 'Mendeley-NG/0.1 (https://github.com/shenyunhang/Mendeley-NG)'
 
 /** A DOI is a path segment in both URLs, not a query string. Refusing odd
  *  characters keeps a malformed cached identifier from turning into a
- *  different request, and the length cap keeps it out of an unbounded URL. */
+ *  different request, and the length cap keeps it out of an unbounded URL.
+ *  `%` is refused on purpose: a cached `10.x/abc%3Fx%3D1` would be decoded
+ *  by the service into a path with its own query string. Control characters
+ *  are outside `\s` only for the C0 range below tab. */
+const CITATION_DOI_SHAPE = /^10\.\d{4,9}\/[^\s%?#"'\\\x00-\x1f]+$/i
+
 export function isCitationLookupDoi(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     value.length > 0 && value.length <= MAX_CLOUD_ID_LENGTH &&
-    /^10\.\d{4,9}\/[^\s?#"'\\]+$/i.test(value)
+    CITATION_DOI_SHAPE.test(value)
   )
 }
 
-/** A finite, non-negative count. Anything else is "no answer", not zero:
- *  a broken field must not look like an uncited paper. */
+/** One whole-number rule, shared with the door that reads the local table:
+ *  anything else is "no answer", not zero. A broken field must not look like
+ *  an uncited paper, and it must not be written to disk either. */
 function countOf(x: unknown): number | undefined {
-  return typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : undefined
+  return isCitationCount(x) ? x : undefined
 }
 
 async function getJson(url: string): Promise<unknown | null> {
@@ -47,7 +55,10 @@ async function getJson(url: string): Promise<unknown | null> {
     // 404 (DOI not in this corpus), 429 (anonymous shared limit) and any
     // other refusal are all "this source did not answer", never a zero.
     if (!r.ok) return null
-    return await r.json()
+    // A DOI singleton answers with a couple of fields. Reading the body
+    // through a byte gate keeps a broken or hostile answer from being fully
+    // buffered before `isCitationCount` ever sees the count field.
+    return await readBoundedResponseJson(r)
   } catch {
     return null
   }

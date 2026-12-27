@@ -157,7 +157,7 @@ describe('a restore that changes nothing no longer counts as a write', () => {
 })
 
 describe('the last silent dynamic lines and one dead-end empty state', () => {
-  it('both waiting lines and the settings update line are live regions', () => {
+  it('both waiting lines speak, and the settings update row leaves that to the status bar', () => {
     expect(read('src/components/FullTextView.tsx'))
       .toContain('正在查找「{query}」…')
     expect(read('src/components/FullTextView.tsx'))
@@ -166,7 +166,8 @@ describe('the last silent dynamic lines and one dead-end empty state', () => {
       .toContain('<div className="empty" role="status">{t(\'正在建立索引，稍后就能搜「{query}」…\', { query })}</div>')
     const settings = read('src/components/Settings.tsx')
     expect(settings).toContain('role="status"')
-    expect(settings).toContain("aria-live={upd?.phase === 'error' ? 'assertive' : undefined}")
+    expect(settings).toContain('aria-live="off"')
+    expect(settings).not.toContain("aria-live={upd?.phase === 'error' ? 'assertive' : undefined}")
     expect(settings).toContain('{t(update.key, update.vars)}')
   })
 

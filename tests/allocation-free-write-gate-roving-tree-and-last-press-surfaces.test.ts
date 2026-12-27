@@ -215,7 +215,11 @@ describe('the last presses, explanations and empty states have a receipt', () =>
     expect(app).toContain('live.buildIndex(rebuild)')
     expect(app).toContain('live.clearIndex()')
     const viewer = read('src/components/PdfViewer.tsx')
-    expect(viewer).toContain("void recolor(selected.id, c).catch(")
-    expect(viewer).toContain("void remove(selected.id).catch(")
+    expect(viewer).toContain("void recolor(selected.id, c)")
+    expect(viewer).toContain("void remove(selected.id)")
+    // The three annotation edits still answer their own failure, but the
+    // report's derived answer now has a named tail too.
+    expect(viewer.match(/\.catch\(\(e\) => ignoreFailure\(FAILURE\.annotationEditTail, e\)\)/g) ?? [])
+      .toHaveLength(3)
   })
 })

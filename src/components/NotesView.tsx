@@ -1,4 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 import ResultCapHint from './ResultCapHint'
 import type { Annotation, Doc } from '../../shared/types'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
@@ -110,6 +111,12 @@ const NoteRowView = memo(function NoteRowView({
   // The button's `aria-label` hides every child from its accessible name;
   // the highlighted sentence is still read through a description outside it.
   const textHintId = useId()
+  // The pane can show dozens of identical "复制" / "删除" buttons. The row's
+  // open hint already names the paper and page; the first words of its own
+  // highlight make the two action buttons say which row they belong to
+  // without turning an opaque id into an accessible name. Clamp the quote so
+  // a long highlight cannot make the name itself unbounded.
+  const rowIdentity = `${labels.openHint} · ${labels.text.slice(0, 80)}`
   return (
     <div
       data-id={doc?.id ?? ''}
@@ -143,7 +150,7 @@ const NoteRowView = memo(function NoteRowView({
       <button
         className="notes-act"
         title={labels.copyHint}
-        aria-label={labels.copyHint}
+        aria-label={`${labels.copyHint} · ${rowIdentity}`}
         disabled={copying}
         aria-busy={copying}
         onClick={(e) => {
@@ -157,7 +164,7 @@ const NoteRowView = memo(function NoteRowView({
       <button
         className="notes-act danger"
         title={staticLabels.deleteHint}
-        aria-label={staticLabels.deleteHint}
+        aria-label={`${staticLabels.deleteHint} · ${rowIdentity}`}
         disabled={deleting}
         aria-busy={deleting}
         onClick={(e) => {
@@ -298,7 +305,7 @@ function NotesView({
       // A failure must release the pane-wide gate too.
       clipboardGate.release()
       if (aliveRef.current) setCopying(false)
-    })
+    }).catch((e: unknown) => ignoreFailure(FAILURE.clipboardAnswerTail, e))
   }, [clipboardGate, onCopy, tr, onErr, flashCopied])
 
   const clearFilters = useCallback(() => {
@@ -341,7 +348,7 @@ function NotesView({
             <span
               id="notes-filter-cap-hint"
               className="cap-hint search-cap-hint"
-              role="status"
+              aria-live="off"
               title={capMessage}
             >
               {tr('已达上限')}
@@ -398,7 +405,7 @@ function NotesView({
             }).finally(() => {
               clipboardGate.release()
               if (aliveRef.current) setCopying(false)
-            })
+            }).catch((e: unknown) => ignoreFailure(FAILURE.clipboardAnswerTail, e))
           }}
         >
           {copied ?? tr('复制列表')}

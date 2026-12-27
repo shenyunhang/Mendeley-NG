@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
 import { PGAP, bitmapKey, type Size } from '../pdfgeom'
@@ -298,7 +299,7 @@ export function useContinuousPages(o: {
             console.warn('[mendeley-ng] continuous page paint:', n, e)
             setPaintFailure((f) => (f === null ? n : Math.min(f, n)))
           }
-        )
+        ).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
       }
     },
     [paintPage]
@@ -379,8 +380,13 @@ export function useContinuousPages(o: {
   // effect does not run again and there is no polling loop.
   useEffect(() => {
     if (!pdf || !continuous) return
+    // Every other numPages consumer in this hook goes through a guarded
+    // rule (batchLanes, continuousVisibility, continuousGeometry,
+    // pageWindow). This one builds the hole list directly, so a non-finite
+    // page count would grow it without an exit before the first batch.
+    const last = Number.isFinite(numPages) ? Math.floor(numPages) : 0
     const missing: number[] = []
-    for (let n = 1; n <= numPages; n++) if (!sizes[n]) missing.push(n)
+    for (let n = 1; n <= last; n++) if (!sizes[n]) missing.push(n)
     if (!missing.length) return
     let dead = false
     void (async () => {

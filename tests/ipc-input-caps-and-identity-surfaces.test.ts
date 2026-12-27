@@ -303,7 +303,7 @@ describe('the wiring stays at the boundary and in the reader', () => {
     const viewer = read('src/components/PdfViewer.tsx')
     expect(viewer).toContain('last.version === linkVersion')
     expect(viewer).toContain('linkDocRef.current?.(l.url)')
-    expect(viewer).toContain('[links, marking, linkVersion, doc.id]')
+    expect(viewer).toContain('[links, marking, linkVersion, doc.id, t]')
     expect(read('src/lib/savedCounts.ts')).toContain('const q = normaliseQuery(s.query)')
     expect(read('src/lib/savedSearch.ts')).toContain('const q = options?.q ?? normaliseQuery(s.query)')
     expect(read('src/components/RefsView.tsx')).toContain('TITLE_ORDER.compare')

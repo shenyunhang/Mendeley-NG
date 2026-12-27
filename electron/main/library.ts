@@ -1,8 +1,8 @@
 import fsp from 'node:fs/promises'
-import { Mendeley, findToken, type Token } from './mendeley'
+import { Mendeley, findToken, retireClientGenerations, type Token } from './mendeley'
 import { attachPdfsAsync } from './pdfindex'
 import { pullPdfTail } from './pdfTail'
-import { loadConfig, readLibraryForUpdate, saveConfig, saveLibraryFromSync } from './store'
+import { loadConfig, readLibraryForUpdateAsync, saveConfig, saveLibraryFromSync } from './store'
 import { status } from './window'
 import { protectLocalAdditions, reconcileSyncWrite } from '../../shared/libraryReconcile'
 import {
@@ -73,7 +73,12 @@ async function pull(full: boolean) {
   const pullStartedAt = new Date().toISOString()
   const c = ensureClient()
   const cfg = loadConfig()
-  const prev = readLibraryForUpdate()
+  // `library:load` already uses the async door, so a first-run or a hand edit
+  // that invalidated the stamp leaves this pull as the only reader that would
+  // still parse the twelve-megabyte snapshot synchronously before the three
+  // cloud GETs are even started. The libuv door shares the in-flight read and
+  // keeps the same "missing is a first run, unreadable is an error" answer.
+  const prev = await readLibraryForUpdateAsync()
 
   // Incremental needs both a cache to merge into and a watermark.  The cache
   // timestamp is already a "before the request" stamp, which is exactly what
@@ -249,5 +254,8 @@ async function pull(full: boolean) {
  * first token, is nothing.
  */
 export function resetClient(tokenPath: string, tok: Token) {
+  // Retire first: a refresh on the old client may still be in flight, and a
+  // stale `save()` must not overwrite the token file the import just wrote.
+  retireClientGenerations()
   client = new Mendeley(tokenPath, tok)
 }

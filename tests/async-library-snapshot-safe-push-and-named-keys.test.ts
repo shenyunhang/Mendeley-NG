@@ -81,7 +81,8 @@ describe('the cold twelve-megabyte read answers on libuv', () => {
     expect(main).toContain('const lib = await loadLibrarySnapshotAsync()')
     expect(main).toContain('roots: [knownPdfRoot()]')
     expect(main).toContain('knownSet: await knownLocalPdfsAsync()')
-    expect(main).toContain('AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)')
+    expect(main).toContain('const deadline = setTimeout(cancel, PDF_SERVE_TIMEOUT_MS)')
+    expect(main).toContain('clearTimeout(deadline)')
   })
 })
 

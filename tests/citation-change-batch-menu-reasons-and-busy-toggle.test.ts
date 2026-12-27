@@ -121,7 +121,7 @@ describe('one message carries a whole write batch', () => {
     expect(app).toContain("import { applyCitationCountChanges } from '../shared/citationCountsChanged'")
     const run = read('electron/main/citationRefresh.ts')
     expect(run).toContain('onChanges?: (changes: readonly CitationCountChange[]) => void')
-    expect(run).toContain('push(() => sinks.onChanges?.(changes))')
+    expect(run).toContain('push(() => sink.onChanges?.(changes))')
   })
 })
 

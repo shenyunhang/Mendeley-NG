@@ -84,7 +84,8 @@ describe('the find listener is not rebound while results arrive', () => {
     const src = read('src/lib/hooks/usePdfFind.ts')
     expect(src).toContain('const findAtRef = useRef(findAt)')
     expect(src).toContain('findAtRef.current = findAt')
-    expect(src).toContain('gotoRef.current(findAtRef.current + (e.shiftKey ? -1 : 1))')
+    expect(src).toContain('findWalkDelta({')
+    expect(src).toContain('gotoRef.current(findAtRef.current + delta)')
     expect(src).toContain('}, [findOpen, closeFind])')
     expect(src).not.toContain('}, [findOpen, findAt, findHits, closeFind])')
     expect(src).toContain('window.addEventListener(\'keydown\', h, true)')
@@ -127,12 +128,15 @@ describe('focus indicators are solid on both themes', () => {
 
   it('the status row and the dismissible banner use it as the indicator', () => {
     const status = read('src/styles/statusbar.css')
+    const focused = '.status-line[tabindex]:focus-visible:not(.splitter):not(.pdf-pane)'
     const statusBlock = status.slice(
-      status.indexOf('.status-line:focus-visible'),
-      status.indexOf('}', status.indexOf('.status-line:focus-visible')) + 1
+      status.indexOf(focused),
+      status.indexOf('}', status.indexOf(focused)) + 1
     )
     expect(statusBlock).toContain('0 0 0 2px var(--focus-ring)')
-    expect(statusBlock).toContain('inset 2px 0 0 var(--accent)')
+    // The inset edge follows the row's own state colour instead of overriding
+    // it with the accent; the solid focus ring is still the indicator.
+    expect(statusBlock).toContain('inset 2px 0 0 currentColor')
     expect(statusBlock).not.toContain('var(--accent-ring)')
 
     const first = read('src/styles/first-run.css')
@@ -143,11 +147,13 @@ describe('focus indicators are solid on both themes', () => {
     expect(focusBlock).toContain('inset 0 0 0 1px var(--focus-ring)')
     expect(focusBlock).toContain('0 0 0 2px var(--focus-ring)')
     expect(focusBlock).not.toContain('var(--accent-ring)')
-    // Hover keeps its soft decoration so focus still reads as a new state.
+    // Hover is the line's only "this is a control" cue, so it uses the solid
+    // state token too; focus still reads as a new state by its 2px outer ring.
     const hoverBlock = first.slice(
       first.indexOf('.pdf-msg[tabindex]:hover {'),
       first.indexOf('}', first.indexOf('.pdf-msg[tabindex]:hover {')) + 1
     )
-    expect(hoverBlock).toContain('inset 0 0 0 1px var(--accent-ring)')
+    expect(hoverBlock).toContain('inset 0 0 0 1px var(--focus-ring)')
+    expect(hoverBlock).not.toContain('var(--accent-ring)')
   })
 })

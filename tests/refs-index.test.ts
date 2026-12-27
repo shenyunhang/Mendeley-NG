@@ -32,7 +32,8 @@ vi.mock('../electron/main/store', () => ({
   dataDir: m.dataDir,
   loadLibrary: m.loadLibrary,
   loadLibrarySnapshot: m.loadLibrary,
-  loadLibrarySnapshotAsync: m.loadLibrary
+  loadLibrarySnapshotAsync: m.loadLibrary,
+  currentLibrarySnapshot: m.loadLibrary
 }))
 
 const ITEMS_WITH_REFS = [

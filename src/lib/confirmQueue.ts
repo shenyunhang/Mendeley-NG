@@ -14,6 +14,8 @@
  * React.
  */
 
+import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling } from '../../shared/workQueueCeiling'
+
 export interface ConfirmRequest {
   /** A whole dictionary sentence, with `{name}` placeholders where a paper
    *  or folder name belongs. Interpolating before the call would produce a
@@ -29,6 +31,12 @@ export interface ConfirmRequest {
 }
 
 export interface Queued<R extends ConfirmRequest> {
+  /** A fresh identity for every question. The box is one React node in one
+   *  position: without a key, publishing the next request reuses the same
+   *  `ConfirmDialog` instance, so its mount-only focus effect never moves the
+   *  caret back to 取消 and a stray Enter can answer a question the reader
+   *  has not read yet. */
+  id: number
   req: R
   resolve: (v: boolean) => void
 }
@@ -47,6 +55,7 @@ export function createConfirmQueue<R extends ConfirmRequest>(
 ): ConfirmQueue<R> {
   let showing: Queued<R> | null = null
   const waiting: Queued<R>[] = []
+  let sequence = 0
 
   const next = () => {
     showing = waiting.shift() ?? null
@@ -55,8 +64,15 @@ export function createConfirmQueue<R extends ConfirmRequest>(
 
   return {
     ask(req) {
+      // Every other waiting FIFO in the app has a ceiling. A box that is not
+      // settled (a hung destructive chain, a hidden window) used to collect
+      // an unbounded number of promises that never resolved. A refusal is the
+      // same answer as 取消, so the thirteen callers need no new catch.
+      if (queueAtCeiling(waiting.length, DEFAULT_WORK_QUEUE_LIMIT)) {
+        return Promise.resolve(false)
+      }
       return new Promise<boolean>((resolve) => {
-        waiting.push({ req, resolve })
+        waiting.push({ id: ++sequence, req, resolve })
         if (!showing) next()
       })
     },

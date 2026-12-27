@@ -1,4 +1,5 @@
 import fsp from 'node:fs/promises'
+import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling, queueOverflowError } from './workQueueCeiling'
 
 /**
  * Atomic JSON writes that never share a temp file and never block the main
@@ -28,6 +29,15 @@ import fsp from 'node:fs/promises'
  * rewrite a multi-megabyte table and wake every reader for an answer that
  * was already on disk. The decision still belongs at the chain head, where
  * no later write can slip between the comparison and the skip.
+ *
+ * A read-modify-write closure can hold a whole annotation / notes / counts
+ * table. On a slow disk the chain of `tail.then` closures used to have no
+ * upper bound, and the renderer's invoke timeout cannot cancel a chain that
+ * was already handed over (`ipcTimeout.ts`). `queueJsonTransform` therefore
+ * shares the lane pools' ceiling: overflow is refused as a rejected promise
+ * that every caller already reports, and no closure is appended for it.
+ * `queueJsonWrite` (checkpoints and index tables) is deliberately exempt:
+ * refusing a checkpoint would change crash-recovery semantics.
  */
 export const SKIP_JSON_WRITE = Symbol('skip-json-write')
 
@@ -48,8 +58,16 @@ function enqueue(
     const value = await makeValue()
     if (value === SKIP_JSON_WRITE) return
     const tmp = file + tmpSuffix
-    await fsp.writeFile(tmp, JSON.stringify(value, null, space), 'utf-8')
-    await fsp.rename(tmp, file)
+    try {
+      await fsp.writeFile(tmp, JSON.stringify(value, null, space), 'utf-8')
+      await fsp.rename(tmp, file)
+    } catch (error) {
+      // A rename that fails (destination busy, permissions, different device)
+      // leaves a whole half-written table at `<file>.tmp` in the data folder.
+      // The queue resolves either way; only its temp file should not stay.
+      await fsp.unlink(tmp).catch(() => undefined)
+      throw error
+    }
   })
   // The tail is deliberately non-rejecting: the next write must still run
   // after a failure. The caller gets `run`, not the tail, so it can report it.
@@ -84,11 +102,27 @@ export function queueJsonWrite(
  * ours, so it can read the fresh file on libuv and return the next table,
  * or `SKIP_JSON_WRITE` when that table is already the answer.
  */
+const transformWaiting = new Map<string, number>()
+
 export function queueJsonTransform(
   file: string,
   transform: () => unknown | Promise<unknown>,
   space?: number | string,
   tmpSuffix = '.tmp'
 ): Promise<void> {
-  return enqueue(file, transform, space, tmpSuffix)
+  const waiting = transformWaiting.get(file) ?? 0
+  if (queueAtCeiling(waiting, DEFAULT_WORK_QUEUE_LIMIT)) {
+    return Promise.reject(queueOverflowError('json-write-transform'))
+  }
+  transformWaiting.set(file, waiting + 1)
+  const run = enqueue(file, transform, space, tmpSuffix)
+  const retire = () => {
+    const left = transformWaiting.get(file) ?? 1
+    if (left <= 1) transformWaiting.delete(file)
+    else transformWaiting.set(file, left - 1)
+  }
+  // Both branches: a full-disk failure must free the slot too, or the
+  // destination's queue would stay refused for the rest of the session.
+  void run.then(retire, retire)
+  return run
 }

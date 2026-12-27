@@ -21,7 +21,8 @@ import {
   isDocIdAllowed,
   isFileHashAllowed,
   isNoteInputAllowed,
-  isValidHighlightBatch
+  isValidHighlightBatch,
+  MAX_PUSH_HIGHLIGHTS
 } from '../../../shared/ipcInputCaps'
 import {
   annotationEditRemoved,
@@ -135,7 +136,28 @@ export function registerMarksIpc() {
    * the cloud owns, because the reader may be drawing a highlight while this
    * is talking to the network.
    */
-  ipcMain.handle('annotations:syncAtStart', async () => {
+  /** One quiet pass owns the three lanes, the shared clock and the
+   *  push-candidate snapshot. A second one really can start — macOS `activate`
+   *  mounts a fresh renderer, and a renderer timeout cannot cancel an invoke —
+   *  and both would collect `!remoteId` highlights before either writes the
+   *  cloud id back. Two `createAnnotation` calls then leave one orphan cloud
+   *  highlight per local mark. Join the in-flight answer instead of opening a
+   *  second pool of sockets and a second whole-table write chain. */
+  let activeStartupMarks: Promise<unknown> | null = null
+  const oneStartupMarksPass = <T,>(start: () => Promise<T>): Promise<T> => {
+    const joined = activeStartupMarks
+    if (joined) return joined as Promise<T>
+    const pass = start()
+    activeStartupMarks = pass
+    // Both arms are plain identity checks and cannot throw, so this derived
+    // promise can never become an unhandled rejection.
+    void pass.then(
+      () => { if (activeStartupMarks === pass) activeStartupMarks = null },
+      () => { if (activeStartupMarks === pass) activeStartupMarks = null }
+    )
+    return pass
+  }
+  ipcMain.handle('annotations:syncAtStart', () => oneStartupMarksPass(async () => {
     // An offline launch fails once per annotated paper. The renderer only
     // needs a count and at most three subjects, so shipping one raw exception
     // string per paper over IPC was a payload that grew with the library.
@@ -272,7 +294,13 @@ export function registerMarksIpc() {
         const pushed = await parallelInOrder<
           { id: string; pos: PdfPos[] },
           { id: string; remoteId: string; pos: PdfPos[] } | null
-        >(candidates, PUSH_CONCURRENCY, async (item) => {
+        >(candidates.slice(0, MAX_PUSH_HIGHLIGHTS), PUSH_CONCURRENCY, async (item) => {
+          // `budget.claim()` only gates the outer paper loop. Once one paper
+          // has entered this pool, a damaged table could otherwise keep
+          // thousands of cloud calls and whole-table writes alive long past
+          // the pass's deadline. The renderer's own push door uses the same
+          // batch ceiling, so a healthy paper never notices either bound.
+          if (budget.expired() || budget.stopped()) return null
           const still = findAnnotation(item.id)
           if (!still || still.docId !== docId || still.remoteId || !still.pos?.length) return null
           const created = await c.createAnnotation({
@@ -332,7 +360,7 @@ export function registerMarksIpc() {
       }
     }
     return out
-  })
+  }))
 }
 
 export function registerLocalMarksIpc() {

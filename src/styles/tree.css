@@ -16,9 +16,13 @@
 .folder-row:hover {
   background: var(--bg-3);
 }
+/* The count is --fs-sm, so 1.4.3 asks 4.5:1. --fg-dim is calibrated on the
+   resting wells; the selected wash and the press take it to 4.24 / 4.25:1
+   in the light theme. Re-point it on the row, as .row.sel/.row:active do. */
 .folder-row.sel {
   background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
+  --fg-dim: var(--fg);
 }
 /* Which folders hold the selected paper. Weaker than the folder that filters
    the list: an outline rather than a filled row, so the two can coexist. */
@@ -56,6 +60,10 @@
   min-height: 26px;
   max-width: 100%;
   overflow: hidden;
+  /* text-overflow only paints an ellipsis on a single line; without this the
+     label wrapped and the second line was clipped with no "…" in a narrow
+     left pane. */
+  white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--fs-sm);
 }
@@ -66,4 +74,5 @@
 }
 .folder-row:active {
   background: var(--btn-hover);
+  --fg-dim: var(--fg);
 }

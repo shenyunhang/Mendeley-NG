@@ -36,10 +36,20 @@ export function isTreeRowFocus(target: unknown): boolean {
  * These roles are kept out of the tree rule on purpose: F2 rename is still
  * answered by the global handler while a folder row has focus, and adding
  * `treeitem` here would silently take that shortcut away.
+ *
+ * `dialog` is here for the three toolbar cards. `usePopoverFocus` puts the
+ * caret on the card container itself (`role="dialog"` without `aria-modal`,
+ * `tabIndex={-1}`), so `modalOwnsKeys` correctly says the window is still
+ * available, but the container is neither a claiming tag nor a claiming role,
+ * and the card only handles Escape. ArrowDown, Enter and Delete then reached
+ * the table behind the card; Delete could move an invisible paper to the
+ * trash. Claiming the role is the non-modal answer to the same boundary:
+ * Tab still walks out of the card because no focus trap is installed.
  */
 const CLAIMING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A']
 const CLAIMING_ROLES =
-  '[role="button"], [role="columnheader"], [role="menuitem"], [role="option"], [role="tab"]'
+  '[role="button"], [role="columnheader"], [role="menuitem"], [role="option"], ' +
+  '[role="tab"], [role="dialog"]'
 
 export function isClaimedFocus(target: unknown): boolean {
   const element = target as FocusElement | null
@@ -79,7 +89,8 @@ export function isTypingFocus(target: unknown): boolean {
  * shortcut handler has to honour the same boundary: Ctrl+F used to move the
  * caret out of a rename / confirm / batch box and into the library search
  * behind the veil, where the next words typed were silently lost to the
- * dialog. Non-modal cards deliberately do not claim the key.
+ * dialog. Non-modal cards do not close the window off this way; their own
+ * focus claims the list keys through `CLAIMING_ROLES` instead.
  *
  * Structural, so this pure rule typechecks in the node project without a DOM
  * lib and can be checked with a fake document.

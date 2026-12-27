@@ -8,6 +8,15 @@ import { collectPaged } from '../../shared/paged'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_DOWNLOAD_TIMEOUT_MS, CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { raceWithTimeout } from '../../src/lib/ipcTimeout'
+import {
+  isAllowedCloudRedirect,
+  MAX_CLOUD_RESPONSE_BYTES,
+  MAX_CLOUD_DOWNLOAD_BYTES,
+  MAX_TOKEN_BYTES,
+  readBoundedResponseBytes,
+  readBoundedResponseJson,
+  readBoundedResponseText
+} from '../../shared/readBudget'
 
 const BASE = 'https://api.mendeley.com'
 const TOKEN_URL = BASE + '/oauth/token'
@@ -59,13 +68,27 @@ function expiryFromNow(tok: Token): number {
   return Date.now() / 1000 + (tok.expires_in ?? 3600) - 60
 }
 
+/**
+ * A token import replaces the client while a refresh on the old one can
+ * still be in flight. `resetClient` writes the new credentials to the same
+ * path the app looks in on the next launch; the old refresh's `save()` would
+ * then write its own (now retired) token over that file. A generation on the
+ * instance decides which client is still allowed to persist a refresh.
+ */
+let tokenGeneration = 0
+export function retireClientGenerations(): void {
+  tokenGeneration++
+}
+
 export class Mendeley {
   private tok: Token
   private tokenPath: string
+  private readonly generation: number
 
   constructor(tokenPath: string, tok: Token) {
     this.tokenPath = tokenPath
     this.tok = tok
+    this.generation = tokenGeneration
     if (!this.tok._expires_at) this.tok._expires_at = expiryFromNow(this.tok)
   }
 
@@ -75,6 +98,9 @@ export class Mendeley {
    *  but a silent failure meant the next start refreshed again with no clue
    *  why, so the reason is named in the log. */
   private async save(): Promise<void> {
+    // The in-memory token from a retired refresh may still be used by the
+    // request that started it; only its write to disk is stale.
+    if (this.generation !== tokenGeneration) return
     try {
       await fsp.writeFile(
         this.tokenPath,
@@ -125,11 +151,14 @@ export class Mendeley {
       signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)
     })
     if (!res.ok) {
-      throw new Error(`token refresh failed: ${res.status} ${await res.text()}`)
+      const detail = await readBoundedResponseText(res)
+      throw new Error(`token refresh failed: ${res.status} ${detail ?? ''}`)
     }
-    const fresh = (await res.json()) as Token
-    this.tok = { ...this.tok, ...fresh }
-    this.tok._expires_at = expiryFromNow(fresh)
+    const fresh = await readBoundedResponseJson(res)
+    if (!fresh || typeof fresh !== 'object') throw new Error('token refresh answered with no body')
+    const tok = fresh as Token
+    this.tok = { ...this.tok, ...tok }
+    this.tok._expires_at = expiryFromNow(tok)
     await this.save()
   }
 
@@ -222,11 +251,15 @@ export class Mendeley {
       return { method, headers: h, body: payload }
     })
     if (!res.ok) {
-      const txt = await res.text().catch(() => '')
-      throw new Error(`${method} ${p} -> ${res.status} ${txt.slice(0, 300)}`)
+      const txt = await readBoundedResponseText(res).catch(() => null)
+      throw new Error(`${method} ${p} -> ${res.status} ${(txt ?? '').slice(0, 300)}`)
     }
     if (res.status === 204) return undefined as T
-    const txt = await res.text()
+    // An over-large answer must be a named failure, not `undefined`: a page
+    // that reads as "no rows" would end the paged walk and write a library
+    // built from a prefix of the catalogue.
+    const txt = await readBoundedResponseText(res)
+    if (txt === null) throw new Error(`${method} ${p} -> response exceeded ${MAX_CLOUD_RESPONSE_BYTES} bytes`)
     return (txt.trim() ? JSON.parse(txt) : undefined) as T
   }
 
@@ -294,15 +327,21 @@ export class Mendeley {
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location')
       if (!loc) throw new Error(`download ${fileId}: ${res.status} without location`)
-      // the signed URL is self-contained, so no auth header goes with it, but
-      // it still needs a clock of its own
+      // A 303 is the only place a server-chosen URL enters this client. The
+      // signed URL is self-contained, so no auth header goes with it, but it
+      // still needs its own clock and its own scheme check.
+      if (!isAllowedCloudRedirect(loc)) {
+        throw new Error(`download ${fileId}: ${res.status} with an unsafe location`)
+      }
       res = await fetch(loc, {
         headers: { 'User-Agent': UA },
         signal: AbortSignal.timeout(CLOUD_DOWNLOAD_TIMEOUT_MS)
       })
     }
     if (!res.ok) throw new Error(`download ${fileId} -> ${res.status}`)
-    return Buffer.from(await res.arrayBuffer())
+    const bytes = await readBoundedResponseBytes(res, MAX_CLOUD_DOWNLOAD_BYTES)
+    if (!bytes) throw new Error(`download ${fileId} -> exceeded ${MAX_CLOUD_DOWNLOAD_BYTES} bytes`)
+    return Buffer.from(bytes)
   }
 
   async createDocument(body: Record<string, unknown>): Promise<Doc> {
@@ -330,9 +369,12 @@ export class Mendeley {
       body: data
     }), CLOUD_DOWNLOAD_TIMEOUT_MS)
     if (!res.ok) {
-      throw new Error(`create from file -> ${res.status} ${(await res.text()).slice(0, 200)}`)
+      const detail = await readBoundedResponseText(res)
+      throw new Error(`create from file -> ${res.status} ${(detail ?? '').slice(0, 200)}`)
     }
-    return (await res.json()) as Doc
+    const answer = await readBoundedResponseJson(res)
+    if (!answer || typeof answer !== 'object') throw new Error('create from file answered with no body')
+    return answer as Doc
   }
 
   async patchDocument(id: string, body: Record<string, unknown>): Promise<Doc> {
@@ -477,6 +519,10 @@ export function findToken(): { path: string; tok: Token } | null {
   for (const c of new Set(candidates)) {
     try {
       if (fs.existsSync(c)) {
+        // These candidates include paths derived from a Desktop install and
+        // an environment override, so the file is not always one we wrote.
+        // A token is a few hundred bytes; refuse to parse a huge impostor.
+        if (fs.statSync(c).size > MAX_TOKEN_BYTES) continue
         const tok = JSON.parse(fs.readFileSync(c, 'utf-8')) as Token
         if (tok.access_token) return { path: c, tok }
       }
@@ -517,10 +563,11 @@ export async function exchangeCode(
     }).toString(),
     signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)
   })
-  const text = await res.text()
+  const text = await readBoundedResponseText(res)
   if (!res.ok) {
-    throw new Error(`换 token 失败：${res.status} ${text.slice(0, 200)}`)
+    throw new Error(`换 token 失败：${res.status} ${(text ?? '').slice(0, 200)}`)
   }
+  if (text === null) throw new Error('换 token 失败：响应过大')
   const tok = JSON.parse(text) as Token
   // kept next to the token because refreshing needs them: a client_secret
   // that was never written down is a re-authorisation a year later
@@ -546,6 +593,7 @@ export function saveToken(tok: Token): string {
 }
 
 export function importTokenFrom(src: string): { path: string; tok: Token } {
+  if (fs.statSync(src).size > MAX_TOKEN_BYTES) throw new Error('token file is too large')
   const tok = JSON.parse(fs.readFileSync(src, 'utf-8')) as Token
   if (!tok.access_token) throw new Error('token file has no access_token')
   const dest = tokenDest()

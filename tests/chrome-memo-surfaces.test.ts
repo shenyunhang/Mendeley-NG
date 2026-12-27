@@ -73,9 +73,16 @@ describe('the always-mounted chrome is memoised', () => {
     expect(app).toContain('? restartUpdate : undefined')
   })
 
-  it('the status row still owns the live region and the restart button', () => {
+  it('the status row owns a text-only live region and the restart button', () => {
     const bar = read('src/components/StatusBar.tsx')
-    expect(bar).toContain('role="status" aria-live="polite"')
+    // The whole row used to be the live region: every percent push re-read
+    // the sentence and the buttons inside it. Politeness now belongs to one
+    // sr-only status span, and the commands sit outside that span.
+    expect(bar).toContain('className="sr-only"')
+    expect(bar).toContain('role="status"')
+    expect(bar).toContain("aria-live={upd?.phase === 'error' ? 'assertive' : 'polite'}")
+    expect(bar).toContain('updateSpokenLine(upd')
+    expect(bar).not.toContain('className="status-bar" role="status"')
     expect(bar).toContain('onClick={onRestartUpdate}')
   })
 })

@@ -11,6 +11,7 @@ import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../..
 import {
   isPdfImportFileName,
   limitPickedFilePaths,
+  MAX_PICKED_TOTAL_BYTES,
   pickedFileByteCap,
   pickedSizeVerdict,
   type PickedImportFile
@@ -23,14 +24,17 @@ import {
   isWithinLength,
   limitExportPlanFiles,
   MAX_CLIPBOARD_TEXT,
+  MAX_EXPORT_PATH_LENGTH,
   MAX_EXPORT_TEXT,
   MAX_LEAVE_FAILED_SAMPLE
 } from '../../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
 import { pdfGuardCacheHit, type PdfGuardCache } from '../../../shared/pdfGuardCache'
+import { createIdentityAnswerFlights } from '../../../shared/pdfGuardFlights'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import { runProgressShouldPublish } from '../../../src/lib/runProgressPush'
 import { createProgressSender } from '../../../shared/progressSender'
+import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling } from '../../../shared/workQueueCeiling'
 import { LEAVE_COPY_LANES as EXPORT_LEAVE_COPY_LANES } from '../../../src/lib/exportBudget'
 import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
 
@@ -71,9 +75,12 @@ function dialogLabel(value: unknown, fallback: string): string {
     : fallback
 }
 
-/** The run a stop press belongs to. A module-level boolean let a second
- *  export clear the first one's cancel, and one press stopped both. */
-let activeLeaveRun: { stopped: boolean } | null = null
+/** The runs a stop press belongs to. A module-level boolean let a second
+ *  export clear the first one's cancel, and one press stopped both; a single
+ *  identity-owned slot then let the second export take the first one's stop
+ *  away entirely. A renderer timeout cannot cancel an invoke, so both runs
+ *  really can be in flight, and the press has to reach every one of them. */
+const activeLeaveRuns = new Set<{ stopped: boolean }>()
 
 /** The guard is called once per PDF in a plan and again for reveal / open
  *  external. Rebuilding the normalised Set for each call paid O(library)
@@ -83,6 +90,21 @@ let activeLeaveRun: { stopped: boolean } | null = null
  *  clock: a hand edit, another process's write or a config change all give a
  *  different `lib` or `pdfDir` and force the rebuild. */
 let pdfGuardCache: PdfGuardCache<(p: string) => boolean> | null = null
+/** `loadLibrarySnapshotAsync()` shares the cold parse, but four export /
+ *  reveal / open handlers can wake on that same snapshot in one tick and all
+ *  miss the identity cache. Share the one rebuild of the normalised Set while
+ *  it is in flight too, under the same identity rule, with no answer TTL.
+ *  The key is a stable object for the (snapshot, directory) pair so concurrent
+ *  callers actually meet on it; a new pair replaces it. */
+const pdfGuardFlights = createIdentityAnswerFlights<(p: string) => boolean>()
+let pdfGuardFlightKey: { lib: unknown; pdfDir: string } | null = null
+function pdfGuardPair(lib: unknown, pdfDir: string): { lib: unknown; pdfDir: string } {
+  const held = pdfGuardFlightKey
+  if (held && held.lib === lib && held.pdfDir === pdfDir) return held
+  const next = { lib, pdfDir }
+  pdfGuardFlightKey = next
+  return next
+}
 
 /**
  * The PDF sources an export may copy.
@@ -104,21 +126,23 @@ async function libraryPdfGuard(): Promise<(p: string) => boolean> {
   const lib = await loadLibrarySnapshotAsync()
   const hit = pdfGuardCacheHit(pdfGuardCache, lib, cfg.pdfDir)
   if (hit) return hit
-  const roots = [cfg.pdfDir]
-  // A plan names thousands of PDFs. Comparing each one against an array of
-  // 5,700 paths made the guard resolve every known path again and again;
-  // one normalised Set turns the same check into a constant-time lookup
-  // without relaxing the rule or duplicating its case-folding.
-  const knownSet = new Set(
-    (lib?.docs ?? [])
-      .map((d) => d.localPdf)
-      .filter((p): p is string => typeof p === 'string' && p.length > 0)
-      .map((p) => pdfPathKey(p))
-  )
-  const allowed = (p: string) =>
-    typeof p === 'string' && canServePdf({ candidate: p, roots, knownSet })
-  pdfGuardCache = { lib, pdfDir: cfg.pdfDir, allowed }
-  return allowed
+  return pdfGuardFlights.answer(pdfGuardPair(lib, cfg.pdfDir), () => {
+    const roots = [cfg.pdfDir]
+    // A plan names thousands of PDFs. Comparing each one against an array of
+    // 5,700 paths made the guard resolve every known path again and again;
+    // one normalised Set turns the same check into a constant-time lookup
+    // without relaxing the rule or duplicating its case-folding.
+    const knownSet = new Set(
+      (lib?.docs ?? [])
+        .map((d) => d.localPdf)
+        .filter((p): p is string => typeof p === 'string' && p.length > 0)
+        .map((p) => pdfPathKey(p))
+    )
+    const allowed = (p: string) =>
+      typeof p === 'string' && canServePdf({ candidate: p, roots, knownSet })
+    pdfGuardCache = { lib, pdfDir: cfg.pdfDir, allowed }
+    return allowed
+  })
 }
 
 export function registerSystemIpc(demoMode = false) {
@@ -162,7 +186,17 @@ export function registerSystemIpc(demoMode = false) {
     clipboard.writeText(value)
     return true
   })
-  ipcMain.handle('clipboard:read', () => clipboard.readText())
+  // The write side has a budget; the read side used to have none. Clipboard
+  // contents come from outside this process, so `clipboard.readText()` can
+  // hand back a whole document another application copied, synchronously on
+  // the main thread, and then structured-clone all of it across IPC. Answer
+  // an empty string past the same ceiling: every caller treats '' as "nothing
+  // to paste", which is the honest answer for a value this app could never
+  // have written in the first place.
+  ipcMain.handle('clipboard:read', () => {
+    const value = clipboard.readText()
+    return isWithinLength(value, MAX_CLIPBOARD_TEXT) ? value : ''
+  })
 
   ipcMain.handle('dialog:pickPdfDir', async () => {
     if (!getWin()) return null
@@ -226,6 +260,11 @@ export function registerSystemIpc(demoMode = false) {
     // and two papers with the same basename must keep their -2/-3 suffixes
     // stable whether the disk happened to answer fast or slowly.
     const sizes = await parallelInOrder(planFiles, PDF_PLAN_LANES, async (f) => {
+      // A plan can hold 20,000 entries; `libraryPdfGuard`'s resolve/normalise
+      // and `path.basename` are all linear in each path. Drop an oversized
+      // member before that work, with the same `null` marker a failed stat
+      // or an unregistered PDF already uses.
+      if (!isWithinLength(f, MAX_EXPORT_PATH_LENGTH)) return null
       // Only library PDFs may be planned: a source that is not a registered
       // attachment (or inside pdfDir) is dropped rather than copied.
       if (!allowed(f)) return null
@@ -235,7 +274,13 @@ export function registerSystemIpc(demoMode = false) {
         return null
       }
     })
-    const taken = new Map<string, number>()
+    // Claim the *generated* target, not the source basename. A real paper
+    // called `a-2.pdf` used to be handed the same name that the first
+    // duplicate of `a.pdf` generated, and `COPYFILE_EXCL` then renamed it on
+    // disk behind the plan's back. Windows and macOS compare names without
+    // case, so claims are folded the way `claimRenameTargets` folds them.
+    const nextSuffix = new Map<string, number>()
+    const taken = new Set<string>()
     const copies: { from: string; to: string }[] = []
     let bytes = 0
     for (let i = 0; i < planFiles.length; i++) {
@@ -248,9 +293,17 @@ export function registerSystemIpc(demoMode = false) {
       const dot = base.lastIndexOf('.')
       const stem = dot > 0 ? base.slice(0, dot) : base
       const ext = dot > 0 ? base.slice(dot) : ''
-      const n = taken.get(base) ?? 0
-      taken.set(base, n + 1)
-      copies.push({ from: f, to: `pdf/${n ? `${stem}-${n + 1}${ext}` : base}` })
+      const folded = base.toLowerCase()
+      const nameFor = (k: number) => (k ? `${stem}-${k + 1}${ext}` : base)
+      let n = nextSuffix.get(folded) ?? 0
+      let name = nameFor(n)
+      // The ladder advances past names already handed out, including ones a
+      // real paper supplied. It terminates because `taken` is bounded by the
+      // plan itself, and `nextSuffix` keeps each basename from restarting.
+      while (taken.has(name.toLowerCase())) name = nameFor(++n)
+      nextSuffix.set(folded, n)
+      taken.add(name.toLowerCase())
+      copies.push({ from: f, to: `pdf/${name}` })
       bytes += size
     }
     return { copies, bytes, overflow: plan.overflow }
@@ -261,8 +314,8 @@ export function registerSystemIpc(demoMode = false) {
    *  event loop a turn every few copies, which is exactly when this invoke
    *  gets delivered. Everything already copied stays in the folder. */
   ipcMain.handle('export:leaveCancel', () => {
-    if (activeLeaveRun) activeLeaveRun.stopped = true
-    return { ok: true }
+    for (const run of activeLeaveRuns) run.stopped = true
+    return { ok: activeLeaveRuns.size > 0 }
   })
 
   /**
@@ -299,8 +352,22 @@ export function registerSystemIpc(demoMode = false) {
           console.warn('[mendeley-ng] export progress had no receiver:', String(e))
         })
       }
+      // Each in-flight run owns a copy pool and a whole-library plan. An
+      // invoke outlives its renderer timeout, so the identity set needs the
+      // same waiting ceiling the other bounded queues have; the `done` beat
+      // still retires the bar on this refusal path.
+      if (queueAtCeiling(activeLeaveRuns.size, DEFAULT_WORK_QUEUE_LIMIT)) {
+        say({ phase: 'done', done: 0, total: 0, bytes: 0 })
+        return { error: '导出任务过多，请等待当前导出结束后重试。' }
+      }
       const run = { stopped: false }
-      activeLeaveRun = run
+      activeLeaveRuns.add(run)
+      // The `done` beat owns the bar's retirement, so it has to be reachable
+      // from every exit — a refused payload and a throw between the `files`
+      // and `pdf` beats included. Its counters live outside the try for that.
+      let bytes = 0
+      let done = 0
+      let retireTotal = 0
       try {
         // Four lanes bound concurrency, but not how many files, copies or
         // bytes the renderer can hand over. A prefix of somebody's "take
@@ -308,6 +375,7 @@ export function registerSystemIpc(demoMode = false) {
         // oversized payload gets the same visible `{ error }` verdict as any
         // other failed export.
         if (!isWithinExportPayloadCaps(dir, files, copies)) {
+          say({ phase: 'done', done, total: retireTotal, bytes })
           return { error: '导出内容超出上限，请缩小导出范围后重试。' }
         }
         // Every name below is renderer-supplied.  Joining one straight onto
@@ -321,6 +389,7 @@ export function registerSystemIpc(demoMode = false) {
           return { name: f.name, text: f.text, abs }
         })
         const allowed = await libraryPdfGuard()
+        retireTotal = copies.length
         const safeCopies = copies.map((c) => {
           const abs = resolveInside(root, c?.to)
           if (!abs || typeof c?.from !== 'string') throw new Error(`不安全的 PDF 目标名: ${String(c?.to)}`)
@@ -341,8 +410,6 @@ export function registerSystemIpc(demoMode = false) {
         // failure across IPC is wasteful, but quoting the sample's length as
         // the failure count is a lie about how much actually made it out.
         const failedSample = makeSkipSample<{ from: string; error: string }>()
-        let bytes = 0
-        let done = 0
 
         /** One PDF's whole job: copy without overwriting, then measure it.
          *  A failed file is an answer, not a rejection, so the other lanes
@@ -425,11 +492,16 @@ export function registerSystemIpc(demoMode = false) {
           cancelled: run.stopped && done < safeCopies.length
         }
       } catch (e) {
+        // A write failure in the `files` pool used to reject straight out of
+        // the try: no `done` beat, so the bar stayed on screen forever, and
+        // no count of what had already landed. The sender lets this beat pass
+        // by design; quote the prefix we reached and then report the error.
+        say({ phase: 'done', done, total: retireTotal, bytes })
         return { error: String(e) }
       } finally {
         // A run that finished while another one started must not clear the
-        // newer run's cancel target.
-        if (activeLeaveRun === run) activeLeaveRun = null
+        // newer run's cancel target. Delete by identity, not by slot.
+        activeLeaveRuns.delete(run)
       }
     }
   )
@@ -500,7 +572,12 @@ export function registerSystemIpc(demoMode = false) {
       // alphanumeric suffix for the filter.
       // path.basename on POSIX does not treat `\` as a separator, so a
       // Windows-style name would survive whole as the suggested filename.
-      const safeName = path.basename(String(name ?? '').replace(/\\/g, '/')) || 'export.txt'
+      // `name` was the one argument here with no bound: String(), a global
+      // replace, basename and path.join each made another copy of it before
+      // the OS dialog saw the defaultPath. Fall back to the ordinary name
+      // rather than refusing the whole export over a suggested filename.
+      const nameText = isWithinLength(name, MAX_EXPORT_PATH_LENGTH) ? String(name ?? '') : ''
+      const safeName = path.basename(nameText.replace(/\\/g, '/')) || 'export.txt'
       const safeExt = /^[a-z0-9]{1,8}$/i.test(String(ext ?? '')) ? String(ext) : 'txt'
       // `kind` is displayed twice: the title's fallback sentence and the
       // native filter's name. It was the one string here with no bound, so a
@@ -572,21 +649,47 @@ export function registerSystemIpc(demoMode = false) {
             console.warn('[import] picked file exceeds the byte budget:', name, verdict)
             return { skipped: name }
           }
-          // A size that could not be believed does not reserve anything; the
-          // post-IPC import guard still owns the real boundary.
-          if (verdict === 'ok') pickedBudget.used += size
+          // A size that could not be believed does not reserve anything.
+          // The read still has to be paid for: stat and read are two separate
+          // IO calls, and a file that grows between them (or reports size 0
+          // while producing bytes) used to cross IPC with no byte bound at
+          // all. `reserved` is refunded when the answer is dropped, and only
+          // the real delta is charged, so a stat that overestimated gives the
+          // budget back to the other lanes. All of this arithmetic is done in
+          // one turn after the read, like the reservation before it.
+          let reserved = 0
+          if (verdict === 'ok') {
+            reserved = size
+            pickedBudget.used += size
+          }
+          const cap = pickedFileByteCap(name)
+          const chargeActualBytes = (actual: number): boolean => {
+            if (actual > cap) return false
+            const delta = actual - reserved
+            if (pickedBudget.used + delta > MAX_PICKED_TOTAL_BYTES) return false
+            pickedBudget.used += delta
+            return true
+          }
+          const skipOversized = (): { skipped: string } => {
+            pickedBudget.used -= reserved
+            console.warn('[import] picked file exceeds the byte budget after reading:', name)
+            return { skipped: name }
+          }
           if (isPdfImportFileName(name)) {
             // A PDF's bytes are the upload. Reading it as UTF-8 would replace
             // every binary stream with replacement characters and the server
             // would receive a corrupt file.
             const raw = await fsp.readFile(p)
+            if (!chargeActualBytes(raw.byteLength)) return skipOversized()
             const bytes = raw.buffer.slice(
               raw.byteOffset,
               raw.byteOffset + raw.byteLength
             ) as ArrayBuffer
             return { name, bytes }
           }
-          return { name, text: await fsp.readFile(p, 'utf-8') }
+          const text = await fsp.readFile(p, 'utf-8')
+          if (!chargeActualBytes(Buffer.byteLength(text, 'utf8'))) return skipOversized()
+          return { name, text }
         } catch {
           // A file that vanished or cannot be read while the dialog was open
           // must not reject the whole handler: the rest of the picked files
@@ -627,7 +730,9 @@ export function registerSystemIpc(demoMode = false) {
   // processes, so the file manager and the default PDF handler are the ones the
   // user already chose.
   ipcMain.handle('pdf:reveal', async (_e, p: string) => {
-    if (!p) return { ok: false, error: 'no path' }
+    // The guard resolves and normalises the path before it can refuse it, so
+    // bound the string first with the same cap the export doors use.
+    if (!p || !isWithinLength(p, MAX_EXPORT_PATH_LENGTH)) return { ok: false, error: 'no path' }
     // The same trust boundary as pdf:openExternal: a renderer-supplied path
     // must not turn "show in folder" into a way to locate an arbitrary file
     // on the machine. Only library PDFs may be revealed.
@@ -653,7 +758,7 @@ export function registerSystemIpc(demoMode = false) {
   })
 
   ipcMain.handle('pdf:openExternal', async (_e, p: string) => {
-    if (!p) return { ok: false, error: 'no path' }
+    if (!p || !isWithinLength(p, MAX_EXPORT_PATH_LENGTH)) return { ok: false, error: 'no path' }
     // shell.openPath launches the file with the reader's default program, so
     // this channel must not become a way to run an arbitrary path the page
     // supplied.  The same rule as the mendeley:// protocol applies.

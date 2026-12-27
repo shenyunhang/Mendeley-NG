@@ -20,6 +20,7 @@
 import type { Doc } from '../../shared/types'
 import type { DupeGroup } from './dupes'
 import type { Translator } from './i18n'
+import { createCountLabelCache } from './countLabelCache'
 import { trashOpenHint } from './trashRowLabels'
 
 /** Reasons are dictionary keys, not pretranslated labels: a language switch
@@ -96,16 +97,10 @@ export interface DupeCountLines {
  *  almost always holds two or three records, so forty groups share a
  *  handful of answers instead of forty lookups. */
 export function dupeCountLines(t: Translator): DupeCountLines {
-  const table = (key: string) => {
-    const cache = new Map<number, string>()
-    return (n: number): string => {
-      const hit = cache.get(n)
-      if (hit !== undefined) return hit
-      const text = t(key, { n })
-      cache.set(n, text)
-      return text
-    }
-  }
+  // Each sentence owns the same bounded LRU window. The factory is held by
+  // `useMemo(..., [t])`, so an uncapped table would outlive the pane and
+  // collect one entry for every group size the reader ever saw.
+  const table = (key: string) => createCountLabelCache(t, key)
   return {
     head: table('{n} 组 · 合并会保留最完整的一条，其余移入回收站'),
     dismissed: table('不是重复 {n} 组'),

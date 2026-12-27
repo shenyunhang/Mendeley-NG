@@ -65,8 +65,13 @@ interface PageWalk<T> {
 export function createPageWalk<T>(host: PageWalkHost<T>): PageWalk<T> {
   return {
     async walk(last, read) {
+      // The other page-walk rules answer an unusable `last` with an empty
+      // plan. `1..last` is a loop bound here, not just a slice length: a
+      // non-finite page count from pdf.js would otherwise build `todo` and
+      // its batch list forever, and `isDead()` only turns true on cleanup.
+      const end = Number.isFinite(last) ? Math.floor(last) : 0
       const todo: number[] = []
-      for (let n = 1; n <= last; n++) {
+      for (let n = 1; n <= end; n++) {
         if (host.isDead()) return
         if (!host.isClaimed(n)) todo.push(n)
       }

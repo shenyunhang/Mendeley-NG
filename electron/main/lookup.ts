@@ -4,6 +4,13 @@ import { UA } from '../../shared/userAgent'
 import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { personNames, splitPersonName } from '../../src/lib/splitPersonName'
 import { documentDoi } from '../../src/lib/documentSourceLinks'
+import {
+  MAX_ARXIV_ENTRIES,
+  MAX_CATALOG_ITEMS,
+  MAX_CROSSREF_ITEMS,
+  readBoundedResponseJson,
+  readBoundedResponseText
+} from '../../shared/readBudget'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -101,7 +108,9 @@ async function getJson(
     // same one the authenticated cloud client uses.
     const r = await fetch(url, { headers, signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS) })
     if (!r.ok) return null
-    return await r.json()
+    // The clock above bounds how long the answer may take, not how big it is.
+    // `rows=5` is a request parameter, not a promise about the response.
+    return await readBoundedResponseJson(r)
   } catch {
     return null
   }
@@ -130,14 +139,26 @@ export async function crossrefCitationCount(doi: string): Promise<number | undef
   return candidate?.citationCount
 }
 
+/** Publication years the Crossref date filter can express as a plain
+ *  `YYYY-01-01,until-pub-date:YYYY-12-31` pair. */
+function isCrossrefYear(year: unknown): year is number {
+  return typeof year === 'number' && Number.isInteger(year) && year >= 1500 && year <= 2100
+}
+
 async function crossrefByTitle(title: string, year?: number | null): Promise<Candidate[]> {
   const u =
     'https://api.crossref.org/works?rows=5&select=DOI,title,author,issued,container-title,publisher,volume,issue,page,URL,type,is-referenced-by-count&query.bibliographic=' +
     encodeURIComponent(title) +
-    (year ? '&filter=from-pub-date:' + year + '-01-01,until-pub-date:' + year + '-12-31' : '')
+    // Doc.year is a parsed field of the local library with no value gate; it
+    // is concatenated into the URL unescaped. A hand-edited 1e300, -2020 or
+    // 2020.5 built a malformed filter, `getJson` swallowed the failure as
+    // null, and the whole Crossref lane silently answered no candidates.
+    // An unusable year still asks the title-only question, which is the
+    // query the reader would get without a year at all.
+    (isCrossrefYear(year) ? '&filter=from-pub-date:' + year + '-01-01,until-pub-date:' + year + '-12-31' : '')
   const j = (await getJson(u)) as { message?: { items?: CrItem[] } } | null
   const out: Candidate[] = []
-  for (const it of j?.message?.items ?? []) {
+  for (const it of (j?.message?.items ?? []).slice(0, MAX_CROSSREF_ITEMS)) {
     const t = it.title?.[0] ?? ''
     if (!acceptable(title, t)) continue
     // a near-identical title from the wrong decade is a different paper: a
@@ -170,11 +191,17 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
       signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)
     })
     if (!r.ok) return []
-    xml = await r.text()
+    const body = await readBoundedResponseText(r)
+    if (body === null) return []
+    xml = body
   } catch {
     return []
   }
-  const entries = xml.split('<entry>').slice(1)
+  // `max_results=5` asks for five; the split still has to be bounded, or a
+  // malformed feed generates one string and one regex pass per entry. The
+  // bound belongs on `split` itself: `.slice()` after an unlimited split still
+  // allocates one array slot per `<entry>` in an 8 MiB answer.
+  const entries = xml.split('<entry>', MAX_ARXIV_ENTRIES + 1).slice(1)
   const out: Candidate[] = []
   for (const e of entries) {
     const t = decodeXml((e.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())
@@ -249,7 +276,11 @@ async function catalogByDoi(
     bearer
   )) as CatalogItem[] | null
   const out: MetaCandidate[] = []
-  for (const it of j ?? []) {
+  // `resolveDoi` only reads cat[0], and `lookup()` caps the merged result at
+  // 8, so anything past a small multiple of `limit` is pure main-process
+  // allocation before being dropped. Refuse-by-window, not truncate-the-
+  // answer: the first records are the endpoint's own ordering.
+  for (const it of (j ?? []).slice(0, MAX_CATALOG_ITEMS)) {
     if (!it.title) continue
     out.push({
       from: 'catalog',
@@ -287,11 +318,19 @@ async function arxivById(id: string): Promise<MetaCandidate[]> {
       { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS) }
     )
     if (!r.ok) return []
-    xml = await r.text()
+    // `meta:resolve` reaches this branch from a pasted arXiv id, so the
+    // answer is an IPC-sized payload even though the lookup itself is a
+    // single record. Every other network read in this module goes through
+    // readBudget: AbortSignal.timeout bounds the clock, not the bytes.
+    const body = await readBoundedResponseText(r)
+    if (body === null) return []
+    xml = body
   } catch {
     return []
   }
-  const entry = xml.split('<entry>')[1]
+  // One record is asked for; stop scanning the (bounded) feed as soon as the
+  // first entry has been cut rather than materialising every segment.
+  const entry = xml.split('<entry>', 2)[1]
   if (!entry) return []
   const title = decodeXml((entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())
   if (!title || /Error/i.test(title)) return []

@@ -125,6 +125,25 @@ export function updateLine(
   return UPDATE_LINE[upd.phase](upd, current)
 }
 
+/** The sentence a live region may announce once per phase.
+ *
+ *  `downloading` pushes `percent` on every progress event while the phase
+ *  does not move. A region that carries the visible line re-announces the
+ *  whole sentence (and any button inside it) dozens of times during one
+ *  background download. The percent stays on the visible row, where a
+ *  progressbar-like counter belongs; the announced line says the stage in
+ *  a key the dictionary already translates. Every other phase keeps the
+ *  visible wording, so the spoken and shown answers cannot drift.
+ */
+export function updateSpokenLine(
+  upd: UpdateState | null | undefined,
+  current: string
+): UpdateLine | null {
+  if (!upd) return null
+  if (upd.phase === 'downloading') return { key: '正在后台下载' }
+  return updateLine(upd, current)
+}
+
 /**
  * The two phases during which the update button is disabled. The settings
  * sheet and the toolbar's "more" item each had their own copy of the test;

@@ -197,10 +197,17 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
           {restoring ? t('恢复中…') : t('恢复')}
         </button>
         <span className="grow" />
+        {/* A tooltip is not reachable from the keyboard. The one irreversible
+            command in this pane names its consequence in the accessibility
+            tree too, the way the copy buttons and the status rows do. */}
+        <span className="sr-only" id="trash-purge-detail">
+          {t('不可恢复，云端记录也会一并删除')}
+        </span>
         <button
           className="danger"
           onClick={onPurge}
           title={t('不可恢复，云端记录也会一并删除')}
+          aria-describedby="trash-purge-detail"
         >
           {t('彻底删除')}
         </button>

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { topOverlay, type OverlayLayer } from '../overlayStack'
+import { isComposingKey } from '../compositionKey'
 
 /**
  * The floating layers over the library: the settings sheet and the three
@@ -26,6 +27,10 @@ export function useOverlayStack() {
    *  one key press never does twice what it was asked. */
   const closeTopOnEscape = useCallback(
     (e: KeyboardEvent): boolean => {
+      // A CJK reader cancels an IME candidate with Escape. That press belongs
+      // to the input method, not to the layer stack: closing the sheet under
+      // a half-finished sentence is the same wrong key as committing a field.
+      if (isComposingKey(e)) return false
       const top: OverlayLayer | null = topOverlay({
         settings,
         columns: showCols,

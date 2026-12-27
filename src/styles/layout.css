@@ -43,8 +43,12 @@
 html.custom-title-bar .toolbar {
   -webkit-app-region: drag;
 }
+/* The column / filter / sort cards are position: fixed descendants of the
+   bar, so they escape its overflow clip but still inherit its drag region.
+   Labels, head text and the scroll bar inside them would otherwise move the
+   window instead of answering a click. */
 html.custom-title-bar .toolbar :is(button, input, select, a,
-    [role="button"], [role="menuitem"], .menu-pop) {
+    [role="button"], [role="menuitem"], [role="dialog"], .menu-pop) {
   -webkit-app-region: no-drag;
 }
 html.custom-title-bar .toolbar > .grow {
@@ -123,11 +127,20 @@ html[lang='en'] {
   margin-right: 6px;
   padding: 4px 2px;
   font-size: var(--fs-md);
-  border: 1px solid var(--border);
+  /* Its own (0,2,0) rule outranks the global select edge, so --border would
+     draw this empty field at 1.58:1 / 1.28:1 and even beat select:focus.
+     The dedicated field token clears 3:1 on --bg-3 in both themes. */
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   background: var(--bg-3);
   color: var(--fg);
   cursor: pointer;
+}
+/* The bar-level rule above also outranks `select:focus` (0,1,1), which
+   changes border-color but not its ring. Restore the focused edge here so
+   the keyboard reader gets both signals the base rule promises. */
+.search-wrap > .scope-select:focus {
+  border-color: var(--accent);
 }
 /* the × is nearly invisible until the box is aimed at: a mark drawn at full
    strength would be the brightest thing on the bar while meaning "nothing
@@ -153,8 +166,16 @@ html[lang='en'] {
   line-height: 1;
   cursor: pointer;
 }
-.search-clear:hover {
+.search-clear:hover,
+.search-clear:active:not(:disabled) {
   background: var(--btn-hover);
+  color: var(--fg);
+}
+/* The generic `button:active:not(:disabled)` well is darker than --btn-hover.
+   A touch press or a keyboard activation that never matches :hover would keep
+   the × at --fg-dim: 3.83:1 (light) / 4.17:1 (dark) on that well. */
+.search-clear:active:not(:disabled) {
+  background: var(--btn-active);
   color: var(--fg);
 }
 .toolbar button,
@@ -269,9 +290,19 @@ html[lang='en'] {
   line-height: 1.4;
 }
 .search-cap-hint {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
+  /* The chip is a sibling of the input inside .search-wrap (and inside each
+     pane's .pane-search), not a bar-level child. A fixed-width, non-clipping
+     chip used to take every pixel the input could give: at the 1000px window
+     floor the wrap is 140px, so 已达上限 plus padding and the 26px reserved
+     for the × left the search box a few dozen pixels wide and let the chip
+     spill over the neighbouring commands. Let it shrink first and clip its
+     own sentence; role=status, title and the sr-only child still carry the
+     whole ceiling message to assistive technology. */
+  flex: 0 1 auto;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-left: 4px;
   /* the × is absolutely positioned at right: 3px inside this same wrap;
      leave its 24px answer area empty so the chip never sits underneath it */

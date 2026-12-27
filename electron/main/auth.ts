@@ -20,6 +20,7 @@
  * instructions people got stuck on.
  */
 import { BrowserWindow } from 'electron'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 import { AUTH_CANCELLED_MESSAGE, AUTH_TIMEOUT_MESSAGE, AUTH_TIMEOUT_MS, OAUTH_REDIRECT } from '../../shared/types'
 import { exchangeCode, saveToken, type Token } from './mendeley'
 import { resetClient } from './library'
@@ -41,6 +42,21 @@ function authorizeUrl(clientId: string): string {
   )
 }
 
+/** An institutional SSO page can legitimately open one popup. Eight native
+ *  windows is already far past what any login flow needs; beyond that the
+ *  attempt is misbehaving and further windows should be denied rather than
+ *  accumulating BrowserWindows, their `closed` listeners and Set entries for
+ *  the remaining ten minutes of the attempt. */
+const MAX_AUTH_POPUPS = 8
+
+/** `auth:authorize` is an invoke, not a button the app can disable: a second
+ *  invoke after a renderer timeout, from another window or from devtools
+ *  cannot be cancelled client-side (`raceWithTimeout` does not cancel an
+ *  invoke). Without a main-process gate each one used to open another 10
+ *  minute BrowserWindow, timer and set of SSO popups. The first attempt owns
+ *  the answer; everyone else shares it. */
+let activeAuth: Promise<AuthResult> | null = null
+
 export async function authorize(
   clientId: string,
   clientSecret: string
@@ -48,7 +64,17 @@ export async function authorize(
   const id = clientId.trim()
   const secret = clientSecret.trim()
   if (!id || !secret) return { ok: false, error: 'client_id 和 client_secret 都要填' }
+  if (activeAuth) return activeAuth
+  const run = openAuthorizationWindow(id, secret)
+  activeAuth = run
+  try {
+    return await run
+  } finally {
+    if (activeAuth === run) activeAuth = null
+  }
+}
 
+function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult> {
   const parent = getWin()
   const win = new BrowserWindow({
     width: 940,
@@ -68,14 +94,55 @@ export async function authorize(
 
   return new Promise<AuthResult>((resolve) => {
     let settled = false
+    /** An institutional SSO popup is allowed below, so it belongs to this
+     *  authorization attempt: leaving it open after success, timeout or a
+     *  closed main window keeps a logged-in OAuth origin alive with nobody
+     *  watching it. */
+    const popups = new Set<BrowserWindow>()
     /** Three ways out and only one of them succeeds; the first one wins and
      *  the window goes away whichever it is. */
     const finish = (r: AuthResult) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
-      if (!win.isDestroyed()) win.close()
-      resolve(r)
+      // The answer has to be published even if a window is destroyed between
+      // `isDestroyed()` and `close()`. `settled` is set first, so the catch
+      // that already wraps `swap` cannot resolve a second time; leaving
+      // `resolve` at the end of a throwing teardown used to leave the main
+      // promise pending forever, with `activeAuth` still set and every later
+      // authorize invoke sharing that hang.
+      try {
+        clearTimeout(timer)
+        for (const child of popups) {
+          try {
+            if (!child.isDestroyed()) child.close()
+          } catch (e) {
+            ignoreFailure(FAILURE.workerCleanup, e)
+          }
+        }
+        popups.clear()
+        // `closed` fires after the window is destroyed, so `webContents` is
+        // only reachable on the other three exits.
+        if (!win.isDestroyed()) {
+          // `finish` is called from a will-navigate / will-redirect listener,
+          // so closing the window does not retire those listeners immediately:
+          // a navigation still queued on the closing window can call `swap`
+          // once more (settled catches it, but the listener stays live until
+          // the webContents is collected). Drop all four registrations on the
+          // same exit that denies new popups.
+          try {
+            win.webContents.removeAllListeners('will-navigate')
+            win.webContents.removeAllListeners('will-redirect')
+            win.webContents.removeAllListeners('did-create-window')
+            win.removeAllListeners('closed')
+            win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+            win.close()
+          } catch (e) {
+            ignoreFailure(FAILURE.workerCleanup, e)
+          }
+        }
+      } finally {
+        resolve(r)
+      }
     }
     /** A login page that never loads, or a window left open while the reader
      *  walks away, used to keep the invoke pending with no answer at all: the
@@ -128,11 +195,11 @@ export async function authorize(
         })
         return
       }
-      // `finish` closes the auth window. If it is destroyed between the
-      // `isDestroyed()` check and that call, the derived promise rejects and
-      // the app would announce an unrelated "operation failed" line even
-      // though the token swap succeeded. `finish` is idempotent, so the same
-      // terminal answer is the honest catch here as it is for `loadURL`.
+      // `finish` closes the auth window and is exception-safe, so a window
+      // destroyed between the `isDestroyed()` check and `close()` cannot turn
+      // a successful token swap into a rejected derived promise and an
+      // unrelated "operation failed" line. `finish` is idempotent, so the
+      // same terminal answer is the honest catch here as it is for `loadURL`.
       void swap(code).then(finish).catch((e) => finish({ ok: false, error: String(e) }))
     }
 
@@ -144,11 +211,28 @@ export async function authorize(
     win.webContents.on('will-redirect', onNavigation)
 
     // institutional single sign-on opens a popup; refusing it would make
-    // signing in impossible on exactly the accounts that need it
-    win.webContents.setWindowOpenHandler(() => ({
-      action: 'allow',
-      overrideBrowserWindowOptions: { autoHideMenuBar: true }
-    }))
+    // signing in impossible on exactly the accounts that need it. Allowing
+    // *unbounded* popups would let a login page hold an arbitrary number of
+    // live OAuth-origin windows for the whole 10 minute attempt.
+    win.webContents.setWindowOpenHandler(() =>
+      popups.size >= MAX_AUTH_POPUPS
+        ? { action: 'deny' }
+        : {
+            action: 'allow',
+            overrideBrowserWindowOptions: { autoHideMenuBar: true }
+          }
+    )
+    win.webContents.on('did-create-window', (child: BrowserWindow) => {
+      // `popups.size` is checked before `did-create-window` fires, but a
+      // burst of opens can all pass it. The second gate is at the point the
+      // window actually exists, so the ceiling cannot be raced.
+      if (popups.size >= MAX_AUTH_POPUPS) {
+        if (!child.isDestroyed()) child.close()
+        return
+      }
+      popups.add(child)
+      child.once('closed', () => popups.delete(child))
+    })
 
     win.on('closed', () => finish({ ok: false, error: AUTH_CANCELLED_MESSAGE }))
 

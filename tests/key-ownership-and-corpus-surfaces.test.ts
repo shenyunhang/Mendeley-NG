@@ -205,7 +205,7 @@ describe('a corpus read belongs to the generation it started in', () => {
 
   it('fulltext.ts uses the same generation at the async read and every invalidation', () => {
     const src = read('electron/main/fulltext.ts')
-    expect(src).toContain('const startedAt = corpusGeneration.value')
+    expect(src).toContain('const startedAt = flight.generation')
     expect(src).toContain('const current = () => corpusReadIsCurrent(corpusGeneration, startedAt)')
     expect(src).toContain('if (!current()) return blob ?? \'\'')
     expect(src).toContain('invalidateCorpusGeneration(corpusGeneration)')
@@ -283,7 +283,10 @@ describe('the full-text index answers from the directory it was pointed at', () 
       // On the old door the stale bytes became the shared corpus, so the
       // paper that is really on disk stayed invisible for the session.
       expect((await ft.ftSearchAsync('gamma')).map((h) => h.docId)).toEqual(['d2'])
-      expect(corpusGate.reads.filter((n) => n.endsWith('fulltext.dat'))).toHaveLength(1)
+      // The invalidated first query re-reads through the libuv door instead
+      // of falling into text()'s synchronous readFileSync, so the stub sees
+      // exactly one more asynchronous corpus read.
+      expect(corpusGate.reads.filter((n) => n.endsWith('fulltext.dat'))).toHaveLength(2)
     } finally {
       corpusGate.hold = false
       corpusGate.release = null

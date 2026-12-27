@@ -29,7 +29,9 @@ const stub = vi.hoisted(() => ({
 
 vi.mock('../electron/main/store', () => ({
   dataDir: stub.dataDir,
-  loadLibrarySnapshot: stub.snapshot
+  // The refresh reads the library through the libuv door now; the harness
+  // answers the same stub snapshot either way.
+  loadLibrarySnapshotAsync: async () => stub.snapshot()
 }))
 vi.mock('../electron/main/lookup', () => ({ crossrefCitationCount: stub.crossref }))
 vi.mock('../electron/main/citationCountSources', () => ({

@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { Doc } from '../../shared/types'
 import { pdfNameFailure, pdfNames, type PdfNameListing } from '../../shared/pdfNameListing'
 import type { ReattachMatchRow } from '../../shared/reattachPlan'
+import { MAX_PDF_LISTING_ENTRIES } from '../../shared/readBudget'
 
 /** Mendeley Desktop keeps every PDF flat in one folder, named
  *  "<authors> - <year> - [<something> - ]<title>.pdf".  Nothing in the file
@@ -64,11 +65,16 @@ async function listPdfNames(pdfDir: string): Promise<PdfNameListing> {
     // `withFileTypes` is what keeps a directory called "something.pdf" out:
     // a bare name filter would offer it as a PDF to open.
     const entries = await fsp.readdir(pdfDir, { withFileTypes: true })
-    return pdfNames(
-      entries
-        .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
-        .map((e) => e.name)
-    )
+    const names = entries
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
+      .map((e) => e.name)
+    // A truncated success answer would let `pdf:reattach` clear `localPdf`
+    // for the papers whose names were dropped. An oversized folder is a read
+    // failure, so the existing verdict keeps the destructive pass from running.
+    if (names.length > MAX_PDF_LISTING_ENTRIES) {
+      return pdfNameFailure(new Error('pdf folder listing exceeded its ceiling'))
+    }
+    return pdfNames(names)
   } catch (error) {
     return pdfNameFailure(error)
   }

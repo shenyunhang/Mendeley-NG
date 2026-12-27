@@ -3,11 +3,13 @@ import {
   ftBuild,
   ftCancel,
   ftClear,
+  ftCommandEpoch,
   ftStatusAsync,
   ftVoid,
   initFullText,
   localPdfTotal,
-  setFullTextPages
+  setFullTextPages,
+  warmFullTextMeta
 } from './fulltext'
 import { dataDir, loadConfig, loadLibrarySnapshot, loadLibrarySnapshotAsync } from './store'
 import { getWin } from './window'
@@ -53,13 +55,22 @@ export function initFt() {
   if (Number.isFinite(p) && p >= FULL_TEXT_ALL_PAGES) setFullTextPages(p)
 }
 
+/** One normalised read of the diagnostic env cap. `Number('abc')` is NaN,
+ *  and `ftDocsPlan` treats a limit that is not <= 0 as a real slice bound,
+ *  so a mistyped env var used to make the index silently cover no papers at
+ *  all. An unusable value means "no cap", which is the default for the run. */
+function ftEnvLimit(): number {
+  const n = Number(process.env.MENDELEY_FT_LIMIT || 0)
+  return Number.isFinite(n) ? n : 0
+}
+
 /** The papers the index is about: every one that has a file on this disk,
  *  capped by `MENDELEY_FT_LIMIT` when a run only wants to exercise indexing. */
 export function ftDocs(): Doc[] {
   // Index and status consumers only read descriptors; don't deep-copy every
   // author, identifier and tag just to count the PDFs on a status request.
   const all = loadLibrarySnapshot()?.docs ?? []
-  return ftDocsPlan(all, Number(process.env.MENDELEY_FT_LIMIT || 0))
+  return ftDocsPlan(all, ftEnvLimit())
 }
 
 /** The same answer for a status that is itself already async. `ft:status`
@@ -69,7 +80,7 @@ export function ftDocs(): Doc[] {
  *  run's polling and for the few synchronous entry points in tests. */
 export async function ftDocsAsync(): Promise<Doc[]> {
   const all = (await loadLibrarySnapshotAsync())?.docs ?? []
-  return ftDocsPlan(all, Number(process.env.MENDELEY_FT_LIMIT || 0))
+  return ftDocsPlan(all, ftEnvLimit())
 }
 
 /** One status answer for the exact snapshot a caller just read.
@@ -128,6 +139,11 @@ export async function startBuildAsync(rebuild = false): Promise<FtStatus> {
     // idle answer always passes the sender's rule, and the read is async
     // so the failure cannot stall the main thread either.
     sendFtProgress(await ftStatusAnswerAsync())
+  }).catch((e) => {
+    // The catch above is itself async. If the one status read it awaits
+    // rejects, the derived promise has no owner: name it in the log rather
+    // than letting the main process report an unhandled rejection.
+    console.error('[ft] build-terminal status failed', String(e))
   })
   return answer
 }
@@ -148,11 +164,43 @@ export async function startBuildAsync(rebuild = false): Promise<FtStatus> {
  * background, with the same progress and the same cancel as pressing the
  * button.
  */
-export function indexAddedMany(docs: Doc[]) {
+export async function indexAddedMany(docs: Doc[]) {
   if (!docs.length) return
-  // Read before the add: once the paper is in, the index is no longer empty
-  // and the question cannot be asked any more.
-  const wasVoid = ftVoid()
+  // The chain below is fire-and-forget and outlives the IPC handler that
+  // started it. Capture the command generation before the first await so a
+  // clear, a stop or a new build that lands while `ftAdd` is appending can
+  // retire its stale "the index was empty" answer.
+  const epoch = ftCommandEpoch()
+  let wasVoid: boolean
+  // `ftVoid` reaches `loadMeta()` through the synchronous door. On a cold
+  // start that is a multi-megabyte `readFileSync` + JSON.parse inside the
+  // import / rename / download IPC handler, before the add even starts.
+  // Warm the same table through the shared in-flight libuv read first; the
+  // synchronous call below then just answers from the cache.
+  // Both steps run *before* the ftAdd chain installs its named catch, and
+  // both callers fire this async function and forget it. A failed warm or a
+  // thrown synchronous door therefore used to become an unhandled rejection
+  // in the main process, with no terminal status either. Own them here so
+  // the exported async function can never reject; no call site has to know.
+  try {
+    await warmFullTextMeta()
+    // The epoch check at the end of the ftAdd chain is too late to protect
+    // the add itself: a clear or a stop that lands while the offset table is
+    // warming would still let this chain append to the index the reader just
+    // emptied. Owning the terminal status here is all that is still owed.
+    if (ftCommandEpoch() !== epoch) {
+      sendFtProgress(await ftStatusAnswerAsync())
+      return
+    }
+    // Read before the add: once the paper is in, the index is no longer
+    // empty and the question cannot be asked any more.
+    wasVoid = ftVoid()
+  } catch (e) {
+    // No ftAdd run was started, so the progress sender has no baseline to
+    // repair; the failure is named in the log and the detached chain ends.
+    console.error('[ft] index-added chain failed', String(e))
+    return
+  }
   // One ftAdd for the whole batch. A template rename used to call indexAdded
   // once per moved PDF, and each call reopened the index file, rewrote the
   // whole metadata table and re-parsed that PDF with pdf.js.
@@ -167,6 +215,16 @@ export function indexAddedMany(docs: Doc[]) {
       // is not a second whole-library walk either.
       const current = await ftDocsAsync()
       const answer = ftAddedAnswer(await statusAnswerAsync(current), localPdfTotal(current), wasVoid)
+      // A clear or a stop is applied by `ftAdd`'s own `finally`, but `wasVoid`
+      // was read before the add: the chain would answer `shouldBuild` for an
+      // index the reader has just emptied, rewrite both index files and set
+      // the progress sender's baseline to a status from a retired run. Only
+      // the terminal status is still owed, through the same async door the
+      // catch uses; the retired chain never starts a build.
+      if (ftCommandEpoch() !== epoch) {
+        sendFtProgress(await ftStatusAnswerAsync())
+        return
+      }
       // A destroyed webContents used to jump into the .catch below, log
       // "index-added failed" for a successful add and skip the build.
       safeSend(() => getWin()?.webContents.send('ft:progress', answer.publish))
@@ -187,10 +245,17 @@ export function indexAddedMany(docs: Doc[]) {
       // one async answer door is also shared with the other commands.
       sendFtProgress(await ftStatusAnswerAsync())
     })
+    .catch((e) => {
+      // Same terminal arm as startBuildAsync's fire-and-forget chain: the
+      // last status read is the only awaited step with no owner left.
+      console.error('[ft] index-added terminal status failed', String(e))
+    })
 }
 
 export function indexAdded(doc: Doc) {
-  indexAddedMany([doc])
+  // Indexing is deliberately fire-and-forget: the import has already
+  // answered, and the reader is not asked to wait for it.
+  void indexAddedMany([doc])
 }
 
 export { ftCancel, ftClear }

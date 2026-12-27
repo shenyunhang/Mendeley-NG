@@ -15,6 +15,7 @@
  * the reporter are injected so the rule can be tested without a window.
  */
 import { failureDetail, friendlyError } from './actionFailure'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 import type { Translator } from './i18n'
 
 /** What the IPC channel answers with. A missing answer is a failure too, so
@@ -45,7 +46,15 @@ export function openFailureMessage(
 }
 
 /** Run one command and report both kinds of failure. Resolves to whether it
- *  worked, so a caller can also show a short success confirmation. */
+ *  worked, so a caller can also show a short success confirmation.
+ *
+ *  Every call site is a bare `void` (a click, a menu item, an unmount
+ *  cleanup), so this promise is the last owner of its own answer. Both the
+ *  reporter and the translator are injected: if either throws while composing
+ *  the very line that explains a failure, the `catch` arm itself rejects and
+ *  the window's `unhandledrejection` handler puts up a second, unrelated
+ *  banner. The named tail keeps the command's verdict and its diagnostic
+ *  separate from the reporter's own failure. */
 export async function runAcknowledgedAction(
   action: () => Promise<AcknowledgedResult | boolean>,
   what: string,
@@ -54,15 +63,20 @@ export async function runAcknowledgedAction(
   log: (what: string, detail: string) => void = console.error
 ): Promise<boolean> {
   try {
-    const result = await action()
-    const message = openFailureMessage(result, what, t)
-    if (!message) return true
-    log(what, result && typeof result === 'object' ? failureDetail(result.error) : '')
-    report?.(message)
-    return false
-  } catch (error) {
-    log(what, failureDetail(error))
-    report?.(friendlyError(error, t(what), t))
+    try {
+      const result = await action()
+      const message = openFailureMessage(result, what, t)
+      if (!message) return true
+      log(what, result && typeof result === 'object' ? failureDetail(result.error) : '')
+      report?.(message)
+      return false
+    } catch (error) {
+      log(what, failureDetail(error))
+      report?.(friendlyError(error, t(what), t))
+      return false
+    }
+  } catch (e: unknown) {
+    ignoreFailure(FAILURE.settledAnswerTail, e)
     return false
   }
 }

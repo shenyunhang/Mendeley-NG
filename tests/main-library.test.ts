@@ -95,7 +95,7 @@ vi.mock('../electron/main/mendeley', () => ({
 vi.mock('../electron/main/store', () => ({
   DEFAULT_PDF_DIR: '/tmp/mendeley-ng-default-pdfs',
   loadLibrary: () => stub.state.library,
-  readLibraryForUpdate: () => stub.state.library,
+  readLibraryForUpdateAsync: async () => stub.state.library,
   // The real writer runs the reconcile at the head of the queue against a
   // fresh snapshot; the stub does the same so the pull's answer is the one
   // that "landed on disk".

@@ -12,7 +12,10 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "exclude": ["tests/**/*.browser.test.ts"],
+  "exclude": [
+    "tests/**/*.browser.test.ts",
+    "tests/scoped-update-answers-derived-tails-and-wash-ink.test.ts"
+  ],
   "include": [
     "electron/**/*.ts",
     "shared/**/*.ts",
@@ -71,8 +74,10 @@
     "src/lib/configAnswer.ts",
     "src/lib/budgets.ts",
     "src/lib/confirmQueue.ts",
+    "src/lib/compositionKey.ts",
     "src/lib/contextMenuKey.ts",
     "src/lib/copyReceipt.ts",
+    "src/lib/countLabelCache.ts",
     "src/lib/continuousGenerations.ts",
     "src/lib/continuousPaintAnswer.ts",
     "src/lib/continuousPaintClaim.ts",
@@ -167,6 +172,7 @@
     "src/lib/mergeAnswer.ts",
     "src/lib/mergeFields.ts",
     "src/lib/mergeTrash.ts",
+    "src/lib/metadataFieldCap.ts",
     "src/lib/missingPdfAnswer.ts",
     "src/lib/openAction.ts",
     "src/lib/openPapers.ts",

@@ -31,13 +31,16 @@ export default function UpdatePrompt({ version, onLater, onRestart, onChangelog 
   const t = useI18n()
   const card = useRef<HTMLDivElement>(null)
   useUpdatePromptFocus(card)
+  // role="dialog" plus the focus handed to this card already announces its
+  // title and note. A polite live region on the same container read the whole
+  // subtree again — including the three buttons — and re-read it on any later
+  // change, while the reader was still in the middle of a paper.
   return (
     <div
       ref={card}
       className="update-prompt"
       role="dialog"
       aria-modal="false"
-      aria-live="polite"
       aria-keyshortcuts="Escape"
       tabIndex={-1}
       aria-labelledby="update-prompt-title"

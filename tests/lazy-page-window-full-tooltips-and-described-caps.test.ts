@@ -253,7 +253,7 @@ describe('the last two ceilings describe their own inputs', () => {
     const view = read('src/components/AddByIdView.tsx')
     expect(view).toContain("import { inputCapMessage } from '../lib/inputCeiling'")
     expect(view).toContain("aria-describedby={atCap ? 'paste-cap-hint' : undefined}")
-    expect(view).toContain('id="paste-cap-hint" className="cand-hint" role="status"')
+    expect(view).toContain('id="paste-cap-hint" className="cand-hint" aria-live="off"')
     expect(view).toContain("inputCapMessage(t, t('这段内容'), MAX_ID_PASTE_TEXT)")
     expect(view).toContain('maxLength={MAX_ID_PASTE_TEXT}')
     expect(view).toContain("const atCap = pasteAtCap(text, MAX_ID_PASTE_TEXT)")

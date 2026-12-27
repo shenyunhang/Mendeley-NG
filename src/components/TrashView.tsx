@@ -124,6 +124,10 @@ const TrashRow = memo(function TrashRow({
         <button
           className="danger pane-head-btn"
           title={labels.purgeHint}
+          // The visible word is the prefix, so the name still matches what
+          // is on the button (WCAG 2.5.3) while telling a screen-reader
+          // user which paper a destructive press will remove forever.
+          aria-label={`${labels.purge} ${d.title || labels.untitled}`}
           onClick={(e) => {
             e.stopPropagation()
             onPurge(d.id)
@@ -230,7 +234,7 @@ export default memo(function TrashView({
           <span
             id="trash-filter-cap-hint"
             className="cap-hint search-cap-hint"
-            role="status"
+            aria-live="off"
             title={capMessage}
           >
             {t('已达上限')}

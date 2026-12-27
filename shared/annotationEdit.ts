@@ -24,6 +24,8 @@
  */
 import type { Annotation } from './types'
 import {
+  annotationBoxesAllowed,
+  annotationRowKeysAllowed,
   MAX_ANNOTATION_ROW_BOXES,
   MAX_ANNOTATION_ROW_COLOR,
   MAX_ANNOTATION_ROW_ID_LENGTH,
@@ -38,6 +40,10 @@ export const MAX_ANNOTATION_EDIT_ID_LENGTH = MAX_ANNOTATION_ROW_ID_LENGTH
 export const MAX_ANNOTATION_EDIT_COLOR = MAX_ANNOTATION_ROW_COLOR
 export const MAX_ANNOTATION_EDIT_TEXT = MAX_ANNOTATION_ROW_TEXT
 export const MAX_ANNOTATION_EDIT_BOXES = MAX_ANNOTATION_ROW_BOXES
+/** Keep the edit door's public name: `annotationSyncIntent.ts` and the edit
+ *  tests import the box rule from here. The rule itself now lives beside the
+ *  caps it reads, so the whole-table door cannot drift away from it. */
+export { annotationBoxesAllowed, annotationRowKeysAllowed }
 
 export type AnnotationEdit =
   | { kind: 'add'; docId: string; annotation: Annotation }
@@ -66,22 +72,6 @@ function finite(v: unknown): boolean {
   return typeof v === 'number' && Number.isFinite(v)
 }
 
-/** Boxes in `rects` and `pos` are plain coordinate records. Anything else
- *  would survive `assertAnnotationRaw` (which only checks that rows are
- *  objects) and then poison the next read's geometry. */
-export function annotationBoxesAllowed(boxes: unknown): boolean {
-  if (!Array.isArray(boxes) || boxes.length > MAX_ANNOTATION_EDIT_BOXES) return false
-  for (const b of boxes) {
-    if (!isPlainObject(b)) return false
-    for (const key of ['x', 'y', 'w', 'h']) {
-      if (b[key] !== undefined && !finite(b[key])) return false
-    }
-    // `pos` boxes are in PDF points and carry a page number instead of w/h.
-    if (b.page !== undefined && !finite(b.page)) return false
-  }
-  return true
-}
-
 /**
  * Shape-and-length check at the IPC boundary. Refuse rather than truncate:
  * a truncated note would silently shorten what somebody wrote, and a
@@ -95,6 +85,11 @@ export function isAnnotationEditAllowed(value: unknown): value is AnnotationEdit
   if (edit.kind === 'add') {
     const a = edit.annotation
     if (!isPlainObject(a)) return false
+    // `applyAnnotationEdit` appends this very object to the table, so this
+    // door never reaches `isAnnotationTableAllowed`. Read the whole-table
+    // key rule here too: an extra key would carry an unbounded string past
+    // both the per-field caps and the whole-write text budget.
+    if (!annotationRowKeysAllowed(a)) return false
     if (!withinLength(a.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !a.id) return false
     if (a.docId !== edit.docId) return false
     if (typeof a.type !== 'string' || a.type.length > 64) return false
@@ -104,8 +99,11 @@ export function isAnnotationEditAllowed(value: unknown): value is AnnotationEdit
     if (a.color !== undefined && !withinLength(a.color, MAX_ANNOTATION_EDIT_COLOR)) return false
     if (a.text !== undefined && !withinLength(a.text, MAX_ANNOTATION_EDIT_TEXT)) return false
     if (a.note !== undefined && !withinLength(a.note, MAX_NOTE_TEXT)) return false
-    if (a.created !== undefined && typeof a.created !== 'string') return false
-    if (a.remoteId !== undefined && typeof a.remoteId !== 'string') return false
+    // Both doors read the very same caps. A `typeof` check alone let an
+    // arbitrarily long created/remoteId into the chain-head stringify,
+    // while the whole-table door already refused the same row at 4096.
+    if (a.created !== undefined && !withinLength(a.created, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
+    if (a.remoteId !== undefined && !withinLength(a.remoteId, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
     return true
   }
   if (!withinLength(edit.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !edit.id) return false

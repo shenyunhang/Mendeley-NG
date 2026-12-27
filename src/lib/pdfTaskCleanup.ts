@@ -16,7 +16,16 @@ interface DestroyableTask {
  * the decision goes through a named door rather than an empty catch.
  */
 export function destroyLoadingTask(task: DestroyableTask): Promise<void> {
-  return task.destroy().catch((e) => {
+  // `pdfMetaIds` calls this from a `finally` arm. A `destroy()` that throws
+  // synchronously (or hands back a non-promise) would turn that arm into a
+  // throw of its own and fail an import that had already answered. The named
+  // door has to cover both shapes, not only a rejected promise.
+  try {
+    return task.destroy().catch((e) => {
+      ignoreFailure(FAILURE.workerCleanup, e)
+    })
+  } catch (e) {
     ignoreFailure(FAILURE.workerCleanup, e)
-  })
+    return Promise.resolve()
+  }
 }

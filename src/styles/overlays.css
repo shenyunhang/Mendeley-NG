@@ -217,6 +217,9 @@
 .ft-more:active:not(:disabled) {
   background: var(--btn-hover);
   border: 0;
+  /* A keyboard activation never matches :hover, so the label kept --fg-dim:
+     4.25:1 on the light press well, below 4.5:1 for this --fs-sm text. */
+  --fg-dim: var(--fg);
 }
 
 /* An empty-state action is the one press that moves the reader forward, so
@@ -306,6 +309,10 @@
 .col-picker-foot {
   display: flex;
   align-items: center;
+  /* The card is 232px; the two English labels need more than one row.
+     Without the wrap the buttons shrink to min-content and break their
+     labels in half instead of keeping one action per row. */
+  flex-wrap: wrap;
   gap: 6px;
   padding: 6px 8px;
   border-top: 1px solid var(--border);
@@ -396,6 +403,9 @@
 }
 .col-views .ol-row .name {
   flex: 1;
+  /* min-width:auto would keep a long saved-view name at its min-content
+     width and push the 删除 button out of the 232px card. */
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -616,6 +626,19 @@ button.star:active:not(:disabled) {
   background: var(--btn-active);
   border-color: transparent;
 }
+/* WCAG 1.4.11: --star-off is calibrated on the resting --surface-2, but a
+   hover or a press lifts the well under the glyph to --hover / --btn-active.
+   The hollow star fell to 2.79:1 (dark hover), 2.31:1 (dark press) and
+   2.85:1 (light press), and the filled light star to 2.96:1 on a press.
+   DocTable sets `color: var(--star-off | --star-on)` inline, so re-point the
+   tokens on the button itself rather than fighting the inline style with a
+   `color` rule. --fg-dim and --accent-text clear 3:1 on all four surfaces
+   in both themes, and keep the hollow / filled distinction. */
+button.star:hover:not(:disabled),
+button.star:active:not(:disabled) {
+  --star-off: var(--fg-dim);
+  --star-on: var(--accent-text);
+}
 
 /* The rules between rows and the hover feedback live here rather than in the
    component, because the component had the line colour as a literal: it was
@@ -639,6 +662,26 @@ button.star:active:not(:disabled) {
   background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
+/* WCAG 1.4.3: --fg-dim is calibrated on the resting wells, but a selected
+   row is an --accent-soft wash, a multi-selected row an --multi blend, and a
+   press --btn-hover. In the light theme those take the 13px citation key to
+   4.32 / 4.46 / 4.25:1. DocTable writes `color: var(--fg-dim)` inline, so a
+   plain `color` override cannot reach it; re-pointing the token on the row
+   does, and covers every small label in the same wash at once. */
+/* 1.4.11 uses the same lift for the 7px status images: the hollow star is
+   --star-off on the resting well, but --btn-hover on a pressed row takes it
+   to 2.79:1 in the dark theme, and the light pressed row takes the filled
+   star to 3.28:1 on the edge. `table.css` already re-points the status dot
+   on these rows; the star is written inline by DocTable, so re-pointing its
+   tokens here reaches it without fighting that inline colour. --fg-dim is
+   --fg inside this rule, and --accent-text clears 3:1 on all three washes. */
+.row.sel,
+.row.multi,
+.row:active {
+  --fg-dim: var(--fg);
+  --star-off: var(--fg-dim);
+  --star-on: var(--accent-text);
+}
 
 /* ---- shared polish: dialog sizing and keyboard states ---- */
 /* A veil that cannot scroll would clip a dialog on a narrow window, and the
@@ -661,6 +704,9 @@ button.star:active:not(:disabled) {
 .ft-title:active {
   color: var(--accent-text);
   background: var(--btn-hover);
+  /* .ft-meta rides inside this title with --fg-dim at --fs-sm; the light
+     press well only reached 4.25:1. Same token answer as .row:active. */
+  --fg-dim: var(--fg);
 }
 .col-row:hover,
 .col-row:focus-within {
@@ -671,6 +717,10 @@ button.star:active:not(:disabled) {
 }
 .sort-pick:active {
   background: var(--btn-active);
+  /* --fg-dim on --btn-active is 4.17:1 (dark) / 3.83:1 (light); the
+     direction label is small text, so the press uses --fg like
+     .source-link:active and .cand-row:active already do. */
+  --fg-dim: var(--fg);
 }
 .sort-pick:focus-visible {
   background: var(--hover);
@@ -679,6 +729,9 @@ button.star:active:not(:disabled) {
    the same visible receipt as .row:active rather than only a hover wash */
 .notes-row:active {
   background: var(--btn-hover);
+  /* Same receipt as .row:active: the --fs-sm page number is --fg-dim, which
+     only reaches 4.25:1 on the light press well. */
+  --fg-dim: var(--fg);
 }
 .row:focus-visible {
   background: var(--hover);
@@ -732,4 +785,21 @@ button.star:active:not(:disabled) {
 }
 @media print {
   .touch-tooltip { display: none; }
+}
+
+/* Hover and keyboard focus draw the same --hover / --bg-3 wells as the
+   pressed states above, but only the pressed rules re-pointed the ink.
+   --fg-dim measures 4.55:1 on the light --hover surface (4.57:1 on --bg-3)
+   for --fs-sm labels such as .sort-dir, .notes-row .pg and the inline column
+   heads; --star-off on the 7px status image drops to 3.39:1. One rule per
+   wash family keeps the tokens on the row, where descendants inherit them. */
+.row:hover,
+.row:focus-visible,
+.sort-pick:hover,
+.sort-pick:focus-visible,
+.notes-row:hover,
+.notes-row:focus-within {
+  --fg-dim: var(--fg);
+  --star-off: var(--fg-dim);
+  --star-on: var(--accent-text);
 }

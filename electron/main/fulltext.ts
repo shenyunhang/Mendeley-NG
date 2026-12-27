@@ -1,5 +1,7 @@
 import { clampToRange } from '../../shared/clamp'
-import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { MAX_READING_PAGE } from '../../shared/readingPage'
+import { boundedUtf8, MAX_CORPUS_BYTES, MAX_FULLTEXT_META_BYTES } from '../../shared/readBudget'
+import { isImportPdfSizeAllowed, isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample, resetSkipSample } from '../../shared/skipSample'
 import {
   extendSortedEntryCache,
@@ -36,6 +38,7 @@ import { pageTextFromRuns } from '../../src/lib/pdfTextRuns'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
+import { queueAtCeiling } from '../../shared/workQueueCeiling'
 import { progressAllowed, snippetAroundWithOffset } from '../../shared/indexedFileRules'
 import { pickIndexBatch } from '../../shared/indexBatchRules'
 import {
@@ -139,7 +142,7 @@ export function setFullTextPages(n: number): boolean {
   // index that said it had never been built.  Remember the change instead and
   // apply it once the run has written its last table.
   if (busy) {
-    deferred = 'budget'
+    deferred.budget = true
     return true
   }
   replaceMeta(null)
@@ -163,6 +166,13 @@ const FULL_TEXT_CHECKPOINT_MIN_MS = 2000
 
 /** Stop after this many hits; nobody scrolls past it. */
 const MAX_HITS = 300
+/** A MAX_SEARCH_QUERY-character query splits into hundreds of coverage
+ *  words. Each long word walks the whole corpus and each short word walks
+ *  every candidate document, so the coverage pass gets the same word
+ *  ceiling the near pass already has and a bounded occurrence table.
+ *  The exact phrase answer above is untouched by either ceiling. */
+const MAX_COVERAGE_WORDS = MAX_NEAR_WORDS
+const MAX_COVERAGE_OCCURRENCES = 20_000
 
 
 let dir: string = ''
@@ -230,11 +240,27 @@ let busy = false
  *  table.  Both used to rewrite the module-level `meta` right away, which
  *  detached the in-flight run from the object it was writing.  They are
  *  applied after that run has saved its own table, never in the middle of it. */
-let deferred: 'clear' | 'budget' | null = null
+/** Both requests can arrive during the same run; a single slot let a page-
+ *  budget change overwrite a clear, so `applyDeferred()` rebuilt the empty
+ *  table but lost `wasClear` and indexed the papers queued during the run
+ *  into the index the reader had just emptied. Flags keep clear dominant. */
+let deferred = { clear: false, budget: false }
 /** Set by `ftCancel` and by a deferred clear. Both batch loops check it
  *  between batches, which is often enough: a batch is one PDF per lane,
  *  not the whole library. */
 let cancelled = false
+/** The generation of the last explicit index command. `metaGeneration`
+ *  retires an in-flight *read* of the offset table; this one retires an
+ *  in-flight background *add chain* in `ftops.ts`. A clear or a stop that
+ *  lands while `ftAdd` is appending is applied by that run's own `finally`,
+ *  but the chain's "was the index empty" answer was taken before the add and
+ *  still asks `startBuildAsync()` to rebuild the index the reader just
+ *  cleared. Every explicit command bumps the epoch; a background chain only
+ *  publishes its answer while the epoch it started in is still current. */
+let commandEpoch = 0
+export function ftCommandEpoch(): number {
+  return commandEpoch
+}
 let progress: { done: number; total: number; current: string } = {
   done: 0,
   total: 0,
@@ -253,6 +279,12 @@ let progress: { done: number; total: number; current: string } = {
 const skips = makeSkipSample<{ name: string; why: string }>()
 /** Nobody reads a hundred names; the UI says how many more there were. */
 const MAX_SKIPPED = 30
+/** The waiting list holds whole Doc objects for the length of a build, which
+ *  can be minutes on a large library. Every other waiting FIFO in the app has
+ *  a ceiling; this one was the last without one. 512 is well above an import
+ *  batch, and a paper beyond it is not lost: the next full build takes its
+ *  list from the library snapshot, so it is picked up then. */
+const MAX_FT_PENDING = 512
 
 /**
  * What pdf.js said when it could not start at all, or null when the last run
@@ -280,6 +312,10 @@ let reader: string | null = null
  * They wait here instead, and whichever run finishes takes them.
  */
 let pending: Doc[] = []
+/** The same ids, kept as a set so an append during a long build is O(1) per
+ *  document instead of rebuilding a Set of the whole queue on every call.
+ *  Both splice sites clear it in the same turn they drain `pending`. */
+const pendingIds = new Set<string>()
 
 /** How many papers are waiting.  The smoke run reads it straight off. */
 export function ftPending(): number {
@@ -389,7 +425,10 @@ function loadMeta(): Meta {
   if (meta) return meta
   let raw: unknown = null
   try {
-    raw = JSON.parse(fs.readFileSync(metaFile(), 'utf8'))
+    const body = boundedUtf8(fs.readFileSync(metaFile()), MAX_FULLTEXT_META_BYTES)
+    // An over-large offset table is a broken index, not a partial one: giving
+    // `adoptMeta` a prefix would attribute hits to the wrong papers.
+    if (body !== null) raw = JSON.parse(body)
   } catch {
     /* no index yet */
   }
@@ -403,23 +442,32 @@ function loadMeta(): Meta {
  * above stays for the smoke run and the pure tests, which drive the index
  * without an event loop of their own.
  */
-let metaLoading: Promise<void> | null = null
+let metaLoading: { generation: number; promise: Promise<void> } | null = null
 function loadMetaAsync(): Promise<void> {
   if (meta) return Promise.resolve()
-  if (!metaLoading) {
-    const generation = metaGeneration
-    metaLoading = fsp.readFile(metaFile(), 'utf8')
-      .then((s) => {
-        if (!meta && metaGeneration === generation) adoptMeta(JSON.parse(s))
-      })
-      .catch(() => {
-        if (!meta && metaGeneration === generation) adoptMeta(null)
-      })
-      .finally(() => {
-        metaLoading = null
-      })
+  // A read retired by `replaceMeta` still resolves, but adopts nothing. A
+  // caller arriving before it settles used to join that dead flight and then
+  // fall through to `loadMeta()`'s synchronous parse of a few megabytes.
+  // The generation belongs to the merge decision, not only to the adoption.
+  if (metaLoading?.generation === metaGeneration) return metaLoading.promise
+  const flight: { generation: number; promise: Promise<void> } = {
+    generation: metaGeneration,
+    promise: Promise.resolve()
   }
-  return metaLoading
+  const generation = flight.generation
+  flight.promise = fsp.readFile(metaFile())
+    .then((bytes) => {
+      const body = boundedUtf8(bytes, MAX_FULLTEXT_META_BYTES)
+      if (!meta && metaGeneration === generation) adoptMeta(body === null ? null : JSON.parse(body))
+    })
+    .catch(() => {
+      if (!meta && metaGeneration === generation) adoptMeta(null)
+    })
+    .finally(() => {
+      if (metaLoading === flight) metaLoading = null
+    })
+  metaLoading = flight
+  return flight.promise
 }
 
 /**
@@ -492,9 +540,9 @@ function sortedEntries(m: Meta): [string, Meta['entries'][string]][] {
  * run instead of immediately indexing them into a just-cleared index.
  */
 async function applyDeferred(): Promise<boolean> {
-  if (!deferred) return false
-  const wasClear = deferred === 'clear'
-  deferred = null
+  if (!deferred.clear && !deferred.budget) return false
+  const wasClear = deferred.clear
+  deferred = { clear: false, budget: false }
   replaceMeta({ version: 2, pages: pages, bytes: 0, entries: {} })
   resetSkipSample(skips)
   reader = null
@@ -519,7 +567,7 @@ function text(): string {
     return blob
   }
   try {
-    blob = fs.readFileSync(dataFile(), 'utf8')
+    blob = boundedUtf8(fs.readFileSync(dataFile()), MAX_CORPUS_BYTES) ?? ''
   } catch {
     blob = ''
   }
@@ -533,36 +581,45 @@ function text(): string {
  *  The generation is captured before the read starts: a read that was in the
  *  thread pool while a build appended to the file answers only its own caller,
  *  never the shared cache. */
-let reading: Promise<string> | null = null
+let reading: { generation: number; promise: Promise<string> } | null = null
 async function textAsync(): Promise<string> {
   if (blob != null) {
     keepCorpusAlive()
     return blob
   }
-  if (!reading) {
-    const startedAt = corpusGeneration.value
-    const current = () => corpusReadIsCurrent(corpusGeneration, startedAt)
-    reading = fsp.readFile(dataFile(), 'utf8')
-      .then((s) => {
-        // A stale read answers with whatever newer corpus is cached now, and
-        // with nothing at all if there is none: pairing old bytes with the
-        // new offset table would attribute hits to the wrong papers.
-        if (!current()) return blob ?? ''
-        if (blob == null) blob = s
-        keepCorpusAlive()
-        return blob ?? s
-      })
-      .catch(() => {
-        if (!current()) return ''
-        if (blob == null) blob = ''
-        keepCorpusAlive()
-        return blob ?? ''
-      })
-      .finally(() => {
-        reading = null
-      })
+  // `invalidateCorpus` bumps the generation while the read is in libuv. Its
+  // answer is then only its own caller's, never the shared cache: joining it
+  // would hand a new query `''` and make `text()` read a 300 MB corpus with
+  // `readFileSync` on the main thread. Compare generations before merging.
+  if (reading?.generation === corpusGeneration.value) return reading.promise
+  const flight: { generation: number; promise: Promise<string> } = {
+    generation: corpusGeneration.value,
+    promise: Promise.resolve('')
   }
-  return reading
+  const startedAt = flight.generation
+  const current = () => corpusReadIsCurrent(corpusGeneration, startedAt)
+  flight.promise = fsp.readFile(dataFile())
+    .then((bytes) => {
+      const s = boundedUtf8(bytes, MAX_CORPUS_BYTES) ?? ''
+      // A stale read answers with whatever newer corpus is cached now, and
+      // with nothing at all if there is none: pairing old bytes with the
+      // new offset table would attribute hits to the wrong papers.
+      if (!current()) return blob ?? ''
+      if (blob == null) blob = s
+      keepCorpusAlive()
+      return blob ?? s
+    })
+    .catch(() => {
+      if (!current()) return ''
+      if (blob == null) blob = ''
+      keepCorpusAlive()
+      return blob ?? ''
+    })
+    .finally(() => {
+      if (reading === flight) reading = null
+    })
+  reading = flight
+  return flight.promise
 }
 
 
@@ -732,8 +789,18 @@ async function appendEntry(
 }
 
 /** Pull the first `n` pages, or every page when `n` is the all-pages budget,
- *  and say why if there is no text. */
-async function extract(file: string, n: number): Promise<Got> {
+ *  and say why if there is no text. `size` comes from the stat the two build
+ *  loops already did; deciding here keeps their progress and offset accounting
+ *  exactly as it was, because an oversized PDF answers with the same empty
+ *  `Got` as a scan with no text layer. */
+async function extract(file: string, n: number, size: number): Promise<Got> {
+  // The last local read without a byte ceiling. A build runs up to four of
+  // these in parallel, so four gigabyte-sized PDFs put four Buffers, four
+  // Uint8Arrays and four pdf.js documents in the main process at once before
+  // anything can be refused. The import dialog and the signed download both
+  // use this same bound, so a PDF that cannot be imported cannot silently
+  // become a whole-corpus read either.
+  if (!isImportPdfSizeAllowed(size)) return { text: '', bounds: [], why: '文件过大' }
   // held in a box rather than a plain `let`, because the only assignment is
   // inside `parse` and TypeScript would otherwise narrow it to null in the
   // timer callback, where it is the whole point
@@ -758,6 +825,15 @@ async function extract(file: string, n: number): Promise<Got> {
       throw new Error('timed out')
     }
     box.doc = d
+    // `/Pages /Count` is parsed out of the PDF, not supplied by the app. A
+    // tiny but damaged file could declare a billion pages and have
+    // `Array.from` allocate that many slots synchronously, before the twenty
+    // second clock below could ever fire. The shared reading-page ceiling is
+    // the same bound the saved position and the reader's wrapper list use;
+    // refusing the file takes the existing 「PDF 打不开」 skip path.
+    if (!Number.isInteger(d.numPages) || d.numPages < 0 || d.numPages > MAX_READING_PAGE) {
+      throw new Error('页数异常')
+    }
     // The all-pages budget is a sentinel, not a number to hand to Math.min:
     // min(0, numPages) would silently index nothing at all.
     const count = isFullTextAllPages(n) ? d.numPages : Math.min(n, d.numPages)
@@ -804,6 +880,12 @@ async function extract(file: string, n: number): Promise<Got> {
           if (failures++ < 3) console.warn('[fulltext] timed out', file)
           resolve(null)
         }, DOC_TIMEOUT_MS)
+        // A quit during an in-flight parse must not be held open by this
+        // twenty-second clock, and its callback must not call destroy() on a
+        // worker the process is tearing down. The finally below still clears
+        // it on the normal path; every other long timer in the main process
+        // is unref'd for the same reason.
+        timer.unref?.()
       })
     ])
     if (!got) return { text: '', bounds: [], why: '读超时' }
@@ -837,6 +919,7 @@ async function extract(file: string, n: number): Promise<Got> {
  *  An append is a run too: `busy` covers it even though the progress bar
  *  only calls a build "building". */
 export function ftCancel() {
+  commandEpoch++
   if (building || busy) cancelled = true
 }
 
@@ -852,6 +935,7 @@ export async function ftBuild(
   onProgress: (s: FtStatus) => void,
   rebuild = false
 ): Promise<FtStatus> {
+  commandEpoch++
   if (busy) return ftStatus(docs)
   busy = true
   building = true
@@ -974,7 +1058,7 @@ export async function ftBuild(
       }
       ping(path.basename(todo[0]?.d.localPdf ?? ''))
       const got = await Promise.all(
-        todo.map((t) => extract(t.d.localPdf as string, budget))
+        todo.map((t) => extract(t.d.localPdf as string, budget, t.st.size))
       )
       // written in queue order even though it was read in parallel, so the
       // offsets stay contiguous and the entry table stays monotonic
@@ -1030,9 +1114,15 @@ export async function ftBuild(
     // disk and any deferred clear has been applied. A clear arriving during
     // this await sees `busy` and is queued rather than racing the checkpoint
     // for the same `.tmp` name.
-    await saveMeta(fresh)
-    clearedWhileBuilding = await applyDeferred()
-    busy = false
+    try {
+      await saveMeta(fresh)
+      clearedWhileBuilding = await applyDeferred()
+    } finally {
+      // The run owns `busy` until its last table is on disk (see above), but a
+      // throw from the checkpoint or the deferred clear must still release it.
+      // Otherwise `ftBuild` answers an old status and `ftClear` only defers.
+      busy = false
+    }
   }
   // Papers that arrived while the run was going.  A build takes its list of
   // what to read before it starts reading, so without this they would wait
@@ -1042,6 +1132,7 @@ export async function ftBuild(
   // exception: indexing into an index the user just emptied would put back
   // exactly what they asked to be gone.
   const queued = pending.splice(0)
+  pendingIds.clear()
   if (clearedWhileBuilding) {
     const s = ftStatus(docs)
     publish(s)
@@ -1082,10 +1173,10 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
   // arrived in the middle of either is indexed a moment later instead of
   // never.
   if (busy) {
-    const queuedIds = new Set(pending.map((p) => p.id))
     for (const d of want) {
-      if (queuedIds.has(d.id)) continue
-      queuedIds.add(d.id)
+      if (pendingIds.has(d.id)) continue
+      if (queueAtCeiling(pending.length, MAX_FT_PENDING)) break
+      pendingIds.add(d.id)
       pending.push(d)
     }
     return 0
@@ -1157,7 +1248,7 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
       // a different file even when its moment and size happen to agree.
       const { todo } = pickIndexBatch(stats, m.entries, true)
       const got = await Promise.all(
-        todo.map((t) => extract(t.d.localPdf as string, budget))
+        todo.map((t) => extract(t.d.localPdf as string, budget, t.st.size))
       )
       for (let k = 0; k < todo.length; k++) {
         const { d, st } = todo[k]!
@@ -1189,27 +1280,34 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
     // `deferred`, not `cancelled`, is what applyDeferred reads. Reset the
     // stop flag after the run's last write so an append that was interrupted
     // cannot leave the next build thinking it was cancelled before it began.
-    clearedWhileAdding = await applyDeferred()
-    cancelled = false
-    busy = false
+    try {
+      clearedWhileAdding = await applyDeferred()
+      cancelled = false
+    } finally {
+      // Same release rule as ftBuild: a throw while draining a deferred clear
+      // cannot leave the index permanently busy.
+      busy = false
+    }
   }
   // Whatever turned up while this run held the file gets its turn now.  It is
   // drained before the recursive call, so a run that keeps being handed
   // papers still terminates.
   const queued = pending.splice(0)
+  pendingIds.clear()
   if (clearedWhileAdding) return added
   if (queued.length) added += await ftAdd(queued, queued.map((d) => d.id))
   return added
 }
 
 export function ftClear() {
+  commandEpoch++
   // Clearing while a build is appending is not a matter of swapping one
   // object: the build still holds the file open and will write its table in
   // `finally`.  Stop the run and let it apply the clear once its own last
   // write is on disk, so the text file and the empty table land together.
   if (busy) {
     cancelled = true
-    deferred = 'clear'
+    deferred.clear = true
     return
   }
   replaceMeta({ version: 2, pages: pages, bytes: 0, entries: {} })
@@ -1300,9 +1398,26 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
     // for over a second on a single keystroke, so anchor only on the words
     // that narrow the search. A query made entirely of short words has no
     // anchor and gets no near answers.
-    const anchors = wanted.filter(
-      (w) => w.length >= SHORT_WORD_LENGTH && body.includes(w)
-    )
+    const candidates = wanted.filter((w) => w.length >= SHORT_WORD_LENGTH)
+    // The presence test used to be `body.includes(w)` for every word: up to
+    // eight uninterruptible walks of the whole corpus, all before this
+    // generator's first yield, on the slowest query path (no exact hit).
+    // Slice it the way the rest of the scan slices its work, and stop as
+    // soon as every candidate has been seen. Only text inside a document can
+    // produce a hit, and nearSpansInWindows searches the same pieces for the
+    // anchors, so an occurrence outside every piece could never have added
+    // one: the answer stays the same, one slice at a time.
+    const seen = new Set<string>()
+    let anchorScanned = 0
+    for (const [, e] of sorted) {
+      if (++anchorScanned % CHUNK_DOCS === 0) yield
+      if (seen.size === candidates.length) break
+      const piece = body.slice(e.start, e.start + e.len)
+      for (const w of candidates) {
+        if (!seen.has(w) && piece.includes(w)) seen.add(w)
+      }
+    }
+    const anchors = candidates.filter((w) => seen.has(w))
     if (!anchors.length) return []
     const out: FtHit[] = []
     // The shared rule keeps every hit word within a handful of tokens of an
@@ -1391,13 +1506,16 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
   const occurrences: WordOccurrence[] = []
   const longWords: string[] = []
   const shortWords: string[] = []
-  for (const t of coverageWords) {
+  const coverage = coverageWords.slice(0, MAX_COVERAGE_WORDS)
+  for (const t of coverage) {
     (t.length >= SHORT_WORD_LENGTH ? longWords : shortWords).push(t)
   }
   let wordProbes = 0
   for (let w = 0; w < longWords.length; w++) {
+    if (occurrences.length >= MAX_COVERAGE_OCCURRENCES) break
     const t = longWords[w]!
     for (let at = body.indexOf(t); at !== -1; ) {
+      if (occurrences.length >= MAX_COVERAGE_OCCURRENCES) break
       if (++wordProbes % CHUNK_OFFSETS === 0) yield
       if (!wordBoundaryMatch(body, at, t)) {
         at = body.indexOf(t, at + 1)
@@ -1416,10 +1534,12 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
     ? docsWithAllWords(occurrences, longWords.length)
     : new Map(sorted.map(([id, e]) => [id, e.start]))
   for (let s = 0; s < shortWords.length; s++) {
+    if (occurrences.length >= MAX_COVERAGE_OCCURRENCES) break
     const t = shortWords[s]!
     const word = longWords.length + s
     let candidatesSeen = 0
     for (const [id] of candidates) {
+      if (occurrences.length >= MAX_COVERAGE_OCCURRENCES) break
       if (++candidatesSeen % CHUNK_DOCS === 0) yield
       const e = m.entries[id]!
       const end = e.start + e.len
@@ -1430,10 +1550,10 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
       }
     }
   }
-  for (const [id, at] of docsWithAllWords(occurrences, coverageWords.length)) {
+  for (const [id, at] of docsWithAllWords(occurrences, coverage.length)) {
     if (already.has(id)) continue
     const e = m.entries[id]!
-    hits.push(makeHit(id, pageOf(e, at), at, coverageWords[0]!.length))
+    hits.push(makeHit(id, pageOf(e, at), at, coverage[0]!.length))
     already.add(id)
     if (hits.length >= MAX_HITS) break
   }
@@ -1476,13 +1596,23 @@ export async function ftSearchAsync(q: string): Promise<FtHit[]> {
   const needle = q.trim().toLowerCase().replace(/\s+/g, ' ')
   if (needle.length < 2) return []
   const mine = ++searchGeneration
+  const corpusAt = corpusGeneration.value
   await Promise.all([textAsync(), loadMetaAsync()])
   if (mine !== searchGeneration) return []
+  // A budget change, clear or finished build may void the corpus during those
+  // two reads. `blob` is then null, and `ftSearchSteps` would reach `text()`'s
+  // synchronous door for the whole corpus. Read again through the same libuv
+  // flight, which now carries the current generation.
+  if (corpusGeneration.value !== corpusAt) await textAsync()
   const it = ftSearchSteps(q)
   let r = it.next()
   while (!r.done) {
     if (mine !== searchGeneration) return []
     await nextTurn()
+    // A newer query can land while this slice is yielding the event loop.
+    // Recheck before running another synchronous CHUNK_DOCS-sized step:
+    // the loop-top check would only stop it one slice later.
+    if (mine !== searchGeneration) return []
     r = it.next()
   }
   return r.done ? r.value : []

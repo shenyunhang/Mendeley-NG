@@ -13,24 +13,35 @@ import { sameAnswerMap } from './documentIndexes'
  * row recomputed its cell text. The comment on the original `useMemo`
  * promised a still identity; this is the value comparison that delivers it.
  *
+ * The answer belongs to the table identity, not to one remembered table: a
+ * strong `table` slot held the whole counts object (one row per document,
+ * several sources each) after the reader had moved on to the next push. The
+ * weak keys free each superseded table as soon as the renderer drops it,
+ * while `lastAnswer` -- only the derived Map, not the table -- is the one
+ * value-comparison slot the still-identity rule needs.
+ *
  * Insertion order is part of the answer, so `sameAnswerMap` decides rather
  * than a plain key count. Pure: no React, no Electron, no clock; the caller
  * owns the one cache instance per window.
  */
 export function createCitationCountValuesCache() {
-  let table: CitationCountsTable | null = null
-  let answer: Map<string, number> | null = null
+  const answers = new WeakMap<CitationCountsTable, Map<string, number>>()
+  let lastAnswer: Map<string, number> | null = null
   return {
     values(next: CitationCountsTable): Map<string, number> {
-      if (answer && table && table === next) return answer
+      const hit = answers.get(next)
+      if (hit !== undefined) return hit
       const built = new Map<string, number>()
       for (const [id, counts] of Object.entries(next)) {
         const primary = primaryCitationCount(counts)
         if (primary) built.set(id, primary.count)
       }
-      table = next
-      if (answer && sameAnswerMap(answer, built)) return answer
-      answer = built
+      if (lastAnswer && sameAnswerMap(lastAnswer, built)) {
+        answers.set(next, lastAnswer)
+        return lastAnswer
+      }
+      answers.set(next, built)
+      lastAnswer = built
       return built
     }
   }

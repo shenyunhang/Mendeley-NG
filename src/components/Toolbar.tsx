@@ -91,6 +91,9 @@ interface Props {
   docs: Doc[]
   filtered: Doc[]
   target: Doc[]
+  /** Only the rows the reader actually picked. `target` falls back to the
+   *  whole view for export, which would put the whole view on the clipboard. */
+  citationTarget: Doc[]
   onCopyCitation: () => void
   citeStyle: CiteStyle
   onCiteStyle: (s: CiteStyle) => void
@@ -417,14 +420,23 @@ export default memo(function Toolbar(p: Props) {
         // while the Settings entry already showed the actionable line.
         const installing = p.upd?.phase === 'downloaded'
         const what = t(installing ? '安装更新' : '检查更新')
+        // The native check and the restart can both be slow. The same scope
+        // the token picker already owns keeps their answer off a view the
+        // reader moved to while the round trip was out: an update failure
+        // banner belongs to the surface that asked for the update.
+        const from = tokenScope.current.read()
         const call = installing
           ? updateInstallAnswer(window.api.installUpdate()).then((r) => (r.ok ? null : r))
           : updateCheckAnswer(window.api.checkUpdate()).then((r) => r.error ?? null)
         void call
           .then((failure) => {
+            if (!tokenScope.current.mayReport(from)) return
             if (failure) p.onErr(friendlyError(failure, what, t))
           })
-          .catch((e) => p.onErr(friendlyError(e, what, t)))
+          .catch((e) => {
+            if (!tokenScope.current.mayReport(from)) return
+            p.onErr(friendlyError(e, what, t))
+          })
       }
     },
     {
@@ -556,8 +568,8 @@ export default memo(function Toolbar(p: Props) {
       <span className="cite-box">
         <button
           onClick={() => p.onCopyCitation()}
-          disabled={!p.target.length}
-          title={!p.target.length
+          disabled={!p.citationTarget.length}
+          title={!p.citationTarget.length
             ? menuDisabledHint(t, 'noSelectionToCopy')
             : t('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
           aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}
@@ -566,7 +578,7 @@ export default memo(function Toolbar(p: Props) {
           {/* A disabled button is not a focus stop, so an external
               aria-describedby target is never reached. The reason joins the
               accessible name the way MenuButton's opener already does. */}
-          {!p.target.length && (
+          {!p.citationTarget.length && (
             <span className="sr-only"> · {menuDisabledHint(t, 'noSelectionToCopy')}</span>
           )}
         </button>
@@ -745,7 +757,7 @@ export default memo(function Toolbar(p: Props) {
           <span
             id="search-cap-hint"
             className="cap-hint search-cap-hint"
-            role="status"
+            aria-live="off"
             title={capMessage}
           >
             {t('已达上限')}
@@ -836,15 +848,16 @@ export default memo(function Toolbar(p: Props) {
       <span
         className={'badge' + (p.searching ? ' badge-busy' : '')}
         aria-busy={p.searching || undefined}
-        role="status"
+        aria-live="off"
         title={p.searching ? t('正在按新关键词筛选…') : t('当前筛选结果 / 库内总数')}
       >
         {p.searching
           ? <><span className="busy-dot" />{t('正在筛选…')}</>
           : <>{p.filtered.length} / {p.docs.length}</>}
-        {/* The visible badge is two numbers. Without the sentence already in
-            its title, a live-region announcement is just "12 / 3456" with no
-            way to tell a count from a fraction. */}
+        {/* The visible badge is two numbers, and both change on every
+            keystroke of the search box. A polite live region here queued one
+            long sentence per key; the whole sentence stays in the title and
+            in the sr-only text for a reader who navigates to the badge. */}
         <span className="sr-only">{t('当前筛选结果 / 库内总数')}</span>
       </span>
       <TitleBarControls />

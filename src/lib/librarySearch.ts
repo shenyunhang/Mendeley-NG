@@ -50,14 +50,6 @@ interface SearchRecord {
   passFilters: boolean
 }
 
-/** The hays of one population, yielded so `allowNearFor` can stop at its
- *  first exact hit without a second full-size array being built. */
-function* populationHays(records: SearchRecord[], withFilters: boolean) {
-  for (const r of records) {
-    if (!withFilters || r.passFilters) yield r.hay
-  }
-}
-
 export function computeLibrarySearch(input: LibrarySearchInput): LibrarySearchResult {
   const {
     docs,
@@ -86,8 +78,17 @@ export function computeLibrarySearch(input: LibrarySearchInput): LibrarySearchRe
     })
   }
 
-  // `allowNearFor` stays the single rule for the gate. It stops at the first
-  // exact hit, so the generator rarely walks the whole population.
+  /** `allowNearFor` stays the single rule for the gate, but pass one already
+   *  decided `r.exact` with the very same `hay.includes(q)`. Yielding `q`
+   *  (the shortest string that contains q) when an exact hit exists keeps
+   *  the rule and its short circuit without two more walks that repeat the
+   *  long-string `includes` on every hay. The old generator could only stop
+   *  early when near matching was off; the moment near matching was on, it
+   *  walked the whole population twice on top of pass one. */
+  function* populationHays(records: SearchRecord[], withFilters: boolean) {
+    if (!q) return
+    if (records.some((r) => (!withFilters || r.passFilters) && r.exact)) yield q
+  }
   const listAllowNear = allowNearFor(populationHays(records, true), q)
   const countsAllowNear = allowNearFor(populationHays(records, false), q)
 

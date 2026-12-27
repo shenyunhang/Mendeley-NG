@@ -182,6 +182,9 @@ html[lang='en'] .settings {
 .be-row select,
 .be-row input {
   flex: 1;
+  /* The dialog is min(380px, ...)-wide: a select's min-content is its longest
+     option, so without this the batch edit grows past the veil. */
+  min-width: 0;
 }
 .be-hint {
   color: var(--fg-dim);
@@ -283,7 +286,9 @@ html[lang='en'] .settings {
   background: var(--danger-bg);
 }
 .row-menu-item:disabled {
-  color: var(--fg-dim);
+  /* These rows reset the button shell with background:none, which lets this
+     rule outrank button:disabled. Use the disabled token the shell uses. */
+  color: var(--fg-disabled);
   cursor: default;
 }
 .cite-box select {

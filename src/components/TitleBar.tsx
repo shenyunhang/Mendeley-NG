@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 import logoUrl from '../../assets/logo.svg?url'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail } from '../lib/actionFailure'
@@ -70,7 +71,7 @@ export function TitleBarControls() {
           // `false` is a real answer, so a null check rather than a truthy one.
           if (accepted !== null) setMaximized(accepted)
         }
-      })
+      }).catch((e: unknown) => ignoreFailure(FAILURE.optionalReadTail, e))
       off = window.api.onWindowMaximized((v) => {
         if (!dead) {
           answer.observe()

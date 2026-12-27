@@ -26,6 +26,8 @@
  * advancing time and resolving promises by hand. Nothing here knows about
  * React, Electron, PDFs or the DOM.
  */
+
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 export interface SearchClock {
   set: (fn: () => void, ms: number) => unknown
   clear: (handle: unknown) => void
@@ -115,7 +117,10 @@ export function createLatestSearch<Q, R>(
       const mine = generation
       timer = clock.set(() => {
         timer = null
-        run(question).then(
+        // Both arms settle the lookup; the derived `.then` answer still has
+        // its own tail, so a throwing renderer or failure hook cannot turn a
+        // superseded word into the app's unhandled-rejection banner.
+        void run(question).then(
           (result) => {
             if (mine === generation) render({ question, result })
           },
@@ -124,7 +129,7 @@ export function createLatestSearch<Q, R>(
             render({ question, result: empty })
             onFailure?.(error, question)
           }
-        )
+        ).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
       }, ms)
     },
     cancel: supersede,

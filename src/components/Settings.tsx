@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FtStatus, Language, SkyMode, Theme, UpdateState } from '../../shared/types'
 import { DEFAULT_PDF_TEMPLATE, SKY_MODES } from '../../shared/types'
 import { LANGUAGE_LABEL, SKY_MODE_LABEL } from '../lib/i18n'
-import { pendingBudgetChange } from '../lib/pageBudgetCommit'
+import { PAGE_BUDGET_FIELD_CAP, pendingBudgetChange } from '../lib/pageBudgetCommit'
+import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS, shortcutRows } from '../lib/shortcutHelp'
 import { citeStyleHint, DEFAULT_CITE_STYLE, isCiteStyle } from '../lib/cite'
 import { formatFullTextPageBudget, isFullTextAllPages } from '../../shared/fullTextPages'
@@ -13,6 +14,8 @@ import CopyValueButton from './CopyValueButton'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { useVeilArm } from '../lib/hooks/useVeilArm'
+import { shouldCommitOnEnter } from '../lib/compositionKey'
+import { isComposingKey } from '../lib/compositionKey'
 import logoUrl from '../../assets/logo.svg'
 
 interface Props {
@@ -164,6 +167,11 @@ export default function Settings({
   }, [focus, t])
 
   const pending = pendingBudgetChange(pages, ftPages, t('全部'))
+  const ftPagesAtCap = atInputCap(pages, PAGE_BUDGET_FIELD_CAP)
+  const ftPagesCapMessage = useMemo(
+    () => inputCapMessage(t, t('这段内容'), PAGE_BUDGET_FIELD_CAP),
+    [t]
+  )
   const commit = () => {
     if (!dirtyRef.current) return
     dirtyRef.current = false
@@ -396,13 +404,16 @@ export default function Settings({
             id="settings-ft-pages"
             type="text"
             aria-label={t('每篇索引页数')}
-            aria-describedby="settings-ft-pages-note"
+            aria-describedby={ftPagesAtCap
+              ? 'settings-ft-pages-note settings-ft-pages-cap-hint'
+              : 'settings-ft-pages-note'}
             aria-keyshortcuts="Enter Escape"
             value={pages}
+            maxLength={PAGE_BUDGET_FIELD_CAP}
             onChange={(e) => {
               dirtyRef.current = true
               setPagesDirty(true)
-              setPages(e.target.value)
+              setPages(clipInputText(e.target.value, PAGE_BUDGET_FIELD_CAP).text)
             }}
             onBlur={commit}
             onKeyDown={(e) => {
@@ -410,6 +421,15 @@ export default function Settings({
               // and stops there: one key press answers one layer. With no
               // pending change it goes up to the window and closes the sheet.
               if (e.key === 'Escape' && dirtyRef.current) {
+                // Enter already uses shouldCommitOnEnter; Escape used the
+                // bare key, so a held Escape repeated commit() and blur(),
+                // and a composition's cancelling Escape committed a value
+                // that was not finished being typed.
+                if (isComposingKey(e) || e.repeat) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  return
+                }
                 e.preventDefault()
                 e.stopPropagation()
                 commit()
@@ -418,7 +438,9 @@ export default function Settings({
               // Enter also commits. Blur will fire afterwards if focus leaves
               // the field, but commit() refuses a run that is already clean,
               // so the second press is not a second index rebuild.
-              if (e.key === 'Enter') commit()
+              // A composing Enter would commit an unfinished page budget and
+              // start a full-text index rebuild on a half-typed value.
+              if (shouldCommitOnEnter(e)) commit()
             }}
           />
           <span className="set-note" id="settings-ft-pages-note">
@@ -433,6 +455,11 @@ export default function Settings({
                   })
               : t('还没建索引；改动后下次建索引生效')}
           </span>
+          {ftPagesAtCap && (
+            <span id="settings-ft-pages-cap-hint" className="cap-hint" aria-live="off">
+              {ftPagesCapMessage}
+            </span>
+          )}
         </div>
         {pagesDirty && pending.changed && (
           <div className="set-pending" role="status">
@@ -476,10 +503,14 @@ export default function Settings({
                 about two versions, not one. */}
             <div className="about-upd">
               {update ? (
+                // StatusBar's sr-only line already says one sentence per
+                // phase (and assertive on error). This visible row carries
+                // the downloading percent that changes on every push, so a
+                // second live region here re-announced the whole sentence
+                // and the button dozens of times in one background download.
                 <span
                   className={upd?.phase === 'error' ? 'upd-line err' : 'upd-line'}
-                  role="status"
-                  aria-live={upd?.phase === 'error' ? 'assertive' : undefined}
+                  aria-live="off"
                 >
                   {t(update.key, update.vars)}
                 </span>

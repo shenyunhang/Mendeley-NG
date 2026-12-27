@@ -13,6 +13,12 @@
   --bg-2: #212121;
   --bg-3: #1a2531;
   --border: #33455a;
+  /* WCAG 1.4.11: an empty field is identifiable only by its 1px edge, and
+     --border against the --bg-3 fill is 1.58:1 here and 1.28:1 in the light
+     theme. --border also draws every decorative rule, so brightening it
+     would change the density of the whole chrome. Fields get their own edge
+     instead: 3.12:1 on --bg-3 here, 3.04:1 on the light --bg-3. */
+  --field-border: #547295;
   --fg: #e8e8e8;
   --fg-dim: #9cb1c6;
   --accent: #7cc7f5;
@@ -124,6 +130,7 @@
   --bg-2: #ffffff;
   --bg-3: #e4edf8;
   --border: #c3d4e8;
+  --field-border: #5c8ac0;
   --fg: #1c1e21;
   --fg-dim: #586c83;
   --accent: #1d6fb8;
@@ -286,7 +293,7 @@ textarea {
   font-size: var(--fs-base);
   background: var(--bg-3);
   color: var(--fg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius);
   padding: 5px 8px;
   box-shadow: var(--field-shadow);

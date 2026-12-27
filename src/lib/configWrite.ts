@@ -1,4 +1,5 @@
 import type { AppConfig } from '../../shared/types'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 import { failureDetail } from './actionFailure'
 import { configAnswer } from './configAnswer'
 import type { TimeoutClock } from './ipcTimeout'
@@ -26,6 +27,10 @@ import type { TimeoutClock } from './ipcTimeout'
  * channel used to hold that guard for the whole session with no failure line,
  * because a pending promise is not a rejection. The timeout takes the same
  * `.catch` below, so the reporter fires and the guard's `finally` is reached.
+ *
+ * The report itself is a callback from another module, so the returned
+ * promise owns its failure too: a fire-and-forget caller has no `.catch`
+ * of its own to lean on.
  */
 type Reporter = (error: unknown) => void
 
@@ -41,9 +46,19 @@ export function writeConfig(
   patch: Partial<AppConfig>,
   clock?: TimeoutClock
 ): Promise<AppConfig | null> {
-  return configAnswer(window.api.setConfig(patch), clock).catch((e: unknown) => {
-    console.warn('[mendeley-ng] config write:', failureDetail(e))
-    reporter?.(e)
-    return null
-  })
+  return configAnswer(window.api.setConfig(patch), clock)
+    .catch((e: unknown) => {
+      console.warn('[mendeley-ng] config write:', failureDetail(e))
+      reporter?.(e)
+      return null
+    })
+    // The reporter is injected by the app: it turns this failure into the
+    // visible banner. If reporting itself throws, the derived promise above
+    // has no owner and every `void writeConfig(...)` caller becomes an
+    // unhandled rejection. Keep the same null answer for those callers and
+    // name the second door so the choice stays countable.
+    .catch((e: unknown) => {
+      ignoreFailure(FAILURE.configWriteTail, e)
+      return null
+    })
 }

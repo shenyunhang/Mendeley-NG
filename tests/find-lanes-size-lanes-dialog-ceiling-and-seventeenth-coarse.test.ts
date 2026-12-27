@@ -260,7 +260,7 @@ describe('the dialog ceiling, the accessibility names and the touch row', () => 
     expect(dialog).toContain('aria-describedby={atCap || clipped')
     expect(dialog).toContain('const canSubmit = v.trim().length > 0')
     expect(dialog).toContain('disabled={!canSubmit}')
-    expect(dialog).toContain("className=\"cap-hint ask-cap-hint\" role=\"status\"")
+    expect(dialog).toContain("className=\"cap-hint ask-cap-hint\" aria-live=\"off\"")
     expect(dialog).toContain("inputCapMessage(t, t('这段内容'), MAX_DIALOG_TEXT)")
     expect(dialog).toContain('const ok = () => {')
     expect(dialog).not.toContain('onClick={() => onOk(v.trim())}')

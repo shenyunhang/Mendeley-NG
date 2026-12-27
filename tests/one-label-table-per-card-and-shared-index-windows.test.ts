@@ -176,12 +176,12 @@ describe('the two hit catalogues share sentences, percent and the activation key
     }
     const c = counting(en)
     const labels = hitRowLabels(c.tr)
-    expect(c.calls()).toBe(7)
+    expect(c.calls()).toBe(8)
     labels.moreHits(4)
     labels.moreHits(4)
     labels.morePapers(80)
     labels.morePapers(80)
-    expect(c.calls()).toBe(9)
+    expect(c.calls()).toBe(10)
   })
 
   it('a held key, a child control and an unrelated key are not an activation', () => {
@@ -305,8 +305,10 @@ describe('both bounded batch loops ask one filter which PDFs to read', () => {
     // One declaration, one reset at the start of a build, one after its own
     // write, and one after the append's applyDeferred.
     expect((full.match(/cancelled = false/g) ?? [])).toHaveLength(4)
-    expect(full.indexOf('clearedWhileAdding = await applyDeferred()'))
-      .toBeLessThan(full.indexOf('cancelled = false\n    busy = false'))
+    // The append's deferred clear is inside a try whose finally owns the
+    // busy flag, so a throw in the drain cannot leave the index busy forever.
+    expect(full.slice(full.indexOf('clearedWhileAdding = await applyDeferred()')))
+      .toMatch(/finally \{[\s\S]{0,240}busy = false/)
   })
 })
 

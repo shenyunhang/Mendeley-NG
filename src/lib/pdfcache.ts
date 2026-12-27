@@ -1,4 +1,5 @@
 import { bitmapBudgetDropCount, bitmapCacheDecision } from './bitmapBudget'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 
 /**
  * Bitmaps of neighbouring pages, kept so a page turn paints immediately
@@ -126,13 +127,18 @@ export class PrefetchCache<T> {
     })
     this.busy.set(key, p)
     this.stamp()
+    // `p` is owned twice: the caller gets `p.then(...)` and `busy` holds `p`.
+    // This release arm's derived promise has no owner of its own, and `stamp`
+    // writes through the injected `onStamp` into the window's dataset. Name
+    // its tail rather than letting a diagnostics callback become an
+    // unhandled rejection after a perfectly ordinary stale render.
     p.catch(() => {
       // A stale failure must not delete the flight of a warm that started
       // *after* the paper changed and happens to use the same key.
       if (gen !== this.generation) return
       this.busy.delete(key)
       this.stamp()
-    })
+    }).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
     return p.then(() => undefined)
   }
 

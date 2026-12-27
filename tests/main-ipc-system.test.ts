@@ -284,6 +284,30 @@ describe('export:pdfPlan', () => {
     })
   })
 
+  it('claims generated names and folds case, not just source basenames', async () => {
+    await withTmpDir(async (dir) => {
+      const a = path.join(dir, 'a.pdf')
+      const nested = path.join(dir, 'nested')
+      fs.mkdirSync(nested)
+      // A real paper whose name is the suffix the first duplicate will want,
+      // and a second "a.pdf" whose case differs only on case-insensitive disks.
+      const capital = path.join(nested, 'A.pdf')
+      const realSuffix = path.join(dir, 'a-2.pdf')
+      for (const p of [a, capital, realSuffix]) fs.writeFileSync(p, 'x')
+      stub.store.knownPdfs = [a, capital, realSuffix]
+
+      const r = (await invoke('export:pdfPlan', [a, capital, realSuffix])) as {
+        copies: { from: string; to: string }[]
+        bytes: number
+      }
+      const names = r.copies.map((x) => x.to)
+      expect(names).toEqual(['pdf/a.pdf', 'pdf/A-2.pdf', 'pdf/a-2-2.pdf'])
+      expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(names.length)
+      // The bytes line still describes every paper that made it into the plan.
+      expect(r.bytes).toBe(3)
+    })
+  })
+
   it('an empty plan costs nothing', async () => {
     expect(await invoke('export:pdfPlan', [])).toEqual({ copies: [], bytes: 0, overflow: 0 })
   })
@@ -507,8 +531,10 @@ describe('a library-sized export stays answerable', () => {
 
   it('one stop press belongs to exactly one run', async () => {
     const src = fs.readFileSync(path.join(repoRoot(), 'electron/main/ipc/system.ts'), 'utf-8')
-    expect(src).toContain('let activeLeaveRun: { stopped: boolean } | null = null')
-    expect(src).toContain('if (activeLeaveRun === run) activeLeaveRun = null')
+    expect(src).toContain('const activeLeaveRuns = new Set<{ stopped: boolean }>()')
+    expect(src).toContain('activeLeaveRuns.delete(run)')
+    expect(src).toContain('activeLeaveRuns.add(run)')
+    expect(src).toContain('for (const run of activeLeaveRuns) run.stopped = true')
     expect(src).toContain('MAX_COPY_SUFFIX')
     expect(src).not.toContain('leaveStopped')
 
@@ -531,11 +557,14 @@ describe('a library-sized export stays answerable', () => {
         cancelled?: boolean
         copied?: number
       }[]
-      // The second run owns the cancel target; the first one must finish
-      // everything it was asked to copy.
+      // Every in-flight run owns a stop target now, so the press reaches the
+      // first one too. If it had already finished its 32 copies before the
+      // press landed, `cancelled` is false and `copied` is the whole plan;
+      // there is no third outcome where copies were left over yet the run
+      // claims it was not stopped.
       expect(rb.cancelled).toBe(true)
-      expect(ra.cancelled).toBe(false)
-      expect(ra.copied).toBe(a.copies.length)
+      if (ra.cancelled === false) expect(ra.copied).toBe(a.copies.length)
+      else expect(ra.cancelled).toBe(true)
     })
   }, 30000)
 

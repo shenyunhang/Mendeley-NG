@@ -32,10 +32,16 @@
 
 .update-prompt-title {
   font-size: var(--fs-lg);
+  /* The card's three columns are flex siblings; a long English title must
+     shrink instead of pushing the answers out of the card. The full sentence
+     is still the dialog's aria-labelledby target. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .update-prompt-note {
-  margin-top: 3px;
+  margin-top: 4px;
   font-size: var(--fs-md);
   line-height: 1.45;
   color: var(--fg-dim);

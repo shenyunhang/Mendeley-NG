@@ -48,6 +48,31 @@ export function sortedNoteRows(
   })
 }
 
+/** The haystack belongs to the annotation, not to the keystroke. Sorting was
+ *  already split out of the filter; rebuilding five normalised strings (and
+ *  running the label's whitespace regex) for every deferred character still
+ *  walked the whole annotation table each time. `haystacks.ts` uses the same
+ *  object-identity rule for document haystacks: an edit hands over a new row
+ *  object, so identity is the freshness rule and no clock or TTL is needed.
+ *  The translator and the document are part of the key — an interface-language
+ *  switch or a renamed paper changes the answer without replacing the mark. */
+interface CachedNoteHay {
+  label: (a: Annotation) => string
+  doc: Doc | undefined
+  hay: string
+}
+const noteHayCache = new WeakMap<Annotation, CachedNoteHay>()
+
+function hayFor(a: Annotation, doc: Doc | undefined, label: (a: Annotation) => string): string {
+  const hit = noteHayCache.get(a)
+  if (hit && hit.label === label && hit.doc === doc) return hit.hay
+  const hay = normaliseQuery(
+    [label(a), a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
+  )
+  noteHayCache.set(a, { label, doc, hay })
+  return hay
+}
+
 /** Independent of the order: one filter per deferred keystroke. An empty
  *  query hands back the very same array, so the grouping memo below it can
  *  keep its answer too. */
@@ -58,10 +83,5 @@ export function filterNoteRows(
 ): readonly NoteRow[] {
   const s = normaliseQuery(query)
   if (!s) return rows
-  return rows.filter(({ a, doc }) => {
-    const hay = normaliseQuery(
-      [label(a), a.note ?? '', a.text ?? '', doc?.title ?? '', doc?.source ?? ''].join(' ')
-    )
-    return queryMatches(hay, s, true)
-  })
+  return rows.filter(({ a, doc }) => queryMatches(hayFor(a, doc, label), s, true))
 }

@@ -295,8 +295,12 @@ describe('a folder row says its four sentences once', () => {
     expect(tree).toContain('labels.labelsFor(f, t)')
     expect(tree).toContain('title={rowLabels.dropHint}')
     expect(tree).toContain('aria-label={rowLabels.renameLabel}')
-    expect(tree).toContain('title={rowLabels.renameTitle} aria-label={rowLabels.renameTitle}')
-    expect(tree).toContain('title={rowLabels.deleteTitle} aria-label={rowLabels.deleteTitle}')
+    expect(tree).toContain('title={rowLabels.renameTitle}')
+    expect(tree).toContain('title={rowLabels.deleteTitle}')
+    // The tooltip is the fixed sentence; the accessible name adds the row's
+    // own name so N rows do not expose N identical "重命名" buttons.
+    expect(tree).toContain('aria-label={`${rowLabels.renameTitle} ${f.name}`}')
+    expect(tree).toContain('aria-label={`${rowLabels.deleteTitle} ${f.name}`}')
     expect(tree).not.toContain("t('重命名')}")
   })
 })
@@ -360,7 +364,7 @@ describe('a press says it is busy in the accessibility tree too', () => {
   it('the retry banner follows the same busy answer as the toolbar', () => {
     const app = read('src/App.tsx')
     const retry = app.slice(app.indexOf('syncAndFetchPdfs(err.full)') - 200,
-      app.indexOf('syncAndFetchPdfs(err.full)') + 140)
+      app.indexOf('syncAndFetchPdfs(err.full)') + 320)
     expect(retry).toContain('disabled={busy}')
     expect(retry).toContain('aria-busy={busy}')
     expect(retry).toContain("translator('重试同步')")

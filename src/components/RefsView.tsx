@@ -13,7 +13,7 @@ import {
 import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
-import { annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
+import { HITS_PER_PAPER, annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
 import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
 import type { RowMenuAnchor } from '../lib/contextMenuKey'
@@ -157,17 +157,19 @@ const RefsRow = memo(function RefsRow({
           </span>
         </div>
       ))}
-      {hs.length > shownHits && (
+      {hs.length > HITS_PER_PAPER && (
         // Hover styling on a plain div promised a press that never
         // came. This is the same one-press expander as the full-text
         // panel, so the rest of a paper's hits are reachable here
-        // too.
+        // too. Keeping the press mounted after the fold opens is the
+        // NotesView rule: the caret stays on the control that changed
+        // the list, and aria-expanded can finally answer true.
         <button
           className="ft-more"
           aria-expanded={openIds.has(id)}
           onClick={() => onExpand(id)}
         >
-          {labels.moreHits(hs.length - shownHits)}
+          {openIds.has(id) ? labels.foldHits : labels.moreHits(hs.length - shownHits)}
         </button>
       )}
     </div>
@@ -231,7 +233,8 @@ export default memo(function RefsView({
   const onExpand = useCallback((id: string) => {
     setExpanded((prev) => {
       const ids = new Set(prev.key === query ? prev.ids : [])
-      ids.add(id)
+      if (ids.has(id)) ids.delete(id)
+      else ids.add(id)
       return { key: query, ids }
     })
   }, [query])
@@ -281,36 +284,45 @@ export default memo(function RefsView({
       </div>
 
       {building && (
-        <div className="batch-bar" role="status">
-          <span>
-            {t('正在读取参考文献 {done} / {total}（{pct}%）', {
-              done: progress?.done ?? 0,
-              total: progress?.total ?? 0,
-              pct
-            })}
+        <>
+          {/* The counted line, the file name and the 停止 button change on
+              every push. A polite region over the whole bar replayed all of
+              them dozens of times in one build, so one stable stage sentence
+              does the announcing and the visible row stays out of the live
+              region. The native progress bar keeps its own numbers. */}
+          <span className="sr-only" role="status" aria-live="polite">
+            {t('正在建立参考文献索引…')}
           </span>
-          <span className="ft-current" title={currentHint}>{currentHint}</span>
-          {/* The sentence above is for a screen reader (`role="status"` on the
-              bar); this is the at-a-glance answer to "how far along is it".
-              A native determinate bar also gives assistive tech the numbers
-              without turning the whole bar into a progressbar. */}
-          <progress
-            className="refs-progress"
-            value={progress?.done ?? 0}
-            max={progress?.total || 1}
-            aria-label={t('建索引进度')}
-          />
-          <span className="grow" />
-          <button
-            className="danger mini-btn"
-            disabled={stopping}
-            aria-busy={stopping || undefined}
-            title={t('停下这次索引，已经读过的会留着')}
-            onClick={onCancel}
-          >
-            {t(stopping ? '正在停止…' : '停止')}
-          </button>
-        </div>
+          <div className="batch-bar" aria-live="off">
+            <span>
+              {t('正在读取参考文献 {done} / {total}（{pct}%）', {
+                done: progress?.done ?? 0,
+                total: progress?.total ?? 0,
+                pct
+              })}
+            </span>
+            <span className="ft-current" title={currentHint}>{currentHint}</span>
+            {/* The at-a-glance answer to "how far along is it". A native
+                determinate bar also gives assistive tech the numbers without
+                turning the whole bar into a progressbar. */}
+            <progress
+              className="refs-progress"
+              value={progress?.done ?? 0}
+              max={progress?.total || 1}
+              aria-label={t('建索引进度')}
+            />
+            <span className="grow" />
+            <button
+              className="danger mini-btn"
+              disabled={stopping}
+              aria-busy={stopping || undefined}
+              title={t('停下这次索引，已经读过的会留着')}
+              onClick={onCancel}
+            >
+              {t(stopping ? '正在停止…' : '停止')}
+            </button>
+          </div>
+        </>
       )}
 
       {stopped && !building && (

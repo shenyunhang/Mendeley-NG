@@ -30,6 +30,12 @@ import {
 import { ANNOTATION_REFRESH_DEBOUNCE_MS } from '../../src/lib/timing'
 import { normalizeReadingPage } from '../../shared/readingPage'
 import { safeSend } from '../../shared/safeSend'
+import {
+  boundedUtf8,
+  MAX_CONFIG_BYTES,
+  MAX_LOCAL_ANNOTATION_ROWS,
+  MAX_LOCAL_TABLE_BYTES
+} from '../../shared/readBudget'
 
 /** `userData` does not change while the app runs, and every table read used
  *  to pay a `mkdirSync` syscall just to be told the folder is already there.
@@ -56,7 +62,11 @@ const readFile = () => path.join(dir(), 'reading.json')
 export type Config = AppConfig
 
 function readStoreJson(file: string): unknown {
-  const text = fs.readFileSync(file, 'utf-8')
+  // `loadConfig()` is called in the hot path of every PDF guard and handler.
+  // The stamp cache makes the common case free, but a hand-edited or half-
+  // renamed config must not be read in full on the main thread on a miss.
+  const text = boundedUtf8(fs.readFileSync(file), MAX_CONFIG_BYTES)
+  if (text === null) throw new Error('config.json is too large')
   // 只跳过文件开头的 UTF-8 BOM，不改变笔记正文里的 U+FEFF。
   return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
 }
@@ -77,7 +87,11 @@ function readTableJson(file: string): unknown {
     if (fs.lstatSync(file, { throwIfNoEntry: false })) throw error
     return undefined
   }
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  const text = boundedUtf8(bytes, MAX_LOCAL_TABLE_BYTES, true)
+  // The comment above is a contract: anything that is not a readable table
+  // throws, so the caller never mistakes it for a first-run empty file.
+  if (text === null) throw new Error('local table is too large or not UTF-8')
+  return JSON.parse(text)
 }
 
 /** The same trust rules as `readTableJson`, on libuv. A queued
@@ -97,7 +111,9 @@ async function readTableJsonAsync(file: string): Promise<unknown> {
     if (stat) throw error
     return undefined
   }
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  const text = boundedUtf8(bytes, MAX_LOCAL_TABLE_BYTES, true)
+  if (text === null) throw new Error('local table is too large or not UTF-8')
+  return JSON.parse(text)
 }
 
 /**
@@ -340,7 +356,15 @@ export function loadLibrarySnapshot(): Library | null {
  * keep one identity of the file. A read that loses a race with a write is
  * still handed back to its caller but does not refill the cache.
  */
-let libraryReadInFlight: Promise<Library | null> | null = null
+/** The snapshot identity a background chain started with, without doing IO.
+ *  A queued write replaces `libCache` with a new object (or clears it), so
+ *  `===` against this value answers whether an answer computed over an older
+ *  snapshot may still fill a cache. Used by the refs candidate stat pool. */
+export function currentLibrarySnapshot(): Library | null {
+  return libCache?.lib ?? null
+}
+
+let libraryReadInFlight: { stamp: string; promise: Promise<Library | null> } | null = null
 
 export async function loadLibrarySnapshotAsync(): Promise<Library | null> {
   const stamp = await fileStampAsync(libFile())
@@ -349,26 +373,33 @@ export async function loadLibrarySnapshotAsync(): Promise<Library | null> {
     return null
   }
   if (libCache?.stamp === stamp) return libCache.lib
-  if (!libraryReadInFlight) {
-    libraryReadInFlight = (async () => {
-      try {
-        const raw = await readTableJsonAsync(libFile())
-        const lib = librarySnapshotFromRaw(raw)
-        if (!lib) return null
-        const after = await fileStampAsync(libFile())
-        if (snapshotStampStillCurrent(stamp, after)) {
-          libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }
-        }
-        return lib
-      } catch {
-        libCache = null
-        return null
-      } finally {
-        libraryReadInFlight = null
-      }
-    })()
+  // The stamp is part of the flight's identity. A caller that arrives after a
+  // queued write must not be handed the answer of a read started for the old
+  // stamp: its stamp check above would otherwise have no effect at all.
+  if (libraryReadInFlight?.stamp === stamp) return libraryReadInFlight.promise
+  const flight: { stamp: string; promise: Promise<Library | null> } = {
+    stamp,
+    promise: Promise.resolve(null)
   }
-  return libraryReadInFlight
+  flight.promise = (async () => {
+    try {
+      const raw = await readTableJsonAsync(libFile())
+      const lib = librarySnapshotFromRaw(raw)
+      if (!lib) return null
+      const after = await fileStampAsync(libFile())
+      if (snapshotStampStillCurrent(stamp, after)) {
+        libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }
+      }
+      return lib
+    } catch {
+      libCache = null
+      return null
+    } finally {
+      if (libraryReadInFlight === flight) libraryReadInFlight = null
+    }
+  })()
+  libraryReadInFlight = flight
+  return flight.promise
 }
 
 /**
@@ -746,10 +777,18 @@ function cloneAnnotation(a: Annotation): Annotation {
 
 /** Both the sync and the libuv read door must apply the same trust rules:
  *  a malformed table is an error, a non-object row is tolerated on read but
- *  never on write. Sharing the rule keeps the two doors interchangeable. */
+ *  never on write. Sharing the rule keeps the two doors interchangeable.
+ *  The write gate already refuses tables over MAX_ANNOTATION_ROWS; a hand edit
+ *  or a half-written file used to bypass it on the way in, and the row count
+ *  was then multiplied across `rows`, `byId`, `byDocId` and the cloned answer.
+ *  Refusing the shape (the same answer as any other bad table) bounds all
+ *  four without changing what a legitimate table reads as. */
 function annotationRowsFromRaw(raw: unknown): Annotation[] {
   if (raw === undefined) return []
   if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
+  if (raw.length > MAX_LOCAL_ANNOTATION_ROWS) {
+    throw new Error('annotations.json 格式不正确，原标注未被替换。')
+  }
   return raw.filter((a) => !!a && typeof a === 'object') as Annotation[]
 }
 
@@ -784,32 +823,38 @@ function annotationRows(): Annotation[] {
  *  arrives, so a second read in the same quiet window still costs nothing.
  *  One in-flight promise per cold miss keeps concurrent readers from each
  *  parsing the same table, the same shape as `libraryReadInFlight`. */
-let annotationReadInFlight: Promise<Annotation[]> | null = null
+let annotationReadInFlight: { stamp: string | null; promise: Promise<Annotation[]> } | null = null
 
 async function annotationRowsAsync(): Promise<Annotation[]> {
   const stamp = await fileStampAsync(annFile())
   if (annCache?.stamp === stamp) return annCache.rows
   // A highlight write drops `annCache`, so the sync refresh, the by-document
   // read and the startup annotation pull can all arrive at the same cold miss.
-  if (!annotationReadInFlight) {
-    annotationReadInFlight = (async () => {
-      try {
-        const rows = annotationRowsFromRaw(await readTableJsonAsync(annFile()))
-        // A queued write or a hand edit during the await wins the cache. The
-        // caller still gets the rows it actually read, exactly as the
-        // synchronous door answers its own rows; only the shared cache stays
-        // clean. A missing file has no stamp to race and caches its empty rows.
-        const after = await fileStampAsync(annFile())
-        if (stamp === null || snapshotStampStillCurrent(stamp, after)) {
-          return rememberAnnotationRows(stamp, rows)
-        }
-        return rows
-      } finally {
-        annotationReadInFlight = null
-      }
-    })()
+  // The flight carries its stamp for the same reason the library flight does:
+  // a caller arriving after that write needs its own read, not the old one.
+  if (annotationReadInFlight?.stamp === stamp) return annotationReadInFlight.promise
+  const flight: { stamp: string | null; promise: Promise<Annotation[]> } = {
+    stamp,
+    promise: Promise.resolve([])
   }
-  return annotationReadInFlight
+  flight.promise = (async () => {
+    try {
+      const rows = annotationRowsFromRaw(await readTableJsonAsync(annFile()))
+      // A queued write or a hand edit during the await wins the cache. The
+      // caller still gets the rows it actually read, exactly as the
+      // synchronous door answers its own rows; only the shared cache stays
+      // clean. A missing file has no stamp to race and caches its empty rows.
+      const after = await fileStampAsync(annFile())
+      if (stamp === null || snapshotStampStillCurrent(stamp, after)) {
+        return rememberAnnotationRows(stamp, rows)
+      }
+      return rows
+    } finally {
+      if (annotationReadInFlight === flight) annotationReadInFlight = null
+    }
+  })()
+  annotationReadInFlight = flight
+  return flight.promise
 }
 
 export function loadAnnotations(): Annotation[] {
@@ -1114,18 +1159,38 @@ function notifyAnnotationsChanged() {
   if (annNotifyTimer !== null) return
   annNotifyTimer = setTimeout(() => {
     annNotifyTimer = null
-    const windows = BrowserWindow?.getAllWindows?.() ?? []
-    for (const w of windows) {
-      if (w.isDestroyed?.() || !w.webContents) continue
-      // This is a timer callback with no outer try: a window destroyed
-      // between the check and the send used to raise an uncaught exception
-      // in the main process. The signal is a notification, so losing one
-      // window's copy is answered by the receiver's own quiet window.
-      safeSend(() => w.webContents.send('annotations:changed'), (e) => {
-        console.warn('[mendeley-ng] could not signal an annotation change:', String(e))
-      })
+    try {
+      const windows = BrowserWindow?.getAllWindows?.() ?? []
+      for (const w of windows) {
+        if (w.isDestroyed?.() || !w.webContents) continue
+        // This is a timer callback with no outer try: a window destroyed
+        // between the check and the send used to raise an uncaught exception
+        // in the main process. The signal is a notification, so losing one
+        // window's copy is answered by the receiver's own quiet window.
+        safeSend(() => w.webContents.send('annotations:changed'), (e) => {
+          console.warn('[mendeley-ng] could not signal an annotation change:', String(e))
+        })
+      }
+    } catch (e) {
+      console.warn('[mendeley-ng] could not list windows for an annotation change:', String(e))
     }
   }, ANNOTATION_REFRESH_DEBOUNCE_MS)
+  // The last write of a quiet start-up sync can land inside the debounce
+  // window on the way out. A debounce that fires after quit must not hold the
+  // event loop open by itself; the signal is a notification, not a save.
+  annNotifyTimer?.unref?.()
+}
+
+/**
+ * `unref` only keeps the debounce from holding the event loop open; its
+ * callback can still fire after `will-quit` and walk `getAllWindows()` to
+ * send a signal nobody is listening for. The will-quit door in `index.ts`
+ * retires the timer instead, just as it retires the two theme listeners.
+ */
+export function disposeAnnotationNotify() {
+  if (annNotifyTimer === null) return
+  clearTimeout(annNotifyTimer)
+  annNotifyTimer = null
 }
 
 /**

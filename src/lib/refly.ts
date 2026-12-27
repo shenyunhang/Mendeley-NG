@@ -72,13 +72,31 @@ export function looksLikeRef(s: string): boolean {
  * a range that long is a review's way of saying "many", and listing forty
  * entries under the pointer helps nobody.
  */
+/** MARK_SRC lets a marker repeat `,\s*nnn` without limit, so one line of a
+ *  damaged text layer can arrive here with thousands of comma segments. The
+ *  old `out.includes` dedupe was quadratic over that list on the render
+ *  thread. Refuse rather than truncate: a prefix of the numbers would name
+ *  the wrong papers under the pointer. */
+export const MAX_CITE_SEGMENTS = 64
+export const MAX_CITED_REFERENCES = 64
+
 export function citeNums(s: string): number[] | null {
   const t = s.trim()
   if (!MARKER.exec(t)) return null
   // strip the surrounding brackets, then read each comma-separated segment
   const inner = t.slice(1, -1).trim()
+  const parts = inner.split(/\s*,\s*/)
+  if (parts.length > MAX_CITE_SEGMENTS) return null
   const out: number[] = []
-  for (const seg of inner.split(/\s*,\s*/)) {
+  const seen = new Set<number>()
+  const add = (n: number): boolean => {
+    if (seen.has(n)) return true
+    if (out.length >= MAX_CITED_REFERENCES) return false
+    seen.add(n)
+    out.push(n)
+    return true
+  }
+  for (const seg of parts) {
     const part = seg.trim()
     const range = /^(\d{1,3})\s*[-–]\s*(\d{1,3})$/.exec(part)
     if (range) {
@@ -86,11 +104,11 @@ export function citeNums(s: string): number[] | null {
       const b = Number(range[2])
       if (b > a) {
         if (b - a > 12) return null
-        for (let i = a; i <= b; i++) if (!out.includes(i)) out.push(i)
-      } else if (!out.includes(a)) out.push(a)
+        for (let i = a; i <= b; i++) if (!add(i)) return null
+      } else if (!add(a)) return null
     } else {
       const v = Number(part)
-      if (part && Number.isFinite(v) && v > 0 && !out.includes(v)) out.push(v)
+      if (part && Number.isFinite(v) && v > 0 && !add(v)) return null
     }
   }
   return out.length ? out : null
@@ -112,12 +130,18 @@ interface CiteSpot {
  * A marker is found anywhere in the line rather than at the start of it,
  * because that is where a citation is written: "as shown in [3]".
  */
+/** One line's worth of citation overlays. `pdfrefs` measures rectangles for
+ *  every spot it is handed, so an unbounded answer here is an unbounded
+ *  geometry walk on a single page's text layer. */
+export const MAX_MARKERS_PER_LINE = 64
+
 export function markersIn(text: string): CiteSpot[] {
   const re = new RegExp(MARK_SRC, 'g')
   const out: CiteSpot[] = []
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const nums = citeNums(m[0])
     if (nums) out.push({ at: m.index, end: m.index + m[0].length, nums })
+    if (out.length >= MAX_MARKERS_PER_LINE) break
   }
   return out
 }

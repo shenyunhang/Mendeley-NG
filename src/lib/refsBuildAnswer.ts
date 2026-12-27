@@ -21,6 +21,12 @@ import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps
 /** Must match `refsindex.ts`'s gate answer, which the smoke run also asserts. */
 export const REFS_BUILD_BUSY = '已有一次索引在跑'
 
+/** The run's plan size has not arrived yet. `progressEvery(0, steps)` is 1,
+ *  which would publish every 200 ms beat and re-render the whole window for
+ *  a bar that has nothing new to say. The rename and full-text publishers
+ *  use the same named fallback step for an unknown total. */
+export const REFS_PROGRESS_FALLBACK_STEP = 25
+
 export interface RefsBuildAnswer {
   error?: unknown
   skipped?: unknown
@@ -106,13 +112,15 @@ export function createRefsProgressPublisher(
       const afterDone = count(next.done)
       const beforeTotal = count(last.total)
       const afterTotal = count(next.total)
+      const every = afterTotal > 0
+        ? progressEvery(afterTotal, steps)
+        : REFS_PROGRESS_FALLBACK_STEP
       const publish =
         afterTotal !== beforeTotal ||
         (afterDone !== beforeDone && (
           (afterTotal > 0 && afterDone >= afterTotal) ||
           beforeDone === 0 || afterDone < beforeDone ||
-          Math.floor(afterDone / progressEvery(afterTotal, steps)) >
-            Math.floor(beforeDone / progressEvery(afterTotal, steps))
+          Math.floor(afterDone / every) > Math.floor(beforeDone / every)
         ))
       if (!publish) return false
       last = next

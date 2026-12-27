@@ -2,6 +2,7 @@ import * as pdfjs from 'pdfjs-dist'
 import type { FindHit, Rect, Size, TextRun } from './pdfgeom'
 import { mergeRectsIntoLines } from './rectLines'
 import type { PageTextStore } from './pageTextCache'
+import { MAX_FIND_HITS } from './findHitCap'
 
 /**
  * Finding a word inside a PDF.
@@ -72,6 +73,44 @@ export const rectsForRange = (
   )
 }
 
+interface PageFindText {
+  /** One entry per character of `low`; -1 marks an inserted boundary space. */
+  map: { run: number; at: number }[]
+  low: string
+}
+
+/** The bounded LRU already keys its answer by page number, but a second query
+ *  on a cached page used to rebuild the whole haystack, one object per
+ *  character and a lowercase copy. Key the derived pair by the very array
+ *  identity the cache hands back: no new key space, and a WeakMap entry dies
+ *  with the runs when the LRU evicts the page. */
+const derivedText = new WeakMap<TextRun[], PageFindText>()
+
+function pageFindText(items: TextRun[]): PageFindText {
+  const hit = derivedText.get(items)
+  if (hit) return hit
+  // pdf.js breaks a line into a new run wherever the font, the size or the
+  // spacing changes, so "Back" and "propagation" are often two items with
+  // nothing between them. A space is inserted at every such boundary and
+  // recorded as belonging to no run: a query typed with a space then still
+  // matches, while the inserted character never contributes a rectangle.
+  let hay = ''
+  const map: { run: number; at: number }[] = []
+  items.forEach((it, i) => {
+    if (i > 0 && !/\s$/.test(items[i - 1].str) && !/^\s/.test(it.str)) {
+      hay += ' '
+      map.push({ run: -1, at: 0 })
+    }
+    for (let k = 0; k < it.str.length; k++) {
+      hay += it.str[k]
+      map.push({ run: i, at: k })
+    }
+  })
+  const built: PageFindText = { map, low: hay.toLowerCase() }
+  derivedText.set(items, built)
+  return built
+}
+
 /**
  * Every occurrence of `needle` on page `n`, in reading order.
  *
@@ -86,6 +125,8 @@ export async function findInPage(
   n: number,
   needle: string
 ): Promise<FindHit[]> {
+  // `indexOf('', from)` otherwise walks hay.length times on one page.
+  if (!needle) return []
   const pg = await pdf.getPage(n)
   const vp = pg.getViewport({ scale: 1 })
   const s = { w: vp.width, h: vp.height }
@@ -97,27 +138,14 @@ export async function findInPage(
     cache.set(n, items)
   }
   if (!items.length) return []
-  // pdf.js breaks a line into a new run wherever the font, the size or the
-  // spacing changes, so "Back" and "propagation" are often two items with
-  // nothing between them.  A space is inserted at every such boundary and
-  // recorded as belonging to no run: a query typed with a space then still
-  // matches, while the inserted character never contributes a rectangle.
-  let hay = ''
-  const map: { run: number; at: number }[] = []
-  items.forEach((it, i) => {
-    if (i > 0 && !/\s$/.test(items![i - 1].str) && !/^\s/.test(it.str)) {
-      hay += ' '
-      map.push({ run: -1, at: 0 })
-    }
-    for (let k = 0; k < it.str.length; k++) {
-      hay += it.str[k]
-      map.push({ run: i, at: k })
-    }
-  })
-  const low = hay.toLowerCase()
+  const { map, low } = pageFindText(items)
   const out: FindHit[] = []
   let from = 0
+  // `appendFindHits` caps the paper-wide answer, but only after this page has
+  // paid for every `rectsForRange`. A two-letter word on a dense page can hit
+  // thousands of times; the same ceiling here bounds that work at its source.
   for (;;) {
+    if (out.length >= MAX_FIND_HITS) break
     const at = low.indexOf(needle, from)
     if (at < 0) break
     const rects = rectsForRange(at, at + needle.length, map, items, vp, s)

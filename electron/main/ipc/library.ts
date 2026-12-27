@@ -24,7 +24,10 @@ export function registerLibraryIpc(demoMode: boolean) {
     }
   })
 
-  ipcMain.handle('library:sync', async (_e, full: boolean) => {
+  // A truthy non-boolean `full` would turn an incremental pull into a full
+  // one: thousands of pages, a whole-library PDF match and a 12 MB rewrite.
+  ipcMain.handle('library:sync', async (_e, rawFull?: unknown) => {
+    const full = rawFull === true
     if (demoMode) {
       // The demo must answer the same { docs, folders } shape as a real sync
       // (not Library | null) and close the progress phase, or the toolbar

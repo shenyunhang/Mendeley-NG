@@ -23,7 +23,9 @@ import { registerIpc } from './ipc'
 import { runDemo } from './demo'
 import { runPerf } from './perf'
 import { loadConfig, loadLibrarySnapshotAsync } from './store'
+import { disposeAnnotationNotify } from './store'
 import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
+import { MAX_EXPORT_PATH_LENGTH, isWithinLength } from '../../shared/ipcInputCaps'
 import { identityCacheHit, type IdentityCache } from '../../shared/pdfGuardCache'
 import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
 import { safeSend } from '../../shared/safeSend'
@@ -126,12 +128,23 @@ app.whenReady().then(async () => {
   protocol.handle('mendeley', async (req) => {
     const u = new URL(req.url)
     if (u.hostname !== 'pdf') return new Response('not found', { status: 404 })
+    // The three IPC callers bound the string before `canServePdf` resolved
+    // and normalised it: "the guard resolves and normalises the path before
+    // it can refuse it, so bound the string first". This handler is the one
+    // door pdf.js opens for every range request, and it was the only caller
+    // without that bound. A percent-encoded pathname could otherwise put an
+    // unbounded decode, an unbounded resolve and the cold library read in
+    // front of a single page render.
+    if (!isWithinLength(u.pathname, MAX_EXPORT_PATH_LENGTH)) return new Response('bad path', { status: 400 })
     let p: string
     try {
       p = decodeURIComponent(u.pathname.replace(/^\//, ''))
     } catch {
       return new Response('bad path', { status: 400 })
     }
+    // Percent escapes expand and contract differently; bound the decoded
+    // candidate too, before the library snapshot and the pathToFileURL copy.
+    if (!isWithinLength(p, MAX_EXPORT_PATH_LENGTH)) return new Response('bad path', { status: 400 })
     const allowed = canServePdf({
       candidate: p,
       roots: [knownPdfRoot()],
@@ -149,13 +162,26 @@ app.whenReady().then(async () => {
     // cancellation is the second arm: closing a document or skipping pages
     // drops the range request on the Chromium side, and without it the main
     // process kept a fetch nobody would read until the deadline expired.
+    // `AbortSignal.any` kept the timeout signal's own timer alive for the
+    // full 30 seconds even after `req.signal` won the race, and renderer
+    // cancellation is the *common* path here: turning a page drops several
+    // range requests at once. One controller per request has both arms in
+    // the same place, so the timer and the forwarding listener are always
+    // released in `finally`, however the fetch ends.
+    const ctl = new AbortController()
+    const cancel = () => ctl.abort()
+    req.signal.addEventListener('abort', cancel, { once: true })
+    const deadline = setTimeout(cancel, PDF_SERVE_TIMEOUT_MS)
+    deadline.unref?.()
+    if (req.signal.aborted) cancel()
     try {
-      return await net.fetch(pathToFileURL(p).href, {
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(PDF_SERVE_TIMEOUT_MS)])
-      })
+      return await net.fetch(pathToFileURL(p).href, { signal: ctl.signal })
     } catch (e) {
       console.warn('[mendeley-ng] cannot serve library PDF:', String(e))
       return new Response('pdf unavailable', { status: 504 })
+    } finally {
+      clearTimeout(deadline)
+      req.signal.removeEventListener('abort', cancel)
     }
   })
 
@@ -224,7 +250,11 @@ app.whenReady().then(async () => {
 
   createWindow()
   if (app.isPackaged) {
-    installUpdateSchedule(() => { void checkForUpdate(true) })
+    // The schedule inspects the callback's return value for a thenable and
+    // routes its rejection through `FAILURE.updateCheckOptional`; `void`
+    // here made that guard dead code and let an updater-cycle rejection
+    // escape as a main-process unhandled rejection.
+    installUpdateSchedule(() => checkForUpdate(true))
   }
   app.on('activate', () => {
     // on macOS a click on the dock icon lands here rather than starting a
@@ -283,4 +313,13 @@ nativeTheme.on('updated', pushSystemAppearance)
 // Windows has no dedicated "accent colour changed" event.  Coming back to
 // the app window is the moment a reader expects the new colour to be there.
 app.on('browser-window-focus', pushSystemAppearance)
+// The two listeners above are app-level, so they outlive the window. Retire
+// them on the same `will-quit` door `installUpdateSchedule` uses, or a theme
+// flip during shutdown still calls into `setSystemAppearance` and `safeSend`.
+app.once('will-quit', () => {
+  nativeTheme.off('updated', pushSystemAppearance)
+  app.off('browser-window-focus', pushSystemAppearance)
+  disposeAnnotationNotify()
+  lastAppearance = null
+})
 

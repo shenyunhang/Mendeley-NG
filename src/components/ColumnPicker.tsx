@@ -123,7 +123,7 @@ export default function ColumnPicker({
                 <button
                   className="mini"
                   disabled={!on || i <= 0}
-                  title={labels.up} aria-label={labels.up}
+                  title={labels.up} aria-label={`${labels.up} ${labels.columns.get(c.key) ?? ''}`}
                   onClick={() => move(i, -1)}
                 >
                   ↑
@@ -131,7 +131,7 @@ export default function ColumnPicker({
                 <button
                   className="mini"
                   disabled={!on || i < 0 || i >= cols.length - 1}
-                  title={labels.down} aria-label={labels.down}
+                  title={labels.down} aria-label={`${labels.down} ${labels.columns.get(c.key) ?? ''}`}
                   onClick={() => move(i, 1)}
                 >
                   ↓
@@ -188,7 +188,7 @@ export default function ColumnPicker({
               <span className="acts">
                 <button
                   className="mini"
-                  title={labels.deleteView} aria-label={labels.deleteView}
+                  title={labels.deleteView} aria-label={`${labels.deleteView} ${v.name}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     onDeleteView(v.id)

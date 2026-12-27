@@ -11,8 +11,9 @@
  * one index would make the same query answer differently in the other.
  *
  * The anchors are chosen by the caller on purpose: the corpus anchors on the
- * whole corpus and rejects two-letter anchors, while the references cache is
- * bounded by the per-document window cap and allows them.
+ * document slices of the whole corpus and rejects two-letter anchors, while
+ * the references cache is bounded by the per-document window cap and allows
+ * them.
  *
  * Pure: no Electron, no filesystem, no clock.
  */

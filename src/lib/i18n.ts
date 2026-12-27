@@ -260,6 +260,7 @@ const EN: Record<string, string> = {
   '建索引': 'Build index',
   '索引中 {pct}%': 'Indexing {pct}%',
   '建索引进度': 'Indexing progress',
+  '正在建立参考文献索引…': 'Building the references index…',
   '输入要找的词': 'Enter a word to find',
   '重建': 'Rebuild',
   '清空': 'Clear',
@@ -537,6 +538,7 @@ const EN: Record<string, string> = {
   '清空并从头重建（已删文献留下的空洞只有重建能回收）':
     'Clear and rebuild from scratch (only a rebuild reclaims the holes left by deleted papers)',
   '正在读取 PDF 正文 {done} / {total}（{pct}%）': 'Reading PDF text {done} / {total} ({pct}%)',
+  '正在建立全文索引…': 'Building the full-text index…',
   '停下。已经读进去的会留着，下次接着读': 'Stop. What has been read is kept and resumes next time',
   '库里还没有带本地 PDF 的文献。设好 PDF 目录、把文件同步或下载下来之后，正文才有东西可读。':
     'No papers in the library have a local PDF yet. Once the PDF folder is set and the files are synced or downloaded, there is text to read.',
@@ -1353,6 +1355,8 @@ const EN: Record<string, string> = {
   // next action, not a silent truncation.
   '一次最多选 {n} 个文件，另外 {m} 个还没导入，请分批再选一次。':
     'A single selection can hold {n} files. {m} were left out; pick them in another, smaller batch.',
+  '一次拖入的文件加起来太大，已跳过 {n} 个：{names}。请分批再拖一次。':
+    'These files add up to more than one import can carry. Skipped {n}: {names}. Drag them in smaller batches.',
   '文件夹与保存的搜索': 'Folders and saved searches',
   // Bounded IPC payloads answer with a sentence and a next step instead of
   // quietly writing a prefix of somebody's library.

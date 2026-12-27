@@ -27,6 +27,7 @@ import { useI18n } from '../lib/i18nContext'
 import { MAX_CLOUD_CREDENTIAL_LENGTH } from '../../shared/ipcInputCaps'
 import { clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 
 interface Props {
   /** which thing is missing; one at a time, because three problems at once
@@ -90,12 +91,16 @@ export default function SetupGuide({
     setRunning(true)
     try {
       const msg = await onAuthorize(id, secret)
-      if (msg) setErr(msg)
+      // The guide can unmount as soon as the token arrives, while the
+      // authorization chain is still settling its first sync. A late
+      // failure (or an offline-use press during the sign-in window) must
+      // not write an error line onto the next screen.
+      if (aliveRef.current && msg) setErr(msg)
     } catch (e) {
-      setErr(describeActionFailure(e, t))
+      if (aliveRef.current) setErr(describeActionFailure(e, t))
     } finally {
       runningRef.current = false
-      setRunning(false)
+      if (aliveRef.current) setRunning(false)
     }
   }
 
@@ -137,7 +142,14 @@ export default function SetupGuide({
                       (message) => { if (aliveRef.current) setErr(message) }
                     ).then((ok) => {
                       if (aliveRef.current && ok) setCopied(true)
-                    }).finally(() => { copyingRef.current = false })
+                    }).finally(() => { copyingRef.current = false }).catch((e: unknown) => {
+                      // The finally arm releases the guard on every exit,
+                      // but the promise it returns is a derived answer: a
+                      // throwing reporter or the receipt state write would
+                      // otherwise reach the app's unhandled-rejection banner
+                      // for a copy that has already been reported.
+                      ignoreFailure(FAILURE.redirectCopyTail, e)
+                    })
                   }}
                 >
                   {OAUTH_REDIRECT}
@@ -203,7 +215,7 @@ export default function SetupGuide({
               </button>
             </form>
             {atCap && (
-              <p id="setup-cred-cap-hint" className="setup-err" role="status">
+              <p id="setup-cred-cap-hint" className="setup-err" aria-live="off">
                 {t('输入框只收这两个值本身。如果粘贴了整页内容，请只保留对应的那一串字符。')}
                 {/* The visible line explains what went wrong; the described
                     value names the ceiling itself for a screen reader that

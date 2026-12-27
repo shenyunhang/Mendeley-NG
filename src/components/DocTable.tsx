@@ -16,6 +16,8 @@ import { isListBlank } from '../lib/listBlank'
 import { useDragX } from '../lib/useDragX'
 import { useI18n } from '../lib/i18nContext'
 import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/contextMenuKey'
+import { isActivationKey } from '../lib/keyboardScope'
+import { resetKeyEventAction } from '../lib/resetPress'
 import { columnHeadLabelTable } from '../lib/columnHeadLabels'
 import { selectionScrollTarget } from '../lib/virtualSelection'
 import type { Translator } from '../lib/i18n'
@@ -298,7 +300,7 @@ export default memo(function DocTable({
 
   useEffect(() => {
     v.measure()
-  }, [rowH])
+  }, [rowH, v])
 
   // Arrow keys move the selection through rows that are not on screen, so the
   // list has to follow it; without this, arrowing past the fold looks exactly
@@ -451,11 +453,13 @@ export default memo(function DocTable({
             tabIndex={c.sort ? 0 : undefined}
             aria-keyshortcuts={c.sort ? 'Enter Space' : undefined}
             onKeyDown={(e) => {
-              if (e.target !== e.currentTarget || !c.sort) return
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                onSort(c.sort)
-              }
+              // The global handler leaves keys to [role="columnheader"], but
+              // a held Enter/Space still arrived here at the OS repeat rate:
+              // every flip re-sorted the virtualised window. The shared
+              // activation rule owns both the target and the repeat check.
+              if (!c.sort || !isActivationKey(e)) return
+              e.preventDefault()
+              onSort(c.sort)
             }}
             onPointerDown={(e) => startColMove(e, c)}
             onClick={() => {
@@ -500,20 +504,25 @@ export default memo(function DocTable({
                 if (e.target !== e.currentTarget) return
                 const def = COL_BY_KEY.get(c.key)
                 if (!def) return
-                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  const cell = e.currentTarget.parentElement
-                  const now = colWidths?.[c.key] ?? cell?.getBoundingClientRect().width ?? 100
-                  const step = e.shiftKey ? 48 : 16
-                  onColWidth?.(c.key, clampColWidth(
-                    def, now + (e.key === 'ArrowRight' ? step : -step)
-                  ))
-                } else if (e.key === 'Home' || e.key === 'Enter') {
-                  e.preventDefault()
-                  e.stopPropagation()
+                // The separator's key rule was written for both handles but
+                // only the splitter used it. On the grip, Enter confirming an
+                // IME candidate reset the width, and a held Home repeated the
+                // reset at the OS repeat rate; arrow repeats stay live because
+                // holding an arrow is how the edge is moved.
+                const action = resetKeyEventAction(e)
+                if (!action) return
+                e.preventDefault()
+                e.stopPropagation()
+                if (action === 'reset') {
                   onColWidth?.(c.key, null)
+                  return
                 }
+                const cell = e.currentTarget.parentElement
+                const now = colWidths?.[c.key] ?? cell?.getBoundingClientRect().width ?? 100
+                const step = e.shiftKey ? 48 : 16
+                onColWidth?.(c.key, clampColWidth(
+                  def, now + (action === 'nudge-right' ? step : -step)
+                ))
               }}
               onPointerDown={(e) => {
                 // without this the press also lands on the header, which

@@ -95,6 +95,17 @@ export function syncDetailLine(status: SyncStatus | null | undefined): SyncLine 
   return syncLine(status)?.key === key ? null : { key }
 }
 
+/** The sentence a live region may announce once per stage.
+ *
+ *  The `documents` stage pushes `done` once per fetched document, so its
+ *  counted line is a visual counter, not a status announcement. Everything
+ *  else is a phase sentence or the final summary and is announced as shown.
+ */
+export function syncSpokenLine(status: SyncStatus | null | undefined): SyncLine | null {
+  if (status?.phase === 'documents') return { key: '正在拉取文献…' }
+  return syncLine(status)
+}
+
 /** The line to show, or null when this phase has nothing to say. */
 export function syncLine(status: SyncStatus | null | undefined): SyncLine | null {
   if (!status) return null

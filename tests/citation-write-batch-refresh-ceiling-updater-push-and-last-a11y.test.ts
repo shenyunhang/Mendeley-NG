@@ -200,8 +200,10 @@ describe('the shortcuts the handlers answer are the ones the sheet names', () =>
       .toBe('While reading, move between find matches')
     expect(SHORTCUT_ACCESSIBLE_KEYS.pdfFind).toContain('Enter Shift+Enter')
     const find = read('src/lib/hooks/usePdfFind.ts')
-    expect(find).toContain("e.key === 'Enter'")
+    expect(find).toContain('findWalkDelta({')
+    expect(find).toContain('key: e.key')
     expect(find).toContain('e.shiftKey')
+    expect(read('src/lib/compositionKey.ts')).toContain("e.key === 'Enter' && e.targetIsFindInput")
   })
 })
 

@@ -26,6 +26,8 @@
  * by hand rather than by sleeping.
  */
 
+import { ignoreFailure, FAILURE } from '../../shared/failures'
+
 export interface ForDocument<T> {
   docId: string
   value: T
@@ -89,7 +91,11 @@ export function createDocumentLoad<T>(
   return {
     start(docId) {
       const mine = ++generation
-      load(docId).then(
+      // `.then` with both arms handles the *read's* rejection. The promise it
+      // returns is a different answer: a throwing `render`/`onFailure` would
+      // reject that derived answer with no owner. Name its tail so the
+      // generation rule stays in charge of visibility and nothing else.
+      void load(docId).then(
         (value) => {
           if (mine === generation) render({ docId, value })
         },
@@ -98,7 +104,7 @@ export function createDocumentLoad<T>(
           render({ docId, value: empty })
           onFailure?.(docId)
         }
-      )
+      ).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
     },
     cancel() {
       ++generation

@@ -48,6 +48,14 @@ export const LOOKUP_FLIGHT_LANES = 3
  *  for a whole shortlist without holding a candidate list per library row. */
 export const LOOKUP_ANSWER_CACHE_LIMIT = 24
 
+/** The LRU caps the *number* of answers, not the size of a key. `doc.title`
+ *  comes from the local library table, where the cloud patch gate allows a
+ *  256 KiB string field; without a ceiling that one title becomes a 256 KiB
+ *  stringified key held by the 24-entry answer LRU, the 32-entry counts LRU
+ *  and the in-flight map at the same time. Real titles and DOIs are far below
+ *  this, so clamping only changes the identity of pathological rows. */
+export const MAX_LOOKUP_KEY_FIELD = 512
+
 /** The cached answer belongs to a document *as it read when it was looked
  *  up*. JSON keeps a title containing the separator from colliding with a
  *  different (doi, title) pair, and an edited DOI, title or year simply
@@ -59,7 +67,12 @@ export function lookupAnswerKey(
   title?: string,
   year?: number | null
 ): string {
-  return JSON.stringify([docId, doi ?? '', title ?? '', year ?? ''])
+  // A hand-edited library.json can hold a non-string `title` or `doi`; the
+  // read-side shape check only guards the top-level arrays. Treat such a
+  // field as absent instead of calling `.slice` on a number and rejecting
+  // the whole metadata invoke with a native TypeError.
+  const keyField = (v: unknown) => typeof v === 'string' ? v.slice(0, MAX_LOOKUP_KEY_FIELD) : ''
+  return JSON.stringify([docId, keyField(doi), keyField(title), year ?? ''])
 }
 
 interface LookupJob<T> {

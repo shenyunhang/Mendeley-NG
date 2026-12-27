@@ -1,3 +1,4 @@
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
 import { IMPORT_READ_BYTES_TIMEOUT_MS, IPC_STATUS_TIMEOUT_MS } from './timing'
 
@@ -43,7 +44,12 @@ export function boundedLocalRead<T>(
     () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS),
     clock
   ).catch((e: unknown) => {
-    onFailure?.(e)
+    // `onFailure` is injected: a reporter, a sink or a `String(error)` in
+    // the caller can throw while naming the original timeout. Every one of
+    // the eight callers is a bare `void`, so that second throw used to reach
+    // the global unhandled-rejection banner as an unrelated "operation
+    // failed". The fallback is still the honest answer either way.
+    try { onFailure?.(e) } catch (tail) { ignoreFailure(FAILURE.settledAnswerTail, tail) }
     return fallback
   })
 }
@@ -91,5 +97,7 @@ export function runBoundCancel(
     IPC_STATUS_TIMEOUT_MS,
     () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS),
     clock
-  ).then(() => undefined, (e: unknown) => { onFailure(e) })
+  ).then(() => undefined, (e: unknown) => {
+    try { onFailure(e) } catch (tail) { ignoreFailure(FAILURE.settledAnswerTail, tail) }
+  })
 }

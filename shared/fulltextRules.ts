@@ -11,6 +11,14 @@
  * tested with fixed inputs instead of a real library and a real worker.
  */
 
+import {
+  MAX_CORPUS_BYTES,
+  MAX_FULLTEXT_ENTRY_BOUNDS,
+  MAX_FULLTEXT_META_ENTRIES,
+  MAX_FULLTEXT_OFFSET
+} from './readBudget'
+import { isAllowedPageBudget } from './fullTextPages'
+
 export interface FullTextEntry {
   /** Offset into the text corpus, counted in UTF-16 code units. */
   start: number
@@ -48,17 +56,48 @@ export interface FullTextMeta {
  * to be cached and written back, while `Object.keys(m.entries)` threw on
  * every later call.
  */
+/** Code-unit offsets are whole, non-negative and inside the corpus ceiling.
+ *  `Number.isFinite` alone let a hand-edited table claim `start: -1`,
+ *  `len: 1e300` or fractional offsets: `endOf` returned Infinity, the
+ *  sorted-entry binary search lost its ordering, and `pageOf` attributed a
+ *  hit to a page beyond the paper that produced it. */
+function isOffset(v: unknown): boolean {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= MAX_FULLTEXT_OFFSET
+}
+
 export function isFullTextMetaShape(m: unknown): m is FullTextMeta {
   if (!m || typeof m !== 'object') return false
   const x = m as FullTextMeta
   if (x.version !== 2) return false
-  if (typeof x.bytes !== 'number' || !Number.isFinite(x.bytes) || x.bytes < 0) return false
+  // `bytes` describes the same corpus the offsets index, and `pages` is the
+  // budget the index was built with; both are read back into a state machine.
+  if (!isAllowedPageBudget(x.pages)) return false
+  if (!isOffset(x.bytes) || x.bytes > MAX_CORPUS_BYTES) return false
   if (!x.entries || typeof x.entries !== 'object' || Array.isArray(x.entries)) return false
-  for (const e of Object.values(x.entries)) {
+  // The byte ceiling covers the file, not the number of offsets parsed out of
+  // it: a 32 MB table of minimal `{"start":0,"len":0,"bounds":[]}` entries
+  // still holds hundreds of thousands of keys, and this shape check used to
+  // allocate an `Object.values` array of all of them before validating one.
+  // `adoptMeta` already treats a failed shape as a fresh, empty index, so a
+  // refusal here keeps hit attribution intact instead of trusting a prefix.
+  const keys = Object.keys(x.entries)
+  if (keys.length > MAX_FULLTEXT_META_ENTRIES) return false
+  for (const key of keys) {
+    const e = x.entries[key]
     if (!e || typeof e !== 'object') return false
-    if (typeof e.start !== 'number' || !Number.isFinite(e.start)) return false
-    if (typeof e.len !== 'number' || !Number.isFinite(e.len)) return false
-    if (!Array.isArray(e.bounds) || !e.bounds.every((b) => typeof b === 'number' && Number.isFinite(b))) return false
+    if (!isOffset(e.start) || !isOffset(e.len)) return false
+    const end = e.start + e.len
+    if (end > MAX_FULLTEXT_OFFSET) return false
+    if (!Array.isArray(e.bounds) || e.bounds.length > MAX_FULLTEXT_ENTRY_BOUNDS) return false
+    // Builds write cumulative absolute page ends in increasing order, all
+    // inside the entry's own text. `pageOf` reads them as a sorted list.
+    let previous = e.start
+    for (const b of e.bounds) {
+      if (!isOffset(b) || b < previous || b > end) return false
+      previous = b
+    }
+    if (e.mtime !== undefined && (typeof e.mtime !== 'number' || !Number.isFinite(e.mtime))) return false
+    if (e.size !== undefined && (typeof e.size !== 'number' || !Number.isFinite(e.size))) return false
   }
   return true
 }

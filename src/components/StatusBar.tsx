@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import type { SyncStatus, UpdateState } from '../../shared/types'
-import { updateDetailKey, updateLine } from '../lib/updateText'
-import { syncDetailLine, syncLine } from '../lib/syncLine'
+import { updateDetailKey, updateLine, updateSpokenLine } from '../lib/updateText'
+import { syncDetailLine, syncLine, syncSpokenLine } from '../lib/syncLine'
 import { useI18n } from '../lib/i18nContext'
 
 /**
@@ -89,6 +89,26 @@ export default memo(function StatusBar({
   const updateDetail = useMemo(() => (detail ? updateDetailKey(upd) : null), [detail, upd])
   const updateSpoken = updateDetail ? t(updateDetail) : null
 
+  /** One text-only live region for the whole row. The visible lines carry a
+   *  percent and a `done` count that change on every push; the buttons are
+   *  commands, not status text. Both used to sit inside the row's polite
+   *  region, so a background download announced the sentence (and 重启并安装
+   *  or 重试 with it) dozens of times. Only these fields change the sentence
+   *  worth announcing: the updater's phase/version/message, the sync's
+   *  phase/summary, and whether the machine is online. The sync's main-process
+   *  `message` is diagnostic prose and stays out of the spoken answer. */
+  const announcement = useMemo(() => {
+    const line = updateSpokenLine(upd, upd?.current ?? '')
+    if (line) return t(line.key, line.vars)
+    const stage = syncSpokenLine(status)
+    if (stage) return t(stage.key, stage.vars)
+    return online ? null : t('当前没有联网，同步和下载暂不可用；本地文献照常能读。')
+  }, [
+    upd?.phase, upd?.version, upd?.message, upd?.current,
+    status?.phase, status?.summary,
+    online, t
+  ])
+
   // Same rule for the sync row, but the answer is structured: the main-process
   // sentence names a stage, and the dictionary says it in the interface
   // language. An unrecognised sentence (or a raw error) is a diagnostic for
@@ -96,11 +116,17 @@ export default memo(function StatusBar({
   if (!updateText && !syncText && online) return null
 
   return (
-    <div className="status-bar" role="status" aria-live="polite">
+    <div className="status-bar">
+      <span
+        className="sr-only"
+        role="status"
+        aria-live={upd?.phase === 'error' ? 'assertive' : 'polite'}
+      >
+        {announcement}
+      </span>
       {updateText && (
         <div
           className={'status-line' + (upd?.phase === 'error' ? ' err' : ' update')}
-          aria-live={upd?.phase === 'error' ? 'assertive' : undefined}
           title={detail ?? undefined}
           // A tooltip on a plain div is unreachable from the keyboard and
           // invisible to a screen reader. When there is more to say, the row

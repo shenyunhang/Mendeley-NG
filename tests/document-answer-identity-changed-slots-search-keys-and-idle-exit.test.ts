@@ -183,7 +183,8 @@ describe('the real write batch answers with only what it recorded', () => {
 describe('the write door, the push and the count use the same answers', () => {
   it('the queue head fills the recorded map instead of returning the accepted rows', () => {
     const counts = read('electron/main/citationCounts.ts')
-    expect(counts).toContain("import { changedCitationSlots } from '../../shared/citationCountsRow'")
+    expect(counts).toContain("from '../../shared/citationCountsRow'")
+    expect(counts).toContain('isCitationCount(e.count)')
     expect(counts).toContain('const recorded = new Map<string, CitationCountEntry[]>()')
     expect(counts).toContain('const news = changedCitationSlots(row, slots)')
     expect(counts).toContain('recorded.set(docId, news)')
@@ -200,7 +201,7 @@ describe('the write door, the push and the count use the same answers', () => {
     expect(refresh).toContain('const accepted = await recordCitationCountsBatch(rows)')
     expect(refresh).toContain('result.recorded += entries.length')
     expect(refresh).toContain('changes.push({ docId, entries })')
-    expect(refresh).toContain('if (sinks.onChanges && changes.length)')
+    expect(refresh).toContain('if (sink.onChanges && changes.length)')
   })
 
   it('the details pane keeps its single-paper push behind a non-empty answer', () => {

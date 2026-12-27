@@ -125,7 +125,8 @@ describe('presses answer honestly', () => {
     expect(viewer).toContain('const [importingToken, setImportingToken] = useState(false)')
     expect(viewer).toContain('disabled={importingToken}')
     expect(viewer).toContain('setImportingToken(false)')
-    expect(viewer).toContain('undoHighlight(justMade).catch')
+    expect(viewer).toContain('undoHighlight(justMade)')
+    expect(viewer).toContain('ignoreFailure(FAILURE.annotationEditTail, e)')
   })
 
   it('the ask dialog input has an accessible name', () => {

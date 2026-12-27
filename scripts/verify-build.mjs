@@ -208,8 +208,8 @@ console.log('Linux runtime acceptance wiring OK')
 // the build config. Guard that exact callback so a refactor cannot silently
 // stop checking for updates on launch / on a new day in installed builds.
 const mainIndex = fs.readFileSync(path.join(root, 'electron', 'main', 'index.ts'), 'utf8')
-if (!/if \(app\.isPackaged\) \{\s*installUpdateSchedule\(\(\) => \{ void checkForUpdate\(true\) \}\)/.test(mainIndex)) {
-  fail('electron/main/index.ts no longer wires installUpdateSchedule(() => { void checkForUpdate(true) }) under app.isPackaged')
+if (!/if \(app\.isPackaged\) \{[\s\S]{0,400}?installUpdateSchedule\(\(\) => checkForUpdate\(true\)\)/.test(mainIndex)) {
+  fail('electron/main/index.ts no longer wires installUpdateSchedule(() => checkForUpdate(true)) under app.isPackaged')
 }
 console.log('packaged update schedule wiring OK')
 

@@ -78,8 +78,17 @@ export function snippetAroundWithOffset(
   before: number,
   after: number
 ): SnippetCut {
-  const from = Math.max(0, at - before)
-  const to = Math.min(text.length, at + len + after)
+  // The two callers pass `indexOf` results, which are in range by
+  // construction. A cached or replayed offset can still be NaN, negative or
+  // Infinity: `slice` would quietly clamp NaN to 0, the folding loop would
+  // walk a whole corpus for an enormous `len`, and `origins[i] + from` would
+  // never name a match. Refuse those readings before any allocation.
+  if (![at, len, before, after].every(Number.isFinite) ||
+      len < 0 || before < 0 || after < 0 || at < 0 || at > text.length) {
+    return { text: '', offset: -1, length: 0 }
+  }
+  const from = Math.max(0, Math.min(text.length, at - before))
+  const to = Math.min(text.length, Math.max(from, at + len + after))
   const raw = text.slice(from, to)
   let folded = ''
   const origins: number[] = []

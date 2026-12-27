@@ -29,12 +29,24 @@ import {
   MAX_ANNOTATION_EDIT_TEXT,
   annotationBoxesAllowed
 } from './annotationEdit'
-import { MAX_ANNOTATION_ROWS, isWithinLength } from './ipcInputCaps'
+import {
+  MAX_ANNOTATION_ROWS,
+  MAX_ANNOTATION_TOTAL_TEXT,
+  MAX_CLOUD_BODY_ARRAY,
+  MAX_CLOUD_BODY_KEYS,
+  MAX_CLOUD_BODY_STRING,
+  isWithinLength
+} from './ipcInputCaps'
 
 /** A cloud answer for one paper is bounded by the same shape cap as an
  *  ordinary table write. Getting more than that is a broken endpoint, not a
  *  reader with twenty thousand highlights on one page. */
 export const MAX_ANNOTATION_SYNC_CLOUD = MAX_ANNOTATION_ROWS
+/** `syncCloudRow` writes cloud.text into both `text` and `note`, so the
+ *  merge's stringify sees about twice the cloud text. The ceiling is the
+ *  same whole-write budget the table door uses: a cloud answer that would
+ *  exceed it is not one paper's highlights. */
+export const MAX_ANNOTATION_SYNC_TOTAL_TEXT = MAX_ANNOTATION_TOTAL_TEXT
 /** The upload pool starts at most one request per local-only mark of this
  *  paper; the same ceiling as the push batch keeps the intent small. */
 export const MAX_ANNOTATION_SYNC_UPLOADED = 200
@@ -63,6 +75,48 @@ function finite(v: unknown): boolean {
   return typeof v === 'number' && Number.isFinite(v)
 }
 
+/** The bytes of every string inside one unmodelled nested value, or -1 when
+ *  that value is out of shape. A cloud `positions` entry, an uploaded row's
+ *  extra fields and a corner pair are all allowed to carry endpoint fields
+ *  this client does not model; refusing them would break a legitimate cloud
+ *  answer, but counting only their *keys* still left each one able to hold a
+ *  string of arbitrary length. The walk itself is bounded so a single extra
+ *  field cannot turn one IPC answer into a deep traversal. */
+function nestedTextBytes(value: unknown): number {
+  let nodes = 0
+  let bytes = 0
+  const walk = (v: unknown, depth: number): boolean => {
+    if (typeof v === 'string') {
+      if (v.length > MAX_CLOUD_BODY_STRING) return false
+      bytes += v.length
+      return bytes <= MAX_ANNOTATION_SYNC_TOTAL_TEXT
+    }
+    if (v == null || typeof v !== 'object') return true
+    // Refuse rather than stop walking: ignoring anything past a depth would
+    // leave the same unbounded-string hole one level further down.
+    if (depth > 3) return false
+    if (++nodes > MAX_CLOUD_BODY_KEYS) return false
+    if (Array.isArray(v)) {
+      if (v.length > MAX_CLOUD_BODY_ARRAY) return false
+      for (const item of v) if (!walk(item, depth + 1)) return false
+      return true
+    }
+    const keys = Object.keys(v as Record<string, unknown>)
+    if (keys.length > MAX_CLOUD_BODY_KEYS) return false
+    for (const key of keys) {
+      if (!walk((v as Record<string, unknown>)[key], depth + 1)) return false
+    }
+    return true
+  }
+  return walk(value, 0) ? bytes : -1
+}
+
+/** One whole-write budget for the intent, not one per arm: `cloudAllowed`
+ *  and `uploadedAllowed` are two halves of the same IPC answer and both end
+ *  up in the chain head's mutator closure, so charging them separately would
+ *  let the pair carry twice the ceiling. */
+interface SyncTextBudget { used: number }
+
 /** Cloud positions are corner pairs, not the PDF-point boxes the local
  *  table stores. `fromCloudPositions` does no validation of its own, so a
  *  NaN here would be written into a highlight that can never be drawn. */
@@ -72,6 +126,10 @@ function cloudPositionsAllowed(value: unknown): boolean {
   for (const p of value) {
     if (!p || typeof p !== 'object' || Array.isArray(p)) return false
     const box = p as Record<string, unknown>
+    // A position is a flat corner pair plus a page. The five finite numbers
+    // are the shape we model; extra endpoint keys are allowed but their count
+    // is capped here and their bytes by `nestedTextBytes` on the row.
+    if (Object.keys(box).length > MAX_CLOUD_BODY_KEYS) return false
     const tl = box.top_left
     const br = box.bottom_right
     if (!tl || typeof tl !== 'object' || Array.isArray(tl)) return false
@@ -84,35 +142,93 @@ function cloudPositionsAllowed(value: unknown): boolean {
   return true
 }
 
-function cloudAllowed(value: unknown): boolean {
+function cloudAllowed(value: unknown, budget: SyncTextBudget): boolean {
   if (!Array.isArray(value) || value.length > MAX_ANNOTATION_SYNC_CLOUD) return false
+  let totalText = budget.used
   for (const c of value) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return false
     const row = c as Record<string, unknown>
     if (!isWithinLength(row.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !row.id) return false
     if (!CLOUD_TYPES.includes(row.type as string)) return false
     if (row.text !== undefined && !isWithinLength(row.text, MAX_ANNOTATION_EDIT_TEXT)) return false
-    if (row.created !== undefined && typeof row.created !== 'string') return false
+    // `created` is a timestamp string, not prose. The other id-shaped fields
+    // on this door are all bounded by the same constant; this one was not, so
+    // a cloud row could still carry an unbounded string into the JSON file.
+    if (row.created !== undefined && !isWithinLength(row.created, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
     if (!cloudPositionsAllowed(row.positions)) return false
+    // Count what `syncCloudRow` actually writes: text twice (text + note)
+    // and the id-shaped strings once. Per-row caps alone still accepted
+    // 20,000 x 64 KB of legal cloud rows into one chain-head stringify.
+    for (const key of ['id', 'created'] as const) {
+      if (typeof row[key] === 'string') totalText += (row[key] as string).length
+    }
+    if (typeof row.text === 'string') totalText += 2 * row.text.length
+    // The endpoint may send fields this client does not model. They do not
+    // reach `annotations.json` today, but they do cross IPC and stay in the
+    // sync closure, so bound their count and their bytes with the same whole
+    // write budget instead of refusing a legitimate cloud answer outright.
+    const keys = Object.keys(row)
+    if (keys.length > MAX_CLOUD_BODY_KEYS) return false
+    for (const key of keys) {
+      if (key === 'id' || key === 'created' || key === 'text') continue
+      const value = row[key]
+      if (typeof value === 'string' && value.length > MAX_CLOUD_BODY_STRING) return false
+      if (typeof value === 'string') totalText += value.length
+      else if (value && typeof value === 'object') {
+        // `positions` is the important one: it is an array, so it never
+        // reached the byte count above. Its shape was validated, but the
+        // strings in its unmodelled keys are still cloned into the chain
+        // head's closure and never read by `fromCloudPositions`.
+        const nested = nestedTextBytes(value)
+        if (nested < 0) return false
+        totalText += nested
+      }
+    }
+    if (totalText > MAX_ANNOTATION_SYNC_TOTAL_TEXT) return false
   }
+  budget.used = totalText
   return true
 }
 
-function uploadedAllowed(value: unknown): boolean {
+function uploadedAllowed(value: unknown, budget: SyncTextBudget): boolean {
   if (!Array.isArray(value) || value.length > MAX_ANNOTATION_SYNC_UPLOADED) return false
+  let totalText = budget.used
   for (const u of value) {
     if (!u || typeof u !== 'object' || Array.isArray(u)) return false
     const row = u as Record<string, unknown>
+    const keys = Object.keys(row)
+    if (keys.length > MAX_CLOUD_BODY_KEYS) return false
     if (!isWithinLength(row.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !row.id) return false
     if (!isWithinLength(row.remoteId, MAX_ANNOTATION_EDIT_ID_LENGTH) || !row.remoteId) return false
     if (!annotationBoxesAllowed(row.pos)) return false
+    for (const key of keys) {
+      if (key === 'id' || key === 'remoteId') continue
+      const value = row[key]
+      if (typeof value === 'string' && value.length > MAX_CLOUD_BODY_STRING) return false
+      if (typeof value === 'string') totalText += value.length
+      else if (value && typeof value === 'object') {
+        const nested = nestedTextBytes(value)
+        if (nested < 0) return false
+        totalText += nested
+      }
+    }
+    if (totalText > MAX_ANNOTATION_SYNC_TOTAL_TEXT) return false
   }
+  budget.used = totalText
   return true
 }
+
+/** The envelope has exactly three fields. Its two arrays have their own row,
+ *  key and text budgets, but extra top-level keys were never counted at all:
+ *  they still crossed IPC and stayed in the 180-second sync closure. */
+const INTENT_KEYS: readonly string[] = ['docId', 'cloud', 'uploaded']
 
 export function isAnnotationSyncIntentAllowed(value: unknown): value is AnnotationSyncIntent {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const intent = value as Record<string, unknown>
+  const keys = Object.keys(intent)
+  if (keys.length > INTENT_KEYS.length || !keys.every((k) => INTENT_KEYS.includes(k))) return false
   if (!isWithinLength(intent.docId, MAX_ANNOTATION_EDIT_ID_LENGTH) || !intent.docId) return false
-  return cloudAllowed(intent.cloud) && uploadedAllowed(intent.uploaded)
+  const budget: SyncTextBudget = { used: 0 }
+  return cloudAllowed(intent.cloud, budget) && uploadedAllowed(intent.uploaded, budget)
 }

@@ -12,10 +12,12 @@
  *
  * The answer hangs on the translator alone. The two interpolated phrases
  * depend on a count, and the handful of distinct counts on one page are
- * cached so an unchanged page does not translate them again.
+ * cached in a bounded LRU window so an unchanged page does not translate
+ * them again without collecting every number from the whole session.
  *
  * Pure: no React, no DOM, no Electron, no clock.
  */
+import { createCountLabelCache } from './countLabelCache'
 import type { Translator } from './i18n'
 
 export interface HitRowLabels {
@@ -28,6 +30,8 @@ export interface HitRowLabels {
   openPage: string
   /** Rest of one paper's snippets; varies with the number left. */
   moreHits(n: number): string
+  /** The same press once the paper is unfolded; a fixed sentence. */
+  foldHits: string
   /** Rest of the catalogue's papers; varies with the window size. */
   morePapers(n: number): string
 }
@@ -39,15 +43,10 @@ export function hitPercent(done: number | undefined, total: number | undefined):
 }
 
 export function hitRowLabels(t: Translator): HitRowLabels {
-  const hits = new Map<number, string>()
-  const papers = new Map<number, string>()
-  const counted = (table: Map<number, string>, key: string, n: number): string => {
-    const hit = table.get(n)
-    if (hit !== undefined) return hit
-    const made = t(key, { n })
-    table.set(n, made)
-    return made
-  }
+  // Both count sentences get the same bounded LRU window; the old bare Maps
+  // grew with every distinct number the two catalogues ever displayed.
+  const moreHits = createCountLabelCache(t, '还有 {n} 处…')
+  const morePapers = createCountLabelCache(t, '再显示 {n} 篇…')
   return {
     near: t('相近'),
     nearTitle: t('没有完全匹配的结果，这是按词形相近找到的'),
@@ -56,7 +55,8 @@ export function hitRowLabels(t: Translator): HitRowLabels {
     rebuild: t('重建索引'),
     untitled: t('(无标题)'),
     openPage: t('打开这一页'),
-    moreHits: (n) => counted(hits, '还有 {n} 处…', n),
-    morePapers: (n) => counted(papers, '再显示 {n} 篇…', n)
+    foldHits: t('收起'),
+    moreHits,
+    morePapers
   }
 }

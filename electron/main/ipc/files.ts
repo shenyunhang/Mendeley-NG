@@ -33,8 +33,9 @@ import {
 } from '../../../shared/renamePlan'
 import { getWin } from '../window'
 import { safeSend } from '../../../shared/safeSend'
-import { createProgressSender } from '../../../shared/progressSender'
+import { createProgressSender, type ProgressSender } from '../../../shared/progressSender'
 import { runProgressShouldPublish } from '../../../src/lib/runProgressPush'
+import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling } from '../../../shared/workQueueCeiling'
 
 type PdfDownloadResult =
   | { ok: false; error: string }
@@ -43,25 +44,29 @@ type PdfDownloadResult =
 const fsp = fs.promises
 const RENAME_APPLY_LANES = 4
 
-/** The one rename step that can be stopped, preview or apply. The two never
- *  overlap: the confirmation box sits between them, and each handler clears
- *  only its own run, so a late cancel cannot stop the next batch the reader
- *  starts. The preview used to own no stop target at all, which made its
- *  library-sized stat pass the one long action in this window with no way out. */
-let activeRenameRun: { stopped: boolean; phase: RenameProgress['phase'] } | null = null
-
-/** The receiver already quantises this bar to twenty steps. The sender uses
- *  the same predicate, so a beat that would have been thrown away never pays
- *  for a structured clone and a subscription callback. The predicate now
- *  includes the phase, so the `check` → `rename` switch and a terminal beat
- *  always land and become the new baseline. */
-const renameProgressSender = createProgressSender<RenameProgress>(runProgressShouldPublish)
+/** The rename steps that can be stopped, preview or apply. The two never
+ *  overlap in the reader: the confirmation box sits between them. A renderer
+ *  timeout cannot cancel an invoke, though, so a second handler really can
+ *  start while the first is still in flight. One slot let that second run
+ *  replace the first one's cancel target, leaving the old stat/rename pool
+ *  with a stop button that could never reach it. A set of identity-owned
+ *  runs keeps every in-flight pass stoppable; `phase` comes from the newest
+ *  one, which is the bar the reader is looking at. The preview used to own
+ *  no stop target at all, which made its library-sized stat pass the one
+ *  long action in this window with no way out. */
+type RenameRun = { stopped: boolean; phase: RenameProgress['phase'] }
+const activeRenameRuns = new Set<RenameRun>()
 
 /** Progress is pushed only on the step boundary the shared rule names, and
  *  the optional chain is the whole contract: a run that outlives the window
- *  has nobody to tell, which is not a failure of the run. */
-function sendRenameProgress(p: RenameProgress) {
-  if (!renameProgressSender.shouldSend(p)) return
+ *  has nobody to tell, which is not a failure of the run. The sender is owned
+ *  by the run: a renderer timeout cannot cancel an invoke, so a second rename
+ *  can begin while the first is still in flight, and one module-level sender
+ *  would let the two runs take turns erasing each other's baseline. The
+ *  predicate now includes the phase, so the `check` → `rename` switch and a
+ *  terminal beat always land and become the new baseline. */
+function sendRenameProgress(p: RenameProgress, sender: ProgressSender<RenameProgress>) {
+  if (!sender.shouldSend(p)) return
   safeSend(() => getWin()?.webContents.send('rename:progress', p), (e) => {
     // The window closed while files were being checked; the original failure
     // belongs in the console, not in the run's answer.
@@ -87,13 +92,29 @@ export function registerFilesIpc() {
       if (!isWithinLength(template, MAX_PDF_NAME_TEMPLATE)) {
         return { total: 0, renamed: 0, skipped: 0, sample: [], error: 'template too long' }
       }
-      const run: { stopped: boolean; phase: RenameProgress['phase'] } = {
+      // `apply: false` is the preview and the only safe default. A renderer
+      // timeout cannot cancel an invoke, and a truthy non-boolean at an IPC
+      // boundary would otherwise walk straight into claimRenameTargets and
+      // fsp.rename on disk; `library:sync` and `updater:check` already use
+      // the same `=== true` shape for their optional booleans.
+      const shouldApply = apply === true
+      const run: RenameRun = {
         stopped: false,
-        phase: apply ? 'rename' : 'check'
+        phase: shouldApply ? 'rename' : 'check'
       }
-      activeRenameRun = run
-      // A second template rename starts with no earlier bar to compare against.
-      renameProgressSender.reset()
+      // Every in-flight run holds a library-sized stat/rename pool and its
+      // own progress sender. The identity set made them all stoppable, but
+      // without a ceiling a stuck renderer could keep adding runs (each
+      // invoke survives its own timeout) until the main process is saturated.
+      if (queueAtCeiling(activeRenameRuns.size, DEFAULT_WORK_QUEUE_LIMIT)) {
+        return { total: 0, renamed: 0, skipped: 0, sample: [], error: 'rename runs queue is full' }
+      }
+      activeRenameRuns.add(run)
+      // One sender per run: a new template rename starts with no earlier bar
+      // to compare against, and cannot retire the baseline of the run still
+      // in flight (the renderer's timeout cannot cancel an invoke).
+      const sender = createProgressSender<RenameProgress>(runProgressShouldPublish)
+      sender.reset()
       try {
         // A template rename touches every PDF in the library. Stat and rename
         // used to be synchronous in one loop, so the main process could not
@@ -112,7 +133,7 @@ export function registerFilesIpc() {
         const reportCheck = (at: number) => {
           if (at <= checkReported || !shouldReportRenameProgress(at, checkTotal, checkEvery)) return
           checkReported = at
-          sendRenameProgress({ phase: 'check', done: Math.min(at, checkTotal), total: checkTotal })
+          sendRenameProgress({ phase: 'check', done: Math.min(at, checkTotal), total: checkTotal }, sender)
         }
         const checked = await parallelInOrder(candidates, RENAME_CHECK_LANES, async (d) => {
           if (run.stopped) return null
@@ -138,7 +159,7 @@ export function registerFilesIpc() {
         // A stop during the stat pass leaves no plan, so no confirmation is
         // shown and no file is moved. Both phases answer the same way.
         if (run.stopped) return { total: 0, renamed: 0, skipped: 0, sample: [], stopped: true }
-        if (!apply) return { total: plan.length, renamed: 0, skipped: 0, sample }
+        if (!shouldApply) return { total: plan.length, renamed: 0, skipped: 0, sample }
 
         // Decide the name claims before any IO. The targets left here are
         // pairwise distinct and are not another paper's current name, so a
@@ -158,7 +179,7 @@ export function registerFilesIpc() {
         const reportApply = (at: number) => {
           if (at <= applyReported || !shouldReportRenameProgress(at, applyTotal, applyEvery)) return
           applyReported = at
-          sendRenameProgress({ phase: 'rename', done: Math.min(at, applyTotal), total: applyTotal })
+          sendRenameProgress({ phase: 'rename', done: Math.min(at, applyTotal), total: applyTotal }, sender)
         }
         const results = await parallelInOrder(claims, RENAME_APPLY_LANES, async (p) => {
           // a name that appeared since the preview is left alone rather than
@@ -220,24 +241,29 @@ export function registerFilesIpc() {
             // changed because it moved, and reads a library's worth of PDFs to
             // find out that it did not.
           })
-          indexAddedMany(moved)
+          void indexAddedMany(moved)
         }
         return { total: plan.length, renamed, skipped, sample, stopped: wasStopped }
       } finally {
-        if (activeRenameRun === run) activeRenameRun = null
+        // Delete by identity: a newer run must keep its own cancel target.
+        activeRenameRuns.delete(run)
       }
     }
   )
 
-  /** Stop the rename step that is running right now, preview or apply. The
+  /** Stop every rename step that is running right now, preview or apply. The
    *  stat and rename pools ask `run.stopped` before each item; the few files
    *  already in flight finish and are written back, so the library stays true
    *  to the disk. `ok: false` means there was nothing to stop rather than a
-   *  failure; `phase` lets the caller name the step it actually stopped. */
+   *  failure; `phase` lets the caller name the newest step it stopped. */
   ipcMain.handle('pdf:renameCancel', () => {
-    if (!activeRenameRun) return { ok: false }
-    activeRenameRun.stopped = true
-    return { ok: true, phase: activeRenameRun.phase }
+    if (!activeRenameRuns.size) return { ok: false }
+    let phase: RenameProgress['phase'] = 'check'
+    for (const run of activeRenameRuns) {
+      run.stopped = true
+      phase = run.phase
+    }
+    return { ok: true, phase }
   })
 
   /** Re-match every local PDF against the current directory. Changing the
@@ -350,11 +376,20 @@ export function registerFilesIpc() {
     if (!isCloudIdAllowed(docId)) return { ok: false, error: CLOUD_INPUT_REFUSED }
     const existing = downloadsInFlight.get(docId)
     if (existing) return existing
-    const task = downloadLimiter.run(() => runPdfDownload(docId)).finally(() => {
-      if (downloadsInFlight.get(docId) === task) downloadsInFlight.delete(docId)
-    })
-    downloadsInFlight.set(docId, task)
-    return task
+    const task = downloadLimiter.run(() => runPdfDownload(docId))
+    // `runPdfDownload` turns its own failures into { ok: false, error }, but
+    // the lane's waiting queue rejects with queueOverflowError before it is
+    // ever called. Keep the declared PdfDownloadResult shape so
+    // classifyActionFailure can explain the refusal instead of showing a
+    // generic download error, and retire the in-flight slot on the answer
+    // that is actually stored (the cleanup used to compare against `task`).
+    const answer = task
+      .catch((e) => ({ ok: false as const, error: String(e) }))
+      .finally(() => {
+        if (downloadsInFlight.get(docId) === answer) downloadsInFlight.delete(docId)
+      })
+    downloadsInFlight.set(docId, answer)
+    return answer
   })
 
   // There is deliberately no channel that reads an arbitrary renderer-supplied
@@ -373,7 +408,10 @@ export function registerFullTextIpc() {
   // snapshot behind the answer used to be parsed synchronously as well.
   ipcMain.handle('ft:build', async (_e, rebuild?: boolean) => {
     await warmFullTextMeta()
-    return startBuildAsync(!!rebuild)
+    // `rebuild` is not a detail: it replaces the whole offset table and
+    // retires every in-flight index chain. A truthy non-boolean at this IPC
+    // boundary must not be able to ask for it.
+    return startBuildAsync(rebuild === true)
   })
   // Stopping a build has to be its own call.  The build is answered
   // immediately and runs in the background, so "cancel" cannot arrive on the

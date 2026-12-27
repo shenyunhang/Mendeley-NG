@@ -67,7 +67,11 @@ describe('notes and reading position write through one fresh-read chain', () => 
     const queue = read('shared/jsonWriteQueue.ts')
     expect(queue).toContain('export function queueJsonTransform(')
     expect(queue).toContain('const value = await makeValue()')
-    expect(queue).toContain('return enqueue(file, transform, space, tmpSuffix)')
+    expect(queue).toContain('const run = enqueue(file, transform, space, tmpSuffix)')
+    expect(queue).toContain('if (queueAtCeiling(waiting, DEFAULT_WORK_QUEUE_LIMIT))')
+    expect(queue).toContain("queueOverflowError('json-write-transform')")
+    expect(queue).toContain('void run.then(retire, retire)')
+    expect(queue).toContain('return run')
     expect(queue).toContain("tmpSuffix = '.tmp'")
   })
 

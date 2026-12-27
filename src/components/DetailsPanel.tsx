@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { ChangeEvent } from 'react'
 import type { DocumentNotes } from '../lib/documentNotes'
 import {
   CITATION_COUNT_SOURCES,
@@ -43,7 +44,15 @@ import {
 import { isActivationKey } from '../lib/keyboardScope'
 import { MAX_CLOUD_BODY_STRING, MAX_NOTE_TEXT } from '../../shared/ipcInputCaps'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
+import {
+  clipMetadataField,
+  METADATA_CAP_HINT_ID,
+  METADATA_FIELD_CAP,
+  metadataFieldAtCap,
+  metadataFieldsAtCap
+} from '../lib/metadataFieldCap'
 import { pressRefusal } from '../lib/busyRefusal'
+import { shouldCommitOnEnter } from '../lib/compositionKey'
 
 /** Service names, not translatable interface words. */
 const CITATION_COUNT_SOURCE_LABEL: Record<CitationCountSource, string> = {
@@ -181,6 +190,28 @@ export default memo(function DetailsPanel({
   const [cands, setCands] = useState<ForDocument<MetaCandidate[]> | null>(null)
   const [looking, setLooking] = useState(false)
   const [tags, setTags] = useState('')
+  /** The whole form shares one ceiling and one explanation. The hint exists
+   *  exactly when an input's `aria-describedby` names it. */
+  const metadataAtCap = metadataFieldsAtCap(form, tags)
+  /** One shape for the thirteen controlled metadata inputs: `maxLength`
+   *  stops ordinary typing and pasting, the clip covers a restored or
+   *  IME-composed value, and the description target names the single hint. */
+  const cappedField = (key: keyof typeof form, value: string) => ({
+    maxLength: METADATA_FIELD_CAP,
+    value,
+    onChange: (e: ChangeEvent<HTMLInputElement>) =>
+      setForm({ ...form, [key]: clipMetadataField(e.target.value).text }),
+    'aria-describedby': metadataFieldAtCap(value) ? METADATA_CAP_HINT_ID : undefined
+  })
+  /** Tags are patched on blur, so they keep their own state instead of
+   *  joining `form`; the ceiling and the description target are the same. */
+  const cappedTags = {
+    maxLength: METADATA_FIELD_CAP,
+    value: tags,
+    onChange: (e: ChangeEvent<HTMLInputElement>) =>
+      setTags(clipMetadataField(e.target.value).text),
+    'aria-describedby': metadataFieldAtCap(tags) ? METADATA_CAP_HINT_ID : undefined
+  }
   useSyncExternalStore(notes.subscribe, notes.editorRevision)
   // 键盘切换、面板卸载不一定触发 blur；清理函数仍持有离开前的文献 ID。
   useEffect(() => () => { void notes.save(doc.id) }, [notes, doc.id])
@@ -585,20 +616,21 @@ export default memo(function DetailsPanel({
         </div>
       )}
       <div className="details">
+        {metadataAtCap && (
+          <span id={METADATA_CAP_HINT_ID} className="cap-hint" aria-live="off">{capMessage}</span>
+        )}
         <div className="field">
           <label>{t('标题')}</label>
           <input
             aria-label={t('标题')}
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            {...cappedField('title', form.title)}
           />
         </div>
         <div className="field">
           <label>{t('作者（姓, 名，分号分隔）')}</label>
           <input
             aria-label={t('作者（姓, 名，分号分隔）')}
-            value={form.authors}
-            onChange={(e) => setForm({ ...form, authors: e.target.value })}
+            {...cappedField('authors', form.authors)}
           />
         </div>
         <div className="field-row">
@@ -606,16 +638,14 @@ export default memo(function DetailsPanel({
             <label>{t('年份')}</label>
             <input
               aria-label={t('年份')}
-              value={form.year}
-              onChange={(e) => setForm({ ...form, year: e.target.value })}
+              {...cappedField('year', form.year)}
             />
           </div>
           <div className="field field--grow">
             <label>{t('发表处')}</label>
             <input
               aria-label={t('发表处')}
-              value={form.source}
-              onChange={(e) => setForm({ ...form, source: e.target.value })}
+              {...cappedField('source', form.source)}
             />
           </div>
           {/* Read-only: `created` belongs to Mendeley, not to the editable
@@ -683,7 +713,7 @@ export default memo(function DetailsPanel({
             }
           />
           {atInputCap(form.abstract, MAX_NOTE_TEXT) && (
-            <span id="abstract-cap-hint" className="cap-hint" role="status">{capMessage}</span>
+            <span id="abstract-cap-hint" className="cap-hint" aria-live="off">{capMessage}</span>
           )}
         </div>
         <div className="field-row">
@@ -691,16 +721,14 @@ export default memo(function DetailsPanel({
             <label>{t('引用键')}</label>
             <input
               aria-label={t('引用键')}
-              value={form.citation_key}
-              onChange={(e) => setForm({ ...form, citation_key: e.target.value })}
+              {...cappedField('citation_key', form.citation_key)}
             />
           </div>
           <div className="field field--grow">
             <label>DOI</label>
             <input
               aria-label="DOI"
-              value={form.doi}
-              onChange={(e) => setForm({ ...form, doi: e.target.value })}
+              {...cappedField('doi', form.doi)}
             />
           </div>
         </div>
@@ -734,25 +762,22 @@ export default memo(function DetailsPanel({
             <label>{t('卷')}</label>
             <input
               aria-label={t('卷')}
-              value={form.volume}
-              onChange={(e) => setForm({ ...form, volume: e.target.value })}
+              {...cappedField('volume', form.volume)}
             />
           </div>
           <div className="field field--short">
             <label>{t('期')}</label>
             <input
               aria-label={t('期')}
-              value={form.issue}
-              onChange={(e) => setForm({ ...form, issue: e.target.value })}
+              {...cappedField('issue', form.issue)}
             />
           </div>
           <div className="field field--pages">
             <label>{t('页码')}</label>
             <input
               aria-label={t('页码')}
-              value={form.pages}
+              {...cappedField('pages', form.pages)}
               placeholder="1–12"
-              onChange={(e) => setForm({ ...form, pages: e.target.value })}
             />
           </div>
         </div>
@@ -761,16 +786,14 @@ export default memo(function DetailsPanel({
             <label>{t('出版社 / 机构')}</label>
             <input
               aria-label={t('出版社 / 机构')}
-              value={form.publisher}
-              onChange={(e) => setForm({ ...form, publisher: e.target.value })}
+              {...cappedField('publisher', form.publisher)}
             />
           </div>
           <div className="field field--grow">
             <label>{t('关键词（逗号分隔）')}</label>
             <input
               aria-label={t('关键词（逗号分隔）')}
-              value={form.keywords}
-              onChange={(e) => setForm({ ...form, keywords: e.target.value })}
+              {...cappedField('keywords', form.keywords)}
             />
           </div>
         </div>
@@ -778,9 +801,8 @@ export default memo(function DetailsPanel({
           <label>{t('链接')}</label>
           <input
             aria-label={t('链接')}
-            value={form.url}
+            {...cappedField('url', form.url)}
             placeholder="https://…"
-            onChange={(e) => setForm({ ...form, url: e.target.value })}
           />
           {/* Every source field is its own entry, including two fields that
               resolve to the same address; the tag names the kind of link and
@@ -794,12 +816,13 @@ export default memo(function DetailsPanel({
           <label>{t('标签（逗号分隔）')}</label>
           <input
             aria-label={t('标签（逗号分隔）')}
-            value={tags}
+            {...cappedTags}
             placeholder={t('to-read, 综述…')}
-            onChange={(e) => setTags(e.target.value)}
             onBlur={saveTags}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              // A CJK tag is finished with Enter; that press must not also
+              // save the half-composed value to the cloud.
+              if (shouldCommitOnEnter(e)) {
                 e.preventDefault()
                 saveTags()
               }
@@ -821,7 +844,7 @@ export default memo(function DetailsPanel({
             onBlur={() => void notes.save(doc.id)}
           />
           {atInputCap(notes.text(doc.id), MAX_NOTE_TEXT) && (
-            <span id="notes-cap-hint" className="cap-hint" role="status">{capMessage}</span>
+            <span id="notes-cap-hint" className="cap-hint" aria-live="off">{capMessage}</span>
           )}
           {/* The buttons below are the recovery path, not the announcement:
               a placeholder change and a button appearing are both silent. */}
@@ -993,7 +1016,7 @@ export default memo(function DetailsPanel({
             ))}
           </div>
           {allFieldsAtCap && (
-            <span id="all-fields-cap-hint" className="cap-hint" role="status">
+            <span id="all-fields-cap-hint" className="cap-hint" aria-live="off">
               {allFieldsCapMessage}
             </span>
           )}

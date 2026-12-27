@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { isCaptureEscapePress } from '../lib/compositionKey'
 import { usePopSpot } from '../lib/popspot'
 import { MENU_ACCESSIBLE_KEYS, menuKeyAction, nextMenuIndex } from '../lib/menuNav'
 import { popoverPressCloses } from '../lib/popoverDismiss'
@@ -115,7 +116,7 @@ export default memo(function MenuButton({ label, title, disabledHint, disabled, 
     // the column card and the multi-selection — is not reached on the same
     // press.  One key closing two things is worse than one closing none.
     const h = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (!isCaptureEscapePress(e)) return
       e.preventDefault()
       e.stopPropagation()
       close()
@@ -136,18 +137,26 @@ export default memo(function MenuButton({ label, title, disabledHint, disabled, 
     // Tab is left to the browser: it moves on to the next control, and a menu
     // left floating behind that focus is a menu that answers the wrong click.
     if (e.key === 'Tab') {
-      setOpen(false)
-      setActive(-1)
-      return
+      // `close()` hands the focus back to the opener before the browser moves
+      // on; dismissing without it unmounts the focused menuitem and leaves
+      // the caret on <body>, so the next Tab starts at the top of the window.
+      return close()
     }
     const action = menuKeyAction(e.key)
     if (!action) return
+    // A shortcut or an IME composition is not one of the menu's keys, even
+    // when its final key happens to be Home or an arrow.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return
     // These keys are ours: the window-level shortcuts must not also move the
     // library list, open a paper or close the sheet under the menu.
     e.preventDefault()
     e.stopPropagation()
     if (action === 'close') return close()
     if (action === 'activate') {
+      // A held Enter/Space closes the menu on the first press and leaves the
+      // opener focused; its repeat keydown would fire a native click there,
+      // reopen the menu and activate the first choice again and again.
+      if (e.repeat) return
       itemRefs.current[active]?.click()
       return
     }
@@ -174,13 +183,21 @@ export default memo(function MenuButton({ label, title, disabledHint, disabled, 
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
-          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter' && e.key !== ' ') return
-          // Enter and Space on a button are already a click; only the arrows
-          // need to open it on their own, and the effect focuses the item.
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            // Only the arrows need to open it on their own; Enter and Space
+            // are already a click on a button, and the effect focuses the item.
             e.preventDefault()
             e.stopPropagation()
             setOpen(true)
+            return
+          }
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          // A held activation key lands on the opener after the first choice
+          // closed the card. The browser's synthetic click would reopen it,
+          // so claim repeat and IME composition here as well as in the menu.
+          if (e.repeat || e.nativeEvent.isComposing) {
+            e.preventDefault()
+            e.stopPropagation()
           }
         }}
       >

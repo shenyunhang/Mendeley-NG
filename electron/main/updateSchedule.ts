@@ -1,4 +1,5 @@
 import { STARTUP_UPDATE_CHECK_DELAY_MS } from '../../src/lib/timing'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 
 /**
  * The longest a single timer is allowed to sleep before the local day is
@@ -26,11 +27,37 @@ export function startUpdateSchedule(check: () => void, clock: () => Date = () =>
   let startupDone = false
   let tickTimer: ReturnType<typeof setTimeout>
   const startupTimer = setTimeout(start, STARTUP_UPDATE_CHECK_DELAY_MS)
+  // `stop()` on will-quit is the real cleanup, but demo/smoke/startup-failure
+  // exits use `app.exit()` and never dispatch that event. Neither sleep is a
+  // reason to keep the process alive on its own, so both follow the same
+  // unref rule as the other main-process timers.
+  startupTimer.unref?.()
 
   function start() {
     if (stopped) return
     startupDone = true
     tick()
+  }
+
+  /** The next timer is already installed when the check runs. An exception
+   *  here (or a rejected async check, as `installUpdateSchedule` hands one
+   *  in) used to escape the timer callback unhandled while the schedule kept
+   *  ticking; one bad check must not become a crash or drop the next day. */
+  function checkOnce() {
+    try {
+      // The declared shape is `() => void`, but the installed callback is
+      // `() => checkForUpdate(true)` in production and a `vi.fn()`
+      // or an array push in tests. Inspect whatever actually came back rather
+      // than widening the contract to a promise type the callers do not have.
+      const answer = check() as unknown
+      if (answer && typeof (answer as Promise<void>).then === 'function') {
+        void (answer as Promise<void>).catch((e: unknown) =>
+          ignoreFailure(FAILURE.updateCheckOptional, e)
+        )
+      }
+    } catch (e) {
+      ignoreFailure(FAILURE.updateCheckOptional, e)
+    }
   }
 
   function tick() {
@@ -46,12 +73,13 @@ export function startUpdateSchedule(check: () => void, clock: () => Date = () =>
       ? Math.min(untilMidnight, MAX_TICK_MS)
       : MAX_TICK_MS
     tickTimer = setTimeout(tick, delay)
+    tickTimer.unref?.()
     // A delayed timer and a resume event may arrive together. Check only
     // today's release, not every date that went by during sleep.
     const day = now.toDateString()
     if (day !== lastDay) {
       lastDay = day
-      check()
+      checkOnce()
     }
   }
 

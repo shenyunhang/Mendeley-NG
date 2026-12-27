@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { isCaptureEscapePress } from '../lib/compositionKey'
 import {
   MENU_ACCESSIBLE_KEYS,
   menuCloseReturnsFocus,
@@ -137,12 +138,19 @@ export default function RowMenu({ x, y, head, headLabel, items, onClose }: Props
       if (popoverPressCloses(!!t && !!ref.current?.contains(t), false)) close('outside')
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (!isCaptureEscapePress(e)) return
       e.preventDefault()
       e.stopPropagation()
       close('escape')
     }
-    const onScroll = () => close('scroll')
+    const onScroll = (e: Event) => {
+      // The card has `max-height` and `overflow-y: auto`, so a long menu
+      // scrolls inside itself. A capture-phase window listener sees that
+      // scroll too: dismissing on it made the last items unreachable by wheel.
+      const t = e.target as Node | null
+      if (t && ref.current?.contains(t)) return
+      close('scroll')
+    }
     const onResize = () => close('resize')
     // capture, so a menu dismissed by a click on a row does not also let that
     // click through and open another one
@@ -169,12 +177,16 @@ export default function RowMenu({ x, y, head, headLabel, items, onClose }: Props
     }
     const action = menuKeyAction(e.key)
     if (!action) return
+    // A shortcut or an IME composition is not one of the menu's keys.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return
     // These keys are ours: the window-level shortcuts must not also move the
     // library list, open a paper or close the sheet under the menu.
     e.preventDefault()
     e.stopPropagation()
     if (action === 'close') return close()
     if (action === 'activate') {
+      // A held Enter/Space must not activate the same choice again.
+      if (e.repeat) return
       itemRefs.current[active]?.click()
       return
     }

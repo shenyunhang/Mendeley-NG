@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { isCaptureEscapePress } from '../lib/compositionKey'
 import { useI18n } from '../lib/i18nContext'
 import { useDialogFocus } from '../lib/hooks/useDialogFocus'
 import { useVeilArm } from '../lib/hooks/useVeilArm'
@@ -54,7 +55,10 @@ export default function ConfirmDialog({
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // `settle(false)` publishes the next queued question on this same key.
+      // One held press must not answer a whole queue of confirmations.
+      if (isCaptureEscapePress(e)) {
+        e.preventDefault()
         e.stopPropagation()
         onCancel()
       }

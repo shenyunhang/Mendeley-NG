@@ -31,6 +31,12 @@ interface PageBudgetCommit {
  *  The English entries cover the label the English UI puts in the field. */
 const ALL_PAGES_WORDS = new Set(['全部', 'all', 'whole', 'full', 'all pages'])
 
+/** The field holds a short word or a two-digit page count. It was the last
+ *  text setting with no ceiling, and `pendingBudgetChange` trims, parses and
+ *  lowercases `raw` on every render: an unbounded paste put a linear walk in
+ *  front of every unrelated sheet state change. */
+export const PAGE_BUDGET_FIELD_CAP = 32
+
 export function commitPageBudget(
   raw: string,
   allPagesLabel = '全部'

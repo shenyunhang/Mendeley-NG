@@ -66,6 +66,15 @@ html.custom-title-bar .window-button:active {
   box-shadow: none;
   color: var(--fg);
 }
+/* close:hover is one class more specific than :active, and both match while
+   the button is pressed. Without its own arm the only destructive window
+   control gives no press feedback at all. Same specificity, later wins. */
+html.custom-title-bar .window-button.close:active {
+  background: var(--btn-active);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--fg);
+}
 /* The window controls clear the native outline with a more specific rule,
    so their ring has to be the solid focus token too: the translucent mix
    was only 2.19:1 on the dark title bar and 1.44:1 on the light one. */

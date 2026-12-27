@@ -22,11 +22,13 @@ import { createLookupFlights, lookupAnswerKey } from '../../../shared/lookupFlig
 import { createResolveFlights, resolveAnswerKey } from '../../../shared/resolveFlights'
 import { createLookupCountsAnswers } from '../../../shared/lookupCountsAnswer'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
+import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import {
   assertCloudInput,
   IMPORT_PDF_TOO_LARGE,
   isCloudIdAllowed,
   isCloudPatchAllowed,
+  isFolderPatchAllowed,
   isIdentifierPairAllowed,
   isImportPdfSizeAllowed,
   isWithinLength,
@@ -238,7 +240,7 @@ export function registerDocsIpc() {
   ipcMain.handle(
     'folder:patch',
     async (_e, id: string, body: { name?: string; parent_id?: string | null }) => {
-      assertCloudInput(isCloudIdAllowed(id) && isCloudPatchAllowed(body))
+      assertCloudInput(isCloudIdAllowed(id) && isFolderPatchAllowed(body))
       const c = ensureClient()
       const f = await c.patchFolder(id, body)
       await queueLibraryWrite((lib) => {
@@ -339,8 +341,11 @@ export function registerDocsIpc() {
     let bearer: string | undefined
     try {
       bearer = await ensureClient().bearer()
-    } catch {
-      /* no token: DOI resolution degrades to Crossref instead of failing */
+    } catch (e) {
+      // No token, a failed refresh or a network error all degrade to the
+      // anonymous Crossref path. Name the swallowed failure so "not logged
+      // in" and "refresh did not land" stay distinguishable in the counts.
+      ignoreFailure(FAILURE.catalogueBearerOptional, e)
     }
     const key = resolveAnswerKey(value, !!bearer)
     return resolveFlights.answer(key, () => resolveIdentifier(value, bearer))
@@ -357,6 +362,10 @@ export function registerDocsIpc() {
       // a sentence in the reader's language.
       if (!isWithinLength(name, MAX_EXPORT_PATH_LENGTH)) throw new Error('file name too long')
       if (!isImportPdfSizeAllowed(bytes?.byteLength)) throw new Error(IMPORT_PDF_TOO_LARGE)
+      // A byteLength property alone says nothing about the value's shape:
+      // `Buffer.from` would throw a native TypeError that the import pool's
+      // isImportPdfTooLargeError cannot classify into the reader's sentence.
+      if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) throw new Error(IMPORT_PDF_TOO_LARGE)
       // The guessed identifiers are the only unbounded text left in this
       // channel; they land in a cloud PATCH and then in library.json.
       assertCloudInput(isIdentifierPairAllowed(ids))
@@ -423,7 +432,7 @@ export function registerDocsIpc() {
       await queueLibraryWrite((_lib, draft) => {
         if (!draft.hasDoc(doc.id)) draft.addDoc(doc)
       })
-      indexAdded(doc)
+      void indexAdded(doc)
       return doc
     }
   )

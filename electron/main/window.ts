@@ -100,7 +100,19 @@ export function rememberBounds(w: BrowserWindow) {
  *  it goes away. */
 export function attachWindowMemory(w: BrowserWindow) {
   if (loadConfig().window?.maximized) w.maximize()
-  w.on('close', () => rememberBounds(w))
+  // `rememberBounds` writes config.json synchronously. A corrupt config, a
+  // full disk or a denied rename raises from the `close` listener, which is
+  // the one listener here with no caller to catch it; that exception landed
+  // in the middle of the quit sequence and could break will-quit cleanup.
+  // Losing a remembered rectangle is a minor cosmetic cost, so keep the
+  // exception inside this listener and let the app close.
+  w.on('close', () => {
+    try {
+      rememberBounds(w)
+    } catch (e) {
+      console.warn('[mendeley-ng] could not remember the window bounds:', String(e))
+    }
+  })
 }
 
 /**

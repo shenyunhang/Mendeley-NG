@@ -225,16 +225,24 @@ describe('the reader uses the frame rule on its own wheel listener', () => {
     expect((handler.match(/setScale\(/g) ?? []).length).toBe(1)
   })
 
-  it('the anchor and the cursor geometry still belong to every event', () => {
+  it('the anchor hit test happens once per frame, on the newest event', () => {
     const viewer = read('src/components/PdfViewer.tsx')
     const handler = viewer.slice(
       viewer.indexOf('const wheel = createZoomWheelSchedule('),
       viewer.indexOf('Put the anchored point back')
     )
-    expect(handler).toContain('document.elementFromPoint(e.clientX, e.clientY)')
+    expect(handler).toContain('const point = wheelPoint.current')
+    expect(handler).toContain('document.elementFromPoint(point.x, point.y)')
+    expect(handler).toContain('wheelPoint.current = { x: e.clientX, y: e.clientY }')
     expect(handler).toContain('const r = page.getBoundingClientRect()')
     expect(handler).toContain('anchor.current = {')
-    expect(handler.indexOf('anchor.current = {')).toBeLessThan(handler.indexOf('wheel.push(d)'))
+    // One hit test for the whole burst: it lives in the frame's apply arm,
+    // not in the per-event wheel listener.
+    expect(handler.indexOf('document.elementFromPoint'))
+      .toBeLessThan(handler.indexOf('setScale('))
+    expect(handler.indexOf('setScale(')).toBeLessThan(handler.indexOf('const onWheel'))
+    expect(handler.indexOf('const onWheel')).toBeLessThan(handler.indexOf('wheel.push(d)'))
+    expect((handler.match(/getBoundingClientRect\(\)/g) ?? [])).toHaveLength(1)
   })
 
   it('the Node whitelist knows the pure module', () => {

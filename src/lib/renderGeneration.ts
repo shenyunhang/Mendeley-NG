@@ -18,16 +18,23 @@ export interface RenderGeneration {
   isCurrent: (id: number) => boolean
   /** Retire the current draw without starting a new one (unmount / leave). */
   invalidate: () => void
+  /** How many times the owning effect has been retired. A rejection that
+   *  arrives after a cleanup belongs to an effect that no longer exists,
+   *  even if a newer draw has already claimed the generation. */
+  retireEpoch: () => number
 }
 
 export function createRenderGeneration(): RenderGeneration {
   let current = 0
+  let retired = 0
   return {
     begin: () => ++current,
     isCurrent: (id: number) => current === id,
     invalidate: () => {
       current++
-    }
+      retired++
+    },
+    retireEpoch: () => retired
   }
 }
 

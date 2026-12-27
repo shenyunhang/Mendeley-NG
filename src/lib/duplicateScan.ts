@@ -11,21 +11,26 @@ import { findDuplicates, type DupeGroup } from './dupes'
  * reader closed and reopened the duplicate pane.
  *
  * The library array is replaced as a whole whenever it changes, so identity
- * is a complete cache key. One answer is kept, matching the lifetime of the
- * library it describes. Nothing here imports React or the window.
+ * is a complete cache key. A weak key keeps one answer per library without
+ * pinning that library: the reader leaves the duplicate pane, the library is
+ * replaced after a sync, and neither the old array nor the DupeGroup objects
+ * that reference its rows are held here any longer. A strong `scanned` slot
+ * did exactly that, and `forgetDuplicateGroups` -- documented for "a reader
+ * who leaves the library entirely" -- has no production caller.
+ *
+ * Nothing here imports React or the window.
  */
-let scanned: Doc[] | null = null
-let answer: DupeGroup[] = []
+let answers = new WeakMap<Doc[], DupeGroup[]>()
 
 export function duplicateGroupsFor(docs: Doc[]): DupeGroup[] {
-  if (docs === scanned) return answer
-  answer = findDuplicates(docs)
-  scanned = docs
+  const hit = answers.get(docs)
+  if (hit !== undefined) return hit
+  const answer = findDuplicates(docs)
+  answers.set(docs, answer)
   return answer
 }
 
 /** For a test, or for a reader who leaves the library entirely. */
 export function forgetDuplicateGroups(): void {
-  scanned = null
-  answer = []
+  answers = new WeakMap<Doc[], DupeGroup[]>()
 }

@@ -134,7 +134,10 @@
   height: 6px;
   margin: 0;
   appearance: none;
-  border: 1px solid var(--border);
+  /* The progress track's 1px edge is a control boundary under 1.4.11:
+     --border is 1.79:1 / 1.37:1 on --surface-2, the field token clears
+     3:1 against the same fill in both themes. */
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--accent-text);
@@ -366,6 +369,16 @@
 .res-row:active {
   background: var(--btn-hover);
 }
+/* The same wash-surfaces rule as `.row` in overlays.css: a selected card
+   sits on --accent-soft, a multi-selected one on --multi, and a press on
+   --btn-hover. The light theme's --fg-dim measures 4.58 / 4.46 / 4.25:1
+   there, under the 4.5:1 floor for the small year, author, source and
+   matched-field labels. */
+.res-row.sel,
+.res-row.multi,
+.res-row:active {
+  --fg-dim: var(--fg);
+}
 /* Every error surface (list, status line, update line) gets the same quiet
    wash; the colour itself is still one token. */
 .err {
@@ -401,4 +414,16 @@
 .badge-busy {
   color: var(--fg-dim);
   background: var(--bg-3);
+}
+/* A hovered or keyboard-focused result card is a wash too, not just the
+   selected / multi / pressed states above. --fg-dim is calibrated on the
+   resting wells and measures 4.55:1 on the light --hover surface for the
+   --fs-sm year, author, source and matched-field labels; --star-off on the
+   7px status image sits at 3.39:1 there. Re-point the tokens on the row so
+   every descendant, including the inline colours DocTable writes, lifts. */
+.res-row:hover,
+.res-row:focus-visible {
+  --fg-dim: var(--fg);
+  --star-off: var(--fg-dim);
+  --star-on: var(--accent-text);
 }

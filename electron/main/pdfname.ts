@@ -47,7 +47,13 @@ export function pdfNameFor(
   // from missing fields are dropped before the pieces are put back.
   const parts = template
     .split(/\s*-\s*/)
-    .map((seg) => safe(seg.replace(/\{(\w+)\}/g, (_, k: string) => vals[k] ?? '')))
+    // `vals` is a plain object, so a template like `{__proto__}` or
+    // `{constructor}` used to read an inherited value and stringify it into
+    // the filename ("[object Object].pdf") instead of being dropped like any
+    // other unknown placeholder. The keys come from a user-editable template.
+    .map((seg) => safe(seg.replace(/\{(\w+)\}/g, (_, k: string) =>
+      Object.hasOwn(vals, k) ? vals[k] : ''
+    )))
     .filter(Boolean)
   const fallbackBase = safe((fallback || '').replace(/\.pdf$/i, ''))
   let base = safe(parts.join(' - ') || fallbackBase || 'download')

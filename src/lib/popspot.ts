@@ -62,6 +62,12 @@ export function usePopSpot(
       })
     }
     place()
+    // `visible` is a dependency, so the effect re-runs and calls `place()`
+    // again on the frame the card opens. A closed card has no box to follow:
+    // four permanently mounted toolbar menus each used to keep a capture
+    // scroll listener, a resize listener and a ResizeObserver alive for the
+    // whole session, and every pane scroll forced eight layouts per frame.
+    if (visible === false) return
     // A fixed card also stops following its button when layout moves without
     // a window resize: Ctrl+= / Ctrl+- change --ui-fs, a language switch
     // widens a label, and saving a view adds a row to the column card. None

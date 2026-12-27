@@ -137,6 +137,10 @@ body.resizing {
 .col-moving {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent);
+  /* The wash is a 10% accent blend over --panel-head. On the light theme
+     --fg-dim on it is 4.42:1, just short of AA for the column label; the
+     pressed-state rules in table.css already answer the same problem. */
+  --fg-dim: var(--fg);
 }
 /* Where it would land.  A line on the gap, not a box on the column: the
    question being answered is "between which two", and a highlighted column
@@ -261,6 +265,10 @@ body.resizing {
   border-color: var(--accent);
   background: var(--accent-soft);
   box-shadow: inset 0 2px 0 var(--accent);
+  /* The pin and close glyphs are --fs-sm / --fs-md --fg-dim; on the light
+     accent wash that is ~4.3:1. The same re-point used for selected rows
+     keeps them above 4.5:1 without touching their hover/focus colours. */
+  --fg-dim: var(--fg);
 }
 /* A preview tab is italic, VS Code style: the reader can tell at a glance
    which tab the next single click will replace. */
@@ -317,6 +325,16 @@ body.resizing {
   cursor: pointer;
 }
 .paper-tab-close:hover {
+  color: var(--fg);
+}
+/* Both are real buttons, so the global button:active:not(:disabled) rule
+   outranks their own color declaration and paints --btn-active behind them.
+   --fg-dim on that pressed fill is 4.17:1 dark / 3.83:1 light, below the
+   4.5:1 floor for these --fs-sm / --fs-md glyphs. On a coarse pointer
+   :hover is unreliable and :focus-visible never matches, so :active is a
+   reachable state on its own. */
+.paper-tab-pin:active:not(:disabled),
+.paper-tab-close:active:not(:disabled) {
   color: var(--fg);
 }
 
