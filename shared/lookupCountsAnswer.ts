@@ -19,6 +19,8 @@
  * the queue, the push and the failure sentence.
  */
 
+import { normalizedAnswerCacheLimit } from './workQueueCeiling'
+
 /** A little longer than the candidate LRU, so a cached candidate list never
  *  outlives the count rows that belong to it. */
 export const LOOKUP_COUNTS_ANSWER_LIMIT = 32
@@ -35,7 +37,9 @@ export interface LookupCountsAnswers<A> {
 export function createLookupCountsAnswers<A>(
   limit: number = LOOKUP_COUNTS_ANSWER_LIMIT
 ): LookupCountsAnswers<A> {
-  const cap = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 0))
+  // `while (answers.size > cap)` is the only ceiling on this LRU; an injected
+  // finite-but-absurd `limit` used to leave it unbounded in practice.
+  const cap = normalizedAnswerCacheLimit(limit, 0)
   // Map iteration order is insertion order: delete-and-reinsert on a hit is
   // the whole LRU rule, with no timestamps or second index to maintain.
   const answers = new Map<string, A>()

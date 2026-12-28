@@ -123,7 +123,7 @@ describe('one normalised copy per reference row', () => {
     expect((src.match(/const hay = refHay\(e\)/g) ?? [])).toHaveLength(2)
     expect(src).not.toContain('hay: normaliseQuery(got.text)')
     expect(src).not.toContain("hay: ''")
-    expect(src).toContain('(e.hay === undefined || typeof e.hay === \'string\')')
+    expect(src).toContain("(e.hay === undefined || (typeof e.hay === 'string' && isWithinLength(e.hay, MAX_REF_ENTRY_TEXT)))")
     expect((src.match(/for \(const docId of sortedDocIds\(c\)\)/g) ?? [])).toHaveLength(2)
     expect(src).toContain('const nearIn = (hay: string) => nearSpansInWindows(hay, anchors, needle)')
   })

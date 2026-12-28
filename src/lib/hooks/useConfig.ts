@@ -1,4 +1,5 @@
 import { ignoreFailure, FAILURE } from '../../../shared/failures'
+import { accentTextFor } from '../../../shared/accentText'
 import { restoredFontSize } from '../../../shared/fontSize'
 import { nextFontSize } from '../../../shared/fontStep'
 import { writeConfig } from '../configWrite'
@@ -209,18 +210,27 @@ export function useConfig() {
 
   // one knob scales the whole UI, because every size in styles.css is in rem
   useEffect(() => {
-    document.documentElement.style.setProperty('--ui-fs', fontSize + 'px')
+    const root = document.documentElement
+    root.style.setProperty('--ui-fs', fontSize + 'px')
+    // The theme effect below already owns its cleanup; these three global
+    // <html> writes are the same shape. React runs cleanup and the next effect
+    // in one passive flush, so removing them cannot flash, while an HMR
+    // replace or a remount without this hook no longer inherits a font size,
+    // a sky or a language it never asked for.
+    return () => { root.style.removeProperty('--ui-fs') }
   }, [fontSize])
 
   useEffect(() => {
     // Do not flash or load a sky for someone who previously turned it off.
     if (configHydrated) document.documentElement.dataset.skyMode = skyMode
+    return () => { delete document.documentElement.dataset.skyMode }
   }, [configHydrated, skyMode])
 
   // index.html ships with lang="zh-CN"; screen readers, spell check and CJK
   // font fallback all read the attribute, so an English session has to move it.
   useEffect(() => {
     document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'
+    return () => { document.documentElement.lang = 'zh-CN' }
   }, [language])
 
   // The OS appearance can change while the app is open.  The IPC push also
@@ -280,9 +290,32 @@ export function useConfig() {
       theme === 'system' ? (systemTheme.dark ? 'dark' : 'light') : theme
     if (resolved === 'light') root.dataset.theme = 'light'
     else delete root.dataset.theme
-    if (theme === 'system' && systemTheme.accent)
-      root.style.setProperty('--accent', systemTheme.accent)
-    else root.style.removeProperty('--accent')
+    // The OS accent recolours every color-mix() wash, but the palette's
+    // --accent-text ink is a fixed value calibrated against one wash. Write
+    // the ink that goes with this accent in the same effect (and remove both
+    // together), or badges, primary buttons and star marks drop below 4.5:1
+    // on exactly the machines that opted into the system accent. An accent
+    // with no readable ink keeps the palette's own accent instead.
+    const accent = theme === 'system' ? systemTheme.accent : null
+    const ink = accent ? accentTextFor(accent, resolved === 'dark') : null
+    if (accent && ink) {
+      root.style.setProperty('--accent', accent)
+      root.style.setProperty('--accent-text', ink)
+    } else {
+      root.style.removeProperty('--accent')
+      root.style.removeProperty('--accent-text')
+    }
+    // The `else` arm covers an effect *re-run*, not an unmount. Without a
+    // cleanup, an HMR replace or a remount without this hook would inherit
+    // the previous machine's OS accent and its calibrated ink on the global
+    // <html>, together with a light-theme dataset the new tree never asked
+    // for. React runs cleanup and the next effect in one passive flush, so
+    // removing the same three writes here cannot flash between palettes.
+    return () => {
+      delete root.dataset.theme
+      root.style.removeProperty('--accent')
+      root.style.removeProperty('--accent-text')
+    }
   }, [theme, systemTheme])
 
   const bumpFont = useCallback((d: number) => {

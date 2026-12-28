@@ -66,6 +66,14 @@ button.danger {
 button.danger:hover:not(:disabled) {
   background: var(--danger-bg);
 }
+/* close:hover in the title bar has the same shape: while the button is
+   pressed, :hover is one class more specific than the generic :active, so
+   the destructive control gave no press feedback at all. Match the hover
+   specificity here and let the later rule win. */
+button.danger:active:not(:disabled) {
+  background: var(--btn-active);
+  border-color: var(--border-active);
+}
 .trash-row {
   display: flex;
   align-items: center;
@@ -224,7 +232,11 @@ button.danger:hover:not(:disabled) {
   font-size: var(--fs-sm);
 }
 .trash-list .trash-row .n {
-  flex: 0 0 auto;
+  /* Keep the base rule's ellipsis working: flex-shrink: 0 here pinned the
+     journal string at max-content width and pushed the title to zero in the
+     narrow middle pane. The fixed-width .dupe-group variant below is a
+     different, deliberate shape. */
+  flex: 0 1 auto;
 }
 .app.dropping {
   outline: 2px dashed var(--accent);
@@ -434,4 +446,13 @@ button.mini:disabled {
 .trash-list .trash-row:focus-within {
   --fg-dim: var(--fg);
   --accent-text: var(--fg);
+}
+
+/* The duplicate group's second line is a variable-length year / source /
+   PDF-state string. Pinning `flex: 0 0 auto` here undid the base rule's
+   min-width:0 + ellipsis, so in the 286px middle pane the title got zero
+   width and the restore / purge buttons were pushed out of the row. The
+   shrinkable value above is preserved; this rests the flex behaviour only. */
+.dupe-group .trash-row .trash-row-open .n {
+  flex: 0 1 auto;
 }

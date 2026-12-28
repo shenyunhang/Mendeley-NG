@@ -14,9 +14,10 @@ import { createThemeAnswer } from '../lib/themeAnswer'
  *  local ceiling is still worth having: an invoke with no answer is otherwise
  *  the last channel in the window with no clock and no named diagnostic. */
 function windowCommand(run: () => Promise<boolean>): void {
-  void localAckAnswer(run()).catch((e: unknown) =>
+  void localAckAnswer(run()).catch((e: unknown) => {
     console.warn('[mendeley-ng] window control:', failureDetail(e))
-  )
+    ignoreFailure(FAILURE.settledAnswerTail, e)
+  })
 }
 
 /**

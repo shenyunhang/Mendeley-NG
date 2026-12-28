@@ -25,15 +25,39 @@ export interface ContinuousPageBox {
   width: number | undefined
 }
 
+/** A pdf.js viewport is an external pair of numbers that becomes inline
+ *  width/height on two wrappers per page, and the height also feeds the
+ *  column's prefix sum. `pdfFit.ts` already demands finite, positive width
+ *  and height; the size table and the page box rule did not. A letter page is
+ *  612 × 792 points, so 20,000 points (about seven metres, and 120,000 CSS
+ *  pixels at the reader's maximum scale) is far above any printable page
+ *  while keeping the derived CSS out of browser-specific limits. [推断] */
+export const MAX_PAGE_VIEWPORT_POINTS = 20_000
+
+/** `w` is optional because `PageHeights` only carries the measured height;
+ *  the rule checks it when the full viewport is present. */
+export function measuredSizeAllowed(
+  size: { w?: number; h: number } | undefined | null
+): boolean {
+  if (!size || !Number.isFinite(size.h) || size.h <= 0 || size.h > MAX_PAGE_VIEWPORT_POINTS) {
+    return false
+  }
+  const w = size.w
+  if (w === undefined) return true
+  return Number.isFinite(w) && w > 0 && w <= MAX_PAGE_VIEWPORT_POINTS
+}
+
 /** One answer for the wrapper's height, the box's height and their widths.
- *  A page whose size has not been measured yet leaves the CSS alone. */
+ *  A page whose size has not been measured yet, or whose measured viewport
+ *  is not a usable size, leaves the CSS alone. */
 export function continuousPageBox(
   size: { w: number; h: number } | undefined,
   scale: number,
   gap: number
 ): ContinuousPageBox {
-  const h = size ? size.h * scale : 0
-  const w = size ? size.w * scale : 0
+  const ok = measuredSizeAllowed(size)
+  const h = size && ok ? size.h * scale : 0
+  const w = size && ok ? size.w * scale : 0
   return { h, w, height: h ? h + gap : undefined, width: w || undefined }
 }
 

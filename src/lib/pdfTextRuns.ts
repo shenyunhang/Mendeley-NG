@@ -13,6 +13,18 @@
  * Pure: the indexer can ask several pages at once and still assemble their
  * text in page order, because nothing here depends on the previous page.
  */
+import { FIND_TEXT_CACHE_CHARS, textRunChars } from './pageTextCache'
+
+/** A run count alone does not bound the synchronous join: 100_000 runs can
+ *  each carry a megabyte of `str`. The renderer's find/refs/meta consumers
+ *  already charge the character cost of the same pdf.js answer against this
+ *  budget; the two main-process indexers ask the same rule before they start
+ *  concatenating, because their twenty-second parse clock cannot interrupt
+ *  a synchronous loop. */
+export function pageTextCharsAllowed(items: readonly { str?: string }[]): boolean {
+  return textRunChars(items) <= FIND_TEXT_CACHE_CHARS
+}
+
 export function pageTextFromRuns(items: readonly { str?: string }[]): string {
   let page = ''
   for (const it of items) {

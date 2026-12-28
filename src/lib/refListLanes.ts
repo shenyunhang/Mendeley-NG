@@ -21,6 +21,7 @@
  * which batches, and what a page's lines mean to the walk so far.
  */
 import { realTimeoutClock, type TimeoutClock } from '../../shared/clocks'
+import { walkPageCount } from '../../shared/readingPage'
 import { pageGroupBatches } from './batchLanes'
 import { PAGE_WALK_LANES } from './pageWalk'
 import { readBoundedPageBatch } from './pdfPageCeiling'
@@ -34,9 +35,13 @@ export const REF_LIST_LANES = PAGE_WALK_LANES
 
 /** The walk order: last page first, never past page one. */
 export function refListPages(numPages: number, back: number = REF_LIST_BACK): number[] {
-  if (!Number.isFinite(numPages) || numPages < 1) return []
-  const last = Math.floor(numPages)
-  const span = Number.isFinite(back) && back > 0 ? Math.floor(back) : 1
+  // The same pdf.js page count that `walkPageCount` already bounds on the
+  // find/annotation planners. Here it decides both the loop's start page and
+  // the page numbers handed to `pdf.getPage`; `back` is an injected width and
+  // takes the same value domain with 1 as its old fallback.
+  const last = walkPageCount(numPages)
+  if (last < 1) return []
+  const span = walkPageCount(back) || 1
   const first = Math.max(1, last - span + 1)
   const out: number[] = []
   for (let n = last; n >= first; n--) out.push(n)

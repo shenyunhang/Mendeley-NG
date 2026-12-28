@@ -22,6 +22,7 @@
  * Pure: no React, no DOM, no clock, no Electron.
  */
 import type { Translator } from './i18n'
+import { normalizedAnswerCacheLimit } from '../../shared/workQueueCeiling'
 
 /** One screenful offers a few distinct counts; 64 covers a whole shortlist
  *  of pager sizes, group sizes and snippet leftovers with room to spare. */
@@ -38,7 +39,7 @@ export function createCountLabelCache(
   key: string,
   limit: number = COUNT_LABEL_CACHE_LIMIT
 ): CountLabel {
-  const cap = Math.max(1, Math.floor(Number.isFinite(limit) ? limit : 1))
+  const cap = normalizedAnswerCacheLimit(limit, 1, 1)
   const answers = new Map<number, string>()
   const line = (n: number): string => {
     const hit = answers.get(n)

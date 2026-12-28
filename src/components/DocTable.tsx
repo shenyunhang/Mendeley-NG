@@ -497,8 +497,12 @@ export default memo(function DocTable({
               aria-valuemax={MAX_PX}
               // A column the reader has not dragged yet keeps its fractional
               // track, so there is no pixel value to announce until the
-              // first press. The min/max above still bound the interaction.
-              aria-valuenow={colWidths?.[c.key]}
+              // first press. Once there is one, announce the same clamped
+              // value the grid paints: an old config's out-of-range width
+              // used to give the separator a value below aria-valuemin.
+              aria-valuenow={colWidths?.[c.key] === undefined
+                ? undefined
+                : clampColWidth(c, colWidths?.[c.key] ?? MIN_PX)}
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return

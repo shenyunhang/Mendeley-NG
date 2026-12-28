@@ -53,11 +53,13 @@ describe('one Escape answers one capture listener, once', () => {
     expect(isCaptureEscapePress(capture({ key: 'Enter' }))).toBe(false)
   })
 
-  it('the four window capture listeners share the same rule', () => {
+  it('the six window capture listeners share the same rule', () => {
     const sites: readonly [string, string][] = [
       ['src/components/ConfirmDialog.tsx', '../lib/compositionKey'],
       ['src/components/MenuButton.tsx', '../lib/compositionKey'],
       ['src/components/RowMenu.tsx', '../lib/compositionKey'],
+      ['src/components/AskDialog.tsx', '../lib/compositionKey'],
+      ['src/components/BatchEdit.tsx', '../lib/compositionKey'],
       ['src/lib/hooks/usePdfFind.ts', '../compositionKey']
     ]
     for (const [file, from] of sites) {

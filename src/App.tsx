@@ -10,6 +10,7 @@ import {
 } from '../shared/importFileRules'
 import { parseAny, type Entry } from './lib/import'
 import { ignoreFailure, reportFailure, setFailureSink, FAILURE } from '../shared/failures'
+import { isComposingKey } from './lib/compositionKey'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore,
   type Dispatch, type SetStateAction } from 'react'
 import { DocumentNotes } from './lib/documentNotes'
@@ -565,6 +566,7 @@ export default function App() {
     setFtStat,
     statusReadEpoch,
     build: buildIndex,
+    canceling: ftStopping,
     cancel: cancelIndex,
     clear: clearIndex
     // the panel is searched only while it is the one on screen, and that is
@@ -1283,6 +1285,15 @@ export default function App() {
       // mouse, which is most jarring exactly where the key is most likely to
       // be pressed — while something is covering the window.
       if (e.key === 'Escape') {
+        // A CJK composition's cancelling Escape belongs to the input method.
+        // `closeTopOnEscape` already declines it, but its `false` means "the
+        // stack does not own this key" here, so without this gate the same
+        // press falls through and defers the update card, leaves the view or
+        // drops the multi-selection while an overlay is still open.
+        if (isComposingKey(e)) {
+          e.preventDefault()
+          return
+        }
         // Holding Esc is one press to a reader, not twenty: without this the
         // repeats would close the sheet, then the card under it, then defer
         // the update prompt, leave the view and drop the selection, all in
@@ -3230,6 +3241,10 @@ export default function App() {
    *  a button for. The bar has to say so and offer the switch that owns it,
    *  or an unasked-for background download looks like a stuck app. */
   const [dlRun, setDlRun] = useState<{ done: number; total: number; quiet: boolean } | null>(null)
+  /** The download bar was the last batch bar whose stop press had no pending
+   *  answer: three lanes can still be inside a 330 s per-file ceiling after
+   *  `dlStop` is set, so the button looked dead and was pressed again. */
+  const [dlStopping, setDlStopping] = useState(false)
   const batchDownload = async (list: Doc[], quiet = false) => {
     // Two syncs in a row (or sync plus the batch button) used to start two
     // downloads over the same list: duplicate requests, `xxx (2).pdf`, two
@@ -3250,6 +3265,7 @@ export default function App() {
         return
       }
       dlStop.current = false
+      setDlStopping(false)
       setDlRun({ done: 0, total: need.length, quiet })
       const got = new Map<string, string>()
       const failed: string[] = []
@@ -3349,6 +3365,7 @@ export default function App() {
       if (!quiet) setErr(friendlyError(e, translator('下载 PDF'), translator))
     } finally {
       dlRunning.current.finish()
+      setDlStopping(false)
       if (!dlStop.current && dlPending.current.size) {
         const next = [...dlPending.current.values()]
         dlPending.current.clear()
@@ -5223,6 +5240,7 @@ export default function App() {
             onClose={panes.onFtClose}
             onBuild={panes.onFtBuild}
             onClear={panes.onFtClear}
+            stopping={ftStopping}
             onCancel={panes.onFtCancel}
             onOpenSettings={panes.onFtOpenSettings}
             onErr={setErr}
@@ -5477,6 +5495,7 @@ export default function App() {
               <button
                 className="mini-btn"
                 disabled={importRun.stopping}
+                aria-busy={importRun.stopping || undefined}
                 title={translator('停下这次导入，已经导入的文献会留着')}
                 onClick={() => {
                   importStop.current = true
@@ -5503,24 +5522,30 @@ export default function App() {
               {dlRun.quiet && (
                 <button
                   className="mini-btn"
+                  disabled={dlStopping}
+                  aria-busy={dlStopping || undefined}
                   title={translator('停下这次下载，并打开控制它的设置')}
                   onClick={() => {
                     dlStop.current = true
+                    setDlStopping(true)
                     setSetSec('同步')
                     setSettings(true)
                   }}
                 >
-                  {translator('停止并去设置')}
+                  {translator(dlStopping ? '正在停止…' : '停止并去设置')}
                 </button>
               )}
               <button
                 className="danger mini-btn"
+                disabled={dlStopping}
+                aria-busy={dlStopping || undefined}
                 title={translator('停下。已经下载下来的会留着')}
                 onClick={() => {
                   dlStop.current = true
+                  setDlStopping(true)
                 }}
               >
-                {translator('停止')}
+                {translator(dlStopping ? '正在停止…' : '停止')}
               </button>
             </div>
           )}
@@ -5544,6 +5569,7 @@ export default function App() {
               <button
                 className="danger mini-btn"
                 disabled={renameStopping}
+                aria-busy={renameStopping || undefined}
                 title={translator(
                   renameRun.phase === 'check'
                     ? '停下。这次只是检查，不会改动文件'
@@ -5568,6 +5594,7 @@ export default function App() {
               <button
                 className="danger mini-btn"
                 disabled={citationRefreshStopping}
+                aria-busy={citationRefreshStopping || undefined}
                 title={translator('停下。已经记录的数字会保留')}
                 onClick={() => void stopCitationRefresh()}
               >
@@ -5586,6 +5613,7 @@ export default function App() {
               <button
                 className="danger mini-btn"
                 disabled={leaveStopping}
+                aria-busy={leaveStopping || undefined}
                 title={translator('停下。已经复制的 PDF 会留着')}
                 onClick={() => void cancelLeave()}
               >

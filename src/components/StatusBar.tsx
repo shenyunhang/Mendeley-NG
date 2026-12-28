@@ -132,6 +132,11 @@ export default memo(function StatusBar({
           // invisible to a screen reader. When there is more to say, the row
           // becomes a tab stop and the detail is its description.
           tabIndex={detail ? 0 : undefined}
+          // A tab stop on a plain div is an unnamed generic container to a
+          // screen reader. Give the focusable row itself a name; the longer
+          // detail below stays its description, so nothing is announced twice.
+          role={detail ? 'group' : undefined}
+          aria-label={detail ? updateText : undefined}
           aria-describedby={updateSpoken ? 'status-update-detail' : undefined}
         >
           {updateText}
@@ -158,6 +163,11 @@ export default memo(function StatusBar({
           className="status-line sync"
           title={syncDetail ?? undefined}
           tabIndex={syncDetail ? 0 : undefined}
+          // The update row above already solved this: a tab stop on a plain
+          // div is an unnamed generic container, so name the focusable row
+          // itself and leave the longer detail as its description.
+          role={syncDetail ? 'group' : undefined}
+          aria-label={syncDetail ? syncText : undefined}
           aria-describedby={syncDetail ? 'status-sync-detail' : undefined}
         >
           {syncText}

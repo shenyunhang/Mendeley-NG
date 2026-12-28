@@ -7,9 +7,12 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { MAX_READING_PAGE } from '../../shared/readingPage'
+import { ipcErrorText } from '../../shared/errorAnswer'
 import { progressAllowed, sameIndexedFile, snippetAroundWithOffset } from '../../shared/indexedFileRules'
 import { isRefHead } from '../../src/lib/refly'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
+import { pageTextCharsAllowed } from '../../src/lib/pdfTextRuns'
 import { normaliseQuery } from '../../src/lib/searchScope'
 import { bumpForEntrySet, cachedCount, type VersionedCount } from '../../shared/refsIndexVersion'
 import { createRefHay } from '../../shared/refHay'
@@ -26,7 +29,8 @@ import {
   boundedUtf8,
   MAX_REFS_CACHE_BYTES,
   MAX_REFS_CACHE_ENTRIES,
-  MAX_REF_ENTRY_TEXT
+  MAX_REF_ENTRY_TEXT,
+  pdfTextRunsAllowed
 } from '../../shared/readBudget'
 
 /**
@@ -143,7 +147,10 @@ function isEntry(x: unknown): x is RefEntry {
     typeof e.size === 'number' && Number.isFinite(e.size) &&
     typeof e.text === 'string' && isWithinLength(e.text, MAX_REF_ENTRY_TEXT) &&
     Number.isInteger(e.page) && e.page >= 0 && e.page <= MAX_REF_ENTRY_PAGE &&
-    (e.hay === undefined || typeof e.hay === 'string')
+    // Legacy caches still carry the stored normalised copy. It is the same
+    // prose as `text` and is scanned on every keystroke, so it gets the same
+    // per-entry length ceiling rather than only the whole-table byte ceiling.
+    (e.hay === undefined || (typeof e.hay === 'string' && isWithinLength(e.hay, MAX_REF_ENTRY_TEXT)))
   )
 }
 
@@ -158,7 +165,16 @@ function parseCache(raw: string): RefsCache {
       throw new Error('shape')
     }
     const entries: Record<string, RefEntry> = {}
-    for (const [id, e] of Object.entries(c.entries).slice(0, MAX_REFS_CACHE_ENTRIES)) {
+    // A 32 MiB table full of short keys is still hundreds of thousands of
+    // entries. `Object.entries(...).slice(...)` allocated the whole pair
+    // array on the main thread before discarding everything past the cap;
+    // the sibling readers (citationCounts, fulltextRules) already walk keys
+    // with a counter instead. Stop at the cap, and copy only valid rows.
+    const source = c.entries as Record<string, unknown>
+    let seen = 0
+    for (const id of Object.keys(source)) {
+      if (++seen > MAX_REFS_CACHE_ENTRIES) break
+      const e = source[id]
       if (isEntry(e)) entries[id] = e
     }
     return { version: 1, entries }
@@ -336,6 +352,15 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
       return empty
     }
     box.doc = d
+    // `/Pages /Count` comes out of the file, not out of the app. The full-text
+    // side already refuses a damaged count before Array.from allocates; the
+    // tail loop below is synchronous, so Infinity here would keep the event
+    // loop busy and the twenty-second clock would never get to fire. Refusing
+    // the file takes the existing "no References" skip path, leaving the cache
+    // and the progress beat untouched.
+    if (!Number.isInteger(d.numPages) || d.numPages < 0 || d.numPages > MAX_READING_PAGE) {
+      throw new Error('页数异常')
+    }
     const first = Math.max(1, d.numPages - TAIL_PAGES + 1)
     const pages: number[] = []
     for (let n = first; n <= d.numPages; n++) pages.push(n)
@@ -350,6 +375,17 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
         try {
           const p = await d.getPage(n)
           const tc = await p.getTextContent()
+          // Same pdf.js answer as the full-text extractor: `linesOfPage`
+          // walks every run synchronously, so the parse clock cannot stop a
+          // damaged page. The page-level catch below turns this into the
+          // existing "one unreadable page is not carrying the list" answer.
+          if (
+            !pdfTextRunsAllowed(tc.items?.length) ||
+            !pageTextCharsAllowed(tc.items as TextItem[])
+          ) {
+            p.cleanup?.()
+            throw new Error('文本层过大')
+          }
           const rows = linesOfPage(tc.items as unknown as TextItem[])
           p.cleanup?.()
           return rows
@@ -575,6 +611,7 @@ export async function buildRefsIndex(
     }
   }
   let lastSave = 0
+  let terminalSent = false
   const step = (force = false) => {
     const now = Date.now()
     if (!progressAllowed(lastPing, now, PROGRESS_MIN_MS, force)) return
@@ -638,6 +675,13 @@ export async function buildRefsIndex(
           c.entries[d.id] = { mtime, size: st.size, text: '', page: got.page }
           entriesVersion++
           reason = `${d.id}: 未找到 References`
+        } else if (!isWithinLength(got.text, MAX_REF_ENTRY_TEXT)) {
+          // `isEntry` refuses a stored section above this cap (and so does
+          // the read door for the legacy `hay`), so writing one here would
+          // drop the row on the next launch and re-read the same PDF on
+          // every following build. Like a timed-out parse, leave it WITHOUT
+          // a cache entry and name the reason in `skipped`.
+          reason = `${d.id}: References 文本过大`
         } else {
           entrySetVersion = bumpForEntrySet(entrySetVersion, d.id in c.entries)
           c.entries[d.id] = {
@@ -651,7 +695,7 @@ export async function buildRefsIndex(
       } catch (e) {
         // One unreadable paper is recorded and left WITHOUT a cache entry, so the
         // next run retries it; the rest of the library still gets read.
-        reason = `${d.id}: ${String(e)}`
+        reason = `${d.id}: ${ipcErrorText(e)}`
       }
       await advance()
       return reason
@@ -678,7 +722,13 @@ export async function buildRefsIndex(
       }
     }
     step(true)
+    terminalSent = true
   } finally {
+    // `export:leave` already promises a done beat from every exit. A build
+    // that threw, or whose progress callback was cancelled, used to leave the
+    // renderer's counter on its last intermediate value with no terminal
+    // push: `step(true)` is the only beat that skips the time throttle.
+    if (!terminalSent) step(true)
     // Whatever happened — an exception, a cancelled progress callback, a
     // window closed — the papers already read must reach disk.  The queue puts
     // this last write behind any checkpoint still in flight, so the file ends

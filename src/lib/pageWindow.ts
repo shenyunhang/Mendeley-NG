@@ -1,3 +1,6 @@
+import { clampToRange } from '../../shared/clamp'
+import { walkPageCount } from '../../shared/readingPage'
+
 /**
  * Which page boxes of the continuous column are allowed to own a canvas.
  *
@@ -16,6 +19,18 @@
 
 /** Pages kept mounted beyond the ones the observer called visible. */
 export const PAGE_WINDOW_CUSHION = 3
+
+/** Both the page count and the cushion reach this rule from outside it: one
+ *  is pdf.js's `/Pages /Count`, the other is an injected window width. A
+ *  finite but absurd cushion would mount the whole column in one scroll
+ *  frame, so it gets the same named ceiling as every other capacity in the
+ *  reader. Ordinary values (0, 1, 3, 6) keep their old answer. [推断] */
+export const MAX_PAGE_WINDOW_CUSHION = 64
+
+export function pageWindowCushion(raw: number): number {
+  if (!Number.isFinite(raw)) return PAGE_WINDOW_CUSHION
+  return clampToRange(Math.floor(raw), 0, MAX_PAGE_WINDOW_CUSHION)
+}
 
 export interface PageWindow {
   start: number
@@ -39,7 +54,8 @@ export function pageWindowFor(
   previous?: PageWindow
 ): PageWindow {
   if (!Number.isFinite(numPages) || numPages < 1) return EMPTY
-  const lastPage = Math.floor(numPages)
+  const lastPage = walkPageCount(numPages)
+  const pad = pageWindowCushion(cushion)
   const pages = [...visible]
     .filter((n) => Number.isInteger(n) && n >= 1 && n <= lastPage)
     .sort((a, b) => a - b)
@@ -52,11 +68,11 @@ export function pageWindowFor(
     }
     // Before the first observer callback, the top of the column is the only
     // place the reader can be.
-    return { start: 1, end: Math.min(lastPage, cushion * 2 + 1) }
+    return { start: 1, end: Math.min(lastPage, pad * 2 + 1) }
   }
   return {
-    start: Math.max(1, pages[0] - cushion),
-    end: Math.min(lastPage, pages[pages.length - 1] + cushion)
+    start: Math.max(1, pages[0] - pad),
+    end: Math.min(lastPage, pages[pages.length - 1] + pad)
   }
 }
 

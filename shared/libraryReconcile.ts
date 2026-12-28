@@ -21,6 +21,8 @@
  *
  * Nothing here touches the disk, the network, Electron or React.
  */
+import { MAX_CLOUD_BODY_ARRAY, MAX_CLOUD_BODY_KEYS, MAX_CLOUD_BODY_STRING } from './ipcInputCaps'
+
 interface SyncReconcile<T extends { id: string }> {
   started: T[]
   proposed: T[]
@@ -48,6 +50,19 @@ const canonicalCache = new WeakMap<object, string>()
  *  A cloud or library.json value that is deeper than this is not worth a
  *  stack overflow in the middle of a pull's three-way merge. */
 export const MAX_CANONICAL_DEPTH = 4
+
+/** The depth valve stops recursion, not breadth or bytes. A cloud or
+ *  `library.json` value can be one flat array of a hundred thousand scalars:
+ *  `.map().join()` would build, and the WeakMap above would keep, a
+ *  multi-megabyte string for every row `mergeDocFields` walks on a pull.
+ *  These are the same three ceilings `isCloudPatchAllowed` applies to a
+ *  write body, so a field accepted there can always be compared here. A
+ *  refused value takes the conservative fresh-token path of the depth valve
+ *  ("changed / always write"), never an equality shortcut. [推断] */
+export const MAX_CANONICAL_WIDTH = MAX_CLOUD_BODY_ARRAY
+export const MAX_CANONICAL_KEYS = MAX_CLOUD_BODY_KEYS
+export const MAX_CANONICAL_TEXT = MAX_CLOUD_BODY_STRING
+let canonicalWidthRefusals = 0
 let canonicalDepthRefusals = 0
 const canonical = (v: unknown, depth = 0): string => {
   if (v === null || typeof v !== 'object') return typeof v + ':' + String(JSON.stringify(v))
@@ -62,9 +77,13 @@ const canonical = (v: unknown, depth = 0): string => {
   if (hit !== undefined) return hit
   let out: string
   if (Array.isArray(v)) {
+    if (v.length > MAX_CANONICAL_WIDTH) return '\u0000width:' + (++canonicalWidthRefusals)
     out = '[' + v.map((x) => canonical(x, depth + 1)).join(',') + ']'
   } else {
     const o = v as Record<string, unknown>
+    if (Object.keys(o).length > MAX_CANONICAL_KEYS) {
+      return '\u0000width:' + (++canonicalWidthRefusals)
+    }
     out = '{' +
       Object.keys(o)
         .sort()
@@ -72,6 +91,7 @@ const canonical = (v: unknown, depth = 0): string => {
         .join(',') +
       '}'
   }
+  if (out.length > MAX_CANONICAL_TEXT) return '\u0000width:' + (++canonicalWidthRefusals)
   canonicalCache.set(v, out)
   return out
 }

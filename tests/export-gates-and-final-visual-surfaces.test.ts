@@ -267,7 +267,8 @@ describe('the remaining fades do not discount interactive state', () => {
     expect(rule(css, '.find-hit {')).not.toContain('opacity')
     expect(rule(css, '.find-hit {')).toContain('color-mix(in srgb, var(--find-hit) 40%, transparent)')
     expect(rule(css, '.find-hit.cur {')).not.toContain('opacity')
-    expect(rule(css, '.find-hit.cur {')).toContain('box-shadow: 0 0 0 1.5px var(--accent)')
+    expect(rule(css, '.find-hit.cur {')).toContain('box-shadow: 0 0 0 1.5px var(--paper-ring)')
+    expect(rule(css, '.find-hit.cur {')).not.toContain('1.5px var(--accent)')
     expect(rule(css, '.ann-hit:focus-visible {')).not.toContain('opacity')
     expect(rule(css, '.ann-hit:focus-visible {')).toContain('outline: 2px solid var(--paper-ring)')
     const light = themes()[1]!.css

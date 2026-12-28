@@ -318,7 +318,10 @@ function NotesView({
       <div className="pane-head">
         <span>{tr('全部标注')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={headStat} role="status">
+        {/* The count changes on every keystroke of the pane filter. The whole
+            sentence stays in the title and in the visible text; a polite live
+            region here queued one announcement per key. */}
+        <span className="pane-head-stat" title={headStat} role="status" aria-live="off">
           {headStat}
         </span>
         <button className="pane-head-btn" onClick={onClose}>

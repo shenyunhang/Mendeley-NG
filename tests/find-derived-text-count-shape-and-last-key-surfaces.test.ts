@@ -122,7 +122,10 @@ describe('the local count table is bounded before it is parsed or merged', () =>
     fs.writeFileSync(path.join(dir, 'citationCounts.json'), JSON.stringify({ version: 2, entries }))
     const got = await counts.loadCitationCounts()
     expect(Object.keys(got)).toHaveLength(counts.MAX_CITATION_COUNTS_DOCS)
-    expect(read('electron/main/citationCounts.ts')).toContain('.slice(0, MAX_CITATION_COUNTS_DOCS)')
+    const countsSrc = read('electron/main/citationCounts.ts')
+    expect(countsSrc).toContain('if (++seen > MAX_CITATION_COUNTS_DOCS) break')
+    expect(countsSrc).toContain('for (const id of Object.keys(c.entries))')
+    expect(countsSrc).not.toContain('Object.entries(c.entries).slice(')
   })
 
   it('one batch cannot grow the accepted map past its ceiling', async () => {

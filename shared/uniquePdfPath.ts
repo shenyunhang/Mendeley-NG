@@ -1,11 +1,21 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { isWithinLength, MAX_EXPORT_PATH_LENGTH, MAX_PDF_NAME_TEMPLATE } from './ipcInputCaps'
 
 /** Candidate names for `wanted` inside `dir`, in the order they are tried.
  *  Two papers can legitimately want the same name, and the caller has to move
  *  to the next candidate rather than overwrite an existing PDF. */
 export function* pdfCandidates(dir: string, wanted: string): Generator<string> {
+  // The two production callers clean `wanted` with `pdfNameFor`, but the three
+  // writers below all join the raw arguments and hand the result to the fs.
+  // Owning the length domain here means a later caller cannot skip the naming
+  // rule and still reach `path.join`; an over-long pair yields no candidates,
+  // which every caller already answers as `null` (never a truncating rename).
+  if (
+    !isWithinLength(dir, MAX_EXPORT_PATH_LENGTH) ||
+    !isWithinLength(wanted, MAX_PDF_NAME_TEMPLATE)
+  ) return
   yield path.join(dir, wanted)
   for (let n = 2; n < 50; n++) {
     yield path.join(dir, wanted.replace(/\.pdf$/, ` (${n}).pdf`))

@@ -19,6 +19,7 @@ import type { Folder, SavedSearch } from '../../shared/types'
 import { savedSearchTips } from '../lib/savedSearchTip'
 import { createFolderLabelCache } from '../lib/folderRowLabels'
 import { isSelfOrDescendant, type Tree } from '../lib/tree'
+import { MAX_FOLDER_DEPTH } from '../lib/tree'
 import { normaliseQuery } from '../lib/searchScope'
 import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
 import { inputCapMessage } from '../lib/inputCeiling'
@@ -190,6 +191,11 @@ export default memo(function FolderTree({
     const seen = new Set<string>()
 
     const visit = (f: Folder, depth: number) => {
+      // The cycle guard below protects against two folders being each other's
+      // child; it says nothing about a straight 20,000-folder chain. Use the
+      // same ceiling as buildTree's subtree walk so the two walks agree on
+      // how deep a cloud-shaped tree may go.
+      if (depth > MAX_FOLDER_DEPTH) return
       if (seen.has(f.id)) return
       seen.add(f.id)
       if (!q || queryMatches(normaliseQuery(f.name), q, true)) out.push({ folder: f, depth })

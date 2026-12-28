@@ -10,6 +10,7 @@ import { MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { shouldCommitOnEnter } from '../lib/compositionKey'
+import { isCaptureEscapePress } from '../lib/compositionKey'
 
 export type BatchOp = 'tag-add' | 'tag-del' | 'type' | 'starred' | 'read'
 
@@ -120,7 +121,7 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
   // app's window listener that would drop the multi-selection.
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (!isCaptureEscapePress(e)) return
       e.preventDefault()
       e.stopPropagation()
       // An apply in progress must finish where its failure can be shown.

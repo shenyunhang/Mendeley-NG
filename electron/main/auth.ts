@@ -21,6 +21,7 @@
  */
 import { BrowserWindow } from 'electron'
 import { FAILURE, ignoreFailure } from '../../shared/failures'
+import { ipcErrorText } from '../../shared/errorAnswer'
 import { AUTH_CANCELLED_MESSAGE, AUTH_TIMEOUT_MESSAGE, AUTH_TIMEOUT_MS, OAUTH_REDIRECT } from '../../shared/types'
 import { exchangeCode, saveToken, type Token } from './mendeley'
 import { resetClient } from './library'
@@ -54,8 +55,12 @@ const MAX_AUTH_POPUPS = 8
  *  cannot be cancelled client-side (`raceWithTimeout` does not cancel an
  *  invoke). Without a main-process gate each one used to open another 10
  *  minute BrowserWindow, timer and set of SSO popups. The first attempt owns
- *  the answer; everyone else shares it. */
-let activeAuth: Promise<AuthResult> | null = null
+ *  the answer; everyone else shares it — but only when the credentials are
+ *  the same. `swap` closes over the first attempt's id and secret when it
+ *  exchanges the code and writes the token, so sharing the answer with a
+ *  corrected second invoke would report success for an account it never
+ *  signed in. The key is the same idea `resolveAnswerKey` uses for flights. */
+let activeAuth: { key: string; promise: Promise<AuthResult> } | null = null
 
 export async function authorize(
   clientId: string,
@@ -64,13 +69,19 @@ export async function authorize(
   const id = clientId.trim()
   const secret = clientSecret.trim()
   if (!id || !secret) return { ok: false, error: 'client_id 和 client_secret 都要填' }
-  if (activeAuth) return activeAuth
+  const key = id + '\u0000' + secret
+  const held = activeAuth
+  if (held) {
+    if (held.key !== key) return { ok: false, error: '已有授权在进行中' }
+    return held.promise
+  }
   const run = openAuthorizationWindow(id, secret)
-  activeAuth = run
+  const slot = { key, promise: run }
+  activeAuth = slot
   try {
     return await run
   } finally {
-    if (activeAuth === run) activeAuth = null
+    if (activeAuth === slot) activeAuth = null
   }
 }
 
@@ -171,7 +182,7 @@ function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult
         resetClient(saveToken(tok), tok as Token)
         return { ok: true }
       } catch (e) {
-        return { ok: false, error: String(e) }
+        return { ok: false, error: ipcErrorText(e) }
       }
     }
 
@@ -200,7 +211,7 @@ function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult
       // a successful token swap into a rejected derived promise and an
       // unrelated "operation failed" line. `finish` is idempotent, so the
       // same terminal answer is the honest catch here as it is for `loadURL`.
-      void swap(code).then(finish).catch((e) => finish({ ok: false, error: String(e) }))
+      void swap(code).then(finish).catch((e) => finish({ ok: false, error: ipcErrorText(e) }))
     }
 
     // A 302 from the authorize endpoint comes through will-redirect; a page
@@ -236,6 +247,6 @@ function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult
 
     win.on('closed', () => finish({ ok: false, error: AUTH_CANCELLED_MESSAGE }))
 
-    win.loadURL(authorizeUrl(id)).catch((e) => finish({ ok: false, error: String(e) }))
+    win.loadURL(authorizeUrl(id)).catch((e) => finish({ ok: false, error: ipcErrorText(e) }))
   })
 }

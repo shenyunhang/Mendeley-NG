@@ -299,6 +299,17 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* `[tabindex]:focus-visible:not(.splitter):not(.pdf-pane)` in base.css is
+   (0,4,0): it beats the (0,2,0) card rule with `outline: none`, and its
+   `box-shadow` is a whole-property overwrite that wipes --shadow-pop. Both
+   happen exactly when a keyboard reader opens the card, so it loses both the
+   focus line and the shadow that says it floats. Restate the pair at (0,5,0)
+   as the other focusable cards already do. */
+.col-picker[tabindex]:focus-visible:not(.splitter):not(.pdf-pane) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring), var(--shadow-pop);
+}
 .col-picker-head {
   display: flex;
   align-items: center;
@@ -438,6 +449,11 @@
 }
 .col-views .ol-row:focus-within {
   background: var(--hover);
+  /* Same wash family as the row/hover convergence rule below: the saved-view
+     hint and the direction label are --fs-sm with --fg-dim ink. */
+  --fg-dim: var(--fg);
+  --star-off: var(--fg-dim);
+  --star-on: var(--accent-text);
 }
 
 .ann-dot {
@@ -711,9 +727,15 @@ button.star:active:not(:disabled) {
 .col-row:hover,
 .col-row:focus-within {
   background: var(--hover);
+  --fg-dim: var(--fg);
+  --star-off: var(--fg-dim);
+  --star-on: var(--accent-text);
 }
 .col-row label:active {
   background: var(--btn-hover);
+  /* The light press well takes --fs-sm --fg-dim ink to 4.25:1; the sibling
+     :active rules in this file already re-point it. */
+  --fg-dim: var(--fg);
 }
 .sort-pick:active {
   background: var(--btn-active);
@@ -802,4 +824,12 @@ button.star:active:not(:disabled) {
   --fg-dim: var(--fg);
   --star-off: var(--fg-dim);
   --star-on: var(--accent-text);
+}
+
+/* The 8px annotation colour dot carries the same information as the palette
+   chips: on light wells its five colours are 1.35–2.34:1. Give it the
+   calibrated input edge so the colour can be told apart from the row. */
+:root[data-theme='light'] .ann-dot {
+  outline: 1px solid var(--field-border);
+  outline-offset: 0;
 }

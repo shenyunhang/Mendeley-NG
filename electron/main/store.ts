@@ -34,6 +34,8 @@ import {
   boundedUtf8,
   MAX_CONFIG_BYTES,
   MAX_LOCAL_ANNOTATION_ROWS,
+  MAX_LOCAL_NOTES_ROWS,
+  MAX_LOCAL_READING_ROWS,
   MAX_LOCAL_TABLE_BYTES
 } from '../../shared/readBudget'
 
@@ -77,7 +79,7 @@ function readStoreJson(file: string): unknown {
  * 调用方不能把它当成空表。fatal 解码避免把非法字节悄悄改写成替代字符；
  * TextDecoder 默认剥离文件开头的 BOM，正文里的 U+FEFF 保留。
  */
-function readTableJson(file: string): unknown {
+function readTableJson(file: string, cap = MAX_LOCAL_TABLE_BYTES): unknown {
   let bytes: Buffer
   try {
     bytes = fs.readFileSync(file)
@@ -87,7 +89,7 @@ function readTableJson(file: string): unknown {
     if (fs.lstatSync(file, { throwIfNoEntry: false })) throw error
     return undefined
   }
-  const text = boundedUtf8(bytes, MAX_LOCAL_TABLE_BYTES, true)
+  const text = boundedUtf8(bytes, cap, true)
   // The comment above is a contract: anything that is not a readable table
   // throws, so the caller never mistakes it for a first-run empty file.
   if (text === null) throw new Error('local table is too large or not UTF-8')
@@ -216,7 +218,12 @@ export function loadConfig(): Config {
  *  loadConfig stays deliberately tolerant — it is called all over the main
  *  process — so the write path is where a corrupt config is stopped. */
 export function saveConfig(c: Config) {
-  const raw = readTableJson(cfgFile())
+  // `loadConfig()` reads this same file through MAX_CONFIG_BYTES; letting the
+  // trust guard read it through the generic 64 MiB table ceiling would parse
+  // and deep-compare a config the reader has already refused. A cap here only
+  // rejects what the next read would reject anyway, with the same thrown
+  // answer as any other unreadable table.
+  const raw = readTableJson(cfgFile(), MAX_CONFIG_BYTES)
   if (raw !== undefined && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
     throw new Error('config.json 格式不正确，原设置未被替换。')
   }
@@ -225,8 +232,18 @@ export function saveConfig(c: Config) {
   // also keeps `configCache`: the old path dropped it on every no-op write
   // and made the next reader parse the file it had just left untouched.
   if (!configWriteNeeded(raw, c)) return
+  // `loadConfig` reads this same file through MAX_CONFIG_BYTES. A write that
+  // passed that ceiling would make the next read throw and fall back to two
+  // default keys, so the setting change would appear to succeed and then
+  // quietly reset the whole window. Refuse the write at the source instead;
+  // only this process can produce such a file (the patch door bounds its
+  // contribution), so the error is a real failure the caller can report.
+  const text = JSON.stringify(c, null, 2)
+  if (Buffer.byteLength(text, 'utf-8') > MAX_CONFIG_BYTES) {
+    throw new Error('config.json is too large')
+  }
   const tmp = cfgFile() + '.tmp'
-  fs.writeFileSync(tmp, JSON.stringify(c, null, 2), 'utf-8')
+  fs.writeFileSync(tmp, text, 'utf-8')
   fs.renameSync(tmp, cfgFile())
   // A write from this process is the one change the stamp may not see: a
   // same-size config rewritten inside one filesystem timestamp tick keeps
@@ -970,11 +987,25 @@ export function findAnnotation(id: string): Annotation | undefined {
  *  "No service found" — so these can only ever live here, and the UI says so. */
 function notesFromRaw(raw: unknown): Record<string, string> {
   if (raw === undefined) return Object.create(null)
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
-      Object.values(raw).some((v) => typeof v !== 'string')) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('notes.json 格式不正确，原笔记未被替换。')
   }
-  return Object.assign(Object.create(null), raw)
+  // One counted walk instead of Object.values(...).some + Object.assign: both
+  // of those materialise the whole 64 MiB table on the main thread, and one
+  // note save re-reads it. The row ceiling is the same as reading.json and
+  // annotationRowsFromRaw, and over it we refuse the table rather than
+  // returning a prefix of somebody's notes.
+  const notes: Record<string, string> = Object.create(null)
+  let seen = 0
+  for (const k of Object.keys(raw)) {
+    if (++seen > MAX_LOCAL_NOTES_ROWS) {
+      throw new Error('notes.json 格式不正确，原笔记未被替换。')
+    }
+    const value = (raw as Record<string, unknown>)[k]
+    if (typeof value !== 'string') throw new Error('notes.json 格式不正确，原笔记未被替换。')
+    notes[k] = value
+  }
+  return notes
 }
 
 export function loadNotes(): Record<string, string> {
@@ -1039,8 +1070,17 @@ function readingFromRaw(raw: unknown): Record<string, number> {
     throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
   }
   const out: Record<string, number> = {}
-  for (const [k, v] of Object.entries(raw)) {
-    const n = Number(v)
+  // Counted traversal, the same shape as annotationRowsFromRaw and the
+  // citationCounts cache: Object.entries would allocate the whole [k, v]
+  // array before the first value was checked. An over-large table is refused
+  // rather than truncated, so a prefix can never be written back as if it
+  // were the whole set of reading positions.
+  let seen = 0
+  for (const k of Object.keys(raw)) {
+    if (++seen > MAX_LOCAL_READING_ROWS) {
+      throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
+    }
+    const n = Number((raw as Record<string, unknown>)[k])
     if (Number.isFinite(n) && n >= 1) out[k] = Math.floor(n)
   }
   return out
@@ -1070,8 +1110,19 @@ export async function loadReadingAsync(): Promise<Record<string, number>> {
 function assertAnnotationRaw(raw: unknown): void {
   if (raw === undefined) return
   if (!Array.isArray(raw)) throw new Error('annotations.json 格式不正确，原标注未被替换。')
-  if (raw.some((a) => !a || typeof a !== 'object' || Array.isArray(a))) {
-    throw new Error('annotations.json 含无效标注行，原标注未被替换。')
+  // The sibling `annotationRowsFromRaw` already refuses tables over
+  // MAX_LOCAL_ANNOTATION_ROWS. Count while walking rather than paying an
+  // unbounded `.some()` over a legal-but-huge 64 MiB array before the read
+  // door gets its turn; the answer for an oversized table is the same bad
+  // shape the other write guards give.
+  let seen = 0
+  for (const a of raw) {
+    if (++seen > MAX_LOCAL_ANNOTATION_ROWS) {
+      throw new Error('annotations.json 格式不正确，原标注未被替换。')
+    }
+    if (!a || typeof a !== 'object' || Array.isArray(a)) {
+      throw new Error('annotations.json 含无效标注行，原标注未被替换。')
+    }
   }
 }
 
@@ -1084,11 +1135,15 @@ function assertReadingRaw(raw: unknown): void {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
   }
-  if (Object.values(raw).some((v) => {
-    const n = Number(v)
-    return !Number.isFinite(n) || n < 1
-  })) {
-    throw new Error('reading.json 含无效阅读位置，原阅读位置未被替换。')
+  let seen = 0
+  for (const k of Object.keys(raw)) {
+    if (++seen > MAX_LOCAL_READING_ROWS) {
+      throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
+    }
+    const n = Number((raw as Record<string, unknown>)[k])
+    if (!Number.isFinite(n) || n < 1) {
+      throw new Error('reading.json 含无效阅读位置，原阅读位置未被替换。')
+    }
   }
 }
 

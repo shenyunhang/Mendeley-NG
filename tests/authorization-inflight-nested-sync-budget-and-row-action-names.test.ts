@@ -108,24 +108,28 @@ describe('the sync intent charges nested endpoint fields into one whole-write bu
 describe('one authorization attempt owns its window and its popups', () => {
   const auth = () => read('electron/main/auth.ts')
 
-  it('the invoke has a main-process in-flight gate', () => {
+  it('the invoke has a credential-stamped main-process in-flight gate', () => {
     const src = auth()
     expect(src).toContain('export async function authorize(')
-    expect(src).toContain('let activeAuth: Promise<AuthResult> | null = null')
-    expect(src).toContain('if (activeAuth) return activeAuth')
+    expect(src).toContain('let activeAuth: { key: string; promise: Promise<AuthResult> } | null = null')
+    expect(src).toContain("const key = id + '\\u0000' + secret")
+    // A different credential pair must not be handed the first attempt's
+    // answer: `swap` closes over the first window's id and secret.
+    expect(src).toContain('if (held.key !== key)')
+    expect(src).toContain('return held.promise')
     expect(src).toContain('const run = openAuthorizationWindow(id, secret)')
-    expect(src).toContain('activeAuth = run')
-    expect(src.indexOf('if (activeAuth) return activeAuth'))
+    expect(src).toContain('activeAuth = slot')
+    expect(src.indexOf('if (held.key !== key)'))
       .toBeLessThan(src.indexOf('const run = openAuthorizationWindow'))
-    expect(src.indexOf('activeAuth = run'))
+    expect(src.indexOf('activeAuth = slot'))
       .toBeLessThan(src.indexOf('return await run'))
   })
 
   it('the slot is released in a finally, and only by its own run', () => {
     const src = auth()
-    expect(src).toContain('if (activeAuth === run) activeAuth = null')
-    expect(src.indexOf('return await run')).toBeLessThan(src.indexOf('if (activeAuth === run)'))
-    expect(src.indexOf('if (activeAuth === run)'))
+    expect(src).toContain('if (activeAuth === slot) activeAuth = null')
+    expect(src.indexOf('return await run')).toBeLessThan(src.indexOf('if (activeAuth === slot)'))
+    expect(src.indexOf('if (activeAuth === slot)'))
       .toBeGreaterThan(src.indexOf('} finally {'))
   })
 
@@ -147,8 +151,8 @@ describe('one authorization attempt owns its window and its popups', () => {
     expect(src).toContain('clearTimeout(timer)')
     expect(src).toContain('timer.unref?.()')
     expect(src).toContain("setWindowOpenHandler(() => ({ action: 'deny' }))")
-    expect(src).toContain('void swap(code).then(finish).catch((e) => finish({ ok: false, error: String(e) }))')
-    expect(src).toContain('win.loadURL(authorizeUrl(id)).catch((e) => finish({ ok: false, error: String(e) }))')
+    expect(src).toContain('void swap(code).then(finish).catch((e) => finish({ ok: false, error: ipcErrorText(e) }))')
+    expect(src).toContain('win.loadURL(authorizeUrl(id)).catch((e) => finish({ ok: false, error: ipcErrorText(e) }))')
     expect((src.match(/if \(settled\) return \{ ok: false, error: AUTH_CANCELLED_MESSAGE \}/g) ?? [])).toHaveLength(2)
   })
 })

@@ -5,6 +5,8 @@ import path from 'node:path'
 import type { CloudAnnotation, Doc, Folder } from '../../shared/types'
 import { collectFileDocumentIds, type FilePageRow } from '../../shared/filePages'
 import { collectPaged } from '../../shared/paged'
+import { CLOUD_INPUT_REFUSED, isCloudIdAllowed } from '../../shared/ipcInputCaps'
+import { clampToRange } from '../../shared/clamp'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_DOWNLOAD_TIMEOUT_MS, CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { raceWithTimeout } from '../../src/lib/ipcTimeout'
@@ -36,6 +38,15 @@ function wholeRequestCeiling(timeoutMs: number): number {
   return Math.min(timeoutMs * 2, WHOLE_REQUEST_CEILING_MS)
 }
 
+/** Four error bodies in this file cross IPC into `friendlyError` and the
+ *  status line. Three of them were clamped to 200 characters; `request()`
+ *  used 300, so one HTTP answer could carry half again as much server text
+ *  as its siblings. One named ceiling and one formatter for all four. */
+const MAX_CLOUD_ERROR_TEXT = 200
+function errorDetail(value: unknown): string {
+  return String(value ?? '').slice(0, MAX_CLOUD_ERROR_TEXT)
+}
+
 const CT_DOC = 'application/vnd.mendeley-document.1+json'
 const CT_FOLDER = 'application/vnd.mendeley-folder.1+json'
 const CT_ANNOTATION = 'application/vnd.mendeley-annotation.1+json'
@@ -61,11 +72,35 @@ export interface Token {
   _expires_at?: number
 }
 
-/** A minute of slack, so no request starts with a token that is about to
- *  expire.  One rule for construction, refresh, save and import: the same
- *  expression used to be copied into four places. */
+/** One day is far above a real OAuth lifetime; a bigger answer is a broken
+ *  endpoint, not a longer-lived credential. */
+const MAX_TOKEN_LIFETIME_SECONDS = 24 * 60 * 60
+const DEFAULT_TOKEN_LIFETIME_SECONDS = 3600
+
+/** `expires_in` comes out of `/oauth/token`, so it is an answer, not an app
+ *  constant. Infinity used to make `_expires_at` Infinity: the token was
+ *  never refreshed again after it expired, and a 401's single retry could
+ *  not recover. NaN, a negative number or a string made every request open
+ *  with an extra token round trip. One rule for construction, refresh, save
+ *  and import, with the same minute of slack as before. */
+export function tokenLifetimeSeconds(value: unknown): number {
+  const n = typeof value === 'number' ? value : NaN
+  return Number.isFinite(n) && n > 0
+    ? clampToRange(n, 1, MAX_TOKEN_LIFETIME_SECONDS)
+    : DEFAULT_TOKEN_LIFETIME_SECONDS
+}
+
+/** The read side (`findToken`, `importTokenFrom`) refuses token files above
+ *  MAX_TOKEN_BYTES, while /oauth/token answers are only bounded by the much
+ *  larger cloud-response ceiling. Writing an answer between the two caps
+ *  would make the credential disappear at the next launch and ask the reader
+ *  to authorise again, so both write doors read the same cap as the reader. */
+function tokenTextAllowed(tok: Token): boolean {
+  return Buffer.byteLength(JSON.stringify(tok, null, 2), 'utf-8') <= MAX_TOKEN_BYTES
+}
+
 function expiryFromNow(tok: Token): number {
-  return Date.now() / 1000 + (tok.expires_in ?? 3600) - 60
+  return Date.now() / 1000 + tokenLifetimeSeconds(tok.expires_in) - 60
 }
 
 /**
@@ -89,7 +124,11 @@ export class Mendeley {
     this.tokenPath = tokenPath
     this.tok = tok
     this.generation = tokenGeneration
-    if (!this.tok._expires_at) this.tok._expires_at = expiryFromNow(this.tok)
+    // A token file from a Desktop install or a hand edit can carry a
+    // non-finite `_expires_at`; the falsy check alone let Infinity through.
+    if (!Number.isFinite(this.tok._expires_at) || (this.tok._expires_at ?? 0) <= 0) {
+      this.tok._expires_at = expiryFromNow(this.tok)
+    }
   }
 
   /** A refresh happens on the way into an arbitrary cloud request, so even
@@ -102,9 +141,14 @@ export class Mendeley {
     // request that started it; only its write to disk is stale.
     if (this.generation !== tokenGeneration) return
     try {
+      const text = JSON.stringify(this.tok, null, 2)
+      if (!tokenTextAllowed(this.tok)) {
+        console.warn('[mendeley-ng] refreshed token exceeded its file ceiling')
+        return
+      }
       await fsp.writeFile(
         this.tokenPath,
-        JSON.stringify(this.tok, null, 2),
+        text,
         'utf-8'
       )
     } catch (e) {
@@ -152,13 +196,18 @@ export class Mendeley {
     })
     if (!res.ok) {
       const detail = await readBoundedResponseText(res)
-      throw new Error(`token refresh failed: ${res.status} ${detail ?? ''}`)
+      throw new Error(`token refresh failed: ${res.status} ${errorDetail(detail)}`)
     }
     const fresh = await readBoundedResponseJson(res)
     if (!fresh || typeof fresh !== 'object') throw new Error('token refresh answered with no body')
     const tok = fresh as Token
-    this.tok = { ...this.tok, ...tok }
-    this.tok._expires_at = expiryFromNow(tok)
+    const merged: Token = { ...this.tok, ...tok }
+    merged._expires_at = expiryFromNow(tok)
+    // Refuse before touching the in-memory token: an answer the read side
+    // will not accept is a failed refresh, not a credential to serve requests
+    // with until the next restart.
+    if (!tokenTextAllowed(merged)) throw new Error('token refresh answered with an oversized body')
+    this.tok = merged
     await this.save()
   }
 
@@ -252,7 +301,7 @@ export class Mendeley {
     })
     if (!res.ok) {
       const txt = await readBoundedResponseText(res).catch(() => null)
-      throw new Error(`${method} ${p} -> ${res.status} ${(txt ?? '').slice(0, 300)}`)
+      throw new Error(`${method} ${p} -> ${res.status} ${errorDetail(txt)}`)
     }
     if (res.status === 204) return undefined as T
     // An over-large answer must be a named failure, not `undefined`: a page
@@ -319,6 +368,26 @@ export class Mendeley {
    * the PDF as JSON.
    */
   async downloadFile(fileId: string): Promise<Buffer> {
+    // The id here is not an IPC argument: it came back from GET /files and is
+    // concatenated into `/files/{id}` below. The IPC door already checks the
+    // document id, but a server answer with ?, # or ../ in its own `id` would
+    // otherwise address a different endpoint without crossing that door.
+    if (!isCloudIdAllowed(fileId)) throw new Error(CLOUD_INPUT_REFUSED)
+    // `send()` puts a ceiling on the first fetch only. The 303's signed-URL
+    // fetch used to start a fresh, equally long clock of its own, so the two
+    // halves plus the bounded body read could take nearly twice the budget
+    // the renderer allows this channel. One ceiling for the whole download,
+    // with the per-attempt signals kept for the individual transfers.
+    const ceiling = wholeRequestCeiling(CLOUD_DOWNLOAD_TIMEOUT_MS)
+    return raceWithTimeout(
+      this.downloadFileWithinCeiling(fileId),
+      ceiling,
+      () => new Error(`cloud request did not answer within ${ceiling} ms (timeout)`)
+    )
+  }
+
+  /** Both transfers and the response read of one signed download. */
+  private async downloadFileWithinCeiling(fileId: string): Promise<Buffer> {
     let res = await this.send(
       `${BASE}/files/${fileId}`,
       (headers) => ({ headers, redirect: 'manual' }),
@@ -370,7 +439,7 @@ export class Mendeley {
     }), CLOUD_DOWNLOAD_TIMEOUT_MS)
     if (!res.ok) {
       const detail = await readBoundedResponseText(res)
-      throw new Error(`create from file -> ${res.status} ${(detail ?? '').slice(0, 200)}`)
+      throw new Error(`create from file -> ${res.status} ${errorDetail(detail)}`)
     }
     const answer = await readBoundedResponseJson(res)
     if (!answer || typeof answer !== 'object') throw new Error('create from file answered with no body')
@@ -378,6 +447,10 @@ export class Mendeley {
   }
 
   async patchDocument(id: string, body: Record<string, unknown>): Promise<Doc> {
+    // Same shape door for the id returned by `createDocumentFromFile`: the
+    // import handler feeds it straight into this path segment, and a later
+    // `draft.addDoc(doc)` would otherwise persist an id-less cloud row.
+    if (!isCloudIdAllowed(id)) throw new Error(CLOUD_INPUT_REFUSED)
     return this.request<Doc>('PATCH', '/documents/' + id, {
       body,
       contentType: CT_DOC
@@ -565,7 +638,7 @@ export async function exchangeCode(
   })
   const text = await readBoundedResponseText(res)
   if (!res.ok) {
-    throw new Error(`换 token 失败：${res.status} ${(text ?? '').slice(0, 200)}`)
+    throw new Error(`换 token 失败：${res.status} ${errorDetail(text)}`)
   }
   if (text === null) throw new Error('换 token 失败：响应过大')
   const tok = JSON.parse(text) as Token
@@ -580,8 +653,11 @@ export async function exchangeCode(
  *  purpose: renaming replaces the inode and would discard the file permissions
  *  and the plaintext temp file that this path is deliberately careful about. */
 function writeToken(dest: string, tok: Token): void {
-  fs.mkdirSync(path.dirname(dest), { recursive: true })
   tok._expires_at = expiryFromNow(tok)
+  // Same answer ceiling as the refresh door. Creating the directory first
+  // and then refusing would leave an empty credential folder behind.
+  if (!tokenTextAllowed(tok)) throw new Error('token answer exceeded its file ceiling')
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
   fs.writeFileSync(dest, JSON.stringify(tok, null, 2), 'utf-8')
 }
 

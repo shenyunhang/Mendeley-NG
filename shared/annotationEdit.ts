@@ -26,6 +26,8 @@ import type { Annotation } from './types'
 import {
   annotationBoxesAllowed,
   annotationRowKeysAllowed,
+  isDocIdAllowed,
+  isWithinLength,
   MAX_ANNOTATION_ROW_BOXES,
   MAX_ANNOTATION_ROW_COLOR,
   MAX_ANNOTATION_ROW_ID_LENGTH,
@@ -59,13 +61,13 @@ export interface AnnotationEditAnswer {
 }
 
 const EDIT_KINDS = ['add', 'remove', 'color', 'note']
+/** The intent envelope, like the sync intent beside it: extra keys still
+ *  crossed IPC and stayed in the scoped write's mutator closure. Every other
+ *  object door in this family counts keys before looking at values. */
+const EDIT_KEYS: readonly string[] = ['kind', 'docId', 'annotation', 'id', 'color', 'text']
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-function withinLength(value: unknown, cap: number): boolean {
-  return typeof value === 'string' && value.length <= cap
 }
 
 function finite(v: unknown): boolean {
@@ -80,8 +82,10 @@ function finite(v: unknown): boolean {
 export function isAnnotationEditAllowed(value: unknown): value is AnnotationEdit {
   if (!isPlainObject(value)) return false
   const edit = value as Record<string, unknown>
+  const keys = Object.keys(edit)
+  if (keys.length > EDIT_KEYS.length || !keys.every((k) => EDIT_KEYS.includes(k))) return false
   if (!EDIT_KINDS.includes(edit.kind as string)) return false
-  if (!withinLength(edit.docId, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
+  if (!isDocIdAllowed(edit.docId, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
   if (edit.kind === 'add') {
     const a = edit.annotation
     if (!isPlainObject(a)) return false
@@ -90,25 +94,25 @@ export function isAnnotationEditAllowed(value: unknown): value is AnnotationEdit
     // key rule here too: an extra key would carry an unbounded string past
     // both the per-field caps and the whole-write text budget.
     if (!annotationRowKeysAllowed(a)) return false
-    if (!withinLength(a.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !a.id) return false
+    if (!isWithinLength(a.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !a.id) return false
     if (a.docId !== edit.docId) return false
-    if (typeof a.type !== 'string' || a.type.length > 64) return false
+    if (typeof a.type !== 'string' || a.type.length > MAX_ANNOTATION_EDIT_COLOR) return false
     if (!finite(a.page)) return false
     if (!annotationBoxesAllowed(a.rects)) return false
     if (a.pos !== undefined && !annotationBoxesAllowed(a.pos)) return false
-    if (a.color !== undefined && !withinLength(a.color, MAX_ANNOTATION_EDIT_COLOR)) return false
-    if (a.text !== undefined && !withinLength(a.text, MAX_ANNOTATION_EDIT_TEXT)) return false
-    if (a.note !== undefined && !withinLength(a.note, MAX_NOTE_TEXT)) return false
+    if (a.color !== undefined && !isWithinLength(a.color, MAX_ANNOTATION_EDIT_COLOR)) return false
+    if (a.text !== undefined && !isWithinLength(a.text, MAX_ANNOTATION_EDIT_TEXT)) return false
+    if (a.note !== undefined && !isWithinLength(a.note, MAX_NOTE_TEXT)) return false
     // Both doors read the very same caps. A `typeof` check alone let an
     // arbitrarily long created/remoteId into the chain-head stringify,
     // while the whole-table door already refused the same row at 4096.
-    if (a.created !== undefined && !withinLength(a.created, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
-    if (a.remoteId !== undefined && !withinLength(a.remoteId, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
+    if (a.created !== undefined && !isWithinLength(a.created, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
+    if (a.remoteId !== undefined && !isWithinLength(a.remoteId, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
     return true
   }
-  if (!withinLength(edit.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !edit.id) return false
-  if (edit.kind === 'color') return withinLength(edit.color, MAX_ANNOTATION_EDIT_COLOR)
-  if (edit.kind === 'note') return withinLength(edit.text, MAX_NOTE_TEXT)
+  if (!isDocIdAllowed(edit.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !edit.id) return false
+  if (edit.kind === 'color') return isWithinLength(edit.color, MAX_ANNOTATION_EDIT_COLOR)
+  if (edit.kind === 'note') return isWithinLength(edit.text, MAX_NOTE_TEXT)
   return true
 }
 

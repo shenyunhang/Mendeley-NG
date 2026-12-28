@@ -133,6 +133,7 @@ const EN: Record<string, string> = {
     'New versions are checked and downloaded in the background at startup; you will be asked when to restart',
   '项目主页 ↗': 'Project page ↗',
   '阅读': 'Read',
+  'PDF 阅读区': 'PDF reading area',
   '同步中…': 'Syncing…',
   '同步云端': 'Sync',
   '从云端拉取上次同步之后新增和改动的文献；要重新读全库请用设置里的「重新全量同步」':

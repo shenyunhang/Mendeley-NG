@@ -36,6 +36,8 @@ import { safeSend } from '../../../shared/safeSend'
 import { createProgressSender, type ProgressSender } from '../../../shared/progressSender'
 import { runProgressShouldPublish } from '../../../src/lib/runProgressPush'
 import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling } from '../../../shared/workQueueCeiling'
+import { ignoreFailure, FAILURE } from '../../../shared/failures'
+import { ipcErrorText } from '../../../shared/errorAnswer'
 
 type PdfDownloadResult =
   | { ok: false; error: string }
@@ -367,7 +369,7 @@ export function registerFilesIpc() {
       if (indexed) indexAdded(indexed)
       return { ok: true, path: dest, size: buf.length }
     } catch (e) {
-      return { ok: false, error: String(e) }
+      return { ok: false, error: ipcErrorText(e) }
     }
   }
   ipcMain.handle('pdf:download', (_e, docId: string) => {
@@ -384,9 +386,17 @@ export function registerFilesIpc() {
     // generic download error, and retire the in-flight slot on the answer
     // that is actually stored (the cleanup used to compare against `task`).
     const answer = task
-      .catch((e) => ({ ok: false as const, error: String(e) }))
+      .catch((e) => ({ ok: false as const, error: ipcErrorText(e) }))
       .finally(() => {
         if (downloadsInFlight.get(docId) === answer) downloadsInFlight.delete(docId)
+      })
+      .catch((e) => {
+        // The cleanup arm is the last link in a derived chain: if it ever
+        // throws, that rejection has no owner and would reach the window's
+        // global error banner as a second, unrelated line. Name it and keep
+        // the declared PdfDownloadResult shape for classifyActionFailure.
+        ignoreFailure(FAILURE.settledAnswerTail, e)
+        return { ok: false as const, error: ipcErrorText(e) }
       })
     downloadsInFlight.set(docId, answer)
     return answer

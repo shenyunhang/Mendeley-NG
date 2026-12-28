@@ -120,7 +120,11 @@
 }
 .find-hit.cur {
   background: color-mix(in srgb, var(--find-hit-cur) 60%, transparent);
-  box-shadow: 0 0 0 1.5px var(--accent);
+  /* The ring sits on the white paper, where --accent is only 1.85:1 (and
+     1.10:1 against this very wash). Every other paper-facing state already
+     uses --paper-ring; the current-match indicator is the one that F3 and
+     the count line depend on, so it must clear the 3:1 state floor too. */
+  box-shadow: 0 0 0 1.5px var(--paper-ring);
 }
 /* A highlight is a real control: the keyboard can pick the one whose colour
    or note it wants to edit, instead of hunting for it in the side list.
@@ -204,6 +208,10 @@ button.ol-row {
 .ol-row:hover,
 button.ol-row:hover:not(:disabled) {
   background: var(--bg-3);
+  /* Same wash-surfaces rule as the pressed state below: the --fs-sm page
+     number is --fg-dim. Hover measures 4.57:1 in the light theme, so this
+     is parity with the other states rather than a contrast repair. */
+  --fg-dim: var(--fg);
   border: 0;
   box-shadow: none;
 }
@@ -220,6 +228,7 @@ button.ol-row:hover:not(:disabled) {
 }
 .ol-row:focus-visible {
   background: var(--bg-3);
+  --fg-dim: var(--fg);
 }
 .ol-row:active,
 button.ol-row:active:not(:disabled) {
@@ -229,4 +238,14 @@ button.ol-row:active:not(:disabled) {
   --fg-dim: var(--fg);
   border: 0;
   box-shadow: none;
+}
+
+/* base.css clears `outline` on [tabindex]:focus-visible at (0,4,0), so the
+   (0,2,0) paper-facing ring above never reached a keyboard highlight: the
+   generic #5aa8d8 focus ring is only 2.62:1 on the white page. Restate the
+   outline at the same specificity family as statusbar.css and first-run.css
+   rather than rewriting the guarded selector above. */
+.ann-hit[tabindex]:focus-visible:not(.splitter):not(.pdf-pane) {
+  outline: 2px solid var(--paper-ring);
+  outline-offset: 1px;
 }

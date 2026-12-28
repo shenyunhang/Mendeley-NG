@@ -15,6 +15,10 @@
 }
 .folder-row:hover {
   background: var(--bg-3);
+  /* The hover well is 4.57:1 for --fg-dim in the light theme (just above
+     AA). Re-point it anyway, like the selected and pressed states, so a
+     theme or token change cannot leave the --fs-sm count behind. */
+  --fg-dim: var(--fg);
 }
 /* The count is --fs-sm, so 1.4.3 asks 4.5:1. --fg-dim is calibrated on the
    resting wells; the selected wash and the press take it to 4.24 / 4.25:1
@@ -71,6 +75,7 @@
 /* Keep the selected wash when a row is focused, and make a press readable. */
 .folder-row:not(.sel):focus-visible {
   background: var(--bg-3);
+  --fg-dim: var(--fg);
 }
 .folder-row:active {
   background: var(--btn-hover);

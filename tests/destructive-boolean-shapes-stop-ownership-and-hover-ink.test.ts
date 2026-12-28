@@ -66,7 +66,7 @@ describe('the destructive IPC booleans take a real boolean', () => {
     const from = files.indexOf("ipcMain.handle('pdf:download'")
     const block = files.slice(from, files.indexOf('// There is deliberately no channel', from))
     expect(block).toContain('downloadLimiter.run(() => runPdfDownload(docId))')
-    expect(block).toContain('.catch((e) => ({ ok: false as const, error: String(e) }))')
+    expect(block).toContain('.catch((e) => ({ ok: false as const, error: ipcErrorText(e) }))')
     expect(block).toContain('if (downloadsInFlight.get(docId) === answer) downloadsInFlight.delete(docId)')
     expect(block).toContain('downloadsInFlight.set(docId, answer)')
   })

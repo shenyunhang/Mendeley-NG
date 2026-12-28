@@ -19,6 +19,7 @@
  * Pure: no React, no pdf.js, no clock.
  */
 import { parallelInOrder } from './parallelInOrder'
+import { walkPageCount } from '../../shared/readingPage'
 
 /** How many sixteen-page batches may be in flight at once. */
 export const SIZE_BATCH_LANES = 3
@@ -30,12 +31,17 @@ export function batchStep(size: number): number {
 
 /** Consecutive pages `1..last`, grouped into batches of `size`. */
 export function consecutiveBatches(last: number, size: number): number[][] {
-  if (!Number.isFinite(last) || last < 1) return []
+  // pdf.js's `/Pages /Count` is an external number used as this loop's bound.
+  // `findWalkBatches` already normalises the same answer; a finite but
+  // astronomical count would otherwise allocate the whole plan synchronously
+  // on the main thread before any lane or timeout could yield.
+  const end = walkPageCount(last)
+  if (end < 1) return []
   const step = batchStep(size)
   const out: number[][] = []
-  for (let first = 1; first <= last; first += step) {
+  for (let first = 1; first <= end; first += step) {
     const batch: number[] = []
-    for (let n = first; n <= Math.min(Math.floor(last), first + step - 1); n++) batch.push(n)
+    for (let n = first; n <= Math.min(end, first + step - 1); n++) batch.push(n)
     out.push(batch)
   }
   return out

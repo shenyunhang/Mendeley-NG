@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
-import { createPopoverDismiss } from '../popoverDismiss'
+import { createPopoverDismiss, type PopoverDismissRules } from '../popoverDismiss'
 
 /**
  * Dismissal for a non-modal floating card. The decision itself lives in
@@ -22,7 +22,11 @@ export function usePopoverDismiss(
   card: RefObject<HTMLElement>,
   onClose: () => void
 ): () => void {
-  const rules = useRef(createPopoverDismiss())
+  // `useRef(x)` evaluates x on every render even though only the first value
+  // is kept. The cards sit in the toolbar, which re-renders on each search
+  // keystroke, so build the rules once like `useFlashMessage` does.
+  const rules = useRef<PopoverDismissRules>(null!)
+  if (!rules.current) rules.current = createPopoverDismiss()
   const closeLive = useRef(onClose)
   closeLive.current = onClose
   useEffect(() => {

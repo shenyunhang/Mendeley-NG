@@ -35,6 +35,7 @@ import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import { runProgressShouldPublish } from '../../../src/lib/runProgressPush'
 import { createProgressSender } from '../../../shared/progressSender'
 import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling } from '../../../shared/workQueueCeiling'
+import { ipcErrorText } from '../../../shared/errorAnswer'
 import { LEAVE_COPY_LANES as EXPORT_LEAVE_COPY_LANES } from '../../../src/lib/exportBudget'
 import type { DialogFilterLabels, LeaveProgress } from '../../../shared/types'
 
@@ -64,6 +65,16 @@ const LEAVE_COPY_LANES = EXPORT_LEAVE_COPY_LANES
 const LEAVE_YIELD_EVERY = 16
 /** A destination that keeps colliding must not spin the copy loop forever. */
 const MAX_COPY_SUFFIX = 50
+
+/** `fsp.stat` answers a double that goes straight into the confirmation
+ *  sentence, the progress line and the returned summary. Finite and
+ *  non-negative was enough for one line, but a fractional, > MAX_SAFE_INTEGER
+ *  or otherwise unrepresentable answer made every later `bytes += size`
+ *  inexact, so the number the reader confirmed stopped being the number the
+ *  bar described. Only values a JS number can add exactly are counted. */
+function exportStatSizeAllowed(size: unknown): size is number {
+  return typeof size === 'number' && Number.isSafeInteger(size) && size >= 0
+}
 
 /** Filter names and dialog titles are display strings crossing the IPC
  *  boundary. Cap them so a bad value cannot hand the OS a megabyte-long
@@ -206,6 +217,10 @@ export function registerSystemIpc(demoMode = false) {
     })
     if (r.canceled || !r.filePaths[0]) return null
     const pdfDir = r.filePaths[0]
+    // `config:set` bounds this very field with MAX_EXPORT_PATH_LENGTH; the OS
+    // dialog is a second writer of the same key and must answer with the
+    // same domain rather than writing a config the reader will later refuse.
+    if (!isWithinLength(pdfDir, MAX_EXPORT_PATH_LENGTH)) return null
     saveConfig({ ...loadConfig(), pdfDir })
     return pdfDir
   })
@@ -227,6 +242,7 @@ export function registerSystemIpc(demoMode = false) {
     })
     if (r.canceled || !r.filePaths[0]) return null
     const dir = r.filePaths[0]
+    if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) return null
     // Re-read: anything the reader changed while the dialog was open (theme,
     // font, page budget) must not be rolled back by this stale snapshot.
     saveConfig({ ...loadConfig(), exportDir: dir })
@@ -286,8 +302,11 @@ export function registerSystemIpc(demoMode = false) {
     for (let i = 0; i < planFiles.length; i++) {
       const size = sizes[i]
       // Zero is a valid size for an empty file; only the explicit null
-      // marker drops a row.
-      if (size === null || size === undefined) continue
+      // marker drops a row. A stat double that answers NaN, Infinity or a
+      // value JS cannot add exactly would otherwise poison the byte total
+      // shown in the confirmation. Stop the running sum at the last
+      // representable total rather than letting one answer take it past it.
+      if (!exportStatSizeAllowed(size) || bytes > Number.MAX_SAFE_INTEGER - size) continue
       const f = planFiles[i]!
       const base = path.basename(f)
       const dot = base.lastIndexOf('.')
@@ -436,13 +455,18 @@ export function registerSystemIpc(demoMode = false) {
             }
             let size = 0
             try {
-              size = (await fsp.stat(to)).size
+              const statSize = (await fsp.stat(to)).size
+              // export:pdfPlan refuses a stat double that answers NaN or
+              // Infinity; this is the second stat on the same plan, and a
+              // single NaN here poisons `bytes` for the whole progress line,
+              // the done beat and the returned summary.
+              if (exportStatSizeAllowed(statSize)) size = statSize
             } catch {
               /* the size is only for the progress line */
             }
             return { size }
           } catch (e) {
-            return { size: 0, error: String(e) }
+            return { size: 0, error: ipcErrorText(e) }
           }
         }
 
@@ -465,7 +489,10 @@ export function registerSystemIpc(demoMode = false) {
           for (let k = 0; k < answers.length; k++) {
             const c = batch[k]!
             const a = answers[k]!
-            bytes += a.size
+            // The sum describes the same prefix as `done`, so an
+            // unrepresentable size is left out of the number rather than
+            // making every later progress beat inexact.
+            if (Number.MAX_SAFE_INTEGER - bytes >= a.size) bytes += a.size
             if (a.error) recordSkipSample(failedSample, { from: c.from, error: a.error }, MAX_LEAVE_FAILED_SAMPLE)
             done++
             // every fiftieth, plus the last: five thousand sends would cost
@@ -497,7 +524,7 @@ export function registerSystemIpc(demoMode = false) {
         // no count of what had already landed. The sender lets this beat pass
         // by design; quote the prefix we reached and then report the error.
         say({ phase: 'done', done, total: retireTotal, bytes })
-        return { error: String(e) }
+        return { error: ipcErrorText(e) }
       } finally {
         // A run that finished while another one started must not clear the
         // newer run's cancel target. Delete by identity, not by slot.
@@ -523,7 +550,7 @@ export function registerSystemIpc(demoMode = false) {
       resetClient(got.path, got.tok)
       return { ok: true }
     } catch (e) {
-      return { ok: false, error: String(e) }
+      return { ok: false, error: ipcErrorText(e) }
     }
   })
 
@@ -543,7 +570,7 @@ export function registerSystemIpc(demoMode = false) {
     try {
       return await authorize(clientId, clientSecret)
     } catch (e) {
-      return { ok: false, error: String(e) }
+      return { ok: false, error: ipcErrorText(e) }
     }
   })
 
@@ -594,10 +621,18 @@ export function registerSystemIpc(demoMode = false) {
         // A whole-library BibTeX can be several megabytes; a synchronous
         // write here froze the main process right after the dialog closed.
         await fsp.writeFile(r.filePath, text, 'utf8')
-        saveConfig({ ...loadConfig(), exportDir: path.dirname(r.filePath) })
+        // The third writer of a config path key: the two OS folder dialogs
+        // already refuse an answer outside MAX_EXPORT_PATH_LENGTH, because
+        // `config:set` bounds the very same field. Skip only the remembered
+        // directory here; the file the OS dialog chose has already been
+        // written, and refusing to return it would hide a successful export.
+        const exportDirFromDialog = path.dirname(r.filePath)
+        if (isWithinLength(exportDirFromDialog, MAX_EXPORT_PATH_LENGTH)) {
+          saveConfig({ ...loadConfig(), exportDir: exportDirFromDialog })
+        }
         return { path: r.filePath }
       } catch (e) {
-        return { error: String(e) }
+        return { error: ipcErrorText(e) }
       }
     }
   )
@@ -721,7 +756,7 @@ export function registerSystemIpc(demoMode = false) {
       await shell.openExternal(url)
       return { ok: true }
     } catch (e) {
-      return { ok: false, error: String(e) }
+      return { ok: false, error: ipcErrorText(e) }
     }
   })
 
@@ -747,13 +782,13 @@ export function registerSystemIpc(demoMode = false) {
     try {
       await fsp.access(p)
     } catch (e) {
-      return { ok: false, error: String(e) }
+      return { ok: false, error: ipcErrorText(e) }
     }
     try {
       shell.showItemInFolder(p)
       return { ok: true }
     } catch (e) {
-      return { ok: false, error: String(e) }
+      return { ok: false, error: ipcErrorText(e) }
     }
   })
 

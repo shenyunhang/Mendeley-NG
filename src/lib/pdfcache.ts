@@ -1,5 +1,6 @@
 import { bitmapBudgetDropCount, bitmapCacheDecision } from './bitmapBudget'
 import { FAILURE, ignoreFailure } from '../../shared/failures'
+import { normalizedAnswerCacheLimit } from '../../shared/workQueueCeiling'
 
 /**
  * Bitmaps of neighbouring pages, kept so a page turn paints immediately
@@ -65,7 +66,12 @@ export class PrefetchCache<T> {
     private readonly max = 6,
     private readonly onStamp: (s: PrefetchSnapshot) => void = () => {},
     private readonly budget?: PrefetchBudget<T>
-  ) {}
+  ) {
+    // `while (this.done.size > this.max)` used to trust an injected finite
+    // number as the only entry-count bound; the byte budget cannot replace it
+    // because a caller may omit the budget entirely. Normalise it once.
+    this.max = normalizedAnswerCacheLimit(this.max, 6, 1)
+  }
 
   private cost(value: T): number {
     return this.budget ? this.budget.costOf(value) : 0

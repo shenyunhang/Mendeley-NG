@@ -84,8 +84,15 @@ function parseCache(raw: string): CitationCountsCache {
       return emptyCache()
     }
     const entries: CitationCountsTable = {}
-    for (const [id, row] of Object.entries(c.entries).slice(0, MAX_CITATION_COUNTS_DOCS)) {
+    // Walk keys with a counter instead of `Object.entries(...).slice(...)`:
+    // a legal 16 MB file can hold hundreds of thousands of tiny keys, and
+    // materialising every [id, row] pair first allocated the whole array on
+    // the main thread just to throw most of it away.
+    let seen = 0
+    for (const id of Object.keys(c.entries)) {
+      if (++seen > MAX_CITATION_COUNTS_DOCS) break
       if (!isCloudIdAllowed(id)) continue
+      const row = (c.entries as Record<string, unknown>)[id]
       const group = c.version === 1 ? { crossref: row } : row
       const sources = sourceEntries(group)
       if (Object.keys(sources).length) entries[id] = sources

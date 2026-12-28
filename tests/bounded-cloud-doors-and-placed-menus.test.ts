@@ -220,9 +220,12 @@ describe('the row menu is inside the window on its first commit', () => {
 describe('the wiring stays at the boundary, in the guide and in the smoke run', () => {
   it('every cloud channel reads the shared door', () => {
     const docs = read('electron/main/ipc/docs.ts')
-    expect(docs.match(/assertCloudInput\(/g) ?? []).toHaveLength(12)
+    expect(docs.match(/assertCloudInput\(/g) ?? []).toHaveLength(13)
     expect(docs).toContain('isCloudIdAllowed(id) && isCloudPatchAllowed(body)')
     expect(docs).toContain('assertCloudInput(isIdentifierPairAllowed(ids))')
+    // The identifiers spread from the POST /documents answer cross the same
+    // PATCH door as the renderer's own metadata patch.
+    expect(docs).toContain('assertCloudInput(isCloudPatchAllowed(patch))')
     const marks = read('electron/main/ipc/marks.ts')
     expect(marks).toContain('isCloudIdAllowed(docId) && isFileHashAllowed(filehash)')
     expect(marks.match(/assertCloudInput\(/g) ?? []).toHaveLength(4)

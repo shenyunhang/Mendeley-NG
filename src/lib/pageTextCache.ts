@@ -30,10 +30,25 @@ export const FIND_TEXT_CACHE_PAGES = 64
  *  same order as one full-page bitmap in the neighbouring prefetch cache. */
 export const FIND_TEXT_CACHE_CHARS = 2_000_000
 
+import { normalizedAnswerCacheLimit } from '../../shared/workQueueCeiling'
+
+/** An injected character budget is a byte-scale number, not a slot count, so
+ *  the production budget itself is its only sensible ceiling. A non-finite
+ *  value is worse than a large one: `cost > Infinity` and `chars > NaN` are
+ *  both false, which turns the eviction loop below into a no-op. [推断] */
+function normalizedTextCharBudget(raw: number): number {
+  return Number.isFinite(raw) && (raw as number) > 0
+    ? Math.min(FIND_TEXT_CACHE_CHARS, Math.floor(raw as number))
+    : FIND_TEXT_CACHE_CHARS
+}
+
 /** Character count of one page's text runs, used as the memory cost. */
-export function textRunChars(runs: readonly { str: string }[]): number {
+export function textRunChars(runs: readonly { str?: string }[]): number {
   let n = 0
-  for (const run of runs) n += run.str.length
+  // pdf.js answers `str?: string`; the main-process indexers pass the same
+  // items to this rule without filtering, so an absent run is a zero-cost
+  // one rather than a TypeError on the joining path.
+  for (const run of runs) n += run.str?.length ?? 0
   return n
 }
 
@@ -42,12 +57,21 @@ export class BoundedPageTextCache<T> implements PageTextStore<T> {
    *  is the whole LRU rule, with no timestamps or second index to maintain. */
   private readonly pages = new Map<number, { value: T; cost: number }>()
   private chars = 0
+  private readonly maxPages: number
+  private readonly maxChars: number
 
   constructor(
     private readonly costOf: (value: T) => number,
-    private readonly maxPages: number = FIND_TEXT_CACHE_PAGES,
-    private readonly maxChars: number = FIND_TEXT_CACHE_CHARS
-  ) {}
+    maxPages: number = FIND_TEXT_CACHE_PAGES,
+    maxChars: number = FIND_TEXT_CACHE_CHARS
+  ) {
+    // Both budgets are injected by the caller and are the only thing between
+    // a Ctrl+F walk and the renderer's heap. Normalise them once, in the same
+    // place every other answer cache does, so a finite-but-absurd `1e9` can
+    // no longer turn this class's "bounded home" into a bare Map.
+    this.maxPages = normalizedAnswerCacheLimit(maxPages, FIND_TEXT_CACHE_PAGES, 1)
+    this.maxChars = normalizedTextCharBudget(maxChars)
+  }
 
   get size(): number {
     return this.pages.size

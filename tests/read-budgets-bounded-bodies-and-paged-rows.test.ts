@@ -206,9 +206,16 @@ describe('the ceilings are wired into the real readers', () => {
   it('the local table, config, references and corpus readers decode bounded text', () => {
     const store = read('electron/main/store.ts')
     expect(store).toContain('boundedUtf8(fs.readFileSync(file), MAX_CONFIG_BYTES)')
-    expect((store.match(/MAX_LOCAL_TABLE_BYTES, true/g) ?? [])).toHaveLength(2)
+    // The synchronous table reader takes an optional cap so saveConfig can
+    // read config.json through MAX_CONFIG_BYTES; the libuv twin keeps the
+    // generic 64 MiB ceiling. Both decode bounded UTF-8 with fatal errors.
+    expect((store.match(/boundedUtf8\(bytes, (?:cap|MAX_LOCAL_TABLE_BYTES), true\)/g) ?? [])).toHaveLength(2)
+    expect(store).toContain('function readTableJson(file: string, cap = MAX_LOCAL_TABLE_BYTES): unknown {')
     const refs = read('electron/main/refsindex.ts')
-    expect(refs).toContain('.slice(0, MAX_REFS_CACHE_ENTRIES)')
+    const parse = refs.slice(refs.indexOf('function parseCache('), refs.indexOf('function loadCache('))
+    expect(parse).not.toContain('Object.entries(c.entries)')
+    expect(parse).toContain('for (const id of Object.keys(source))')
+    expect(parse).toContain('if (++seen > MAX_REFS_CACHE_ENTRIES) break')
     expect(refs).toContain('isWithinLength(e.text, MAX_REF_ENTRY_TEXT)')
     expect(refs).toContain('boundedUtf8(fs.readFileSync(cacheFile()), MAX_REFS_CACHE_BYTES)')
     const fulltext = read('electron/main/fulltext.ts')

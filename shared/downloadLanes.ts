@@ -23,6 +23,7 @@
  */
 import {
   DEFAULT_WORK_QUEUE_LIMIT,
+  normalizedLaneLimit,
   normalizedQueueLimit,
   queueAtCeiling,
   queueOverflowError
@@ -38,7 +39,9 @@ export function createDownloadLimiter<T>(
   lanes: number,
   queueLimit: number = DEFAULT_WORK_QUEUE_LIMIT
 ): DownloadLimiter<T> {
-  const limit = Number.isFinite(lanes) ? Math.max(1, Math.floor(lanes)) : 1
+  // The waiting FIFO is capped by normalizedQueueLimit; the active pool needs
+  // the same named maximum or `Number.isFinite(1e9)` reads as "unbounded".
+  const limit = normalizedLaneLimit(lanes)
   const maxWaiting = normalizedQueueLimit(queueLimit)
   let running = 0
   const waiting: (() => void)[] = []

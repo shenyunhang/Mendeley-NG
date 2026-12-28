@@ -33,3 +33,15 @@ export function normalizeReadingPage(page: unknown): number {
   if (!Number.isFinite(n)) return 1
   return clampToRange(Math.floor(n), 1, MAX_READING_PAGE)
 }
+
+/** pdf.js's `/Pages /Count` is an external number that several renderers use
+ *  as a **loop bound**, not just as a value to draw: the find walker builds a
+ *  `number[][]`, the annotation walker builds `todo` and `batches`, and the
+ *  publish beat counts `1..lastPage`. `Number.isFinite` refuses NaN/Infinity
+ *  but a finite, astronomical count still allocates on the main thread before
+ *  any of those walks can yield. One ceiling answers all of them with the
+ *  same plan, so a paper cannot make the three planners disagree. [推断] */
+export function walkPageCount(raw: number): number {
+  if (!Number.isFinite(raw)) return 0
+  return clampToRange(Math.floor(raw), 0, MAX_READING_PAGE)
+}

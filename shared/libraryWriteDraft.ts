@@ -83,6 +83,14 @@ export type WriteYieldPoint =
 /** The two turns that bracket the write, on top of the mutator gaps. */
 export const WRITE_PHASE_YIELDS = 2
 
+/** `yieldsForBatch` is O(1) pure counting, but `writeYieldPoints` describes
+ *  every gap as an object and `store.ts` then `.filter().map()`s those into a
+ *  Set. A finite-but-absurd injected `length` made that description array the
+ *  largest allocation in the write path. Real batches are shortlists of edits;
+ *  the named ceiling keeps the pure description bounded without changing the
+ *  write-phase indices or the O(1) count rule. [推断] */
+export const MAX_WRITE_YIELD_POINTS = 4096
+
 export function writeYieldPoints(
   length: number,
   every = WRITE_BATCH_YIELD_EVERY
@@ -91,7 +99,9 @@ export function writeYieldPoints(
   if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(every) || every <= 0) return out
   const n = Math.floor(length)
   const step = Math.max(1, Math.floor(every))
-  for (let i = step; i < n; i += step) out.push({ at: 'mutator', index: i })
+  for (let i = step; i < n && out.length < MAX_WRITE_YIELD_POINTS; i += step) {
+    out.push({ at: 'mutator', index: i })
+  }
   out.push({ at: 'before-write', index: n }, { at: 'after-write', index: n })
   return out
 }

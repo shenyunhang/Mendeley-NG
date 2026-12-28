@@ -35,6 +35,7 @@ import {
   MAX_CLOUD_BODY_ARRAY,
   MAX_CLOUD_BODY_KEYS,
   MAX_CLOUD_BODY_STRING,
+  isDocIdAllowed,
   isWithinLength
 } from './ipcInputCaps'
 
@@ -228,7 +229,10 @@ export function isAnnotationSyncIntentAllowed(value: unknown): value is Annotati
   const intent = value as Record<string, unknown>
   const keys = Object.keys(intent)
   if (keys.length > INTENT_KEYS.length || !keys.every((k) => INTENT_KEYS.includes(k))) return false
-  if (!isWithinLength(intent.docId, MAX_ANNOTATION_EDIT_ID_LENGTH) || !intent.docId) return false
+  // The local write doors and the cloud doors both own document-id shape
+  // rules; this id ends up in `annotations.json` rows, so a length check
+  // alone left prototype keys and path-shaped ids legitimate here.
+  if (!isDocIdAllowed(intent.docId, MAX_ANNOTATION_EDIT_ID_LENGTH) || !intent.docId) return false
   const budget: SyncTextBudget = { used: 0 }
   return cloudAllowed(intent.cloud, budget) && uploadedAllowed(intent.uploaded, budget)
 }

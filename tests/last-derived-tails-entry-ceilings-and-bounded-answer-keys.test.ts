@@ -88,9 +88,16 @@ describe('the index commands and the bitmap release arm name their tails', () =>
   it('each of the three command chains ends in a named door after onError', () => {
     const hook = read('src/lib/hooks/useFullText.ts')
     expect(hook.match(/onError\(e\)/g) ?? []).toHaveLength(3)
+    // Three tails belong to the command chains; the fourth owns the promise
+    // that `finally` itself derives on the stop button's chain.
     expect(
       hook.match(/\.catch\(\(e: unknown\) => ignoreFailure\(FAILURE\.settledAnswerTail, e\)\)/g) ?? []
-    ).toHaveLength(3)
+    ).toHaveLength(4)
+    const release = hook.indexOf('.finally(() => setCanceling(false))')
+    expect(release).toBeGreaterThan(-1)
+    expect(hook.indexOf(
+      '.catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))', release
+    )).toBeGreaterThan(release)
     expect(hook).toContain("import { FAILURE, ignoreFailure } from '../../../shared/failures'")
     for (const name of ['ftBuild(rebuild)', 'ftCancel()', 'ftClear()']) {
       const at = hook.indexOf(`boundedIndexCommand(window.api.${name})`)

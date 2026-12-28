@@ -404,6 +404,14 @@ export function registerDocsIpc() {
       let doc = created
       if (Object.keys(patch).length) {
         try {
+          // `patch.identifiers` was spread from the POST /documents answer,
+          // not from the renderer: only the guessed `ids` pair crossed the
+          // IPC door. Ask the same PATCH body rule as doc:patch and
+          // doc:create before the server answer's keys and strings reach a
+          // cloud request and then library.json. A refusal is folded into
+          // the existing named warning below, because the PDF is local and
+          // the record already exists.
+          assertCloudInput(isCloudPatchAllowed(patch))
           doc = await c.patchDocument(created.id, patch)
         } catch (e) {
           // A rejected guess is not worth failing the import over: the PDF is

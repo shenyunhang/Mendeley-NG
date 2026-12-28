@@ -6,6 +6,7 @@ import { useVeilArm } from '../lib/hooks/useVeilArm'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { shouldCommitOnEnter } from '../lib/compositionKey'
+import { isCaptureEscapePress } from '../lib/compositionKey'
 
 interface Props {
   title: string
@@ -60,7 +61,7 @@ export default function AskDialog({
   // same press. One key closing two things is worse than one closing none.
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (!isCaptureEscapePress(e)) return
       e.preventDefault()
       e.stopPropagation()
       onCancel()

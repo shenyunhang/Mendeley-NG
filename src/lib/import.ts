@@ -1,5 +1,7 @@
 import { parseBibtex, parseRis, safeType } from './importText'
 import { splitPersonName } from './splitPersonName'
+import { MAX_IMPORT_TEXT_ENTRIES } from '../../shared/importFileRules'
+import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
 import type { Entry } from './importText'
 export type { Entry } from './importText'
 export { parseBibtex, parseRis } from './importText'
@@ -41,23 +43,34 @@ function parseEndnoteXml(text: string): Entry[] {
   }
   if (doc.getElementsByTagName('parsererror').length) return []
   const out: Entry[] = []
-  for (const rec of Array.from(doc.getElementsByTagName('record'))) {
+  // Three `Array.from` calls per record used to materialise the whole XML
+  // answer (records, then every author and keyword in each record) before
+  // the first entry existed. Bounded indexed walks keep the parse on the
+  // same ceilings as the BibTeX / RIS readers and the cloud patch gate.
+  const records = doc.getElementsByTagName('record')
+  for (let i = 0; i < records.length && out.length < MAX_IMPORT_TEXT_ENTRIES; i++) {
+    const rec = records[i]!
     const text = (tag: string) =>
       rec.getElementsByTagName(tag)[0]?.textContent?.trim() || undefined
     const refType =
       rec.getElementsByTagName('ref-type')[0]?.getAttribute('name') ??
       text('ref-type') ??
       ''
-    const authors = Array.from(rec.getElementsByTagName('author')).map((a) =>
-      splitPersonName((a.textContent ?? '').trim())
-    )
+    const authors: ReturnType<typeof splitPersonName>[] = []
+    const authorNodes = rec.getElementsByTagName('author')
+    for (let a = 0; a < authorNodes.length && authors.length < MAX_CLOUD_BODY_ARRAY; a++) {
+      authors.push(splitPersonName((authorNodes[a]?.textContent ?? '').trim()))
+    }
     const year = parseInt(
       rec.getElementsByTagName('year')[0]?.textContent?.match(/\d{4}/)?.[0] ?? '',
       10
     )
-    const keywords = Array.from(rec.getElementsByTagName('keyword'))
-      .map((k) => (k.textContent ?? '').trim())
-      .filter(Boolean)
+    const keywords: string[] = []
+    const keywordNodes = rec.getElementsByTagName('keyword')
+    for (let k = 0; k < keywordNodes.length && keywords.length < MAX_CLOUD_BODY_ARRAY; k++) {
+      const word = (keywordNodes[k]?.textContent ?? '').trim()
+      if (word) keywords.push(word)
+    }
     const ern = text('electronic-resource-num')
     out.push({
       type: safeType(ENDNOTE_TYPE[refType] ?? 'generic'),

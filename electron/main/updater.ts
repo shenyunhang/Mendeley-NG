@@ -6,6 +6,8 @@ import { settledWork } from '../../shared/settledWork'
 import { safeSend } from '../../shared/safeSend'
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 import { MAX_RELEASE_NOTES_ENTRIES, MAX_RELEASE_NOTES_TEXT } from '../../shared/readBudget'
+import { isWithinLength, MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
+import { clampToRange } from '../../shared/clamp'
 
 // One definition, in shared/types, re-exported so callers that imported it
 // from here keep working.  Two interfaces with the same name drift: the field
@@ -215,7 +217,7 @@ function reportUpdateError(e: unknown): void {
     reportTerminal({ phase: 'idle' })
     return
   }
-  reportTerminal({ phase: 'error', message: e instanceof Error ? e.message : String(e) })
+  reportTerminal({ phase: 'error', message: updateErrorText(e) })
 }
 
 /**
@@ -317,10 +319,22 @@ async function runCheck(): Promise<CheckResult> {
     })
     const available = r?.isUpdateAvailable ?? false
     if (isQuietCycle() && !available) reportTerminal({ phase: 'idle' })
-    return { version: r?.updateInfo?.version ?? null, available }
+    // The two event handlers above already refuse a malformed manifest
+    // version. `checkForUpdates()` resolves with the very same manifest and
+    // is the third entrance: its answer is replayed by `updater:subscribed`,
+    // names `offered` / `stagedVersion` and is interpolated into the status
+    // row, so it needs the same id domain before it leaves this process.
+    const offered = r?.updateInfo?.version
+    const version = isAllowedUpdateVersion(offered) ? offered : null
+    return { version, available }
   } catch (e) {
     reportUpdateError(e)
-    return { error: String(e) }
+    // HttpExecutor errors carry a URL, response fragments and stack text.
+    // `reportUpdateError` already bounds `message`; the IPC answer uses the
+    // same cap. `String(e)` keeps the "Error: " prefix this channel has
+    // always handed to `friendlyError`, while the cap removes the unbounded
+    // tail rather than shipping the raw exception to the error banner.
+    return { error: String(e).slice(0, MAX_UPDATE_ERROR_TEXT) }
   }
 }
 
@@ -364,6 +378,7 @@ function installHandlers() {
   })
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
+    if (!isAllowedUpdateVersion(info.version)) return
     updateAvailable = true
     offered = info.version
     downloaded = false
@@ -393,7 +408,14 @@ function installHandlers() {
     // field `send` adds, so the two states are comparable.
     const next: UpdateState = {
       phase: 'downloading',
-      percent: Math.round(p.percent),
+      // electron-updater divides by `total`, so a zero-byte answer gives
+      // NaN. updateStateShouldPublish refuses a non-finite beat only when a
+      // previous state exists: the first beat of a cycle would otherwise
+      // cross IPC with NaN and the renderer's `?? 0` does not help NaN.
+      // Normalise at the sending end to the 0..100 domain the receiver uses.
+      percent: Number.isFinite(p.percent)
+        ? clampToRange(Math.round(p.percent), 0, 100)
+        : 0,
       version: offered || undefined,
       current: app.getVersion()
     }
@@ -402,6 +424,7 @@ function installHandlers() {
 
   // Always announced: this is the one state that asks the reader something.
   autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
+    if (!isAllowedUpdateVersion(info.version)) return
     offered = info.version
     stagedVersion = info.version
     downloaded = true
@@ -409,6 +432,24 @@ function installHandlers() {
   })
 
   autoUpdater.on('error', (e: Error) => reportUpdateError(e))
+}
+
+/** `UpdateInfo.version` is the one manifest answer that reaches `UpdateState`
+ *  across IPC, names `offered` / `stagedVersion` and decides the restart
+ *  question, without any shape check. The release notes, the percent and the
+ *  quiet flag are all bounded at their entry; the version gets the same 200-
+ *  character id domain cloud ids use, which is far above any real version. */
+function isAllowedUpdateVersion(version: unknown): version is string {
+  return !!version && isWithinLength(version, MAX_CLOUD_ID_LENGTH)
+}
+
+/** electron-updater's HttpExecutor errors carry URL, response fragments and
+ *  stack text. `message` is replayed into every new window from `currentState`
+ *  and `error` is handed back over IPC, so both use the same small text cap
+ *  the cloud error paths already use instead of an unbounded status string. */
+const MAX_UPDATE_ERROR_TEXT = 300
+function updateErrorText(e: unknown): string {
+  return (e instanceof Error ? e.message : String(e)).slice(0, MAX_UPDATE_ERROR_TEXT)
 }
 
 /** Shared by the main-process schedule and the manual IPC button. */
@@ -546,7 +587,7 @@ export function initUpdater(emit: (s: UpdateState) => void, demoMode = false) {
       // settings sheet why nothing arrived instead of waiting for an event
       // that a quiet cycle may deliberately swallow.
       reportUpdateError(e)
-      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+      return { ok: false, error: updateErrorText(e) }
     }
   })
 

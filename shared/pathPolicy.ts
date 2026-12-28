@@ -5,6 +5,7 @@ import { isAllowedColWidth } from './colWidthCaps'
 import { isAllowedFontSize } from './fontSize'
 import { isAllowedPageBudget } from './fullTextPages'
 import { isAllowedPaneWidth } from './paneBounds'
+import { MAX_CONFIG_BYTES } from './readBudget'
 import {
   isWithinLength,
   MAX_CLOUD_ID_LENGTH,
@@ -183,6 +184,19 @@ function isString(v: unknown): v is string {
 const MAX_CONFIG_TEXT = 500
 const MAX_CONFIG_LIST_ITEMS = 64
 const MAX_CONFIG_IGNORE_GROUPS = 1000
+/** A single patch may not carry more UTF-8 bytes than `loadConfig` can read
+ *  back. The read side caps config.json at MAX_CONFIG_BYTES; `dupeIgnores`
+ *  alone allowed ~12 MB of legal shape, so one `config:set` could write a
+ *  file that the next `loadConfig` refused and quietly replaced with the
+ *  fallback (theme, language, column widths and window bounds all lost).
+ *  Keep the patch well under the read cap, leaving room for the rest of a
+ *  config that was already large. `[推断]` No config-size telemetry exists;
+ *  256 KiB is several times the largest legitimate patch in this repository. */
+const MAX_CONFIG_PATCH_BYTES = Math.min(256 * 1024, MAX_CONFIG_BYTES)
+function configValueBytes(value: unknown): number {
+  const text = JSON.stringify(value)
+  return text === undefined ? 0 : new TextEncoder().encode(text).byteLength
+}
 const MAX_WINDOW_COORDINATE = 100_000
 /** The saved tab bar and the cloud id cap are one number. Exporting it lets
  *  the renderer refuse to build a tab bar that config validation would later
@@ -255,7 +269,7 @@ const SAVED_VIEW_KEYS = ['id', 'name', 'cols'] as const
 
 /** window: x/y inside a plausible desktop range, width/height positive and
  *  bounded, maximized a boolean when present. */
-function validWindow(v: unknown): boolean {
+export function validWindow(v: unknown): boolean {
   if (!isPlainObject(v) || !hasOnlyKeys(v, WINDOW_KEYS)) return false
   if (
     !isAllowedWindowNumber(v.x) ||
@@ -274,7 +288,8 @@ function validWindow(v: unknown): boolean {
 function validColWidths(v: unknown): boolean {
   if (!isPlainObject(v)) return false
   const keys = Object.keys(v)
-  return keys.length <= MAX_CONFIG_LIST_ITEMS && keys.every((k) => isAllowedColWidth(v[k]))
+  return keys.length <= MAX_CONFIG_LIST_ITEMS &&
+    keys.every((k) => !FORBIDDEN.has(k) && isAllowedColWidth(v[k]))
 }
 
 /** sort: exactly { key: short string, dir: 1 | -1 }. */
@@ -337,6 +352,7 @@ function isRecentSearches(v: unknown): boolean {
 export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: Record<string, unknown> = {}
+  let patchBytes = 0
   // Walk the whitelist, not the caller's object. `config:set` hands the
   // renderer's patch straight to this function and `saveConfig` then writes
   // synchronously on the main thread; a hand-edited config.json (bounded by
@@ -403,6 +419,13 @@ export function safeConfigPatch(raw: unknown): Partial<AppConfig> {
     } else {
       continue
     }
+    // The shape rules bound each key individually; this one bounds their sum
+    // against the byte ceiling the read side will enforce on the next launch.
+    // Drop the oversized key rather than truncating it, exactly as every
+    // other shape rule here does.
+    const bytes = configValueBytes(value)
+    if (patchBytes + bytes > MAX_CONFIG_PATCH_BYTES) continue
+    patchBytes += bytes
     out[key] = value
   }
   return out as Partial<AppConfig>

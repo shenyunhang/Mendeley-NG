@@ -1,6 +1,7 @@
 import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
 import { isCitationCount } from '../../shared/citationCountsRow'
+import { SERVICE_UA } from '../../shared/userAgent'
 import { readBoundedResponseJson } from '../../shared/readBudget'
 import type { CitationCountEntry, CitationCountSource } from '../../shared/types'
 
@@ -21,8 +22,6 @@ import type { CitationCountEntry, CitationCountSource } from '../../shared/types
  * the source; OpenAlex asks for the same courtesy in its "polite pool". A
  * stable User-Agent with the project URL does that without an account.
  */
-const SOURCE_UA = 'Mendeley-NG/0.1 (https://github.com/shenyunhang/Mendeley-NG)'
-
 /** A DOI is a path segment in both URLs, not a query string. Refusing odd
  *  characters keeps a malformed cached identifier from turning into a
  *  different request, and the length cap keeps it out of an unbounded URL.
@@ -49,7 +48,7 @@ function countOf(x: unknown): number | undefined {
 async function getJson(url: string): Promise<unknown | null> {
   try {
     const r = await fetch(url, {
-      headers: { 'User-Agent': SOURCE_UA, Accept: 'application/json' },
+      headers: { 'User-Agent': SERVICE_UA, Accept: 'application/json' },
       signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS)
     })
     // 404 (DOI not in this corpus), 429 (anonymous shared limit) and any

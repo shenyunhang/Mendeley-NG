@@ -19,6 +19,7 @@ import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { importDoneAllowsBackToList, type ImportRunDone } from '../lib/importDoneAction'
+import { isComposingKey } from '../lib/compositionKey'
 
 interface Props {
   docs: Doc[]
@@ -239,11 +240,18 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
     if (restart || next === null) progressPublisher.reset()
     if (next && !progressPublisher.shouldPublish(next)) return
     if (aliveRef.current) setProgress(next)
+    // Both runs retire their bar through this door, so the stop button's
+    // pending answer is retired with it on every normal and fault exit.
+    if (next === null && aliveRef.current) setStopping(false)
   }
   /** One failed identifier is worth retrying on its own. Re-running the whole
    *  paste for a single timeout on a weak network made the failures the most
    *  expensive rows in the list to recover from. */
   const [retrying, setRetrying] = useState<number | null>(null)
+  /** Stop is cooperative: an in-flight catalogue or create answer can still
+   *  be inside its own timeout when the flag is raised. The button has to say
+   *  so in the same frame, like every other batch bar's stop button. */
+  const [stopping, setStopping] = useState(false)
   const stopRef = useRef(false)
   /** The empty result pane offers one press back to the box, so the next
    *  identifier can be pasted without hunting for the textarea. */
@@ -489,17 +497,28 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             className="pane-head-stat"
             title={t('{done} / {total}', { done: progress.done, total: progress.total })}
             role="status"
+            aria-live="off"
           >
             {t('{done} / {total}', { done: progress.done, total: progress.total })}
           </span>
         )}
         {progress && (
+          // The publisher quantises a 200-identifier run into twenty ticks;
+          // a polite region on the counted line would speak all twenty. One
+          // stable sentence per phase names what the run is doing instead.
+          <span className="sr-only" role="status" aria-live="polite">
+            {progress.phase === 'add' ? t('添加中…') : t('查询中…')}
+          </span>
+        )}
+        {progress && (
           <button
             className="mini-btn"
+            disabled={stopping}
+            aria-busy={stopping || undefined}
             title={t('停下，已经查到的结果会留着')}
-            onClick={() => { stopRef.current = true }}
+            onClick={() => { stopRef.current = true; setStopping(true) }}
           >
-            {t('停止')}
+            {t(stopping ? '正在停止…' : '停止')}
           </button>
         )}
         {found.length > 0 && (
@@ -537,6 +556,10 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
           // and a held key cannot open a second run of the same batch.
           onKeyDown={(e) => {
             if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter' || e.repeat) return
+            // The shortcut runs the whole lookup, so an IME's confirming
+            // Ctrl/⌘+Enter must not send a half-composed string to the
+            // catalogue and rewrite the textarea underneath it.
+            if (isComposingKey(e)) return
             if (busy || !text.trim()) return
             e.preventDefault()
             void resolve().catch((e) => ignoreFailure(FAILURE.identifierAnswerTail, e))
@@ -628,7 +651,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             </button>
           </div>
         )}
-        <ResultCapHint total={found.length} shown={limit} t={t} />
+        <ResultCapHint total={found.length} shown={limit} t={t} advice="none" />
       </div>
     </div>
   )

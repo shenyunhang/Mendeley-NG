@@ -1,4 +1,5 @@
 import { clampToRange } from '../../shared/clamp'
+import { walkPageCount } from '../../shared/readingPage'
 import { pdfFontOptionsFromUrl } from '../../shared/pdfFontOptions'
 import { ignoreFailure, reportFailure, FAILURE } from '../../shared/failures'
 import {
@@ -656,7 +657,12 @@ export default memo(function PdfViewer({
         // after the reader had already moved on.
         if (dead) return
         setPdf(p)
-        setNumPages(p.numPages)
+        // `/Pages /Count` is pdf.js's answer, not a number the reader chose.
+        // It becomes the bound of the continuous column, the page-number
+        // array, the fit and jump windows, and the four walk planners. The
+        // main-process indexers already refuse a count above the same limit;
+        // normalise it once here so every renderer consumer agrees.
+        setNumPages(walkPageCount(p.numPages))
         // the outline is cheap and lets a long paper be navigated by section,
         // which is the only way a 40-page PDF is usable at all
         try {
@@ -969,7 +975,13 @@ export default memo(function PdfViewer({
         () => dead,
         sizeOfBatch
       )
-    })().catch((e: unknown) => console.warn('[mendeley-ng] annotation page sizes:', failureDetail(e)))
+    })().catch((e: unknown) => {
+      // Same named door as the single optional measurement below: the derived
+      // batch answer has no owner, and a bare warn cannot be told apart from
+      // a deliberate silence in the failure audit.
+      ignoreFailure(FAILURE.pageMeasurementOptional, e)
+      console.warn('[mendeley-ng] annotation page sizes:', failureDetail(e))
+    })
     return () => {
       dead = true
     }
@@ -2375,6 +2387,8 @@ export default memo(function PdfViewer({
       className="pdf-pane"
       ref={paneRef}
       tabIndex={0}
+      role="group"
+      aria-label={t('PDF 阅读区')}
       aria-keyshortcuts={paneAccessibleKeys(continuous)}
       onKeyDown={onPaneKey}
     >
@@ -2593,7 +2607,16 @@ export default memo(function PdfViewer({
           tabIndex={0}
           aria-label={msg}
           title={msg}
-          onClick={() => setMsg(null)}
+          onClick={(e) => {
+            // The keyboard arm below hands the caret back to the pane. A
+            // mouse reader who clicked the focusable line and then pressed
+            // the same line to dismiss it used to land on <body> instead,
+            // where the paging keys stop answering until the page is clicked.
+            const box = e.currentTarget
+            const wasHere = document.activeElement === box
+            setMsg(null)
+            if (wasHere) paneRef.current?.focus()
+          }}
           onKeyDown={(e) => {
             // The error line above already uses `isActivationKey`: a press on
             // the line itself, once, with no IME candidate being confirmed.

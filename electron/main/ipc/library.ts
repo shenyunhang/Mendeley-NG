@@ -8,6 +8,7 @@ import { installAppMenu } from '../menu'
 import { safeConfigPatch } from '../../../shared/pathPolicy'
 import { changedConfigKeys } from '../../../shared/configWriteGate'
 import { restoreConfigAnswer } from '../../../shared/configRead'
+import { ipcErrorText } from '../../../shared/errorAnswer'
 import type { AppConfig } from '../../../shared/types'
 
 export function registerLibraryIpc(demoMode: boolean) {
@@ -20,7 +21,7 @@ export function registerLibraryIpc(demoMode: boolean) {
     try {
       return await readLibraryForUpdateAsync()
     } catch (e) {
-      return { error: String(e) }
+      return { error: ipcErrorText(e) }
     }
   })
 
@@ -49,7 +50,9 @@ export function registerLibraryIpc(demoMode: boolean) {
     try {
       return await sync(full)
     } catch (e) {
-      const msg = String(e)
+      // The same string crosses two boundaries: the reply and the one status
+      // push whose message is built from an exception. Both get the one cap.
+      const msg = ipcErrorText(e)
       status({ phase: 'error', done: 0, total: 0, message: msg })
       return { error: msg }
     }

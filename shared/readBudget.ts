@@ -22,6 +22,8 @@
  * document library, a 200-page × 100-row cloud walk, a 300 MB corpus.
  */
 
+import { MAX_EXTERNAL_URL_LENGTH } from './ipcInputCaps'
+
 /** A full library JSON table is a few MB; 64 MB leaves room for abstracts. */
 export const MAX_LOCAL_TABLE_BYTES = 64 * 1024 * 1024
 /** config.json is small enough that `loadConfig()` is on every hot path. */
@@ -60,6 +62,21 @@ export const MAX_FULLTEXT_OFFSET = MAX_CORPUS_BYTES
 export const MAX_FULLTEXT_ENTRY_BOUNDS = 100_000
 /** The read-side counterpart of the write gate's MAX_ANNOTATION_ROWS. */
 export const MAX_LOCAL_ANNOTATION_ROWS = 20_000
+/** `reading.json` is a plain object, not an array: Object.entries/values on a
+ *  legal 64 MiB file would materialise hundreds of thousands of pairs on the
+ *  main thread before any value was even looked at. Same ceiling as the
+ *  annotation table, and the same answer when it is exceeded. */
+export const MAX_LOCAL_READING_ROWS = 20_000
+/** `notes.json` has the same plain-object shape as `reading.json`: one key per
+ *  document, and a legal 64 MiB file can still carry hundreds of thousands of
+ *  empty-string entries. The same ceiling and the same "reject, do not
+ *  truncate" answer as the other two local row tables. */
+export const MAX_LOCAL_NOTES_ROWS = 20_000
+/** pdf.js answers `getTextContent()` with one run per positioned fragment.
+ *  Both indexers join that array in a synchronous loop on the main process,
+ *  where the twenty-second parse clock cannot interrupt it. The page-count
+ *  ceiling bounds pages; this one bounds what a single page may answer. */
+export const MAX_PDF_TEXT_RUNS = 100_000
 export const MAX_PAGED_ROWS = 50_000
 /** A server may answer a little more than `limit` rows; four times is not. */
 export const MAX_PAGED_PAGE_ROWS_MULTIPLE = 4
@@ -189,7 +206,17 @@ export async function readBoundedResponseJson(
   const limit = byteCap(cap)
   if (declaredBytesOver(res, limit)) return null
   const reader = bodyReader(res)
-  if (!reader) return (await res.json?.()) ?? null
+  if (!reader) {
+    // The no-stream double has no byte counter of its own. The text sibling
+    // measures its fallback after decoding, so measure the parsed answer the
+    // same way instead of returning `json()` unchecked: otherwise the only
+    // gate on this branch is the declared Content-Length.
+    const value = (await res.json?.()) ?? null
+    if (value === null) return null
+    return isWithinByteCap(new TextEncoder().encode(JSON.stringify(value)).byteLength, limit)
+      ? value
+      : null
+  }
   const bytes = await collectBytes(reader, limit)
   if (bytes === null) return null
   return JSON.parse(new TextDecoder('utf-8').decode(bytes)) as unknown
@@ -201,7 +228,10 @@ export async function readBoundedResponseJson(
  *  another scheme. The host is deliberately not allow-listed — Mendeley has
  *  used more than one CDN host for signed URLs. */
 export function isAllowedCloudRedirect(location: string): boolean {
-  if (location.length > 4096) return false
+  // Same URL ceiling the renderer and `isSafeExternalUrl` use: a URL
+  // constructor on an unbounded string is a main-thread stall before the
+  // scheme is even checked.
+  if (location.length > MAX_EXTERNAL_URL_LENGTH) return false
   try {
     const u = new URL(location)
     return u.protocol === 'https:' && !u.username && !u.password
@@ -224,4 +254,13 @@ export function pagedPageRowsAllowed(count: number, limit: number): boolean {
 
 export function pagedTotalRowsAllowed(count: number, cap: number = MAX_PAGED_ROWS): boolean {
   return Number.isFinite(count) && count >= 0 && count <= byteCap(cap)
+}
+
+/** One answer out of pdf.js, used by both indexers before their synchronous
+ *  join loops. A missing or non-array `items` is not a usable text layer; an
+ *  over-ceiling one is refused rather than truncated, because a prefix of a
+ *  page's runs would silently describe a corpus the file does not have. */
+export function pdfTextRunsAllowed(count: unknown): boolean {
+  return Number.isInteger(count) && (count as number) >= 0 &&
+    (count as number) <= MAX_PDF_TEXT_RUNS
 }

@@ -24,11 +24,56 @@
  *  closures a small, fixed number. Every lane pool is three or fewer. */
 export const DEFAULT_WORK_QUEUE_LIMIT = 24
 
+/** An injected ceiling four times the default is still a bounded queue;
+ *  beyond it the ceiling is refused outright. Every other cap in the shared
+ *  rules clamps to a named maximum instead of trusting a finite-but-absurd
+ *  number (`Number.isFinite(1e9)` is true) that would turn `queueAtCeiling`
+ *  into a no-op and let the waiting FIFO grow without limit. */
+export const MAX_WORK_QUEUE_LIMIT = DEFAULT_WORK_QUEUE_LIMIT * 4
+
+/** The *active* pool has its own ceiling. Both lane pools are three or fewer
+ *  in this app; eight leaves headroom for an injected test value but keeps a
+ *  finite-but-absurd `lanes` from turning `running < limit` into "never
+ *  refuse". A lane is more expensive than a queued closure: each one holds a
+ *  whole PDF Buffer or a live network answer until it settles. [推断] */
+export const MAX_WORK_LANES = 8
+
+/** Same normalisation as the waiting FIFO, with 1 as the fallback because a
+ *  lane pool must always have one slot for the caller's work to make progress. */
+export function normalizedLaneLimit(raw: number | undefined): number {
+  if (!Number.isFinite(raw)) return 1
+  return Math.min(MAX_WORK_LANES, Math.max(1, Math.floor(raw as number)))
+}
+
 /** A non-finite or nonsensical ceiling falls back to the named default; an
  *  explicit positive integer is honoured so behaviour tests can use a small
  *  queue without inventing a second rule. */
 export function normalizedQueueLimit(raw: number | undefined): number {
-  return Number.isFinite(raw) ? Math.max(1, Math.floor(raw as number)) : DEFAULT_WORK_QUEUE_LIMIT
+  if (!Number.isFinite(raw)) return DEFAULT_WORK_QUEUE_LIMIT
+  return Math.min(MAX_WORK_QUEUE_LIMIT, Math.max(1, Math.floor(raw as number)))
+}
+
+/** An answer cache's capacity is an allocation bound in exactly the same
+ *  sense: `new Array(capacity)` and `while (map.size > limit)` both trust it
+ *  as the only thing standing between an injected finite number and the
+ *  process's memory. `Number.isFinite(1e9)` is true, so the LRU/ring rules
+ *  that only checked finiteness still had no usable ceiling. 4096 sits above
+ *  every production capacity (the IPC timing ring is 4000, the lookup answer
+ *  caches 24 and 32, the count-label tables 64) while keeping one diagnostic
+ *  ring's slots a fixed, small number. [推断] */
+export const MAX_ANSWER_CACHE_LIMIT = 4096
+
+/** Normalise an injected cache/ring capacity. `fallback` and `min` belong to
+ *  the caller: a lookup answer cache may be disabled with 0, while a table of
+ *  translated labels and a timing ring must always have at least one slot.
+ *  Non-finite input keeps the caller's old fallback rather than the ceiling. */
+export function normalizedAnswerCacheLimit(
+  raw: number | undefined,
+  fallback: number,
+  min: number = 0
+): number {
+  const n = Number.isFinite(raw) ? Math.floor(raw as number) : fallback
+  return Math.min(MAX_ANSWER_CACHE_LIMIT, Math.max(min, n))
 }
 
 export function queueAtCeiling(waiting: number, limit: number): boolean {

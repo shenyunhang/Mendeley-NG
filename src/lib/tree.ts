@@ -22,6 +22,15 @@ const NAME_ORDER = new Intl.Collator('zh', { numeric: true, sensitivity: 'base' 
 
 export const byName = (a: Folder, b: Folder) => NAME_ORDER.compare(a.name, b.name)
 
+/** `parent_id` is a cloud answer and can form a chain as long as the folder
+ *  list. Both walks in the tree (subtree here, row flattening in FolderTree)
+ *  had a cycle guard but no depth guard, so a long chain recursed until the
+ *  JS stack was gone and the whole column went white. The PDF outline reader
+ *  uses the same "refuse the tail" rule for its tree-shaped answer. Folder
+ *  nesting is a handful of levels in practice, so 64 is deliberately far
+ *  above any real tree. [推断] */
+export const MAX_FOLDER_DEPTH = 64
+
 export interface Tree {
   /** folders with no parent, in display order */
   roots: Folder[]
@@ -69,6 +78,7 @@ export function buildTree(folders: Folder[]): Tree {
   const subtree = new Map<string, string[]>()
 
   const walk = (id: string, d: number, seen: Set<string>, out: string[]) => {
+    if (d > MAX_FOLDER_DEPTH) return // depth guard: a long chain must not exhaust the stack
     if (seen.has(id)) return // cycle guard: a bad parent_id must not hang the UI
     seen.add(id)
     depth.set(id, d)

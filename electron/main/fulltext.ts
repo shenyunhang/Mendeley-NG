@@ -1,6 +1,11 @@
 import { clampToRange } from '../../shared/clamp'
 import { MAX_READING_PAGE } from '../../shared/readingPage'
-import { boundedUtf8, MAX_CORPUS_BYTES, MAX_FULLTEXT_META_BYTES } from '../../shared/readBudget'
+import {
+  boundedUtf8,
+  MAX_CORPUS_BYTES,
+  MAX_FULLTEXT_META_BYTES,
+  pdfTextRunsAllowed
+} from '../../shared/readBudget'
 import { isImportPdfSizeAllowed, isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { makeSkipSample, recordSkipSample, resetSkipSample } from '../../shared/skipSample'
 import {
@@ -34,7 +39,7 @@ import {
 } from '../../src/lib/searchMatch'
 import { nearSpansInWindows } from '../../src/lib/nearWindowRules'
 import { docsWithAllWords, type WordOccurrence } from '../../shared/wordCoverage'
-import { pageTextFromRuns } from '../../src/lib/pdfTextRuns'
+import { pageTextCharsAllowed, pageTextFromRuns } from '../../src/lib/pdfTextRuns'
 import { parallelInOrder } from '../../src/lib/parallelInOrder'
 import { atomicWriteJson } from '../../shared/atomicJson'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
@@ -812,6 +817,13 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
     // asynchronous read: a synchronous one blocks the main process for as
     // long as the file takes, and the largest PDFs here are 35 MB
     const raw = await fsp.readFile(file)
+    // `size` came from a stat the build loops did before this run. Between
+    // that stat and this read the file can grow, and a stat that reports zero
+    // for a file that is not empty is still a legal answer. Re-check the
+    // bytes that pdf.js is actually about to see, or the whole Buffer plus
+    // its Uint8Array copy lands in the main process before any ceiling can
+    // refuse it. The same 「文件过大」 answer reaches the existing skip arm.
+    if (!isImportPdfSizeAllowed(raw.byteLength)) throw new Error('文件过大')
     const data = new Uint8Array(raw)
     const d = await pdfjs
       .getDocument({ data, useSystemFonts: false, ...pdfFontOptions() })
@@ -843,6 +855,15 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
       async (n) => {
         const p = await d.getPage(n)
         const tc = await p.getTextContent()
+        // The page count is not the only number pdf.js parses out of the
+        // file. Joining the runs is a synchronous loop on this process, so
+        // the twenty-second parse clock cannot interrupt it; refusing the
+        // page takes the existing 「PDF 打不开」 skip path with the worker
+        // cleanup in finally, rather than writing a truncated corpus.
+        if (
+          !pdfTextRunsAllowed(tc.items?.length) ||
+          !pageTextCharsAllowed(tc.items as { str?: string }[])
+        ) throw new Error('文本层过大')
         const text = pageTextFromRuns(tc.items as { str?: string }[])
         p.cleanup()
         return text

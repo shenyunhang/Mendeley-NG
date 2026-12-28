@@ -2,6 +2,8 @@ import { ipcMain } from 'electron'
 import { buildRefsIndex, cancelRefsBuild, refsStatusAsync, searchRefsAsync } from '../refsindex'
 import { getWin } from '../window'
 import { safeSend } from '../../../shared/safeSend'
+import { ipcErrorText } from '../../../shared/errorAnswer'
+import { isWithinLength, MAX_SEARCH_QUERY } from '../../../shared/ipcInputCaps'
 
 /**
  * The references-search channels.  A build reads every local PDF, so it is
@@ -19,7 +21,7 @@ export function registerRefsIpc() {
       return await buildRefsIndex((p) =>
         safeSend(() => getWin()?.webContents.send('refs:progress', p)))
     } catch (e) {
-      return { error: String(e) }
+      return { error: ipcErrorText(e) }
     }
   })
 
@@ -30,15 +32,19 @@ export function registerRefsIpc() {
       cancelRefsBuild()
       return await refsStatusAsync()
     } catch (e) {
-      return { error: String(e) }
+      return { error: ipcErrorText(e) }
     }
   })
 
   ipcMain.handle('refs:search', async (_e, q: string) => {
     try {
-      return await searchRefsAsync(q)
+      // `searchRefsAsync` does have its own query gate, but `ft:search` and
+      // `meta:resolve` refuse an over-long query at the IPC door before any
+      // normalisation or try/catch. The same answer here keeps the three
+      // search entrances on one input domain.
+      return isWithinLength(q, MAX_SEARCH_QUERY) ? await searchRefsAsync(q) : []
     } catch (e) {
-      return { error: String(e) }
+      return { error: ipcErrorText(e) }
     }
   })
 
@@ -49,7 +55,7 @@ export function registerRefsIpc() {
     try {
       return await refsStatusAsync()
     } catch (e) {
-      return { error: String(e) }
+      return { error: ipcErrorText(e) }
     }
   })
 }

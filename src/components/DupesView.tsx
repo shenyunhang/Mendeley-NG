@@ -340,7 +340,7 @@ export default memo(function DupesView({
             </button>
           </div>
         )}
-        <ResultCapHint total={listedGroups.length} shown={limit} t={t} />
+        <ResultCapHint total={listedGroups.length} shown={limit} t={t} advice="none" />
       </div>
     </div>
   )

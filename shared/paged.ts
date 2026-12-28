@@ -41,6 +41,21 @@ export interface PagedOptions {
  *  is the explicit opt-out for a caller that owns its own clock. */
 export const PAGED_COLLECT_TIMEOUT_MS = 180000
 
+/** `maxPages` is the *request* count, so it is the last unbounded loop bound
+ *  in this module: `timeoutMs` is normalised, both row budgets are named, but
+ *  an injected `maxPages = Infinity` (with `timeoutMs: Infinity`, the documented
+ *  opt-out) leaves only the server's cooperation to end the walk. Every caller
+ *  asks for 200 or fewer; a finite-but-absurd value is clamped to that same
+ *  named maximum instead of trusted. [推断] */
+export const MAX_PAGED_PAGES = 200
+
+/** An unusable page count falls back to the default, matching `findStep`'s
+ *  answer for an unusable publish step and `normalizedLaneLimit`'s for a pool. */
+export function normalizedPagedPages(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return MAX_PAGED_PAGES
+  return Math.min(MAX_PAGED_PAGES, Math.max(1, Math.floor(raw)))
+}
+
 /** The ASCII `timeout` marker is deliberate: `classifyActionFailure` matches
  *  English causes, so a walk that ran out of time reaches the "check the
  *  connection" line instead of the generic "try again later". */
@@ -75,7 +90,7 @@ export async function collectPaged<T extends { id?: string | null }>(
   const out: T[] = []
   const seen = new Set<string>()
   let marker: string | undefined
-  for (let page = 0; page < maxPages; page++) {
+  for (let page = 0; page < normalizedPagedPages(maxPages); page++) {
     // Ask the clock before and after every page. A request that used up the
     // remaining budget must not push progress or start another page, and the
     // rows it answered with must not be mistaken for the whole catalogue.

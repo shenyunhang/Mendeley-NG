@@ -183,11 +183,10 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
         </div>
       </div>
       <div className="meta-actions">
-        {doc.localPdf && (
-          <button className="primary" onClick={onOpenPdf}>
-            {t('打开 PDF')}
-          </button>
-        )}
+        {/* Restoring is the action the banner says the reader needs before
+            this paper can be edited, filed or synced again; opening its PDF
+            is a read-only look. A single primary button keeps that order
+            visible instead of giving both the same weight. */}
         <button
           className="primary"
           onClick={onRestore}
@@ -196,6 +195,11 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
         >
           {restoring ? t('恢复中…') : t('恢复')}
         </button>
+        {doc.localPdf && (
+          <button onClick={onOpenPdf}>
+            {t('打开 PDF')}
+          </button>
+        )}
         <span className="grow" />
         {/* A tooltip is not reachable from the keyboard. The one irreversible
             command in this pane names its consequence in the accessibility

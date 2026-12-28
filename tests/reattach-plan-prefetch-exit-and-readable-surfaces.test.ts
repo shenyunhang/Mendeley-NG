@@ -135,8 +135,8 @@ describe('the reader and auth window let go of their work', () => {
 
   it('the auth swap has the same terminal catch as the page load', () => {
     const auth = read('electron/main/auth.ts')
-    expect(auth).toContain('void swap(code).then(finish).catch((e) => finish({ ok: false, error: String(e) }))')
-    expect(auth).toContain('win.loadURL(authorizeUrl(id)).catch((e) => finish({ ok: false, error: String(e) }))')
+    expect(auth).toContain('void swap(code).then(finish).catch((e) => finish({ ok: false, error: ipcErrorText(e) }))')
+    expect(auth).toContain('win.loadURL(authorizeUrl(id)).catch((e) => finish({ ok: false, error: ipcErrorText(e) }))')
     expect(auth).toContain('if (settled) return')
   })
 })

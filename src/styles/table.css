@@ -33,6 +33,10 @@
    come from column widths at runtime; the rest of the header chrome is CSS. */
 .col-head > div:hover {
   background: var(--hover);
+  /* 4.55:1 for --fg-dim on the light hover well, only 0.05 above AA; the
+     pressed state already re-points the token, so hover and keyboard focus
+     use the same full-strength ink as the rest of the header states. */
+  --fg-dim: var(--fg);
 }
 /* Whether a row carries a PDF, and where that PDF is.
  *
@@ -136,6 +140,7 @@
 }
 .col-head > div:focus-visible {
   background: var(--hover);
+  --fg-dim: var(--fg);
 }
 .col-head > div:active {
   background: var(--btn-hover);

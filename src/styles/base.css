@@ -361,6 +361,73 @@ summary:focus-visible {
     outline: 1px dashed GrayText;
     outline-offset: -1px;
   }
+  /* Multi-select is the other aria-selected=true answer, carried by a
+     translucent --multi wash. Keep it distinguishable from single selection
+     with a dashed outline rather than letting the two states look identical. */
+  .res-row.multi,
+  .row.multi {
+    outline: 1px dashed Highlight;
+    outline-offset: -1px;
+  }
+  /* Inset accent marks and translucent washes are all box-shadows and
+     color-mix() in the normal themes, so forced colours paints over them.
+     These are the four the accessibility tree names explicitly: aria-current
+     on the open paper tab, aria-pressed on the pane-head switch, the sorted
+     column, and the update / error / sync / offline status lines. */
+  .paper-tab.active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .pane-head button.primary,
+  .col-head > div.col-sorted {
+    border-bottom: 2px solid Highlight;
+  }
+  /* The pane-head switch is not the only aria-pressed primary: the PDF bar's
+     zoom / side / mark toggles, the settings theme and language rows, and the
+     toolbar's reading button all lose their accent wash to system colours.
+     Give them the same Highlight edge so the pressed one stays identifiable. */
+  .pdf-bar button.primary,
+  .set-row button.primary,
+  .toolbar button.reading-button.primary,
+  .toolbar button.primary {
+    border-bottom: 2px solid Highlight;
+  }
+  .status-line.update,
+  .status-line.err,
+  .status-line.sync,
+  .status-line.offline {
+    border-left: 3px solid Highlight;
+  }
+  /* The five highlight chips are the other aria-pressed answer: a solid
+     accent outline for the chosen colour and an inset ink ring for the press.
+     Forced colours drops the inset shadow and repaints the accent, so
+     selected and keyboard focus would otherwise look identical. A dashed
+     outline keeps the two states apart, as it does for multi-select. */
+  .swatch[data-selected='true'] {
+    outline: 2px dashed Highlight;
+  }
+  .swatch:active:not(:disabled) {
+    outline: 2px solid Highlight;
+  }
+  /* Composite rows receive a visible press only from their --btn-hover wash
+     and inset shadows, both of which forced colours repaints away. The
+     accessibility tree names .sel / .multi / aria-pressed, and those shapes
+     are above; this one keeps the transient press distinct from the resting
+     row without borrowing the 2px Highlight outline that belongs to focus. */
+  .res-row:active,
+  .row:active,
+  .notes-row:active,
+  .col-row label:active,
+  .sort-pick:active,
+  .ft-title:active {
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+  }
+  /* The open row in the trash and duplicate panels carries aria-current. */
+  .trash-row-open[aria-current='true'] {
+    outline: 1px dashed Highlight;
+    outline-offset: -1px;
+  }
   /* The three PDF states keep their filled / hollow / small shapes, just
      with the reader's chosen system colours instead of theme tokens. */
   .pdf-dot { background: Highlight; }
@@ -380,7 +447,11 @@ mark {
 }
 
 /* A shared busy affordance.  It sits next to prose, so it must not reserve
-   space that would shift the sentence when the operation finishes. */
+   space that would shift the sentence when the operation finishes. The brand
+   gradient was 1.19–2.99:1 even at full opacity, and the pulse dropped it to
+   0.35 opacity on top of that; the only "in progress" shape in the app must
+   clear WCAG 1.4.11's 3:1 at every frame, so it uses the calibrated focus
+   ink and the pulse moves only the transform. */
 .busy-dot {
   display: inline-block;
   flex: 0 0 auto;
@@ -388,18 +459,16 @@ mark {
   height: 0.5rem;
   margin-right: 0.4rem;
   border-radius: var(--radius-pill);
-  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  background: var(--focus-ring);
   vertical-align: middle;
   animation: busy-pulse 1.2s ease-in-out infinite;
 }
 @keyframes busy-pulse {
   0%,
   100% {
-    opacity: 0.35;
     transform: scale(0.8);
   }
   50% {
-    opacity: 1;
     transform: scale(1);
   }
 }
@@ -433,9 +502,10 @@ mark {
     animation-duration: 0.01ms !important;
   }
   /* A looping 0.01ms animation still repaints forever; a steady dot says
-     "busy" just as well when motion is off. */
+     "busy" just as well when motion is off. No opacity change: the dot is
+     calibrated at full strength so the reduced-motion answer is as readable
+     as every frame of the animated one. */
   .busy-dot {
     animation: none;
-    opacity: 0.8;
   }
 }

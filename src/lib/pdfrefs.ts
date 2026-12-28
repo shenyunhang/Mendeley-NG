@@ -7,6 +7,8 @@ import { consumeOrderedBatches } from './orderedBatchLanes'
 import { createRefListDecider, readRefListBatch, refListBatches } from './refListLanes'
 import { linesOf, markersIn } from './refly'
 import { REF_LIST_WALK_TIMEOUT_MS } from './timing'
+import { pdfTextRunsAllowed } from '../../shared/readBudget'
+import { FIND_TEXT_CACHE_CHARS, textRunChars } from './pageTextCache'
 
 /**
  * Where the references of a paper are, and where its citations are.
@@ -71,7 +73,13 @@ export async function findRefList(
       (pages) => readRefListBatch(pages, async (n) => {
         const pg = await pdf.getPage(n)
         const tc = await pg.getTextContent()
-        return linesOf(pageText(tc.items as unknown[])).map((l) => l.text)
+        if (!pdfTextRunsAllowed(tc.items?.length)) return []
+        const items = pageText(tc.items as unknown[])
+        // `linesOf` allocates one { run, at } per character. The run ceiling
+        // alone still lets one huge run do the same work on the reader's main
+        // thread, so the character budget of the find cache bounds it here.
+        if (textRunChars(items) > FIND_TEXT_CACHE_CHARS) return []
+        return linesOf(items).map((l) => l.text)
       }),
       async (pages, rows) => {
         for (let i = 0; i < pages.length; i++) {
@@ -118,7 +126,9 @@ async function readMarksOnPage(
   const s = { w: vp.width, h: vp.height }
   if (!s.w || !s.h) return []
   const tc = await pg.getTextContent()
+  if (!pdfTextRunsAllowed(tc.items?.length)) return []
   const items = pageText(tc.items as unknown[])
+  if (textRunChars(items) > FIND_TEXT_CACHE_CHARS) return []
   const out: CiteMark[] = []
   for (const line of linesOf(items)) {
     for (const m of markersIn(line.text)) {

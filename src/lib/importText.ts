@@ -1,5 +1,7 @@
 import { parsePersonNames, splitPersonName } from './splitPersonName'
 import { splitList } from './listText'
+import { MAX_IMPORT_TEXT_ENTRIES } from '../../shared/importFileRules'
+import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
 
 /** What a BibTeX / RIS / EndNote record gives us, before it becomes a Doc. */
 export interface Entry {
@@ -150,7 +152,7 @@ export function parseBibtex(text: string): Entry[] {
   const out: Entry[] = []
   const re = /@(\w+)\s*\{/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(text))) {
+  while (out.length < MAX_IMPORT_TEXT_ENTRIES && (m = re.exec(text))) {
     const kind = m[1].toLowerCase()
     let i = re.lastIndex
     let depth = 1
@@ -213,7 +215,17 @@ export function parseRis(text: string): Entry[] {
     if (cur && (cur.title || cur.authors.length || cur.doi)) out.push(cur)
     cur = null
   }
-  for (const raw of text.split(/\r?\n/)) {
+  // Splitting the whole string on the line regex materialised every line
+  // of a legal 16 MiB file
+  // before the first tag was matched. Walk one line at a time and stop at
+  // the entry ceiling, so this reader is bounded by the same rule as the
+  // BibTeX and EndNote readers instead of only by the byte ceiling of the
+  // picker that handed the text over.
+  let at = 0
+  for (let line = 0; line < MAX_IMPORT_TEXT_ENTRIES && at < text.length; line++) {
+    const end = text.indexOf('\n', at)
+    const raw = (end < 0 ? text.slice(at) : text.slice(at, end)).replace(/\r$/, '')
+    at = end < 0 ? text.length : end + 1
     const m = raw.match(/^([A-Z][A-Z0-9])\s{0,2}-\s?(.*)$/)
     if (!m) continue
     const tag = m[1]
@@ -238,7 +250,9 @@ export function parseRis(text: string): Entry[] {
         break
       case 'AU':
       case 'A1':
-        cur.authors.push(splitPersonName(v))
+        // One record cannot hand POST /documents more authors than the cloud
+        // patch gate accepts; the same ceiling belonged on the parse side.
+        if (cur.authors.length < MAX_CLOUD_BODY_ARRAY) cur.authors.push(splitPersonName(v))
         break
       case 'PY':
       case 'Y1': {
@@ -277,7 +291,9 @@ export function parseRis(text: string): Entry[] {
         cur.abstract = cur.abstract ? cur.abstract + ' ' + v : v
         break
       case 'KW':
-        cur.keywords = [...(cur.keywords ?? []), v]
+        if ((cur.keywords?.length ?? 0) < MAX_CLOUD_BODY_ARRAY) {
+          cur.keywords = [...(cur.keywords ?? []), v]
+        }
         break
       case 'UR':
         cur.url = v

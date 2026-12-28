@@ -346,12 +346,16 @@ export function isFileHashAllowed(value: unknown): boolean {
 
 /** `doc:importPdf` receives the identifiers the renderer guessed from the
  *  file name. They go into a cloud PATCH and then into `library.json`, so an
- *  unbounded string here inflates the whole-library atomic write. Only the
- *  two named fields are read by the handler; extra keys are not an error. */
+ *  unbounded string here inflates the whole-library atomic write. The handler
+ *  reads only `doi` and `arxiv`; extra keys used to cross the structured-clone
+ *  boundary for no reason, and every sibling object door in this file bounds
+ *  its key set before looking at values. */
 export function isIdentifierPairAllowed(ids: unknown): boolean {
   if (ids === null || ids === undefined) return true
   if (!ids || typeof ids !== 'object' || Array.isArray(ids)) return false
   const p = ids as Record<string, unknown>
+  const keys = Object.keys(p)
+  if (keys.length > 2 || !keys.every((k) => k === 'doi' || k === 'arxiv')) return false
   return isWithinLengthAllowingAbsent(p.doi) && isWithinLengthAllowingAbsent(p.arxiv)
 }
 
@@ -493,6 +497,11 @@ export function isWithinExportPayloadCaps(
   for (const f of files) {
     if (!f || typeof f !== 'object' || Array.isArray(f)) return false
     const row = f as Record<string, unknown>
+    // Every sibling object door in this file bounds its key set before
+    // looking at values. These rows only ever carry two named fields, so
+    // extra keys are pure structured-clone and queue-wait residency.
+    const keys = Object.keys(row)
+    if (keys.length > 2 || !keys.every((k) => k === 'name' || k === 'text')) return false
     if (!isWithinLength(row.name, MAX_EXPORT_PATH_LENGTH)) return false
     if (!isWithinLength(row.text, MAX_EXPORT_TEXT)) return false
     totalText += (row.text as string).length
@@ -501,6 +510,8 @@ export function isWithinExportPayloadCaps(
   for (const c of copies) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return false
     const row = c as Record<string, unknown>
+    const keys = Object.keys(row)
+    if (keys.length > 2 || !keys.every((k) => k === 'from' || k === 'to')) return false
     if (!isWithinLength(row.from, MAX_EXPORT_PATH_LENGTH)) return false
     if (!isWithinLength(row.to, MAX_EXPORT_PATH_LENGTH)) return false
   }

@@ -1,6 +1,6 @@
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { acceptable, norm, ratio } from '../../shared/text'
-import { UA } from '../../shared/userAgent'
+import { UA, SERVICE_UA } from '../../shared/userAgent'
 import { CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
 import { personNames, splitPersonName } from '../../src/lib/splitPersonName'
 import { documentDoi } from '../../src/lib/documentSourceLinks'
@@ -11,6 +11,9 @@ import {
   readBoundedResponseJson,
   readBoundedResponseText
 } from '../../shared/readBudget'
+import { isCitationCount } from '../../shared/citationCountsRow'
+import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
+import { isWithinLength, MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -56,16 +59,39 @@ interface CrItem {
   'is-referenced-by-count'?: number
 }
 
-/** A finite, non-negative count. Anything else is "no answer", not zero: a
- *  paper with a broken field must not look like an uncited paper. */
+/** The network side reads the same rule as the disk side (`isCitationCount`).
+ *  A finite-only door accepted fractions and 1e15 here and let the write door
+ *  refuse them later, so one answer was both accepted and rejected. Anything
+ *  else is "no answer", not zero: a paper with a broken field must not look
+ *  like an uncited paper. */
 function citationCountOf(it: CrItem): number | undefined {
   const n = it['is-referenced-by-count']
-  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined
+  return isCitationCount(n) ? n : undefined
+}
+
+/** The lookup answers are already bounded in rows, author arrays and years,
+ *  but a free-text field was copied into `MetaCandidate` and `patch` whole.
+ *  `isCloudPatchAllowed` refuses a field longer than MAX_CLOUD_BODY_STRING on
+ *  the write side, so accepting it here only built a candidate that the
+ *  "apply" click will reject -- after it crossed IPC and after `ratio()`
+ *  walked the whole string. Use the same cap on the way in: an oversize field
+ *  is absent, exactly like one the endpoint did not return. [推断] */
+function cloudText(value: unknown): string | undefined {
+  return isWithinLength(value, MAX_CLOUD_BODY_STRING) ? (value as string) : undefined
 }
 
 function fromCrossref(it: CrItem): Partial<Doc> {
-  const year = it.issued?.['date-parts']?.[0]?.[0]
+  const title = cloudText(it.title?.[0])
+  const source = cloudText(it['container-title']?.[0])
+  const publisher = cloudText(it.publisher)
+  const volume = cloudText(it.volume)
+  const issue = cloudText(it.issue)
+  const pages = cloudText(it.page)
+  const url = cloudText(it.URL)
+  const doi = cloudText(it.DOI)
+  const year = answerYear(it.issued?.['date-parts']?.[0]?.[0])
   const authors = (it.author ?? [])
+    .slice(0, MAX_CLOUD_BODY_ARRAY)
     .map((a) => {
       if (a.family || a.given) return { first_name: a.given ?? '', last_name: a.family ?? '' }
       // organisations come through as a single "name"
@@ -74,31 +100,29 @@ function fromCrossref(it: CrItem): Partial<Doc> {
     .filter((a) => a.last_name)
   const type = it.type ? CROSSREF_TYPE[it.type] : undefined
   return {
-    ...(it.title?.[0] ? { title: it.title[0] } : {}),
+    ...(title ? { title } : {}),
     ...(authors.length ? { authors } : {}),
-    ...(year ? { year } : {}),
-    ...(it['container-title']?.[0] ? { source: it['container-title'][0] } : {}),
-    ...(it.publisher ? { publisher: it.publisher } : {}),
-    ...(it.volume ? { volume: it.volume } : {}),
-    ...(it.issue ? { issue: it.issue } : {}),
-    ...(it.page ? { pages: it.page } : {}),
-    ...(it.URL ? { url: it.URL } : {}),
-    ...(it.DOI ? { identifiers: { doi: it.DOI } } : {}),
+    ...(year !== undefined ? { year } : {}),
+    ...(source ? { source } : {}),
+    ...(publisher ? { publisher } : {}),
+    ...(volume ? { volume } : {}),
+    ...(issue ? { issue } : {}),
+    ...(pages ? { pages } : {}),
+    ...(url ? { url } : {}),
+    ...(doi ? { identifiers: { doi } } : {}),
     ...(type ? { type } : {})
   }
 }
 
 /** Crossref asks callers to identify themselves; without it we share the
  *  anonymous pool and get 429s during any burst of lookups. */
-const CR_UA = 'Mendeley-NG/0.1 (https://github.com/shenyunhang/Mendeley-NG)'
-
 async function getJson(
   url: string,
   bearer?: string
 ): Promise<unknown | null> {
   try {
     const headers: Record<string, string> = {
-      'User-Agent': CR_UA,
+      'User-Agent': SERVICE_UA,
       Accept: 'application/json'
     }
     if (bearer) headers.Authorization = 'Bearer ' + bearer
@@ -145,6 +169,14 @@ function isCrossrefYear(year: unknown): year is number {
   return typeof year === 'number' && Number.isInteger(year) && year >= 1500 && year <= 2100
 }
 
+/** The answer side of the same domain. A Crossref date-part, an Atom
+ *  `<published>` prefix or a catalogue `year` all travel into `patch.year`,
+ *  then through `doc:patch` / `doc:create` into library.json; NaN there
+ *  serialises as null, and 1e300 would ask the cloud for a nonsense year. */
+function answerYear(year: unknown): number | undefined {
+  return isCrossrefYear(year) ? year : undefined
+}
+
 async function crossrefByTitle(title: string, year?: number | null): Promise<Candidate[]> {
   const u =
     'https://api.crossref.org/works?rows=5&select=DOI,title,author,issued,container-title,publisher,volume,issue,page,URL,type,is-referenced-by-count&query.bibliographic=' +
@@ -164,8 +196,8 @@ async function crossrefByTitle(title: string, year?: number | null): Promise<Can
     // a near-identical title from the wrong decade is a different paper: a
     // survey or a follow-up sharing the name.  Only trust the year when we
     // already have one and the candidate has one too.
-    const y = it.issued?.['date-parts']?.[0]?.[0]
-    if (year && y && Math.abs(y - year) > 1) continue
+    const y = answerYear(it.issued?.['date-parts']?.[0]?.[0])
+    if (year && y !== undefined && Math.abs(y - year) > 1) continue
     const citationCount = citationCountOf(it)
     out.push({
       from: 'crossref',
@@ -210,9 +242,7 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
     // https, so both spellings must resolve to the same arXiv identifier.
     const id = e.match(/<id>https?:\/\/arxiv\.org\/abs\/([^<]+)<\/id>/)?.[1]
     const published = e.match(/<published>([^<]+)<\/published>/)?.[1]
-    const authors = personNames(
-      [...e.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])
-    )
+    const authors = personNames(atomNames(e))
     out.push({
       from: 'arxiv',
       score: ratio(title, t),
@@ -220,12 +250,26 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
       patch: {
         title: t,
         authors,
-        year: published ? Number(published.slice(0, 4)) : undefined,
+        year: answerYear(published ? Number(published.slice(0, 4)) : undefined),
         ...(id ? { identifiers: { arxiv: id.replace(/v\d+$/, '') } } : {})
       }
     })
   }
   return out.sort((a, b) => b.score - a.score)
+}
+
+/** `matchAll` is lazy, but spreading it materialises one match record per
+ *  <name>. The Atom body has a byte ceiling and the entry list a count
+ *  ceiling; neither bounds the authors inside one entry. Pull matches only
+ *  up to the same array budget the Crossref and catalogue lanes use, so the
+ *  candidate patch can never be refused later by `isCloudPatchAllowed`. */
+function atomNames(entry: string): string[] {
+  const out: string[] = []
+  for (const m of entry.matchAll(/<name>([^<]+)<\/name>/g)) {
+    if (out.length >= MAX_CLOUD_BODY_ARRAY) break
+    out.push(m[1]!)
+  }
+  return out
 }
 
 function decodeXml(s: string): string {
@@ -281,26 +325,36 @@ async function catalogByDoi(
   // allocation before being dropped. Refuse-by-window, not truncate-the-
   // answer: the first records are the endpoint's own ordering.
   for (const it of (j ?? []).slice(0, MAX_CATALOG_ITEMS)) {
-    if (!it.title) continue
+    const title = cloudText(it.title)
+    if (!title) continue
+    const source = cloudText(it.source)
+    const url = cloudText(it.link)
+    // `resolveDoi` already cleans the identifiers it merges; the catalogue's
+    // own patch must use the same key whitelist rather than handing an
+    // arbitrary object across IPC and into the create body.
+    const identifiers = cleanIdentifiers(it.identifiers)
     out.push({
       from: 'catalog',
       score: 1,
-      title: it.title,
+      title,
       patch: {
-        title: it.title,
+        title,
         ...(it.authors?.length
           ? {
-              authors: it.authors.map((a) => ({
+              // The same array ceiling `isCloudPatchAllowed` reads before
+              // this patch is sent to the cloud; a catalogue answer with a
+              // thousand authors is not a thousand-author paper.
+              authors: it.authors.slice(0, MAX_CLOUD_BODY_ARRAY).map((a) => ({
                 first_name: a.first_name ?? '',
                 last_name: a.last_name ?? ''
               }))
             }
           : {}),
-        ...(it.year ? { year: it.year } : {}),
-        ...(it.source ? { source: it.source } : {}),
+        ...(answerYear(it.year) !== undefined ? { year: it.year } : {}),
+        ...(source ? { source } : {}),
         ...(it.type && CATALOG_TYPE.has(it.type) ? { type: it.type } : {}),
-        ...(it.identifiers ? { identifiers: it.identifiers } : {}),
-        ...(it.link ? { url: it.link } : {})
+        ...(identifiers ? { identifiers } : {}),
+        ...(url ? { url } : {})
       }
     })
   }
@@ -335,9 +389,7 @@ async function arxivById(id: string): Promise<MetaCandidate[]> {
   const title = decodeXml((entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())
   if (!title || /Error/i.test(title)) return []
   const published = entry.match(/<published>([^<]+)<\/published>/)?.[1]
-  const authors = personNames(
-    [...entry.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])
-  )
+  const authors = personNames(atomNames(entry))
   return [
     {
       from: 'arxiv',
@@ -346,7 +398,7 @@ async function arxivById(id: string): Promise<MetaCandidate[]> {
       patch: {
         title,
         authors,
-        year: published ? Number(published.slice(0, 4)) : undefined,
+        year: answerYear(published ? Number(published.slice(0, 4)) : undefined),
         type: 'working_paper',
         identifiers: { arxiv: clean }
       }

@@ -197,7 +197,9 @@ export default memo(function TrashView({
       <div className="pane-head">
         <span>{t('回收站')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={headStat} role="status">{headStat}</span>
+        {/* This is the longest sentence in the pane head: announcing it once
+            per filter keystroke repeats two fixed instructions for one number. */}
+        <span className="pane-head-stat" title={headStat} role="status" aria-live="off">{headStat}</span>
         {onPurgeAll && (
           <button
             className="danger pane-head-btn"

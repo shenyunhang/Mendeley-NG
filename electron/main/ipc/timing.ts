@@ -27,6 +27,12 @@ export interface IpcTimingRecord {
 }
 
 const MAX_RECORDS = 4000
+/** The summary is a diagnostic answer, and `summariseIpcTimings` accepts any
+ *  injected list. A plain `{}` lets `__proto__` walk the prototype instead of
+ *  creating a bucket, and `Object.values` materialises the whole channel table
+ *  just to round two numbers per entry. 128 is above the number of registered
+ *  channels (73) while keeping the distinct-bucket count bounded. [推断] */
+const MAX_TIMING_CHANNELS = 128
 /** One fixed set of slots, reused for the life of the process. A growing
  *  array trimmed by `slice(-MAX_RECORDS)` on every push copied 4,000 records
  *  inside the very callback that was measuring the IPC's `totalMs`. */
@@ -127,18 +133,25 @@ export function slowestIpc(
 }
 
 export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTimings()): IpcTimingSummary {
-  const byChannel: IpcTimingSummary['byChannel'] = {}
+  const byChannel: IpcTimingSummary['byChannel'] = Object.create(null)
+  const channels: string[] = []
   let blockedMs = 0
   let worstBlockMs = 0
   for (const r of list) {
     blockedMs += r.syncMs
     if (r.syncMs > worstBlockMs) worstBlockMs = r.syncMs
-    const b = (byChannel[r.channel] ??= { calls: 0, blockedMs: 0, worstBlockMs: 0 })
-    b.calls++
-    b.blockedMs += r.syncMs
-    if (r.syncMs > b.worstBlockMs) b.worstBlockMs = r.syncMs
+    const b = byChannel[r.channel]
+    if (b) {
+      b.calls++
+      b.blockedMs += r.syncMs
+      if (r.syncMs > b.worstBlockMs) b.worstBlockMs = r.syncMs
+    } else if (channels.length < MAX_TIMING_CHANNELS) {
+      channels.push(r.channel)
+      byChannel[r.channel] = { calls: 1, blockedMs: r.syncMs, worstBlockMs: r.syncMs }
+    }
   }
-  for (const b of Object.values(byChannel)) {
+  for (const channel of channels) {
+    const b = byChannel[channel]!
     b.blockedMs = round(b.blockedMs)
     b.worstBlockMs = round(b.worstBlockMs)
   }

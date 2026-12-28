@@ -17,21 +17,21 @@
  * inside a batch are folded in page order, so the caret, the count and the
  * answer a reader sees never depend on which lane answered first.
  */
-import { FIND_PUBLISH_EVERY } from './findPublish'
+import { FIND_PUBLISH_EVERY, findStep } from './findPublish'
 import { PAGE_WALK_LANES } from './pageWalk'
 import { boundedPdfPageRead } from './pdfPageCeiling'
 import { parallelInOrder } from './parallelInOrder'
 import { PDF_PAGE_READ_TIMEOUT_MS } from './timing'
 import { realTimeoutClock, type TimeoutClock } from '../../shared/clocks'
+import { walkPageCount } from '../../shared/readingPage'
 
 /** Shared with the two annotation walks: pdf.js has one worker to answer. */
 export const FIND_LANES = PAGE_WALK_LANES
 
-/** A usable publish step. A bad one falls back to the shared constant rather
- *  than producing an empty or infinite plan. */
-export function findStep(every: number = FIND_PUBLISH_EVERY): number {
-  return Number.isFinite(every) && every > 0 ? Math.max(1, Math.floor(every)) : FIND_PUBLISH_EVERY
-}
+/** The lane planner and the publish beat read the same step rule, so it lives
+ *  beside `shouldPublishFindHits` where the boundary itself is decided. Keep
+ *  the re-export: the behaviour tests and callers import it from this module. */
+export { findStep }
 
 /**
  * The consecutive `1..last` batches of one find walk. The last batch is short
@@ -39,12 +39,13 @@ export function findStep(every: number = FIND_PUBLISH_EVERY): number {
  * empty plan — the same answer `createPageWalk` gives a zero-page document.
  */
 export function findWalkBatches(last: number, every: number = FIND_PUBLISH_EVERY): number[][] {
-  if (!Number.isFinite(last) || last < 1) return []
+  const end = walkPageCount(last)
+  if (end < 1) return []
   const step = findStep(every)
   const out: number[][] = []
-  for (let first = 1; first <= last; first += step) {
+  for (let first = 1; first <= end; first += step) {
     const batch: number[] = []
-    for (let n = first; n <= Math.min(Math.floor(last), first + step - 1); n++) batch.push(n)
+    for (let n = first; n <= Math.min(end, first + step - 1); n++) batch.push(n)
     out.push(batch)
   }
   return out

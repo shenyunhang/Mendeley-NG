@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ignoreFailure, FAILURE } from '../../../shared/failures'
+import { walkPageCount } from '../../../shared/readingPage'
 import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
 import { PGAP, bitmapKey, type Size } from '../pdfgeom'
@@ -364,7 +365,10 @@ export function useContinuousPages(o: {
         () => dead,
         (batch) => o.sizeOfBatch(batch)
       )
-    })().catch((e: unknown) => console.warn('[mendeley-ng] continuous page sizes:', e))
+    })().catch((e: unknown) => {
+      ignoreFailure(FAILURE.pageMeasurementOptional, e)
+      console.warn('[mendeley-ng] continuous page sizes:', e)
+    })
     return () => {
       dead = true
     }
@@ -382,9 +386,10 @@ export function useContinuousPages(o: {
     if (!pdf || !continuous) return
     // Every other numPages consumer in this hook goes through a guarded
     // rule (batchLanes, continuousVisibility, continuousGeometry,
-    // pageWindow). This one builds the hole list directly, so a non-finite
-    // page count would grow it without an exit before the first batch.
-    const last = Number.isFinite(numPages) ? Math.floor(numPages) : 0
+    // pageWindow). This one builds the hole list directly, so it takes the
+    // same named page count as the planners instead of only checking that
+    // the external number is finite.
+    const last = walkPageCount(numPages)
     const missing: number[] = []
     for (let n = 1; n <= last; n++) if (!sizes[n]) missing.push(n)
     if (!missing.length) return

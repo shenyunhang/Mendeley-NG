@@ -68,20 +68,31 @@ export function allDocumentFields(doc: Doc): DocumentField[] {
 
   for (const [name, value] of Object.entries(raw)) {
     if (Array.isArray(value)) {
+      // documentFieldsToPatch already refuses an indexed edit beyond this
+      // ceiling. The expansion side must answer with the same domain, or the
+      // panel builds thousands of rows (and one joined person string) from a
+      // cache row that the main process will never accept back.
+      const shown = Math.min(value.length, MAX_CLOUD_BODY_ARRAY)
       if (!value.length) {
         out.push({ name, value: '[]', raw: value, editable: false })
       } else if (value.every((v) => v === null || typeof v !== 'object')) {
-        value.forEach((v, i) => {
+        for (let i = 0; i < shown; i++) {
+          const v = value[i]
           const key = `${name}[${i}]`
           out.push({ name: key, value: text(v), raw: v, editable: isEditableField(key) })
-        })
+        }
       } else {
-        out.push({ name, value: value.map(personText).join('; '), raw: value, editable: false })
+        out.push({
+          name,
+          value: value.slice(0, shown).map(personText).join('; '),
+          raw: value,
+          editable: false
+        })
       }
       continue
     }
     if (value && typeof value === 'object') {
-      const entries = Object.entries(value as Record<string, unknown>)
+      const entries = Object.entries(value as Record<string, unknown>).slice(0, MAX_CLOUD_BODY_ARRAY)
       if (!entries.length) out.push({ name, value: '{}', raw: value, editable: false })
       else {
         for (const [key, v] of entries) {

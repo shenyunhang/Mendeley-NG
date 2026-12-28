@@ -8,6 +8,8 @@
  * network. The reconcile itself stays in libraryReconcile.ts.
  */
 
+import { normalizedLaneLimit } from './workQueueCeiling'
+
 type Identified = { id: string }
 
 /**
@@ -122,11 +124,10 @@ export async function keepLocalPdfPathsAsync<
   let gate: Promise<void> | null = null
   // `lanes` is a public parameter used as an Array.from length. NaN makes
   // that length 0, so no check ever runs and every old path is reported as
-  // missing; Infinity would open one promise per path. The other lane rules
-  // in this tree normalise a non-finite width before allocating anything.
-  const width = Number.isFinite(lanes)
-    ? Math.max(1, Math.min(Math.floor(lanes), paths.length))
-    : Math.min(8, paths.length)
+  // missing; a finite-but-absurd value would open one promise per path. The
+  // two network lane pools already clamp their active width to the same rule,
+  // so this local `exists` pool answers an injected value identically.
+  const width = Math.min(normalizedLaneLimit(lanes), paths.length)
   await Promise.all(
     Array.from({ length: width }, async () => {
       while (cursor < paths.length) {

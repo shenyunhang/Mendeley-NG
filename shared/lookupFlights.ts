@@ -35,6 +35,8 @@
 
 import {
   DEFAULT_WORK_QUEUE_LIMIT,
+  normalizedAnswerCacheLimit,
+  normalizedLaneLimit,
   normalizedQueueLimit,
   queueAtCeiling,
   queueOverflowError
@@ -101,8 +103,13 @@ export function createLookupFlights<T>(
   cacheLimit: number = LOOKUP_ANSWER_CACHE_LIMIT,
   queueLimit: number = DEFAULT_WORK_QUEUE_LIMIT
 ): LookupFlights<T> {
-  const maxActive = Math.max(1, Math.floor(Number.isFinite(lanes) ? lanes : 1))
-  const limit = Math.max(0, Math.floor(Number.isFinite(cacheLimit) ? cacheLimit : 0))
+  // The same named lane ceiling as the download pool: `drain()` uses this
+  // as its while-condition, so a finite-but-absurd injected value used to
+  // remove the only limit on concurrent catalogue requests.
+  const maxActive = normalizedLaneLimit(lanes)
+  // The LRU is an allocation bound too, so it takes the same named ceiling as
+  // the two pools rather than trusting an injected finite number.
+  const limit = normalizedAnswerCacheLimit(cacheLimit, 0)
   const maxWaiting = normalizedQueueLimit(queueLimit)
   // Map iteration order is insertion order: delete-and-reinsert on a hit is
   // the whole LRU rule, with no timestamps or second index to maintain.

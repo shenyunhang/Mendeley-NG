@@ -1,4 +1,6 @@
 import type { CitationCountEntry } from '../../shared/types'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
+import { normalizedAnswerCacheLimit } from '../../shared/workQueueCeiling'
 
 /**
  * Coalesce the writes of one bounded citation-count refresh.
@@ -44,7 +46,11 @@ export function createCitationCountWriteBatch(
   drain: (rows: readonly CitationCountWriteRow[]) => Promise<void>,
   size: number = CITATION_WRITE_BATCH_SIZE
 ): CitationCountWriteBatch {
-  const limit = Number.isFinite(size) && size > 0 ? Math.max(1, Math.floor(size)) : CITATION_WRITE_BATCH_SIZE
+  // The injected size is the only thing deciding when `pending` is drained.
+  // A finite 1e9 never trips `pending.length >= limit`, so the whole refresh
+  // run stays in memory; use the one answer-cache ceiling the other writers
+  // already share, with 1 as the floor so a batch always makes progress.
+  const limit = normalizedAnswerCacheLimit(size, CITATION_WRITE_BATCH_SIZE, 1)
   let pending: CitationCountWriteRow[] = []
   let chain: Promise<void> = Promise.resolve()
   let count = 0
@@ -55,7 +61,11 @@ export function createCitationCountWriteBatch(
     count += 1
     // A drain that rejects has already been reported by its caller. Keeping
     // the chain resolved lets the answers collected afterwards still land.
-    chain = chain.then(() => drain(rows)).catch(() => undefined)
+    chain = chain.then(() => drain(rows)).catch((e: unknown) => {
+      // The caller already reported the failed drain; the derived chain still
+      // needs a named door so the swallowed answer is counted and auditable.
+      ignoreFailure(FAILURE.settledAnswerTail, e)
+    })
     return chain
   }
   return {

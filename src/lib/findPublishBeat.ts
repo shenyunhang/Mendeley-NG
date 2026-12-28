@@ -18,6 +18,7 @@
  */
 
 import { FIND_PUBLISH_EVERY, shouldPublishFindHits } from './findPublish'
+import { walkPageCount } from '../../shared/readingPage'
 
 export function createFindPublishBeat() {
   let dirty = false
@@ -43,7 +44,7 @@ export function countFindPublishes(
   const beat = createFindPublishBeat()
   let boundaries = 0
   let changed = 0
-  for (let page = 1; page <= lastPage; page++) {
+  for (let page = 1; page <= walkPageCount(lastPage); page++) {
     if (hitPages.has(page)) beat.note(1)
     const boundary = shouldPublishFindHits(page, lastPage, every)
     if (boundary) boundaries++

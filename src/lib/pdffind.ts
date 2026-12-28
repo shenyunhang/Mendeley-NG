@@ -2,7 +2,9 @@ import * as pdfjs from 'pdfjs-dist'
 import type { FindHit, Rect, Size, TextRun } from './pdfgeom'
 import { mergeRectsIntoLines } from './rectLines'
 import type { PageTextStore } from './pageTextCache'
+import { FIND_TEXT_CACHE_CHARS, textRunChars } from './pageTextCache'
 import { MAX_FIND_HITS } from './findHitCap'
+import { pdfTextRunsAllowed } from '../../shared/readBudget'
 
 /**
  * Finding a word inside a PDF.
@@ -134,10 +136,15 @@ export async function findInPage(
   let items = cache.get(n)
   if (!items) {
     const tc = await pg.getTextContent()
+    if (!pdfTextRunsAllowed(tc.items?.length)) return []
     items = pageText(tc.items as unknown[])
     cache.set(n, items)
   }
   if (!items.length) return []
+  // The cache refuses to keep a page above this budget, but refusing to keep
+  // it did not stop `pageFindText` from building one object per character in
+  // the same turn -- and the page is re-read on the very next keystroke.
+  if (textRunChars(items) > FIND_TEXT_CACHE_CHARS) return []
   const { map, low } = pageFindText(items)
   const out: FindHit[] = []
   let from = 0

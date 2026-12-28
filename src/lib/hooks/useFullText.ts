@@ -40,6 +40,11 @@ const NO_HITS: FtHit[] = []
 
 export function useFullText(active: boolean, onError: (error: unknown) => void) {
   const [ftQuery, setFtQuery] = useState('')
+  /** The stop command has no deadline the button can see. Until it answers,
+   *  a second press would only advance the command epoch and retire the
+   *  first press's status publication; the references pane already disables
+   *  and labels its own stop button for exactly this reason. */
+  const [canceling, setCanceling] = useState(false)
   /** A lookup that rejected is not "no hits". Held as the raw error so the
    *  view can turn it into one actionable sentence in its own language. */
   const [ftError, setFtError] = useState<unknown>(null)
@@ -178,6 +183,8 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
   }, [onError])
 
   const cancel = useCallback(() => {
+    if (canceling) return
+    setCanceling(true)
     const mine = commandEpoch.current.send()
     boundedIndexCommand(window.api.ftCancel()).then((s) => {
       if (!alive.current || !commandEpoch.current.isCurrent(mine)) return
@@ -190,7 +197,15 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // but a refused stop must not be silent.
       onError(e)
     }).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
-  }, [onError])
+      // Unconditional, so a StrictMode cleanup/remount cannot leave the stop
+      // button disabled forever. The chain above already owns its named tail;
+      // this last arm cannot reject on its own.
+      .finally(() => setCanceling(false))
+      // `finally` derives a new promise of its own; without this tail the
+      // last arm of a fire-and-forget chain has no owner if React's state
+      // setter ever throws (StrictMode remount, a torn-down renderer).
+      .catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
+  }, [onError, canceling])
 
   /** The index goes, and the hits go with it: they are hits into text that is
    *  no longer there, and leaving them up reads as a search that worked. */
@@ -262,6 +277,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     setFtStat: publishFtStat,
     statusReadEpoch: statusReadEpoch.current,
     build,
+    canceling,
     cancel,
     clear
   }

@@ -108,8 +108,14 @@ export default memo(function MenuButton({ label, title, disabledHint, disabled, 
       const insideCard = !!t && !!pop.current?.contains(t)
       const insideAnchor = !!t && !!btn.current?.contains(t)
       if (!popoverPressCloses(insideCard, insideAnchor)) return
+      // `close()` also returns focus, but calling it here would steal the
+      // focus of another toolbar button pressed on the same capture turn.
+      // Only hand it back when the menu's own card held it; otherwise the
+      // next Tab would restart from the top of the window.
+      const wasHere = !!pop.current?.contains(document.activeElement)
       setOpen(false)
       setActive(-1)
+      if (wasHere) btn.current?.focus()
     }
     // Esc is taken while the event is still travelling down, so that the
     // handler the app keeps on window — which dismisses the settings sheet,

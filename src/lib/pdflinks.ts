@@ -1,5 +1,5 @@
 import type * as pdfjs from 'pdfjs-dist'
-import { foldLinkPages, LINK_DEST_LANES } from './linkDestLanes'
+import { foldLinkPages, LINK_DEST_LANES, MAX_LINK_ANNOTATIONS, MAX_LINK_ANNOTATION_ENTRIES } from './linkDestLanes'
 import { parallelInOrder } from './parallelInOrder'
 import { boundedPdfPageRead } from './pdfPageCeiling'
 import type { Size } from './pdfgeom'
@@ -120,13 +120,22 @@ async function readLinksOf(
   const vp = pg.getViewport({ scale: 1 })
   const s = { w: vp.width, h: vp.height }
   const raw = (await pg.getAnnotations({ intent: 'display' })) as unknown as RawLink[]
+  if (!Array.isArray(raw)) return []
   const out: LinkBox[] = []
   const pending: { box: LinkBox; url?: string }[] = []
   const boxes: LinkBox[] = []
   const dests: unknown[] = []
   const slots: number[] = []
+  let seenLinks = 0
+  let seenRaw = 0
   for (const a of raw) {
+    if (seenLinks >= MAX_LINK_ANNOTATIONS) break
+    // Only Link entries consume the destination budget, but the walk itself
+    // needs a separate ceiling: a prefix of non-Link annotations must not
+    // make this synchronous scan proportional to the whole PDF answer.
+    if (++seenRaw > MAX_LINK_ANNOTATION_ENTRIES) break
     if (a.subtype !== 'Link') continue
+    seenLinks++
     const box = linkBox(a.rect, s)
     if (!box) continue
     const url = safeUrl(a.url ?? a.unsafeUrl)

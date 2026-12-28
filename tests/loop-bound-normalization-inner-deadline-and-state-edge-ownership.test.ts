@@ -97,12 +97,14 @@ describe('page-count loop bounds are normalised before allocation', () => {
     expect(Object.keys(h.published[0]!)).toEqual(['1', '2', '3'])
   })
 
-  it('the continuous-size hole list takes its bound from the same finite rule', () => {
+  it('the continuous-size hole list takes its bound from the named page rule', () => {
     const from = continuous.indexOf('const missing: number[] = []')
     expect(from).toBeGreaterThanOrEqual(0)
-    const arm = continuous.slice(from - 400, from + 200)
-    expect(arm).toContain('const last = Number.isFinite(numPages) ? Math.floor(numPages) : 0')
+    const arm = continuous.slice(from - 600, from + 200)
+    expect(arm).toContain('const last = walkPageCount(numPages)')
+    expect(arm).not.toContain('Number.isFinite(numPages)')
     expect(arm).toContain('for (let n = 1; n <= last; n++) if (!sizes[n]) missing.push(n)')
+    expect(continuous).toContain("import { walkPageCount } from '../../../shared/readingPage'")
   })
 
   it('the pane drag keeps its upper bound above the lower bound', () => {
@@ -192,7 +194,8 @@ describe('non-finite numeric entries keep their existing answer', () => {
     ]
     const docs: Row[] = [{ id: 'a' }, { id: 'b' }]
     expect(localPdfPathsToCheck(previous, docs)).toHaveLength(2)
-    expect(librarySync).toContain('const width = Number.isFinite(lanes)')
+    expect(librarySync).toContain("import { normalizedLaneLimit } from './workQueueCeiling'")
+    expect(librarySync).toContain('const width = Math.min(normalizedLaneLimit(lanes), paths.length)')
     const asked: string[] = []
     await keepLocalPdfPathsAsync(previous, docs, async (p) => {
       asked.push(p)
@@ -207,7 +210,7 @@ describe('non-finite numeric entries keep their existing answer', () => {
     type Row = { id: string; localPdf?: string | null }
     const previous: Row[] = [{ id: 'a', localPdf: '/pdfs/a.pdf' }]
     const docs: Row[] = [{ id: 'a' }]
-    expect(librarySync).toContain('Math.min(Math.floor(lanes), paths.length)')
+    expect(librarySync).toContain('const width = Math.min(normalizedLaneLimit(lanes), paths.length)')
     await keepLocalPdfPathsAsync(previous, docs, async () => true, Infinity)
     expect(docs[0]!.localPdf).toBe('/pdfs/a.pdf')
   })

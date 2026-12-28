@@ -75,6 +75,12 @@ export const MAX_PICKED_PDF_BYTES = 256 * 1024 * 1024
 export const MAX_PICKED_TEXT_BYTES = 16 * 1024 * 1024
 export const MAX_PICKED_TOTAL_BYTES = 512 * 1024 * 1024
 
+/** The byte ceilings bound the *read*, not what the parser allocates. A legal
+ *  16 MiB RIS/BibTeX/EndNote text can carry millions of lines or `<record>`
+ *  nodes, and all three readers run synchronously in the renderer. One entry
+ *  ceiling for the three of them, far above a real reference export. [推断] */
+export const MAX_IMPORT_TEXT_ENTRIES = 20_000
+
 export function pickedFileByteCap(name: string): number {
   return isPdfImportFileName(name) ? MAX_PICKED_PDF_BYTES : MAX_PICKED_TEXT_BYTES
 }

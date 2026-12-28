@@ -325,3 +325,10 @@ html[lang='en'] .settings {
 .row-menu {
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
 }
+
+/* The destructive item's :hover and :active are both (0,4,0) and both used
+   --danger-bg, so the press had no visible receipt on the one command that
+   cannot be repeated. Later rule, same specificity and guarded shape. */
+.row-menu-item.danger:active:not(:disabled) {
+  background: var(--btn-active);
+}

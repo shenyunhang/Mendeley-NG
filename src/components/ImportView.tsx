@@ -104,6 +104,10 @@ const ImportRow = memo(function ImportRow({
 export default memo(function ImportView({ entries, docs, onClose, onImported }: Props) {
   const t = useI18n()
   const [busy, setBusy] = useState(false)
+  /** Stop is cooperative: the lanes already in flight can still be inside
+   *  their per-entry timeout. Without a pending answer the stop button stays
+   *  pressable and says nothing about the press that was just accepted. */
+  const [stopping, setStopping] = useState(false)
   /** An import of thousands of entries takes a while. A counter that moves
    *  is the difference between "working" and "frozen". */
   const [progress, setProgress] = useState(0)
@@ -196,6 +200,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
     if (busy) return
     stopRef.current = false
     setBusy(true)
+    setStopping(false)
     setDone(null)
     setError(null)
     setProgress(0)
@@ -259,6 +264,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
       // A fault outside the per-entry catch must not leave the button at
       // 导入中 forever and the preview locked out.
       if (aliveRef.current) setBusy(false)
+      if (aliveRef.current) setStopping(false)
     }
   }
 
@@ -292,10 +298,12 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         {busy && (
           <button
             className="mini-btn"
+            disabled={stopping}
+            aria-busy={stopping || undefined}
             title={t('停下，还没开始导入的条目会留着')}
-            onClick={() => { stopRef.current = true }}
+            onClick={() => { stopRef.current = true; setStopping(true) }}
           >
-            {t('停止')}
+            {t(stopping ? '正在停止…' : '停止')}
           </button>
         )}
         <button
@@ -315,12 +323,14 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         </button>
       </div>
       {/* The counter is printed on the disabled primary button, which a
-          screen reader does not watch for text changes. A polite region with
-          the same sentence lets the reader hear the batch moving without
-          adding a second visible number to a crowded pane head. */}
+          screen reader does not watch for text changes. One stable stage
+          sentence is enough: interpolating every published step into a
+          polite region re-announced the same sentence about twenty times
+          during one import — the same repeated-announcement pattern the
+          other batch bars already replaced with a single stage line. */}
       {busy && (
         <span className="sr-only" role="status" aria-live="polite">
-          {t('导入中 {done}/{total}…', { done: progress, total: picked.length })}
+          {t('导入中…')}
         </span>
       )}
       {/* A whole-batch failure used to be the same grey line as 「已导入 N 条」

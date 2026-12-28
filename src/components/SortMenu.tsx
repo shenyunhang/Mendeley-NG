@@ -5,6 +5,7 @@ import { usePopSpot } from '../lib/popspot'
 import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { usePopoverDismiss } from '../lib/hooks/usePopoverDismiss'
 import { useI18n } from '../lib/i18nContext'
+import { isCaptureEscapePress } from '../lib/compositionKey'
 
 interface Props {
   /** The button it hangs from, rather than its own parent: a bar that can
@@ -41,7 +42,10 @@ export default function SortMenu({ anchor, sort, onPick, onClose }: Props) {
   /** Escape answers this card, not two layers at once, and gives the focus
    *  back to the button that opened it rather than dropping it on the body. */
   const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Escape') return
+    // A real press bubbles from a control inside the card, so this cannot
+    // demand target === currentTarget; the capture rule still owns the repeat
+    // and IME checks that a bare key comparison used to miss.
+    if (!isCaptureEscapePress(e)) return
     e.preventDefault()
     e.stopPropagation()
     anchor.current?.focus()

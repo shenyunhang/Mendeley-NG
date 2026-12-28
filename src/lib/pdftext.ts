@@ -1,6 +1,8 @@
 import * as pdfjs from 'pdfjs-dist'
 import type { TextRun } from './pdfgeom'
 import { boundedPdfPageRead } from './pdfPageCeiling'
+import { pdfTextRunsAllowed } from '../../shared/readBudget'
+import { pageTextCharsAllowed } from './pdfTextRuns'
 
 /**
  * An invisible layer of one span per text run, laid out to match the glyphs.
@@ -28,9 +30,20 @@ export async function drawTextLayer(
   // the existing catch paths already know how to retire and retry.
   const tc = await boundedPdfPageRead(() => pg.getTextContent())
   if (still && !still()) return
+  // Both indexers refuse this same answer before their synchronous join loop.
+  // Here the loop creates one span per run and then measures every span, so
+  // the clock alone cannot bound a dense text layer's forced layouts.
+  if (!pdfTextRunsAllowed(tc.items?.length)) return
+  // The sixth renderer consumer of the same pdf.js answer. A run count alone
+  // does not bound this loop: every `str` becomes a span, and every span is
+  // measured with a forced layout. The two main-process indexers and the
+  // find/refs/meta consumers charge the same character budget before joining;
+  // the text layer needs it before creating DOM nodes instead.
+  const items = tc.items as unknown as TextRun[]
+  if (!pageTextCharsAllowed(items)) return
   const spans: HTMLElement[] = []
   const wanted: number[] = []
-  for (const item of tc.items as unknown as TextRun[]) {
+  for (const item of items) {
     if (!item.str) continue
     const tx = pdfjs.Util.transform(viewport.transform, item.transform)
     const fontHeight = Math.hypot(tx[2], tx[3])

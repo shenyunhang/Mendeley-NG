@@ -114,6 +114,14 @@ body.resizing {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* The shared [tabindex] rule clears outlines at (0,4,0), and this handle
+   sits at right:0 inside an overflow:hidden header, so the outer part of
+   the generic ring is clipped. Restore the inset outline at the same
+   specificity; the ::before group below adds the five-pixel cue too. */
+.col-grip:focus-visible:not(.splitter):not(.pdf-pane) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .col-grip::before {
   content: '';
   position: absolute;
@@ -124,7 +132,8 @@ body.resizing {
   background: var(--border);
 }
 .col-grip:hover::before,
-.col-grip.on::before {
+.col-grip.on::before,
+.col-grip:focus-visible::before {
   right: 1px;
   width: 5px;
   background: var(--accent);
@@ -354,15 +363,19 @@ body.resizing {
 .paper-tab-close:focus-visible {
   color: var(--fg);
 }
-/* Drag affordances take the cool brand gradient: a drop target and a live
-   splitter are the two moments where the app points at itself. */
-.col-drop {
+/* A live splitter under the pointer takes the cool brand gradient: it is the
+   one moment where the app points at itself. The drop line and a
+   keyboard-focused splitter are state indicators, not decoration, so they
+   keep the calibrated tokens: the gradient's violet end is 2.13–3.00:1 on
+   the dark wells and 2.99:1 on the light hover well, below WCAG 1.4.11.
+   `var(--accent)` on `.col-drop` and `var(--focus-ring)` on the focus arm
+   are 5.61–8.4:1 on those same surfaces. */
+.splitter:hover::before,
+.splitter.on::before {
   background: linear-gradient(180deg, var(--brand-from), var(--brand-to));
 }
-.splitter:hover::before,
-.splitter.on::before,
 .splitter:focus-visible::before {
-  background: linear-gradient(180deg, var(--brand-from), var(--brand-to));
+  background: var(--focus-ring);
 }
 
 /* A pane that could not render keeps the same quiet card language as the

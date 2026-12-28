@@ -3,6 +3,7 @@ import path from 'node:path'
 import { loadConfig, saveConfig } from './store'
 import { titleBarColorsFor, resolveTheme } from '../../shared/titleBarTheme'
 import { safeSend } from '../../shared/safeSend'
+import { validWindow } from '../../shared/pathPolicy'
 import { createProgressSender } from '../../shared/progressSender'
 import { syncStatusShouldPublish } from '../../src/lib/syncStatusPush'
 import type { SyncStatus, Theme } from '../../shared/types'
@@ -62,7 +63,12 @@ export function status(s: SyncStatus) {
  */
 export function savedBounds(): Electron.Rectangle | null {
   const b = loadConfig().window
-  if (!b || !Number.isFinite(b.width) || !Number.isFinite(b.height)) return null
+  // `loadConfig()` is deliberately tolerant: only `config:get` cleans the
+  // whole answer. A hand-edited config therefore still reaches the window
+  // geometry with string coordinates, an unbounded size or a non-boolean
+  // `maximized`. `safeConfigPatch` already refuses exactly that object on the
+  // write side; reusing its rule here keeps restore and write on one domain.
+  if (!b || !validWindow(b)) return null
   const w = { x: b.x, y: b.y, width: b.width, height: b.height }
   const enough = 64
   return screen.getAllDisplays().some((d) => {
@@ -99,7 +105,7 @@ export function rememberBounds(w: BrowserWindow) {
  *  come back maximised if that is how it was left, and write where it is when
  *  it goes away. */
 export function attachWindowMemory(w: BrowserWindow) {
-  if (loadConfig().window?.maximized) w.maximize()
+  if (loadConfig().window?.maximized === true) w.maximize()
   // `rememberBounds` writes config.json synchronously. A corrupt config, a
   // full disk or a denied rename raises from the `close` listener, which is
   // the one listener here with no caller to catch it; that exception landed

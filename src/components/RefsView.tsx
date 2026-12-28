@@ -14,7 +14,7 @@ import HitSnippet from './HitSnippet'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
 import { HITS_PER_PAPER, annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
-import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
+import { hitPercent, hitProgressCounts, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
 import type { RowMenuAnchor } from '../lib/contextMenuKey'
 import { TITLE_ORDER } from '../lib/columns'
@@ -240,6 +240,7 @@ export default memo(function RefsView({
   }, [query])
 
   const pct = hitPercent(progress?.done, progress?.total)
+  const bar = hitProgressCounts(progress?.done, progress?.total)
   // The two result panels share these sentences and the key gesture. Up to
   // forty papers and four snippets each are painted per page, so answering
   // them once per language keeps a query keystroke out of the dictionary.
@@ -307,8 +308,8 @@ export default memo(function RefsView({
                 turning the whole bar into a progressbar. */}
             <progress
               className="refs-progress"
-              value={progress?.done ?? 0}
-              max={progress?.total || 1}
+              value={bar.value}
+              max={bar.max}
               aria-label={t('建索引进度')}
             />
             <span className="grow" />

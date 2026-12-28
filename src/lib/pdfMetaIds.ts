@@ -2,6 +2,8 @@ import { ignoreFailure, FAILURE } from '../../shared/failures'
 import { raceWithTimeout, unresponsiveIpcError, type TimeoutClock } from './ipcTimeout'
 import { destroyLoadingTask } from './pdfTaskCleanup'
 import { PDF_META_SCAN_TIMEOUT_MS } from './timing'
+import { pdfTextRunsAllowed } from '../../shared/readBudget'
+import { FIND_TEXT_CACHE_CHARS } from './pageTextCache'
 
 /**
  * The identifier scan of one imported PDF, as a rule rather than an inline
@@ -59,13 +61,29 @@ export function pdfMetaPages(numPages: number): number[] {
 
 /** One line of text from a pdf.js `TextContent`, in the order it arrived. */
 export function pdfTextLine(items: readonly unknown[]): string {
-  return items
-    .map((it) => {
-      if (!it || typeof it !== 'object' || !('str' in it)) return ''
-      const str = (it as { str?: unknown }).str
-      return typeof str === 'string' ? str : ''
-    })
-    .join(' ') + '\n'
+  // The run count has its own door, but joining the runs is a synchronous
+  // loop the fifteen-second scan clock cannot interrupt: one malformed run
+  // with a multi-megabyte `str` would still be joined and handed to two
+  // regexes. Use the same character budget the neighbouring find cache uses
+  // to decide whether a page's text is worth keeping. An empty line is the
+  // same answer as a page with no DOI on it.
+  const parts: string[] = []
+  let chars = 0
+  for (const it of items) {
+    if (!it || typeof it !== 'object' || !('str' in it)) {
+      parts.push('')
+      continue
+    }
+    const str = (it as { str?: unknown }).str
+    if (typeof str !== 'string') {
+      parts.push('')
+      continue
+    }
+    chars += str.length
+    if (chars > FIND_TEXT_CACHE_CHARS) return ''
+    parts.push(str)
+  }
+  return parts.join(' ') + '\n'
 }
 
 /** A DOI often runs into a following period or bracket; trim the tail. */
@@ -83,7 +101,10 @@ async function scan(task: PdfMetaTask): Promise<PdfMetaIds> {
   // in the text that follows, so the DOI regex sees the same bytes as before.
   const pages = await Promise.all(pdfMetaPages(pdf.numPages).map((n) => pdf.getPage(n)))
   const contents = await Promise.all(pages.map((p) => p.getTextContent()))
-  return pdfIdsFromText(contents.map((c) => pdfTextLine(c.items)).join(''))
+  // `pdfTextLine` joins every run synchronously. A refused text layer answers
+  // an empty line for that page, which is the same as a page with no DOI.
+  return pdfIdsFromText(contents.map((c) =>
+    pdfTextRunsAllowed(c.items?.length) ? pdfTextLine(c.items) : '').join(''))
 }
 
 export async function readPdfIds(

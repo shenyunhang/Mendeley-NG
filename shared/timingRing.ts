@@ -14,6 +14,8 @@
  *
  * Pure: no Electron, no clock, no filesystem.
  */
+import { normalizedAnswerCacheLimit } from './workQueueCeiling'
+
 export interface TimingRing<T> {
   readonly capacity: number
   readonly size: number
@@ -25,7 +27,10 @@ export interface TimingRing<T> {
 }
 
 export function createTimingRing<T>(capacity: number): TimingRing<T> {
-  const size = Number.isFinite(capacity) ? Math.max(1, Math.floor(capacity)) : 1
+  // `new Array(size)` allocates once and `clear()`/`toArray()` walk all of it;
+  // the ring's own slots therefore take the same named cache ceiling as the
+  // lookup answer tables. The production caller passes 4000.
+  const size = normalizedAnswerCacheLimit(capacity, 1, 1)
   const slots: (T | undefined)[] = new Array<T | undefined>(size)
   let count = 0
   /** Index of the oldest live record. */

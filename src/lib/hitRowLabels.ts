@@ -37,9 +37,30 @@ export interface HitRowLabels {
 }
 
 /** The percentage shown while an index is being built. Zero when there is
- *  nothing to divide by, the same answer both panels used inline. */
+ *  nothing to divide by, the same answer both panels used inline. Both
+ *  counters arrive over IPC; a non-finite one used to reach `Math.round` and
+ *  print `NaN%` in the pane head button. */
 export function hitPercent(done: number | undefined, total: number | undefined): number {
-  return total ? Math.round(((done ?? 0) / total) * 100) : 0
+  const d = done ?? 0
+  const t = total ?? 0
+  if (!Number.isFinite(d) || !Number.isFinite(t) || t <= 0) return 0
+  return Math.round((d / t) * 100)
+}
+
+/** The two native `<progress>` controls read the same push. A native control
+ *  clamps its own drawing, but `value`/`max` are still DOM attributes fed by
+ *  an external answer: a negative, fractional or non-finite pair leaves the
+ *  assistive-technology numbers unusable even when the bar looks fine. One
+ *  counted normalisation answers both panels and keeps the visible percent
+ *  expression (`hitPercent`) untouched. */
+export function hitProgressCounts(
+  done: number | undefined,
+  total: number | undefined
+): { value: number; max: number } {
+  const count = (v: number | undefined): number =>
+    Number.isFinite(v) && (v as number) > 0 ? Math.floor(v as number) : 0
+  const max = count(total) || 1
+  return { value: Math.min(count(done), max), max }
 }
 
 export function hitRowLabels(t: Translator): HitRowLabels {

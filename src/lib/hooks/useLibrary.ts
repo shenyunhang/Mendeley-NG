@@ -399,7 +399,9 @@ export function useLibrary(
          worse than a list a few hours behind. But a silent catch that could
          not be told apart from a mistake is not a decision either, so name
          the outcome in the console and keep the manual button as the loud
-         way to retry. */
+         way to retry. Count it too: a bare console line cannot be told apart
+         from a *correct* quiet launch when auditing offline starts. */
+      ignoreFailure(FAILURE.settledAnswerTail, e)
       console.warn(
         '[mendeley-ng] quiet start-up pull did not finish:',
         e instanceof Error ? e.message : String(e)

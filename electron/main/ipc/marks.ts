@@ -48,6 +48,7 @@ import {
   STARTUP_MARKS_TABLE_SUBJECT
 } from '../../../shared/startupMarksBudget'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
+import { ipcErrorText } from '../../../shared/errorAnswer'
 
 /** A page can carry dozens of new highlights. Three in flight matches the
  *  start-up annotation pool: enough to stop the serial wait, small enough
@@ -171,7 +172,7 @@ export function registerMarksIpc() {
     try {
       c = ensureClient()
     } catch (e) {
-      recordSkip('client: ' + String(e))
+      recordSkip('client: ' + ipcErrorText(e))
       return out
     }
     let docIds: string[]
@@ -185,7 +186,7 @@ export function registerMarksIpc() {
       pushCandidates = new Set(start.pushCandidateIds)
     } catch (e) {
       // 标注表读不动时连有哪些文献都无法确定：安静跳过，绝不写回。
-      recordSkip('annotations: ' + String(e))
+      recordSkip('annotations: ' + ipcErrorText(e))
       return out
     }
     out.docs = docIds.length
@@ -215,7 +216,7 @@ export function registerMarksIpc() {
         return annotationRowsByDoc(docId)
       } catch (e) {
         budget.stop()
-        recordSkip('annotations: ' + String(e))
+        recordSkip('annotations: ' + ipcErrorText(e))
         return null
       }
     }
@@ -332,7 +333,7 @@ export function registerMarksIpc() {
           out.pushed += pushedNow.length
         }
       } catch (e) {
-        recordSkip(docId + ': ' + String(e))
+        recordSkip(docId + ': ' + ipcErrorText(e))
       }
     }
     const worker = async () => {

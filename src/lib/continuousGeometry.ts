@@ -1,4 +1,5 @@
 import type { PageBox } from './continuousScroll'
+import { walkPageCount } from '../../shared/readingPage'
 
 /**
  * Page offsets of the continuous column, kept as a prefix sum.
@@ -60,8 +61,8 @@ export function extendPageTops(
   sizes: Record<number, PageHeights | undefined>,
   numPages: number
 ): PageTops {
-  if (!Number.isFinite(numPages) || numPages < 1) return tops
-  const last = Math.floor(numPages)
+  const last = walkPageCount(numPages)
+  if (last < 1) return tops
   while (tops.measured < last) {
     const s = sizes[tops.measured + 1]
     if (!s || !Number.isFinite(s.h)) break

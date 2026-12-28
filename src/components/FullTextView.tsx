@@ -7,11 +7,12 @@ import { budgetWords, fullTextStatusLines } from '../lib/fullTextStatusLines'
 import { compareDocs, type SortKey } from '../lib/columns'
 import HitSnippet from './HitSnippet'
 import { describeLookupFailure } from '../lib/localLookupTimeout'
+import { failureDetail } from '../lib/actionFailure'
 import { readerFailureLine } from '../lib/readerFailureLine'
 import { paperTitleLine } from '../lib/paperTitleLine'
 import { NO_IDS } from '../lib/emptyIds'
 import { HITS_PER_PAPER, annotateNearGroups, groupHitsByDocId, shownHitCount } from '../lib/hitGroups'
-import { hitPercent, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
+import { hitPercent, hitProgressCounts, hitRowLabels, type HitRowLabels } from '../lib/hitRowLabels'
 import { isActivationKey } from '../lib/keyboardScope'
 import type { RowMenuAnchor } from '../lib/contextMenuKey'
 import { skipNamesTitle, skipReasonLine } from '../lib/skipNames'
@@ -52,6 +53,10 @@ interface Props {
   onClose: () => void
   onOpen: (d: Doc, page: number) => void
   onBuild: (rebuild: boolean) => void
+  /** A refused stopping command needs a visible answer. The references pane
+   *  already owns this state; without it every press advances the command
+   *  epoch and only the last one is allowed to publish status. */
+  stopping: boolean
   onCancel: () => void
   onClear: () => void
   /** Open the settings sheet on the section that holds the page budget.
@@ -209,6 +214,7 @@ export default memo(function FullTextView({
   onClose,
   onOpen,
   onBuild,
+  stopping,
   onCancel,
   onClear,
   onOpenSettings,
@@ -220,6 +226,11 @@ export default memo(function FullTextView({
   const failureText = error === null
     ? null
     : describeLookupFailure(error, t('正文检索失败'), t)
+  // The translated sentence is the actionable line; the raw pdf.js / Node
+  // text is the diagnostic. The references pane keeps the raw detail one
+  // hover and one copy press away, and the index reader has exactly the same
+  // need when an install-dependent 「PDF 打不开」 failure arrives.
+  const failureDetailText = error === null ? null : failureDetail(error)
   // A status that has not arrived yet is not a limited index: until it does,
   // the panel must not claim a three-page budget it has no evidence for. The
   // three long sentences answer to `status` and the language only, so a
@@ -271,6 +282,7 @@ export default memo(function FullTextView({
 
   const building = status?.building
   const pct = hitPercent(status?.done, status?.total)
+  const bar = hitProgressCounts(status?.done, status?.total)
   // The two result panels share these sentences and the key gesture. Up to
   // forty papers and four snippets each are painted per page, so answering
   // them once per language keeps a query keystroke out of the dictionary.
@@ -323,7 +335,7 @@ export default memo(function FullTextView({
       <div className="pane-head">
         <span>{t('全文检索')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={indexStat} role="status">
+        <span className="pane-head-stat" title={indexStat} role="status" aria-live="off">
           {indexStat}
         </span>
         <button
@@ -365,11 +377,11 @@ export default memo(function FullTextView({
         // The same retry line the references panel uses. It sits above the
         // list rather than replacing it, so any hits still on screen stay
         // readable while the reader decides whether to ask again.
-        <div className="refs-error" role="alert" title={failureText}>
+        <div className="refs-error" role="alert" title={failureDetailText || undefined}>
           <span>{failureText}</span>
           <span className="grow" />
           <CopyValueButton
-            value={failureText}
+            value={failureDetailText || failureText}
             failure="复制失败"
             label="复制这条提示"
             onErr={onErr}
@@ -402,13 +414,25 @@ export default memo(function FullTextView({
               <span className="ft-current" title={status?.current}>
                 {status?.current || ''}
               </span>
+              {/* The References bar already answers "how far along" with a
+                  native determinate control. The polite region here is one
+                  stable sentence on purpose, so this is the way a screen
+                  reader gets the numbers without replaying the whole row. */}
+              <progress
+                className="refs-progress"
+                value={bar.value}
+                max={bar.max}
+                aria-label={t('建索引进度')}
+              />
               <span className="grow" />
               <button
                 className="danger pane-head-btn"
+                disabled={stopping}
+                aria-busy={stopping || undefined}
                 title={t('停下。已经读进去的会留着，下次接着读')}
                 onClick={onCancel}
               >
-                {t('停止')}
+                {t(stopping ? '正在停止…' : '停止')}
               </button>
             </div>
         </>
@@ -529,7 +553,10 @@ export default memo(function FullTextView({
               </button>
             </div>
           ) : searching ? (
-            <div className="empty" role="status">{t('正在查找「{query}」…', { query })}</div>
+            // The query is the live value of the toolbar search box, so this
+            // status would re-announce the whole sentence on every key. The
+            // text and its i18n key stay for readers who navigate to it.
+            <div className="empty" role="status" aria-live="off">{t('正在查找「{query}」…', { query })}</div>
           ) : !groups.length && failureText ? (
             // A broken lookup must not be explained as a limited index: the
             // advice to rebuild would destroy a perfectly good one. This

@@ -25,13 +25,21 @@
 /** One first read and one second chance for a page that did not answer. */
 export const SIZE_MEASURE_ATTEMPTS = 2
 
+/** `attempts` is injected and is the loop's only bound: every round asks
+ *  pdf.js again for every hole. A finite-but-absurd value would keep a page
+ *  that never answered alive for the rest of the session, so the second
+ *  chance gets a ceiling of its own, with headroom above the default. [推断] */
+export const MAX_SIZE_MEASURE_ATTEMPTS = SIZE_MEASURE_ATTEMPTS * 2
+
 export async function measuredSizeBatch<S>(
   pages: readonly number[],
   measure: (page: number) => Promise<S | null>,
   stillCurrent: () => boolean = () => true,
   attempts: number = SIZE_MEASURE_ATTEMPTS
 ): Promise<readonly (readonly [number, S | null])[]> {
-  const rounds = Number.isFinite(attempts) ? Math.max(1, Math.floor(attempts)) : 1
+  const rounds = Number.isFinite(attempts)
+    ? Math.min(MAX_SIZE_MEASURE_ATTEMPTS, Math.max(1, Math.floor(attempts)))
+    : 1
   const answered = new Map<number, S>()
   let missing = [...pages]
   for (let round = 0; round < rounds && missing.length; round++) {

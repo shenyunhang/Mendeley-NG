@@ -1,3 +1,5 @@
+import { normalizedAnswerCacheLimit } from '../../shared/workQueueCeiling'
+
 /**
  * Which folder toggle is still allowed to write its row edit.
  *
@@ -49,7 +51,11 @@ export function createFolderPressEpoch(
       // not get evicted just because other chips were pressed since.
       latest.delete(key)
       latest.set(key, seq)
-      const room = Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 0
+      // A finite-but-absurd cap would undo the bounded window this Map exists
+      // for; the shared answer-cache ceiling keeps injected test values small.
+      // A non-finite cap used to answer 0, which skipped eviction entirely
+      // and left the table unbounded, so it falls back to the named default.
+      const room = normalizedAnswerCacheLimit(cap, FOLDER_PRESS_EPOCH_KEYS, 1)
       if (room > 0 && latest.size > room) {
         const oldest = latest.keys().next()
         if (!oldest.done) latest.delete(oldest.value)

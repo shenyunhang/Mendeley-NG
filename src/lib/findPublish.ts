@@ -18,8 +18,18 @@
  * Pure: no React, no pdf.js, no clock.
  */
 import { PAGE_BATCH_SIZE } from './pageWalk'
+import { walkPageCount } from '../../shared/readingPage'
 
 export const FIND_PUBLISH_EVERY = PAGE_BATCH_SIZE
+
+/** The single rule for a publish step. The lane planner (`findWalkBatches`),
+ *  the beat counter (`countFindPublishes`) and the reader's walk all consume
+ *  the same `every` value, so one non-finite or zero answer must not give the
+ *  three of them different batch boundaries. An unusable step falls back to
+ *  the shared constant, exactly as `createPageWalk` does for an unusable end. */
+export function findStep(every: number = FIND_PUBLISH_EVERY): number {
+  return Number.isFinite(every) && every > 0 ? Math.max(1, Math.floor(every)) : FIND_PUBLISH_EVERY
+}
 
 /** True when page `page` closes a publishable batch of the `1..lastPage` walk. */
 export function shouldPublishFindHits(
@@ -27,6 +37,6 @@ export function shouldPublishFindHits(
   lastPage: number,
   every = FIND_PUBLISH_EVERY
 ): boolean {
-  const step = Math.max(1, Math.floor(every))
-  return page > 0 && page < lastPage && page % step === 0
+  const step = findStep(every)
+  return page > 0 && page < walkPageCount(lastPage) && page % step === 0
 }

@@ -1,4 +1,5 @@
 import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { isComposingKey } from './compositionKey'
 import { atInputCap, clipInputText } from './inputCeiling'
 
 /**
@@ -31,16 +32,25 @@ export interface PaneFilterKey {
   ctrlKey?: boolean
   metaKey?: boolean
   shiftKey?: boolean
-  /** An IME composition owns Escape until it is finished. */
+  /** An IME composition owns Escape until it is finished. React's synthetic
+   *  event does not put `isComposing` on the top level: see below. */
   isComposing?: boolean
+  keyCode?: number
+  nativeEvent?: { isComposing?: boolean; keyCode?: number }
 }
 
 /** One Escape press clears one local filter. A repeat is the same press held
  *  down, a shortcut with a modifier belongs to the window, and an active IME
  *  composition uses Escape to cancel itself. */
 export function shouldClearPaneFilter(e: PaneFilterKey): boolean {
+  // All four call sites pass React's synthetic KeyboardEvent, which copies
+  // key/repeat/modifiers but not isComposing or keyCode: those live on
+  // nativeEvent, and older Chromium answers with keyCode 229. Reading only
+  // `e.isComposing` let a CJK reader's "cancel candidate" Escape clear the
+  // whole filter and stopPropagation before the global composition guard
+  // ever saw the key. isComposingKey accepts both shapes.
   return e.key === 'Escape' && !e.repeat && !e.altKey && !e.ctrlKey &&
-    !e.metaKey && !e.shiftKey && !e.isComposing
+    !e.metaKey && !e.shiftKey && !isComposingKey(e)
 }
 
 /**

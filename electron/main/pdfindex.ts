@@ -192,14 +192,16 @@ export async function attachPdfsAsync(docs: Doc[], pdfDir: string): Promise<Matc
 export function attachPdfs(docs: Doc[], pdfDir: string): MatchResult {
   if (!pdfDir || !fs.existsSync(pdfDir)) return NO_MATCH
   try {
-    return matchPdfFiles(
-      docs,
-      pdfDir,
-      fs
-        .readdirSync(pdfDir, { withFileTypes: true })
-        .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
-        .map((e) => e.name)
-    )
+    const names = fs
+      .readdirSync(pdfDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
+      .map((e) => e.name)
+    // The async production listing calls `pdfNameFailure` above this ceiling
+    // because a truncated success would clear `localPdf` for the dropped
+    // names. The synchronous smoke/test form must answer "no match" for the
+    // same folder rather than materialising the entire listing.
+    if (names.length > MAX_PDF_LISTING_ENTRIES) return NO_MATCH
+    return matchPdfFiles(docs, pdfDir, names)
   } catch {
     return NO_MATCH
   }

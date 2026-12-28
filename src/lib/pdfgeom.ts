@@ -89,12 +89,35 @@ export interface OutlineRow {
   depth: number
 }
 
+/** The outline is an answer out of the PDF file itself. A damaged or
+ *  generated bookmark tree used to be walked with recursion and then spread
+ *  into `out` as one argument list, so a deep tree could overflow the call
+ *  stack (or the argument limit) inside the reader's `setOutline` effect.
+ *  The caps keep a bounded depth-first prefix, which is exactly the part the
+ *  sidebar paints first; normal outlines never come near either number. `[推断]` */
+export const MAX_OUTLINE_ROWS = 4000
+export const MAX_OUTLINE_DEPTH = 16
+
 /** Depth-first walk of the outline tree into a flat, indented list. */
 export function flattenOutline(items: OutlineNode[], depth = 0): OutlineRow[] {
   const out: OutlineRow[] = []
-  for (const n of items ?? []) {
-    out.push({ node: n, depth })
-    if (n.items?.length) out.push(...flattenOutline(n.items, depth + 1))
+  const start = Number.isInteger(depth) && depth >= 0 ? Math.min(depth, MAX_OUTLINE_DEPTH) : 0
+  // An explicit frame stack shares one row budget across the whole tree and
+  // removes both the recursion and the `push(...subtree)` argument spread.
+  const stack: { items: OutlineNode[]; at: number; depth: number }[] = [
+    { items: Array.isArray(items) ? items : [], at: 0, depth: start }
+  ]
+  while (stack.length && out.length < MAX_OUTLINE_ROWS) {
+    const frame = stack[stack.length - 1]!
+    if (frame.at >= frame.items.length) {
+      stack.pop()
+      continue
+    }
+    const node = frame.items[frame.at++]!
+    out.push({ node, depth: frame.depth })
+    if (frame.depth < MAX_OUTLINE_DEPTH && node.items?.length) {
+      stack.push({ items: node.items, at: 0, depth: frame.depth + 1 })
+    }
   }
   return out
 }

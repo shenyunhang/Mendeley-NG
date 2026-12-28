@@ -31,6 +31,7 @@
  */
 import { consumeOrderedBatches } from './orderedBatchLanes'
 import { parallelInOrder } from './parallelInOrder'
+import { MAX_READING_PAGE } from '../../shared/readingPage'
 
 /** How many pages of results one column rebuild is allowed to carry. */
 export const PAGE_BATCH_SIZE = 8
@@ -70,8 +71,12 @@ export function createPageWalk<T>(host: PageWalkHost<T>): PageWalk<T> {
       // non-finite page count from pdf.js would otherwise build `todo` and
       // its batch list forever, and `isDead()` only turns true on cleanup.
       const end = Number.isFinite(last) ? Math.floor(last) : 0
+      // `end` refuses a non-finite answer; a finite but astronomical /Pages
+      // /Count still widens `todo` and `batches` on the main thread. The find
+      // walk and the publish beat clamp their page count to the same ceiling.
+      const boundedEnd = Math.min(end, MAX_READING_PAGE)
       const todo: number[] = []
-      for (let n = 1; n <= end; n++) {
+      for (let n = 1; n <= boundedEnd; n++) {
         if (host.isDead()) return
         if (!host.isClaimed(n)) todo.push(n)
       }

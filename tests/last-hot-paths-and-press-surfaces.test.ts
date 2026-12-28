@@ -167,7 +167,9 @@ describe('an apply in flight cannot lose its own failure surface', () => {
     expect(src).toContain('function startDownload(): Promise<void> | null')
     expect(src).toContain('void startDownload()?.catch(')
     expect(src).toContain('const work = startDownload()')
-    expect(src).toContain('return { ok: false, error: e instanceof Error ? e.message : String(e) }')
+    expect(src).toContain('return { ok: false, error: updateErrorText(e) }')
+    expect(src).toContain('const MAX_UPDATE_ERROR_TEXT = 300')
+    expect(src).toContain('function updateErrorText(e: unknown): string')
   })
 })
 

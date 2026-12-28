@@ -16,7 +16,8 @@
  * Nothing here touches the network: the caller injects the page fetcher, so
  * the paging can be checked with fixed pages instead of a live account.
  */
-import { collectPaged, type PagedOptions } from './paged'
+import { collectPaged, PagedCollectOverflowError, type PagedOptions } from './paged'
+import { MAX_PAGED_ROWS, pagedPageRowsAllowed } from './readBudget'
 
 export interface FilePageRow {
   id?: string
@@ -36,8 +37,19 @@ export async function collectFileDocumentIds(
   // owns only the paging rule and this module keeps its old answer exactly.
   const observe: typeof fetchPage = async (marker) => {
     const rows = await fetchPage(marker)
+    // This observer is the walk's fetchPage, so it runs *before*
+    // collectPaged asks pagedPageRowsAllowed. `ids` is the third cumulative
+    // container of the same walk (besides `out` and `seen`); without the
+    // same gate here, one oversized answer fills an unbounded Set on the
+    // main process before the named overflow error is raised.
+    const count = (rows ?? []).length
+    if (!pagedPageRowsAllowed(count, limit)) {
+      throw new PagedCollectOverflowError('page', count)
+    }
     for (const row of rows ?? []) {
-      if (row.document_id) ids.add(row.document_id)
+      if (!row.document_id) continue
+      if (ids.size >= MAX_PAGED_ROWS) throw new PagedCollectOverflowError('walk', ids.size)
+      ids.add(row.document_id)
     }
     return rows
   }

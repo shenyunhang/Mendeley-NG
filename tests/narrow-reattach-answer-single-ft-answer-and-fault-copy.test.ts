@@ -186,7 +186,7 @@ describe('one status answer for the background index-add chain', () => {
 
 describe('four fault banners let the reader carry the diagnostic', () => {
   const banners: [string, string][] = [
-    ['src/components/FullTextView.tsx', 'value={failureText}'],
+    ['src/components/FullTextView.tsx', 'value={failureDetailText || failureText}'],
     ['src/components/RefsView.tsx', 'value={errorDetail || error}'],
     ['src/components/DupesView.tsx', 'value={mergeError.detail || mergeError.text}'],
     ['src/components/AddByIdView.tsx', 'value={f.error}']

@@ -1,5 +1,6 @@
 import { REPAINT_MARGIN_PX, pagesNearViewport, type PageBox } from './continuousScroll'
-import { PAGE_WINDOW_CUSHION } from './pageWindow'
+import { PAGE_WINDOW_CUSHION, pageWindowCushion } from './pageWindow'
+import { walkPageCount } from '../../shared/readingPage'
 
 /**
  * Which pages of the continuous column are near the reader.
@@ -41,7 +42,9 @@ export function unmeasuredPagesFor(
   cushion = PAGE_WINDOW_CUSHION
 ): number[] {
   if (!Number.isFinite(numPages) || numPages < 1) return []
-  const count = Math.min(Math.floor(numPages), Math.max(1, Math.floor(cushion)))
+  // The array is built in one scroll frame, so its length answers to the same
+  // page-count and cushion ceilings as the mounted window.
+  const count = Math.min(walkPageCount(numPages), Math.max(1, pageWindowCushion(cushion)))
   return Array.from({ length: count }, (_, i) => i + 1)
 }
 

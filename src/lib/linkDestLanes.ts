@@ -23,6 +23,22 @@ import { PAGE_WALK_LANES } from './pageWalk'
 /** Same room as a walk of whole pages; destination lookups are cheaper. */
 export const LINK_DEST_LANES = PAGE_WALK_LANES
 
+/** `getAnnotations()` answers one entry per annotation, straight out of the
+ *  PDF. The lanes bound concurrency, not total work: a page with tens of
+ *  thousands of Link annotations queued one `getPageIndex` round trip each
+ *  inside the single page-read ceiling, so a healthy prefix of links was
+ *  thrown away together with the expired tail. An ordered prefix keeps the
+ *  links the reader reaches first, and `foldLinkPages` still sees the slots
+ *  in the original annotation order. `[推断]` */
+export const MAX_LINK_ANNOTATIONS = 1024
+
+/** `getAnnotations()` answers *all* annotation subtypes, not just Link. The
+ *  loop that picks the ordered Link prefix still has to walk every entry the
+ *  PDF handed back, so a page of highlights/forms with one link at the end
+ *  could make that synchronous walk unbounded. Eight times the Link room is
+ *  enough for a dense reference page and keeps the cap on total work. `[推断]` */
+export const MAX_LINK_ANNOTATION_ENTRIES = MAX_LINK_ANNOTATIONS * 8
+
 export interface LinkDestPair<B> {
   /** The slot this box had in the page's annotation order. */
   index: number
