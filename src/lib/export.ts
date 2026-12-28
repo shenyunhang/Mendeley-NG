@@ -2,6 +2,7 @@ import type { Annotation, Doc } from '../../shared/types'
 import { bibtexType, hasJournalField, risType } from './exportTypes'
 import { citationKeyStem } from './citeKey'
 import { makeTranslator, type Translator } from './i18n'
+import { annotationPages } from './annotationPages'
 
 /** EndNote ref-type name and its numeric code, which the desktop importer
  *  still relies on.  The names are the ones import.ts maps back from, so a
@@ -181,8 +182,8 @@ export function toAnnotationsMarkdown(
   /** Reading order: page, then down the page, remembering PDF y counts up. */
   const inOrder = (list: Annotation[]) =>
     [...list].sort((x, y) => {
-      const px = x.pos?.[0]?.page ?? x.page ?? 0
-      const py = y.pos?.[0]?.page ?? y.page ?? 0
+      const px = annotationPages(x)[0] ?? 1
+      const py = annotationPages(y)[0] ?? 1
       if (px !== py) return px - py
       const yx = x.pos?.[0]?.y ?? 0
       const yy = y.pos?.[0]?.y ?? 0
@@ -209,7 +210,10 @@ export function toAnnotationsMarkdown(
       lines.push('')
     }
     for (const a of inOrder(list)) {
-      const on = a.pos?.[0]?.page ?? a.page ?? 0
+      // Three consumers used to derive this page by hand with three
+      // different fallbacks. The exported `pNaN` line is not just a label:
+      // it is part of the reader's own take-away file.
+      const on = annotationPages(a)[0] ?? 1
       const said = (a.text ?? '').replace(/\s+/g, ' ').trim()
       // Mendeley sends a note back as the only text it has, so for anything
       // that came from the cloud the two are the same sentence; printing it

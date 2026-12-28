@@ -1,5 +1,6 @@
 import type * as pdfjs from 'pdfjs-dist'
 import type { CloudAnnotation, PdfPos } from '../../shared/types'
+import { isDestinationPageAllowed } from '../../shared/readingPage'
 
 /**
  * The geometry a PDF viewer keeps having to convert between.
@@ -158,18 +159,43 @@ export const PGAP = 14
  *
  * So the visual top of a rectangle is `pageHeight - max(y)`.
  */
-export const fromCloudPositions = (c: CloudAnnotation): PdfPos[] =>
-  (c.positions || []).map((p) => ({
-    page: p.page,
-    x: Math.min(p.top_left.x, p.bottom_right.x),
-    y: Math.min(p.top_left.y, p.bottom_right.y),
-    w: Math.abs(p.bottom_right.x - p.top_left.x),
-    h: Math.abs(p.bottom_right.y - p.top_left.y)
-  }))
+export const fromCloudPositions = (c: CloudAnnotation): PdfPos[] => {
+  const out: PdfPos[] = []
+  for (const p of c.positions || []) {
+    const a = p?.top_left
+    const b = p?.bottom_right
+    if (!a || !b) continue
+    const x = Math.min(a.x, b.x)
+    const y = Math.min(a.y, b.y)
+    const w = Math.abs(b.x - a.x)
+    const h = Math.abs(b.y - a.y)
+    // These four are derived, not read: both 1e308 and -1e308 are finite
+    // corners, but their difference is Infinity, which JSON.stringify
+    // turns into null on the way into annotations.json. The scoped sync
+    // intent door owns the same check; `annotations:pull` and the quiet
+    // start-up merge reach here without passing through that door.
+    if (!Number.isFinite(x) || !Number.isFinite(y) ||
+        !Number.isFinite(w) || !Number.isFinite(h)) continue
+    // `posToRect` and the size table are keyed by whole page numbers, and
+    // `isDestinationPageAllowed` is the one value domain the reader's
+    // jump and saved-position doors already share.
+    if (!Number.isInteger(p.page) || !isDestinationPageAllowed(p.page)) continue
+    out.push({ page: p.page, x, y, w, h })
+  }
+  return out
+}
 
 /** PDF points -> normalised rect with y measured from the top of the page. */
 export const posToRect = (p: PdfPos, s: Size): Rect => {
   if (!Number.isFinite(s.w) || !Number.isFinite(s.h) || s.w <= 0 || s.h <= 0) {
+    return { x: 0, y: 0, w: 0, h: 0 }
+  }
+  // The size was the only side checked; a local `pos` restored from a
+  // hand-edited file carries the same four numbers the cloud answer does.
+  // A NaN here becomes a `NaN%` inline style and a rect that `sameRect`
+  // can never call equal, so the highlight is repainted on every render.
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y) ||
+      !Number.isFinite(p.w) || !Number.isFinite(p.h)) {
     return { x: 0, y: 0, w: 0, h: 0 }
   }
   return {

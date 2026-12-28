@@ -2829,9 +2829,14 @@ export default memo(function PdfViewer({
                     key={a.id}
                     className="ol-row"
                     onClick={() => {
-                      setPage(a.page)
+                      // `goPage` is the one jump that clamps to the open PDF
+                      // and scrolls the continuous column. A row restored
+                      // from a damaged file used to set `page` directly, so
+                      // `pNaN` in this list also put the renderer on a page
+                      // pdf.js cannot hand out.
+                      if (!Number.isInteger(a.page) || a.page < 1) return
                       setSel(a.id)
-                      if (continuous) scrollToPage(a.page)
+                      goPage(a.page)
                     }}
                     title={a.note || a.text || t('高亮')}
                   >
@@ -2839,7 +2844,9 @@ export default memo(function PdfViewer({
                       className="ann-dot"
                       style={{ background: a.color }}
                     />
-                    <span className="pg">p{a.page}</span>
+                    <span className="pg">
+                      {Number.isInteger(a.page) && a.page >= 1 ? `p${a.page}` : ''}
+                    </span>
                     {a.note || a.text || t(a.type === 'note' ? '笔记' : '高亮')}
                   </button>
                 ))}

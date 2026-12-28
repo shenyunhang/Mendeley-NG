@@ -39,6 +39,7 @@ import {
   isDocIdAllowed,
   isWithinLength
 } from './ipcInputCaps'
+import { isDestinationPageAllowed } from './readingPage'
 
 /** A cloud answer for one paper is bounded by the same shape cap as an
  *  ordinary table write. Getting more than that is a broken endpoint, not a
@@ -73,7 +74,7 @@ export interface AnnotationSyncAnswer {
 
 const CLOUD_TYPES = ['highlight', 'sticky_note', 'note']
 
-function finite(v: unknown): boolean {
+function finite(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
 }
 
@@ -139,7 +140,16 @@ function cloudPositionsAllowed(value: unknown): boolean {
     const a = tl as Record<string, unknown>
     const b = br as Record<string, unknown>
     if (!finite(a.x) || !finite(a.y) || !finite(b.x) || !finite(b.y)) return false
-    if (!finite(box.page)) return false
+    // `fromCloudPositions` derives the box from the difference of the two
+    // corners. Both 1e308 and -1e308 are finite, but their difference is
+    // Infinity, and JSON.stringify writes that as null in annotations.json;
+    // the intent's own box door would then refuse the very row it produced.
+    if (!finite(b.x - a.x) || !finite(b.y - a.y)) return false
+    // The page is a whole number in the reader's destination domain, not
+    // merely a finite number: a fractional or astronomical page becomes a
+    // key no size table and no page walker can ever reach.
+    if (!finite(box.page) || !Number.isInteger(box.page)) return false
+    if (!isDestinationPageAllowed(box.page)) return false
   }
   return true
 }

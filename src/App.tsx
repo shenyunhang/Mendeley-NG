@@ -62,6 +62,7 @@ import { createThemeAnswer } from './lib/themeAnswer'
 import { applyCitationCountChanges } from '../shared/citationCountsChanged'
 import { readImportBytes, runBoundCancel, boundedLocalRead } from './lib/boundedLocalRead'
 import { SHORTCUT_ACCESSIBLE_KEYS } from './lib/shortcutHelp'
+import { annotationPages } from './lib/annotationPages'
 import { rowMenuFacts } from './lib/rowMenuFacts'
 import { rowMenuDisabledHint } from './lib/rowMenuHints'
 import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'
@@ -4841,7 +4842,7 @@ export default function App() {
     // adds no second report, only the same neutral local deadline.
     onNotesCopy: (a: Annotation, d: Doc | undefined) =>
       localAckAnswer(window.api.copyText(
-        [a.note || a.text || '', d ? `${d.title ?? ''} · p${a.pos?.[0]?.page ?? a.page}` : '']
+        [a.note || a.text || '', d ? `${d.title ?? ''} · p${annotationPages(a)[0] ?? 1}` : '']
           .filter(Boolean)
           .join('\n')
       )),

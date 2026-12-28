@@ -1,6 +1,7 @@
 import type { Annotation, Doc } from '../../shared/types'
 import { normaliseQuery } from './searchScope'
 import { queryMatches } from './searchMatch'
+import { annotationPages } from './annotationPages'
 
 /**
  * The cross-document annotation list, split into the two questions it answers.
@@ -37,7 +38,11 @@ export function sortedNoteRows(
   const out: NoteRow[] = []
   for (const a of anns) {
     const doc = docById.get(a.docId)
-    const page = a.pos?.[0]?.page ?? a.page ?? 1
+    // The overlay index, the size memo and the sidebar all read the one
+    // `annotationPages` rule; the cross-document notes list still answered
+    // with `pos[0].page ?? a.page`, so an invalid page became a group heading
+    // and a sort key nothing could reach.
+    const page = annotationPages(a)[0] ?? 1
     if (onlyNotes && !(a.note || a.text)) continue
     out.push({ a, doc, page })
   }

@@ -7,6 +7,7 @@ import { afterLocalWrite, boundedCloudFollowUp } from '../cloudFollowUp'
 import { createActionDeadline } from '../actionDeadline'
 import type { Annotation, PdfPos } from '../../../shared/types'
 import { DEFAULT_HIGHLIGHT_COLOR, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
+import { annotationPages } from '../annotationPages'
 import {
   createDocumentLoad,
   forDocumentOrCurrent,
@@ -582,13 +583,17 @@ export function usePdfAnnotations(o: {
   const annsByPage = useMemo(
     () =>
       [...anns].sort((a, b) => {
-        const pa = a.pos?.[0]?.page ?? a.page
-        const pb = b.pos?.[0]?.page ?? b.page
+        // The overlay index and the size memo both use `annotationPages`;
+        // the sidebar used to hand-write `pos[0].page ?? a.page`, so a NaN
+        // or negative page made the comparator answer NaN and the reading
+        // order changed with the array's identity instead of its content.
+        const pa = annotationPages(a)[0] ?? 1
+        const pb = annotationPages(b)[0] ?? 1
         if (pa !== pb) return pa - pb
         // same page: top of the page first, remembering PDF y counts upwards
         const ya = a.pos?.[0]?.y ?? 0
         const yb = b.pos?.[0]?.y ?? 0
-        return yb - ya
+        return (Number.isFinite(yb) ? yb : 0) - (Number.isFinite(ya) ? ya : 0)
       }),
     [anns]
   )

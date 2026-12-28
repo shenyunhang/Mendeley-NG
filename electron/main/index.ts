@@ -78,7 +78,14 @@ async function knownLocalPdfsAsync(): Promise<ReadonlySet<string>> {
     const keys = new Set(
       (lib?.docs ?? [])
         .map((d) => d.localPdf)
-        .filter((p): p is string => typeof p === 'string' && p.length > 0)
+        // `canServePdf` bounds the roots and knownFiles it is handed, but
+        // `knownSet.has(wanted)` has no length check at all: an over-long
+        // hand-edited localPdf would be resolved here into a short absolute
+        // path and registered as a trusted PDF outside every root. The same
+        // path domain the protocol handler and the OS dialogs use owns this
+        // last producer of the set.
+        .filter((p): p is string => typeof p === 'string' && p.length > 0 &&
+          isWithinLength(p, MAX_EXPORT_PATH_LENGTH))
         .map((p) => pdfPathKey(p))
     )
     knownPdfs = { lib, allowed: keys }

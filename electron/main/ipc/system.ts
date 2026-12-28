@@ -147,7 +147,12 @@ async function libraryPdfGuard(): Promise<(p: string) => boolean> {
     const knownSet = new Set(
       (lib?.docs ?? [])
         .map((d) => d.localPdf)
-        .filter((p): p is string => typeof p === 'string' && p.length > 0)
+        // The export plan's guard uses the same `knownSet` as the protocol
+        // handler. Both producers must bound `localPdf` with the same path
+        // domain before `pdfPathKey` resolves it, or a long hand-edited row
+        // resolves to a short trusted path and bypasses the roots check.
+        .filter((p): p is string => typeof p === 'string' && p.length > 0 &&
+          isWithinLength(p, MAX_EXPORT_PATH_LENGTH))
         .map((p) => pdfPathKey(p))
     )
     const allowed = (p: string) =>

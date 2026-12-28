@@ -43,11 +43,18 @@ export function overlayHitLabel(note: string | undefined, highlightLabel: string
 
 /** 0..1 coordinates, from the top left, as CSS percentages. */
 export function overlayHitBounds(rect: Rect): OverlayBounds {
+  // `rect` can come from a legacy `rects` row that never went through
+  // `posToRect`. One NaN is a `NaN%` inline style, which the layout drops
+  // and the accessibility tree still announces as a hit box.
+  const r = Number.isFinite(rect.x) && Number.isFinite(rect.y) &&
+    Number.isFinite(rect.w) && Number.isFinite(rect.h)
+    ? rect
+    : { x: 0, y: 0, w: 0, h: 0 }
   return {
-    left: `${rect.x * 100}%`,
-    top: `${rect.y * 100}%`,
-    width: `${rect.w * 100}%`,
-    height: `${rect.h * 100}%`
+    left: `${r.x * 100}%`,
+    top: `${r.y * 100}%`,
+    width: `${r.w * 100}%`,
+    height: `${r.h * 100}%`
   }
 }
 
@@ -69,7 +76,8 @@ export function overlayHitKey(id: string, index: number): string {
 }
 
 function sameRect(a: Rect, b: Rect): boolean {
-  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+  const same = (x: number, y: number) => x === y || (Number.isNaN(x) && Number.isNaN(y))
+  return same(a.x, b.x) && same(a.y, b.y) && same(a.w, b.w) && same(a.h, b.h)
 }
 
 /** `memo` comparator: the delegate is stable, the rect is compared by value. */

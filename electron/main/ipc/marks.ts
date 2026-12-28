@@ -346,8 +346,12 @@ export function registerMarksIpc() {
           // The cloud's own answer becomes a local `remoteId` in
           // annotations.json. The renderer→main edit door already checks
           // that field's shape and length, so this answer-side write must
-          // use the same id rule rather than trusting the POST body.
-          return created?.id && isCloudIdAllowed(created.id)
+          // use the same id rule rather than trusting the POST body. The
+          // scoped push above reads both doors for its POST answer; this
+          // start-up push was the last one that only read the id door, so
+          // the shape door's key, depth and total-text bounds were absent
+          // on the value entering the same write closure.
+          return created?.id && isCloudAnswerAllowed(created) && isCloudIdAllowed(created.id)
             ? { id: item.id, remoteId: created.id, pos: still.pos }
             : null
         })

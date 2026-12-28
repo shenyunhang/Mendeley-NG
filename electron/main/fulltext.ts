@@ -777,6 +777,12 @@ async function appendEntry(
   // are appended; the run's anchors, progress and bytes stay in step.
   if (isNewEntry && entryCount >= MAX_FULLTEXT_META_ENTRIES) return anchor
   const buf = Buffer.from(g.text, 'utf8')
+  // The read side (`boundedUtf8`) and the shape side (`isFullTextMetaShape`)
+  // both refuse a corpus past MAX_CORPUS_BYTES, but this one writer did not.
+  // A legal build could therefore write a meta the next launch's `adoptMeta`
+  // treats as an empty index, discarding everything already indexed. Stop at
+  // the same ceiling as the entry count, leaving anchors and bytes in step.
+  if (anchor.byteAt + buf.length > MAX_CORPUS_BYTES) return anchor
   // written at an explicit position rather than appended: append always goes
   // to the end of the file, and the byte anchor has just been brought back to
   // the end of the recorded text, which are not the same thing after an
@@ -1041,7 +1047,11 @@ export async function ftBuild(
     // messages a second, and that is its own kind of freeze.
     if (!progressAllowed(lastPing, now, FULL_TEXT_PROGRESS_MIN_MS)) return
     lastPing = now
-    progress.current = cur
+    // `cur` is `path.basename()` of a cached localPdf: the only status field
+    // still unbounded after the skip samples, reader and error line were
+    // capped. It is cloned on every status poll and every progress push,
+    // then held in React state and a tooltip.
+    progress.current = boundedSkipSampleName(cur)
     publish(statusWithTotal(progress.total))
   }
   try {
