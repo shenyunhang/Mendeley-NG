@@ -106,14 +106,14 @@ describe('the PDF folder answer is bounded before any filesystem work', () => {
   })
 
   it('the matcher refuses an over-long directory without touching a row', () => {
-    const rows = [{ id: 'one', title: 'A real title', year: 2020 }]
+    const rows = [{ id: 'one', title: 'A real title', year: 2020, localPdf: undefined as string | undefined }]
     const answer: MatchResult = matchPdfFiles(rows, LONG, ['Author - 2020 - A real title.pdf'])
     expect(answer).toEqual({ matched: 0, total: 0, unmatchedFiles: [] })
     expect(rows[0].localPdf).toBeUndefined()
   })
 
   it('the matcher still attaches an ordinary directory', () => {
-    const rows = [{ id: 'one', title: 'A real title', year: 2020 }]
+    const rows = [{ id: 'one', title: 'A real title', year: 2020, localPdf: undefined as string | undefined }]
     const answer = matchPdfFiles(rows, ROOT_DIR, ['Author - 2020 - A real title.pdf'])
     expect(answer.matched).toBe(1)
     expect(rows[0].localPdf).toBe(path.join(ROOT_DIR, 'Author - 2020 - A real title.pdf'))

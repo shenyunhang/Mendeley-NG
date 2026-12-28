@@ -527,6 +527,14 @@ export class Mendeley {
         }),
       200,
       50
+    ).then((rows) =>
+      // `collectPaged` already refuses rows outside the cloud answer shape,
+      // but an id inside that shape can still be 256 KiB long or carry `/`,
+      // `?` and `#`. `mergeCloudAnnotations` and `annotations:pull` turn it
+      // into a local `remoteId`, and `annotations:deleteRemote` refuses such
+      // a value at `isCloudIdAllowed`. Drop the unusable row at the producer
+      // so both consumers and the delete channel read one id domain.
+      rows.filter((r) => isCloudIdAllowed(r?.id))
     )
   }
 

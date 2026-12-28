@@ -274,6 +274,13 @@ export function isAnnotationRowAllowed(row: unknown): boolean {
     const boxes = a[key]
     if (boxes !== undefined && !annotationBoxesAllowed(boxes)) return false
   }
+  // `remoteId` is not a local id: the renderer later hands it to
+  // `annotations:deleteRemote`, whose `isCloudIdAllowed` refuses a
+  // path-shaped or over-long value. The sync intent's `uploaded` rows and
+  // the cloud POST answers already name that domain before they write the
+  // field; the whole-table save was the last write door that only bounded
+  // its length, so a row accepted here could never be deleted remotely.
+  if (a.remoteId !== undefined && !isCloudIdAllowed(a.remoteId)) return false
   if (a.page !== undefined && !(typeof a.page === 'number' && Number.isFinite(a.page))) return false
   return true
 }

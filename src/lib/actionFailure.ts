@@ -19,6 +19,7 @@
  */
 
 import { errorDetail } from '../../shared/errorDetail'
+import { MAX_IPC_ERROR_TEXT } from '../../shared/errorAnswer'
 import { makeTranslator, type Translator } from './i18n'
 
 export type ActionFailureKind = 'auth' | 'network' | 'file' | 'other'
@@ -64,7 +65,15 @@ const zh = makeTranslator('zh')
  *  The shared rule is also what the two IPC size gates read, so a wrapped
  *  verdict is classified the same way on both sides of the boundary. */
 export function failureDetail(error: unknown): string {
-  return errorDetail(error)
+  // `{ error }` answers are capped by `ipcErrorText` on the main side, but a
+  // handler that throws reaches the renderer as an ipcRenderer-wrapped
+  // rejection, and `errorDetail` peels the whole message out of it. That
+  // string then feeds `.toLowerCase()`, the AUTH regex, eighteen `includes`
+  // scans, a tooltip, React state and every console line below. Bound it
+  // with the same ceiling the main process uses, before any of that work:
+  // every classifier marker and every real one-line diagnostic is far below
+  // 300 characters. [推断] No telemetry behind the room.
+  return errorDetail(error).slice(0, MAX_IPC_ERROR_TEXT)
 }
 
 export function classifyActionFailure(error: unknown): ActionFailureKind {

@@ -26,6 +26,7 @@ import type { Annotation } from './types'
 import {
   annotationBoxesAllowed,
   annotationRowKeysAllowed,
+  isCloudIdAllowed,
   isDocIdAllowed,
   isWithinLength,
   MAX_ANNOTATION_ROW_BOXES,
@@ -108,6 +109,12 @@ export function isAnnotationEditAllowed(value: unknown): value is AnnotationEdit
     // while the whole-table door already refused the same row at 4096.
     if (a.created !== undefined && !isWithinLength(a.created, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
     if (a.remoteId !== undefined && !isWithinLength(a.remoteId, MAX_ANNOTATION_EDIT_ID_LENGTH)) return false
+    // The scoped `add` arm appends this row to annotations.json without
+    // passing through the whole-table door. Its `remoteId` is later handed
+    // to `annotations:deleteRemote`, so the same cloud id shape the sync
+    // intent and the POST answer use has to hold here too; a length cap
+    // alone accepted an id that could be written but never deleted.
+    if (a.remoteId !== undefined && !isCloudIdAllowed(a.remoteId)) return false
     return true
   }
   if (!isDocIdAllowed(edit.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !edit.id) return false
