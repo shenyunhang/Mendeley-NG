@@ -1,4 +1,5 @@
 import { ignoreFailure, FAILURE } from '../../../shared/failures'
+import { ipcErrorText } from '../../../shared/errorAnswer'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Doc, Folder, Library, SyncStatus } from '../../../shared/types'
 import { protectLocalAdditions, reconcileSyncWrite, reconcileTrashIds } from '../../../shared/libraryReconcile'
@@ -308,7 +309,7 @@ export function useLibrary(
         // cannot cancel the pull, but it hands the normal `{ error }` branch
         // the reason, releases the button and lets the reader ask again.
         const r = await raceWithTimeout(window.api.sync(full), MANUAL_SYNC_TIMEOUT_MS)
-          .catch((e: unknown) => ({ error: String(e) }))
+          .catch((e: unknown) => ({ error: ipcErrorText(e) }))
         if ('error' in r) {
           onError({ reason: r.error, full })
         } else {

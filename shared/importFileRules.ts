@@ -9,6 +9,8 @@
  * buried in a button handler.
  */
 
+import { normalizedInjectedRoom } from './workQueueCeiling'
+
 /** One file returned by the open dialog. Exactly one payload is present;
  *  which one is decided by the file name in the main process. */
 export interface PickedImportFile {
@@ -54,7 +56,7 @@ export function limitPickedFilePaths(
   paths: readonly string[],
   cap: number = MAX_PICKED_FILES
 ): LimitedPickedPaths {
-  const room = Number.isFinite(cap) && cap > 0 ? Math.max(1, Math.floor(cap)) : MAX_PICKED_FILES
+  const room = normalizedInjectedRoom(cap, MAX_PICKED_FILES, MAX_PICKED_FILES)
   return { paths: paths.slice(0, room), overflow: Math.max(0, paths.length - room) }
 }
 
@@ -96,8 +98,14 @@ export function pickedSizeVerdict(
   total: number = MAX_PICKED_TOTAL_BYTES
 ): PickedSizeVerdict {
   if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return 'unknown-size'
-  if (size > cap) return 'too-large'
-  if (used + size > total) return 'over-budget'
+  // The injected room is a *test* seam, not a second product limit: a finite
+  // but absurd value must not raise the named byte ceilings that bound the
+  // read. The used counter is owned by the caller and already bounded by the
+  // files it has accepted, so it needs no reinjection here.
+  const fileRoom = normalizedInjectedRoom(cap, MAX_PICKED_PDF_BYTES, MAX_PICKED_PDF_BYTES)
+  const totalRoom = normalizedInjectedRoom(total, MAX_PICKED_TOTAL_BYTES, MAX_PICKED_TOTAL_BYTES)
+  if (size > fileRoom) return 'too-large'
+  if (used + size > totalRoom) return 'over-budget'
   return 'ok'
 }
 

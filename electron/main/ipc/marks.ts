@@ -314,7 +314,11 @@ export function registerMarksIpc() {
               page: p.page
             }))
           })
-          return created?.id
+          // The cloud's own answer becomes a local `remoteId` in
+          // annotations.json. The renderer→main edit door already checks
+          // that field's shape and length, so this answer-side write must
+          // use the same id rule rather than trusting the POST body.
+          return created?.id && isCloudIdAllowed(created.id)
             ? { id: item.id, remoteId: created.id, pos: still.pos }
             : null
         })

@@ -76,6 +76,22 @@ export function normalizedAnswerCacheLimit(
   return Math.min(MAX_ANSWER_CACHE_LIMIT, Math.max(min, n))
 }
 
+/** The same rule for every *injected* row, byte and text room that is not a
+ *  queue or an answer cache. `Number.isFinite(1e9)` is true, so a rule that
+ *  only checks finiteness turns its own ceiling into a no-op when a caller
+ *  (or a bad config value) supplies an absurd but finite number. Each caller
+ *  owns the named maximum and the fallback, so the clamp never invents a new
+ *  product limit; it only refuses to exceed the one already declared. */
+export function normalizedInjectedRoom(
+  raw: number,
+  fallback: number,
+  ceiling: number,
+  min: number = 1
+): number {
+  const n = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : fallback
+  return Math.min(ceiling, Math.max(min, n))
+}
+
 export function queueAtCeiling(waiting: number, limit: number): boolean {
   return waiting >= limit
 }

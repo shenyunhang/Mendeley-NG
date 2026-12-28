@@ -3,6 +3,7 @@ import { FIND_QUERY_DEBOUNCE_MS } from '../timing'
 import { modalOwnsKeys } from '../keyboardScope'
 import { findWalkDelta } from '../compositionKey'
 import { isCaptureEscapePress } from '../compositionKey'
+import { isComposingKey } from '../compositionKey'
 import { MIN_FIND_QUERY_LENGTH, normaliseQuery } from '../searchScope'
 import type * as pdfjs from 'pdfjs-dist'
 import type { MutableRefObject } from 'react'
@@ -382,6 +383,8 @@ export function usePdfFind(o: {
       const mine = !!t && paneRef.current.contains(t)
 
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        // An IME composition owns this press.
+        if (isComposingKey(e)) return
         // A held Ctrl+F would re-arm the focus frame on every repeat and
         // re-select the box the reader has started typing into.
         if (e.repeat) {

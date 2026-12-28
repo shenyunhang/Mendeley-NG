@@ -1,4 +1,5 @@
 import { errorDetail } from './errorDetail'
+import { normalizedInjectedRoom } from './workQueueCeiling'
 
 /**
  * Bounds on the payloads the renderer may hand the main process.
@@ -289,11 +290,11 @@ export function isAnnotationTableAllowed(
   totalTextCap: number = MAX_ANNOTATION_TOTAL_TEXT
 ): boolean {
   if (!Array.isArray(items)) return false
-  const room = Number.isFinite(cap) && cap > 0 ? Math.max(1, Math.floor(cap)) : MAX_ANNOTATION_ROWS
+  const room = normalizedInjectedRoom(cap, MAX_ANNOTATION_ROWS, MAX_ANNOTATION_ROWS)
   if (items.length > room) return false
-  const textRoom = Number.isFinite(totalTextCap) && totalTextCap > 0
-    ? Math.floor(totalTextCap)
-    : MAX_ANNOTATION_TOTAL_TEXT
+  const textRoom = normalizedInjectedRoom(
+    totalTextCap, MAX_ANNOTATION_TOTAL_TEXT, MAX_ANNOTATION_TOTAL_TEXT
+  )
   let totalText = 0
   for (const row of items) {
     if (!isAnnotationRowAllowed(row)) return false
@@ -383,9 +384,9 @@ export function isCloudPatchAllowed(
   totalTextCap: number = MAX_CLOUD_BODY_TOTAL_TEXT
 ): boolean {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false
-  const textRoom = Number.isFinite(totalTextCap) && totalTextCap > 0
-    ? Math.floor(totalTextCap)
-    : MAX_CLOUD_BODY_TOTAL_TEXT
+  const textRoom = normalizedInjectedRoom(
+    totalTextCap, MAX_CLOUD_BODY_TOTAL_TEXT, MAX_CLOUD_BODY_TOTAL_TEXT
+  )
   let nodes = 0
   let totalText = 0
   const walk = (value: unknown, depth: number): boolean => {
@@ -450,7 +451,7 @@ export function limitExportPlanFiles(
   files: readonly string[],
   cap: number = MAX_EXPORT_PLAN_FILES
 ): LimitedExportPlan {
-  const room = Number.isFinite(cap) && cap > 0 ? Math.max(1, Math.floor(cap)) : MAX_EXPORT_PLAN_FILES
+  const room = normalizedInjectedRoom(cap, MAX_EXPORT_PLAN_FILES, MAX_EXPORT_PLAN_FILES)
   return { files: files.slice(0, room), overflow: Math.max(0, files.length - room) }
 }
 
@@ -460,7 +461,7 @@ export function limitExportPlanFiles(
  *  into a cloud request body, so they must be finite numbers. */
 export function isValidHighlightBatch(items: unknown, cap: number = MAX_PUSH_HIGHLIGHTS): boolean {
   if (!Array.isArray(items)) return false
-  const room = Number.isFinite(cap) && cap > 0 ? Math.max(1, Math.floor(cap)) : MAX_PUSH_HIGHLIGHTS
+  const room = normalizedInjectedRoom(cap, MAX_PUSH_HIGHLIGHTS, MAX_PUSH_HIGHLIGHTS)
   if (items.length > room) return false
   for (const it of items) {
     if (!it || typeof it !== 'object' || Array.isArray(it)) return false
@@ -490,9 +491,9 @@ export function isWithinExportPayloadCaps(
   if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) return false
   if (!Array.isArray(files) || files.length > MAX_EXPORT_FILES) return false
   if (!Array.isArray(copies) || copies.length > MAX_EXPORT_COPIES) return false
-  const room = Number.isFinite(totalTextCap) && totalTextCap > 0
-    ? Math.floor(totalTextCap)
-    : MAX_EXPORT_TOTAL_TEXT
+  const room = normalizedInjectedRoom(
+    totalTextCap, MAX_EXPORT_TOTAL_TEXT, MAX_EXPORT_TOTAL_TEXT
+  )
   let totalText = 0
   for (const f of files) {
     if (!f || typeof f !== 'object' || Array.isArray(f)) return false

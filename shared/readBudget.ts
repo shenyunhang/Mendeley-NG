@@ -23,6 +23,7 @@
  */
 
 import { MAX_EXTERNAL_URL_LENGTH } from './ipcInputCaps'
+import { normalizedInjectedRoom } from './workQueueCeiling'
 
 /** A full library JSON table is a few MB; 64 MB leaves room for abstracts. */
 export const MAX_LOCAL_TABLE_BYTES = 64 * 1024 * 1024
@@ -81,9 +82,10 @@ export const MAX_PAGED_ROWS = 50_000
 /** A server may answer a little more than `limit` rows; four times is not. */
 export const MAX_PAGED_PAGE_ROWS_MULTIPLE = 4
 
-/** `cap` is always a positive, finite number, even when a caller passes junk. */
+/** `cap` is always a positive, finite number, even when a caller passes junk,
+ *  and never exceeds the largest read ceiling this module declares. */
 function byteCap(cap: number): number {
-  return Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : MAX_LOCAL_TABLE_BYTES
+  return normalizedInjectedRoom(cap, MAX_LOCAL_TABLE_BYTES, MAX_CORPUS_BYTES)
 }
 
 export function isWithinByteCap(byteLength: number, cap: number): boolean {

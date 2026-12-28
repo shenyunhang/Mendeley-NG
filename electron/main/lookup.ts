@@ -14,6 +14,7 @@ import {
 import { isCitationCount } from '../../shared/citationCountsRow'
 import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
 import { isWithinLength, MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
+import { MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -251,7 +252,12 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
         title: t,
         authors,
         year: answerYear(published ? Number(published.slice(0, 4)) : undefined),
-        ...(id ? { identifiers: { arxiv: id.replace(/v\d+$/, '') } } : {})
+        // The Atom <id> is an external string on the same path as the
+        // cloud document ids: it is copied into patch.identifiers and later
+        // into a request URL, so it needs the id shape's length bound too.
+        ...(id && isWithinLength(id, MAX_CLOUD_ID_LENGTH)
+          ? { identifiers: { arxiv: id.replace(/v\d+$/, '') } }
+          : {})
       }
     })
   }
@@ -365,6 +371,9 @@ async function catalogByDoi(
  *  match that `arxivByTitle` needs is not applied here. */
 async function arxivById(id: string): Promise<MetaCandidate[]> {
   const clean = id.replace(/^arXiv:/i, '').replace(/v\d+$/, '')
+  // `clean` is both the query value and the `identifiers.arxiv` field of the
+  // candidate patch, so a pasted id is not just a URL argument here.
+  if (!isWithinLength(clean, MAX_CLOUD_ID_LENGTH)) return []
   let xml: string
   try {
     const r = await fetch(
@@ -386,7 +395,10 @@ async function arxivById(id: string): Promise<MetaCandidate[]> {
   // first entry has been cut rather than materialising every segment.
   const entry = xml.split('<entry>', 2)[1]
   if (!entry) return []
-  const title = decodeXml((entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())
+  // The single-record feed has no `acceptable()` title comparison, so the
+  // free-text cap used by the Crossref and catalogue lanes is the only door
+  // between an 8 MiB Atom body and both `MetaCandidate.title` and `patch`.
+  const title = cloudText(decodeXml((entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim()))
   if (!title || /Error/i.test(title)) return []
   const published = entry.match(/<published>([^<]+)<\/published>/)?.[1]
   const authors = personNames(atomNames(entry))
@@ -415,7 +427,12 @@ const IDENT_KEYS = ['doi', 'arxiv', 'pmid', 'isbn', 'issn']
 function cleanIdentifiers(raw?: Record<string, string>): Record<string, string> | undefined {
   if (!raw) return undefined
   const out: Record<string, string> = {}
-  for (const k of IDENT_KEYS) if (raw[k]) out[k] = raw[k]
+  for (const k of IDENT_KEYS) {
+    // These five values are identifiers, not free text. Keep the id length
+    // shape on the answer side too: `isCloudPatchAllowed` only bounds them
+    // later, after they have crossed IPC and been shown in a candidate.
+    if (isWithinLength(raw[k], MAX_CLOUD_ID_LENGTH) && raw[k]) out[k] = raw[k]
+  }
   return Object.keys(out).length ? out : undefined
 }
 

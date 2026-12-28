@@ -1,4 +1,5 @@
 import { clampToRange } from '../../shared/clamp'
+import { ipcErrorText } from '../../shared/errorAnswer'
 import { MAX_READING_PAGE } from '../../shared/readingPage'
 import {
   boundedUtf8,
@@ -917,7 +918,12 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
     if (!got.text.trim()) return { text: '', bounds: [], why: '没有文本层（扫描件）' }
     return { ...got, why: '' }
   } catch (e) {
-    const err = String((e as { message?: unknown })?.message ?? e)
+    // `err` travels in FtStatus.reader over ft:status and ft:progress, and
+    // lands in the visible failure line. pdf.js puts stack fragments and
+    // worker paths in that string; the shared cap is the same one every
+    // other { error } answer uses. Keep the message-only shape so
+    // `isReaderFailure` and the console lines stay exactly as they were.
+    const err = ipcErrorText((e as { message?: unknown })?.message ?? e)
     // the first few failures are worth seeing: a library-wide problem, such as
     // a worker that will not start, shows up as every document failing.  A
     // timeout already reported itself.

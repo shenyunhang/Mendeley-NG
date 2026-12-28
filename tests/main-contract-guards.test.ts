@@ -29,7 +29,7 @@ describe('opening a PDF externally answers the declared contract', () => {
     expect(src).toContain('canServePdf({ candidate: p, roots, knownSet })')
     expect(src).not.toContain('knownFiles: (lib?.docs ?? []).map((d) => d.localPdf)')
     expect(handler).toContain('await shell.openPath(p)')
-    expect(handler).toContain('{ ok: false, error: err }')
+    expect(handler).toContain('{ ok: false, error: ipcErrorText(err) }')
     expect(handler).toContain('{ ok: true }')
     expect(handler).not.toContain('return shell.openPath(p)')
   })

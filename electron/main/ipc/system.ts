@@ -802,6 +802,9 @@ export function registerSystemIpc(demoMode = false) {
     // shell.openPath resolves to '' on success and to an error string on
     // failure; the renderer contract is {ok, error}, not a bare string.
     const err = await shell.openPath(p)
-    return err ? { ok: false, error: err } : { ok: true }
+    // An OS error string is an external answer too: the other handlers in
+    // this file already format their { error } through the shared cap, so
+    // the shell's own message gets the same 300-character bound.
+    return err ? { ok: false, error: ipcErrorText(err) } : { ok: true }
   })
 }

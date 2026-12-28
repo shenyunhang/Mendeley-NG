@@ -1451,6 +1451,8 @@ export default function App() {
       // find already answers both cases, and the shortcut help promises one
       // key, so the library search must not silently ignore half of them.
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        // An IME composition owns this press.
+        if (isComposingKey(e)) return
         // Re-focusing and `select()`ing on every repeat wipes the reader's
         // caret and partial selection in the box they just landed in.
         if (e.repeat) {
