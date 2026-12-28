@@ -8,6 +8,11 @@ import { collectPaged } from '../../shared/paged'
 import { CLOUD_INPUT_REFUSED, isCloudIdAllowed } from '../../shared/ipcInputCaps'
 import { isFileHashAllowed } from '../../shared/ipcInputCaps'
 import { isCloudAnswerAllowed } from '../../shared/ipcInputCaps'
+import {
+  isCloudCredentialAllowed,
+  isWithinLength,
+  MAX_CLOUD_CREDENTIAL_LENGTH
+} from '../../shared/ipcInputCaps'
 import { clampToRange } from '../../shared/clamp'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_DOWNLOAD_TIMEOUT_MS, CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
@@ -99,6 +104,29 @@ export function tokenLifetimeSeconds(value: unknown): number {
  *  to authorise again, so both write doors read the same cap as the reader. */
 function tokenTextAllowed(tok: Token): boolean {
   return Buffer.byteLength(JSON.stringify(tok, null, 2), 'utf-8') <= MAX_TOKEN_BYTES
+}
+
+/** One credential shape for every door a token crosses. The file ceiling
+ *  bounds the whole JSON, not one field: a legal 1 MiB token.json can still
+ *  carry a near-1 MiB `access_token` into the Authorization header of every
+ *  request, a near-1 MiB `refresh_token` into the URLSearchParams body of
+ *  every refresh, and an oversized client pair into the Basic header. The
+ *  authorization window already asks isCloudCredentialAllowed for the pair
+ *  the reader pasted; this reads the same ceiling for the fields that come
+ *  back from /oauth/token and from the two local JSON read doors. Optional
+ *  fields stay optional, so a token written by the Desktop client or the CLI
+ *  scripts keeps the same answer. */
+function tokenFieldsAllowed(tok: Token): boolean {
+  if (!tok || !tok.access_token || !isWithinLength(tok.access_token, MAX_CLOUD_CREDENTIAL_LENGTH)) {
+    return false
+  }
+  for (const value of [tok.refresh_token, tok.token_type, tok.scope]) {
+    if (value !== undefined && !isWithinLength(value, MAX_CLOUD_CREDENTIAL_LENGTH)) return false
+  }
+  return (
+    (tok.client_id === undefined && tok.client_secret === undefined) ||
+    isCloudCredentialAllowed(tok.client_id, tok.client_secret)
+  )
 }
 
 function expiryFromNow(tok: Token): number {
@@ -205,6 +233,7 @@ export class Mendeley {
     const tok = fresh as Token
     const merged: Token = { ...this.tok, ...tok }
     merged._expires_at = expiryFromNow(tok)
+    if (!tokenFieldsAllowed(merged)) throw new Error('token refresh answered with an invalid credential field')
     // Refuse before touching the in-memory token: an answer the read side
     // will not accept is a failed refresh, not a credential to serve requests
     // with until the next restart.
@@ -624,7 +653,7 @@ export function findToken(): { path: string; tok: Token } | null {
         // A token is a few hundred bytes; refuse to parse a huge impostor.
         if (fs.statSync(c).size > MAX_TOKEN_BYTES) continue
         const tok = JSON.parse(fs.readFileSync(c, 'utf-8')) as Token
-        if (tok.access_token) return { path: c, tok }
+        if (tok.access_token && tokenFieldsAllowed(tok)) return { path: c, tok }
       }
     } catch {
       /* ignore unreadable candidates */
@@ -669,6 +698,7 @@ export async function exchangeCode(
   }
   if (text === null) throw new Error('换 token 失败：响应过大')
   const tok = JSON.parse(text) as Token
+  if (!tokenFieldsAllowed(tok)) throw new Error('token answer exceeded its credential ceiling')
   // kept next to the token because refreshing needs them: a client_secret
   // that was never written down is a re-authorisation a year later
   tok.client_id = clientId
@@ -683,6 +713,7 @@ function writeToken(dest: string, tok: Token): void {
   tok._expires_at = expiryFromNow(tok)
   // Same answer ceiling as the refresh door. Creating the directory first
   // and then refusing would leave an empty credential folder behind.
+  if (!tokenFieldsAllowed(tok)) throw new Error('token answer exceeded its credential ceiling')
   if (!tokenTextAllowed(tok)) throw new Error('token answer exceeded its file ceiling')
   fs.mkdirSync(path.dirname(dest), { recursive: true })
   fs.writeFileSync(dest, JSON.stringify(tok, null, 2), 'utf-8')
@@ -699,6 +730,7 @@ export function importTokenFrom(src: string): { path: string; tok: Token } {
   if (fs.statSync(src).size > MAX_TOKEN_BYTES) throw new Error('token file is too large')
   const tok = JSON.parse(fs.readFileSync(src, 'utf-8')) as Token
   if (!tok.access_token) throw new Error('token file has no access_token')
+  if (!tokenFieldsAllowed(tok)) throw new Error('token file has an invalid credential field')
   const dest = tokenDest()
   writeToken(dest, tok)
   return { path: dest, tok }

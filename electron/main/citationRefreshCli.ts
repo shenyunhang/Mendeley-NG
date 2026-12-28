@@ -43,8 +43,16 @@ export async function runCitationRefreshCli(): Promise<number> {
   // rate-limited source leaves its slot missing so the next run can ask again.
   const entries = await loadCitationCounts()
   let answers = 0
-  for (const row of Object.values(entries)) {
-    answers += CITATION_COUNT_SOURCES.filter((source) => row[source]).length
+  // The read door admits up to 20,000 rows. `Object.values` built one array
+  // of all of them, and `filter` built another array per row, just to print
+  // two numbers. The other local row tables already count their own keys.
+  for (const id of Object.keys(entries)) {
+    if (!Object.hasOwn(entries, id)) continue
+    const row = entries[id]
+    if (!row) continue
+    for (const source of CITATION_COUNT_SOURCES) {
+      if (row[source]) answers++
+    }
   }
   log(
     `result looked up=${result.done} recorded=${result.recorded} ` +

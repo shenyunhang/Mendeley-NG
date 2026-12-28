@@ -21,8 +21,10 @@ import {
   isCloudIdAllowed,
   isWithinLength,
   MAX_PDF_NAME_TEMPLATE,
+  MAX_EXPORT_PATH_LENGTH,
   MAX_SEARCH_QUERY
 } from '../../../shared/ipcInputCaps'
+import { boundedSkipSampleName } from '../../../shared/skipSample'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
   RENAME_CHECK_LANES,
@@ -141,12 +143,20 @@ export function registerFilesIpc() {
           if (run.stopped) return null
           let answer: { doc: Doc; from: string; to: string } | null = null
           const from = d.localPdf as string
-          try {
-            await fsp.stat(from)
-            const to = path.join(path.dirname(from), pdfNameFor(d, undefined, template))
-            if (path.normalize(to) !== path.normalize(from)) answer = { doc: d, from, to }
-          } catch {
-            /* the file is gone; a plan must not promise to move it */
+          // `localPdf` is an answer from library.json, not a path the reader
+          // just typed. `pdf:reveal`, `pdf:openExternal`, `export:pdfPlan`
+          // and `dialog:saveText` all ask the same path door before any fs or
+          // path call; the rename pass is the sibling that stat'd, joined and
+          // normalised an unbounded string first. The attempt still counts in
+          // `checkDone`, so the progress bar's real total stays honest.
+          if (isWithinLength(from, MAX_EXPORT_PATH_LENGTH)) {
+            try {
+              await fsp.stat(from)
+              const to = path.join(path.dirname(from), pdfNameFor(d, undefined, template))
+              if (path.normalize(to) !== path.normalize(from)) answer = { doc: d, from, to }
+            } catch {
+              /* the file is gone; a plan must not promise to move it */
+            }
           }
           checkDone++
           reportCheck(checkDone)
@@ -157,7 +167,12 @@ export function registerFilesIpc() {
         })
         reportCheck(checkTotal)
         const plan = checked.filter((p): p is { doc: Doc; from: string; to: string } => !!p)
-        const sample = plan.slice(0, 5).map((p) => `${path.basename(p.from)}  ->  ${path.basename(p.to)}`)
+        // The preview text crosses IPC into the confirmation dialog's body.
+        // `pdfNameFor` bounds the right-hand name to 150 characters, but the
+        // left-hand basename came straight from library.json. Every other
+        // diagnostic sample quotes a name through boundedSkipSampleName.
+        const sample = plan.slice(0, 5).map((p) =>
+          `${boundedSkipSampleName(path.basename(p.from))}  ->  ${boundedSkipSampleName(path.basename(p.to))}`)
         // A stop during the stat pass leaves no plan, so no confirmation is
         // shown and no file is moved. Both phases answer the same way.
         if (run.stopped) return { total: 0, renamed: 0, skipped: 0, sample: [], stopped: true }

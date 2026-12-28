@@ -51,6 +51,7 @@ import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { ipcErrorText } from '../../../shared/errorAnswer'
 import { boundedSkipSampleName } from '../../../shared/skipSample'
 import { CLOUD_INPUT_REFUSED, isCloudAnswerAllowed } from '../../../shared/ipcInputCaps'
+import { annotationBoxesAllowed } from '../../../shared/ipcInputCaps'
 
 /** A page can carry dozens of new highlights. Three in flight matches the
  *  start-up annotation pool: enough to stop the serial wait, small enough
@@ -321,6 +322,12 @@ export function registerMarksIpc() {
           if (budget.expired() || budget.stopped()) return null
           const still = findAnnotation(item.id)
           if (!still || still.docId !== docId || still.remoteId || !still.pos?.length) return null
+          // The local row is the fifth consumer of the `pos` domain. The
+          // scoped edit door, the whole-table save, the renderer push door and
+          // the sync-intent writer all ask annotationBoxesAllowed; the start-up
+          // pass maps the same `pos` into a POST body that `request()` turns
+          // into one unbounded JSON.stringify before the network is reached.
+          if (!annotationBoxesAllowed(still.pos)) return null
           const created = await c.createAnnotation({
             document_id: docId,
             filehash: hash,
