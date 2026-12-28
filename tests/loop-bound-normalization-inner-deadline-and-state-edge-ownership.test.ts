@@ -11,7 +11,15 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// citationCounts imports store, whose module load resolves the default PDF
+// directory. Off Windows that path calls app.getPath(), and the `electron`
+// package outside Electron has no `app`, so the whole file failed to load on
+// the Linux and macOS runners. Every sibling that imports citationCounts
+// stubs store the same way; this file only needs one exported constant.
+vi.mock('../electron/main/store', () => ({ dataDir: () => '' }))
+
 import { createPageWalk } from '../src/lib/pageWalk'
 import {
   createRefsProgressPublisher,
