@@ -26,6 +26,7 @@ import { loadConfig, loadLibrarySnapshotAsync } from './store'
 import { disposeAnnotationNotify } from './store'
 import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
 import { MAX_EXPORT_PATH_LENGTH, isWithinLength } from '../../shared/ipcInputCaps'
+import { MAX_EXTERNAL_URL_LENGTH } from '../../shared/ipcInputCaps'
 import { identityCacheHit, type IdentityCache } from '../../shared/pdfGuardCache'
 import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
 import { safeSend } from '../../shared/safeSend'
@@ -126,6 +127,11 @@ app.whenReady().then(async () => {
   // fetched, so a renderer that somehow learned an arbitrary absolute path
   // cannot read token.json, a browser profile, or anything else on the disk.
   protocol.handle('mendeley', async (req) => {
+    // The three pathname bounds below run after the URL is parsed, while
+    // `isSafeExternalUrl` bounds a raw URL *before* `new URL`. pdf.js opens
+    // this door for every range request, so a single overlong request string
+    // used to buy an unbounded main-thread parse before the first refusal.
+    if (!isWithinLength(req.url, MAX_EXTERNAL_URL_LENGTH)) return new Response('bad path', { status: 400 })
     const u = new URL(req.url)
     if (u.hostname !== 'pdf') return new Response('not found', { status: 404 })
     // The three IPC callers bound the string before `canServePdf` resolved

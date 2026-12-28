@@ -1,3 +1,4 @@
+import { MAX_PAGE_VIEWPORT_POINTS } from './continuousPageFacts'
 import type { Size } from './pdfgeom'
 
 /**
@@ -42,6 +43,12 @@ export function widestMeasuredSize(
     const s = sizes[Number(key)]
     if (!s || !Number.isFinite(s.w) || !Number.isFinite(s.h)) continue
     if (s.w <= 0 || s.h <= 0) continue
+    // The same `sizes` table feeds continuousPageBox, where a pdf.js viewport
+    // becomes inline CSS on two wrappers per page and is bounded by
+    // measuredSizeAllowed. The fit was the last reader of that table to trust
+    // any finite positive pair: a 1e9-point width would produce a scale of
+    // 0.0009 and repaint the whole column for a page that cannot be drawn.
+    if (s.w > MAX_PAGE_VIEWPORT_POINTS || s.h > MAX_PAGE_VIEWPORT_POINTS) continue
     if (!widest || s.w > widest.w) widest = s
   }
   return widest
@@ -98,6 +105,7 @@ export function columnFitCandidates(
     const s = sizes[Number(key)]
     if (!s || !Number.isFinite(s.w) || !Number.isFinite(s.h)) continue
     if (s.w <= 0 || s.h <= 0) continue
+    if (s.w > MAX_PAGE_VIEWPORT_POINTS || s.h > MAX_PAGE_VIEWPORT_POINTS) continue
     const id = `${s.w}:${s.h}`
     if (seen.has(id)) continue
     seen.add(id)

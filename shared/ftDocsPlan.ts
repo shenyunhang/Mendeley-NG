@@ -15,9 +15,16 @@
  *
  * Pure: fixed arrays in, one answer out, no mutation of the snapshot.
  */
+import { MAX_PDF_LISTING_ENTRIES } from './readBudget'
 import type { Doc } from './types'
 
 export function ftDocsPlan(all: Doc[], limit: number): Doc[] {
   if (limit <= 0) return all
-  return all.filter((d) => d.localPdf).slice(0, limit)
+  // `MENDELEY_FT_LIMIT` is an injected env read: `Number.isFinite(1e9)` is
+  // true in ftops, so the slice bound could still cover a whole library (and
+  // the `filter` before it still allocates that whole array). The read side
+  // already names the largest legitimate library; use that same ceiling here,
+  // without changing the deliberate `limit <= 0` / NaN answers.
+  const room = Math.min(MAX_PDF_LISTING_ENTRIES, limit)
+  return all.filter((d) => d.localPdf).slice(0, room)
 }

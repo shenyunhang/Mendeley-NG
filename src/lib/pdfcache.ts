@@ -114,7 +114,11 @@ export class PrefetchCache<T> {
   warm(key: string, draw: () => Promise<T>): Promise<void> {
     if (this.done.has(key)) return Promise.resolve()
     const running = this.busy.get(key)
-    if (running) return running.then(() => undefined).catch(() => undefined)
+    // Joining an in-flight warm is still an owned derived answer: the first
+    // flight's rejection is deliberately left on `p` for whoever awaits it,
+    // but a joiner that only wants the warm to settle must name the failure
+    // it swallows rather than add an anonymous `.catch(() => undefined)`.
+    if (running) return running.then(() => undefined).catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
     const gen = this.generation
     const p = draw().then((c) => {
       if (gen !== this.generation) throw new StaleFlight(key)

@@ -733,7 +733,11 @@ export async function buildRefsIndex(
       // Keep the first ones: a library where every PDF has no References
       // section is common, and the answer is still useful as a sample.
       if (!reason || skipped.length >= MAX_REFS_SKIPPED) continue
-      skipped.push(reason)
+      // The error tail is already bounded by ipcErrorText; the `d.id` prefix
+      // in front of it is a raw library.json id. One formatter at the point
+      // where the sample crosses IPC keeps all four reasons bounded without
+      // changing how they are produced.
+      skipped.push(ipcErrorText(reason))
     }
 
     // Papers trashed, deleted or detached since the last build must not keep

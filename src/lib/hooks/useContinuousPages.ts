@@ -401,7 +401,13 @@ export function useContinuousPages(o: {
         () => dead,
         (batch) => o.sizeOfBatch(batch)
       )
-    })().catch((e: unknown) => console.warn('[mendeley-ng] continuous size holes:', e))
+    })().catch((e: unknown) => {
+      // The first pass names this best-effort failure; the hole-repair pass
+      // is the same kind of optional measurement, so its tail gets the same
+      // name instead of an anonymous console warning.
+      ignoreFailure(FAILURE.pageMeasurementOptional, e)
+      console.warn('[mendeley-ng] continuous size holes:', e)
+    })
     return () => {
       dead = true
     }

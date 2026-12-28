@@ -11,7 +11,20 @@
  * The rule lives here so the producer's cap and the consumer's fallback are
  * the same fact, and a status written before `total` existed still answers
  * with the sample length rather than with zero.
+ *
+ * The cap is injected by three producers (full-text skips, start-up marks and
+ * export failures) and all three pass the same small number. It is still an
+ * allocation bound: `Number.isFinite(1e9)` is true, so a bad injected value
+ * would let the sample grow to the size of the library it is diagnosing.
+ * Every other injected room in the shared rules goes through
+ * `normalizedInjectedRoom`; this one now does too.
  */
+import { normalizedInjectedRoom } from './workQueueCeiling'
+
+/** The largest honest diagnostic sample: thirty rows is already more than a
+ *  failure panel can quote, and the honest `total` carries the rest. [推断] */
+export const MAX_SKIP_SAMPLE_ROWS = 30
+
 export interface SkipSample<T> {
   rows: T[]
   total: number
@@ -23,7 +36,8 @@ export function makeSkipSample<T>(): SkipSample<T> {
 
 export function recordSkipSample<T>(sample: SkipSample<T>, row: T, cap: number): void {
   sample.total++
-  if (sample.rows.length < cap) sample.rows.push(row)
+  const room = normalizedInjectedRoom(cap, MAX_SKIP_SAMPLE_ROWS, MAX_SKIP_SAMPLE_ROWS)
+  if (sample.rows.length < room) sample.rows.push(row)
 }
 
 export function resetSkipSample<T>(sample: SkipSample<T>): void {

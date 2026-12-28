@@ -38,6 +38,7 @@ import {
   MAX_LOCAL_READING_ROWS,
   MAX_LOCAL_TABLE_BYTES
 } from '../../shared/readBudget'
+import { isCloudIdAllowed, isWithinLength, MAX_NOTE_TEXT } from '../../shared/ipcInputCaps'
 
 /** `userData` does not change while the app runs, and every table read used
  *  to pay a `mkdirSync` syscall just to be told the folder is already there.
@@ -964,7 +965,13 @@ export function annotationStartSnapshot(): AnnotationStartSnapshot {
       }
     }
   }
-  return { docIds: [...index.keys()], pushCandidateIds }
+  // These ids are the start-up pass's cloud request keys: they are spliced
+  // into `/documents/{id}` and `/files/{id}` paths and prefixed onto the
+  // `skipped` lines that cross IPC. The write side refuses ids outside
+  // isCloudIdAllowed; a hand-edited annotations.json must not be able to
+  // bypass that same door just because it was already on disk.
+  const docIds = [...index.keys()].filter(isCloudIdAllowed)
+  return { docIds, pushCandidateIds: pushCandidateIds.filter(isCloudIdAllowed) }
 }
 
 /**
@@ -1002,7 +1009,14 @@ function notesFromRaw(raw: unknown): Record<string, string> {
       throw new Error('notes.json 格式不正确，原笔记未被替换。')
     }
     const value = (raw as Record<string, unknown>)[k]
-    if (typeof value !== 'string') throw new Error('notes.json 格式不正确，原笔记未被替换。')
+    // The row count is capped and so is the file, but a single 60 MiB note
+    // still passes both. `setNoteAsync` reads and stringifies this whole table
+    // on every save, and `notes:get` ships the values across IPC; the write
+    // side already refuses a note above MAX_NOTE_TEXT, so the read side must
+    // not accept what it can never write back.
+    if (typeof value !== 'string' || !isWithinLength(value, MAX_NOTE_TEXT)) {
+      throw new Error('notes.json 格式不正确，原笔记未被替换。')
+    }
     notes[k] = value
   }
   return notes

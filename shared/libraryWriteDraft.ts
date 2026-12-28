@@ -59,7 +59,10 @@ export const WRITE_BATCH_YIELD_EVERY = 8
 /** How many event-loop turns a batch of `length` mutators needs. */
 export function yieldsForBatch(length: number, every = WRITE_BATCH_YIELD_EVERY): number {
   if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(every) || every <= 0) return 0
-  return Math.floor((length - 1) / every)
+  // `writeYieldPoints` already stops describing gaps at MAX_WRITE_YIELD_POINTS.
+  // The count has to agree with that description or a batch whose injected
+  // length is enormous reports millions of turns it never takes.
+  return Math.min(MAX_WRITE_YIELD_POINTS, Math.floor((length - 1) / every))
 }
 
 /**

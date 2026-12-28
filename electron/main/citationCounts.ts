@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { SKIP_JSON_WRITE, queueJsonTransform } from '../../shared/jsonWriteQueue'
 import { changedCitationSlots, isCitationCount } from '../../shared/citationCountsRow'
-import { isCloudIdAllowed, MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
+import { isCloudIdAllowed, isWithinLength, MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
 import {
   CITATION_COUNT_SOURCES,
   type CitationCountEntry,
@@ -56,7 +56,12 @@ function isEntryFor(x: unknown, source: CitationCountSource): x is CitationCount
     isCitationCount(e.count) &&
     e.source === source &&
     typeof e.doi === 'string' && e.doi.length > 0 && e.doi.length <= MAX_CLOUD_ID_LENGTH &&
-    typeof e.fetchedAt === 'string' && !Number.isNaN(Date.parse(e.fetchedAt))
+    // The DOI beside it already has a length domain. An ISO timestamp is 24
+    // characters; without the same door the 16 MiB cache can hold one string
+    // as large as the whole file, which is then written back and shipped in
+    // the citationCounts IPC answer.
+    typeof e.fetchedAt === 'string' && isWithinLength(e.fetchedAt, MAX_CLOUD_ID_LENGTH) &&
+    !Number.isNaN(Date.parse(e.fetchedAt))
   )
 }
 

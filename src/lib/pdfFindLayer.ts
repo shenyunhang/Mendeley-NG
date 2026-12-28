@@ -20,6 +20,14 @@ import type { Rect } from './pdfgeom'
  * client rectangles into the page's own 0..1 space. The caller keeps the page
  * scan for counting and jumping; these boxes are only for drawing.
  */
+/** A painted layer is a DOM answer, not a bounded pdf.js answer: `hay`,
+ *  `chars`, `low` and the `indexOf` walk are all built on the main thread in
+ *  front of one scroll frame. A legal page's text layer is a few thousand
+ *  characters; two million leaves two orders of magnitude of headroom while
+ *  keeping the scan bounded. Local constant on purpose: this module is
+ *  bundled on its own by the browser probe in tests/. [推断] */
+const MAX_LAYER_CHARS = 2_000_000
+
 export function findLayerRects(layer: HTMLElement | null, query: string): Rect[] {
   if (!layer || !query) return []
   const box = layer.getBoundingClientRect()
@@ -30,10 +38,11 @@ export function findLayerRects(layer: HTMLElement | null, query: string): Rect[]
     const node = span.firstChild
     if (!node || node.nodeType !== Node.TEXT_NODE) continue
     const text = node.textContent ?? ''
-    for (let i = 0; i < text.length; i++) {
+    for (let i = 0; i < text.length && hay.length < MAX_LAYER_CHARS; i++) {
       hay += text[i]
       chars.push({ node: node as Text, at: i })
     }
+    if (hay.length >= MAX_LAYER_CHARS) break
   }
   if (!chars.length) return []
 

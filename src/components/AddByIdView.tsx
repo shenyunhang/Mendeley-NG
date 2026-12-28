@@ -602,6 +602,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
               className="pane-head-stat"
               title={t('还剩 {n} 条没查', { n: remaining })}
               role="status"
+              aria-live="off"
             >
               {t('还剩 {n} 条没查', { n: remaining })}
             </span>

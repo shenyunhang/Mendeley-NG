@@ -15,6 +15,7 @@ import { isCitationCount } from '../../shared/citationCountsRow'
 import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
 import { isWithinLength, MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
 import { MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
+import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -515,6 +516,13 @@ export async function lookup(doc: Doc): Promise<Candidate[]> {
   // pane's source links, so a paper whose identifier is a link still gets
   // its own Crossref answer instead of a 404 on the encoded URL.
   const doi = documentDoi(doc)?.id ?? doc.identifiers?.doi ?? doc.doi
+  // `doc.title` comes from library.json and is the one field of this answer
+  // that goes into two query URLs (`encodeURIComponent`) and into `norm()`.
+  // The same title is already clamped to MAX_LOOKUP_KEY_FIELD when used as a
+  // cache key, and every typed search query is bounded by MAX_SEARCH_QUERY.
+  // A hand-edited row with a megabyte title would otherwise build a megabyte
+  // Crossref URL and an unbounded arXiv Atom query on the main thread.
+  const title = isWithinLength(doc.title, MAX_SEARCH_QUERY) ? doc.title : ''
   // The three sources do not depend on each other. They used to be awaited
   // one after another, so opening the details pane of a paper with a DOI
   // paid the sum of three network latencies before the first candidate
@@ -522,8 +530,8 @@ export async function lookup(doc: Doc): Promise<Candidate[]> {
   // answer for any given paper is byte for byte what it was.
   const [byDoi, fromCrossref, fromArxiv] = await Promise.all([
     doi ? crossrefByDoi(doi) : Promise.resolve(null),
-    doc.title ? crossrefByTitle(doc.title, doc.year) : Promise.resolve([]),
-    doc.title ? arxivByTitle(doc.title) : Promise.resolve([])
+    title ? crossrefByTitle(title, doc.year) : Promise.resolve([]),
+    title ? arxivByTitle(title) : Promise.resolve([])
   ])
   const out: Candidate[] = []
   if (byDoi) out.push(byDoi)

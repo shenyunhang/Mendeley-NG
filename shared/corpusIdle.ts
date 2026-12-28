@@ -17,6 +17,8 @@
  * Pure: the clock is injected, nothing here knows Electron, Node or pdf.js.
  */
 
+import { normalizedInjectedRoom } from './workQueueCeiling'
+
 /** Ten minutes of no corpus use. Long enough that a reading session with
  *  occasional searches never pays a second 367 MB read, short enough that
  *  the heap is back before the window has been idle for a coffee break. */
@@ -36,6 +38,11 @@ export function corpusIdleShouldEvict(
 }
 
 export function createCorpusIdle(now: () => number, idleMs = CORPUS_IDLE_MS) {
+  // `idleMs` is an injected duration that decides whether a 728 MB resident
+  // string is ever dropped. A finite-but-absurd value (or a bad config read)
+  // would silently disable the only eviction door. Normalise it once with the
+  // same rule every other injected room uses; the pure decision stays pure.
+  const budget = normalizedInjectedRoom(idleMs, CORPUS_IDLE_MS, CORPUS_IDLE_MS)
   let lastUse = 0
   let armed = false
   return {
@@ -45,7 +52,7 @@ export function createCorpusIdle(now: () => number, idleMs = CORPUS_IDLE_MS) {
     touch(): number {
       armed = true
       lastUse = now()
-      return idleMs
+      return budget
     },
     /** The one invalidation door, a build, or a repointed data directory. */
     retire(): void {
@@ -53,8 +60,8 @@ export function createCorpusIdle(now: () => number, idleMs = CORPUS_IDLE_MS) {
       lastUse = 0
     },
     expired(busy: boolean, inFlight: boolean): boolean {
-      return corpusIdleShouldEvict(armed, lastUse, now(), idleMs, busy, inFlight)
+      return corpusIdleShouldEvict(armed, lastUse, now(), budget, busy, inFlight)
     },
-    idleMs
+    idleMs: budget
   }
 }
