@@ -55,7 +55,12 @@ const knownPdfFlights = createIdentityAnswerFlights<ReadonlySet<string>>()
  *  own either; a settings change now takes effect on the next range request. */
 function knownPdfRoot(): string {
   const dir = loadConfig().pdfDir
-  return typeof dir === 'string' ? dir : ''
+  // `loadConfig` is deliberately tolerant about value shapes; the config
+  // write doors and the OS dialogs bound this same key with
+  // MAX_EXPORT_PATH_LENGTH. An over-long hand-edited root would otherwise
+  // be resolved again on every pdf.js range request before canServePdf
+  // could refuse it. Keep the two defaults as the fallback answer.
+  return typeof dir === 'string' && isWithinLength(dir, MAX_EXPORT_PATH_LENGTH) ? dir : ''
 }
 
 async function knownLocalPdfsAsync(): Promise<ReadonlySet<string>> {

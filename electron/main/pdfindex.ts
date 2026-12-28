@@ -5,6 +5,7 @@ import type { Doc } from '../../shared/types'
 import { pdfNameFailure, pdfNames, type PdfNameListing } from '../../shared/pdfNameListing'
 import type { ReattachMatchRow } from '../../shared/reattachPlan'
 import { MAX_PDF_LISTING_ENTRIES } from '../../shared/readBudget'
+import { isWithinLength, MAX_EXPORT_PATH_LENGTH } from '../../shared/ipcInputCaps'
 
 /** Mendeley Desktop keeps every PDF flat in one folder, named
  *  "<authors> - <year> - [<something> - ]<title>.pdf".  Nothing in the file
@@ -127,6 +128,12 @@ const pdfNameFlights = createPdfNameFlights(listPdfNames)
  *  folder behaves like an empty one, so the rest of the answer still lands. */
 export function readPdfNames(pdfDir: string): Promise<string[]> {
   if (!pdfDir) return Promise.resolve([])
+  // `pdfDir` comes from the tolerant config read, which only checks the
+  // type. The OS dialogs and config:set bound the very same key before
+  // it reaches the filesystem; do the same here so the directory string
+  // never becomes an in-flight Map key, a readdir argument or a path.join
+  // operand. The tolerant caller keeps its ordinary empty answer.
+  if (!isWithinLength(pdfDir, MAX_EXPORT_PATH_LENGTH)) return Promise.resolve([])
   return pdfNameFlights.read(pdfDir).then((listing) => listing.names)
 }
 
@@ -134,6 +141,12 @@ export function readPdfNames(pdfDir: string): Promise<string[]> {
  *  in-flight readdir, so checking it costs no second directory scan. */
 export function readPdfNamesStrict(pdfDir: string): Promise<PdfNameListing> {
   if (!pdfDir) return Promise.resolve(pdfNames([]))
+  // An empty name list would let `pdf:reattach` clear every localPdf path.
+  // Answer with the existing failure verdict so the destructive pass stops
+  // at reattachListingError, exactly like a dropped network share does.
+  if (!isWithinLength(pdfDir, MAX_EXPORT_PATH_LENGTH)) {
+    return Promise.resolve(pdfNameFailure(new Error('pdf folder path exceeded its ceiling')))
+  }
   return pdfNameFlights.read(pdfDir)
 }
 
@@ -144,7 +157,10 @@ export function readPdfNamesStrict(pdfDir: string): Promise<PdfNameListing> {
  * of names, so a queued write can match without touching the disk again.
  */
 export function matchPdfFiles(docs: ReattachMatchRow[], pdfDir: string, files: string[]): MatchResult {
-  if (!pdfDir || !files.length) return NO_MATCH
+  // One path.join per matched paper. The other writers of this key already
+  // refuse an over-long config value; matchPdfFiles is a pure rule with no
+  // caller that can clean it, so the same domain lives at the join itself.
+  if (!pdfDir || !isWithinLength(pdfDir, MAX_EXPORT_PATH_LENGTH) || !files.length) return NO_MATCH
   const parsed = files.map(parseName)
 
   const byTitleYear = new Map<string, string>()

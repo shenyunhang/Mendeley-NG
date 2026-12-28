@@ -81,6 +81,7 @@ vi.mock('../electron/main/store', () => ({
     return { docs: answer.docs, folders: answer.folders, trashedIds: answer.trashedIds }
   },
   loadConfig: () => ({ pdfDir: '/tmp/pdfs' }),
+  configFallback: () => ({ pdfDir: '/tmp/mendeley-ng-default-pdfs', fontSize: 14 }),
   saveConfig: () => {},
   saveLibrary: () => {},
   dataDir: () => '/tmp/mendeley-ng-sync-folders-test/library'

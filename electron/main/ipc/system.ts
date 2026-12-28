@@ -4,7 +4,8 @@ import path from 'node:path'
 import { importTokenFrom } from '../mendeley'
 import { authorize } from '../auth'
 import { resetClient } from '../library'
-import { DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshotAsync, saveConfig } from '../store'
+import { configFallback, DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshotAsync, saveConfig } from '../store'
+import { restoreConfigAnswer } from '../../../shared/configRead'
 import { getWin } from '../window'
 import { safeSend } from '../../../shared/safeSend'
 import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../../../shared/pathPolicy'
@@ -211,9 +212,14 @@ export function registerSystemIpc(demoMode = false) {
 
   ipcMain.handle('dialog:pickPdfDir', async () => {
     if (!getWin()) return null
+    const cfg = loadConfig()
+    // The starting point is a config answer too, not just its own result:
+    // a hand-edited megabyte-long pdfDir used to be copied into the native
+    // dialog before any path rule saw it.
+    if (!isWithinLength(cfg.pdfDir, MAX_EXPORT_PATH_LENGTH)) cfg.pdfDir = ''
     const r = await dialog.showOpenDialog(getWin()!, {
       properties: ['openDirectory'],
-      defaultPath: loadConfig().pdfDir || DEFAULT_PDF_DIR
+      defaultPath: cfg.pdfDir || DEFAULT_PDF_DIR
     })
     if (r.canceled || !r.filePaths[0]) return null
     const pdfDir = r.filePaths[0]
@@ -221,7 +227,10 @@ export function registerSystemIpc(demoMode = false) {
     // dialog is a second writer of the same key and must answer with the
     // same domain rather than writing a config the reader will later refuse.
     if (!isWithinLength(pdfDir, MAX_EXPORT_PATH_LENGTH)) return null
-    saveConfig({ ...loadConfig(), pdfDir })
+    // The re-read keeps settings changed while the dialog was open, but it
+    // used to spread the tolerant read and re-persist any corrupt key in it.
+    // Every config writer now merges onto the same cleaned answer.
+    saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), pdfDir })
     return pdfDir
   })
 
@@ -233,6 +242,9 @@ export function registerSystemIpc(demoMode = false) {
   ipcMain.handle('dialog:pickDir', async (_e, title: string) => {
     if (!getWin()) return null
     const cfg = loadConfig()
+    // Same path domain as the answer below, applied to the remembered value
+    // before it becomes the native dialog's defaultPath.
+    if (!isWithinLength(cfg.exportDir, MAX_EXPORT_PATH_LENGTH)) cfg.exportDir = ''
     const r = await dialog.showOpenDialog(getWin()!, {
       // Same display-string bound as `dialog:saveText` and `dialog:openFiles`:
       // a title crosses IPC and goes straight to the OS dialog.
@@ -245,7 +257,8 @@ export function registerSystemIpc(demoMode = false) {
     if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) return null
     // Re-read: anything the reader changed while the dialog was open (theme,
     // font, page budget) must not be rolled back by this stale snapshot.
-    saveConfig({ ...loadConfig(), exportDir: dir })
+    // The cleaned answer keeps that re-read from re-persisting a corrupt key.
+    saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), exportDir: dir })
     return dir
   })
 
@@ -550,8 +563,14 @@ export function registerSystemIpc(demoMode = false) {
       filters: [{ name: 'Authorization file (JSON)', extensions: ['json'] }]
     })
     if (r.canceled || !r.filePaths[0]) return null
+    const tokenPath = r.filePaths[0]
+    // Fourth OS-dialog answer in this file: the two folder pickers, the save
+    // dialog and `export:pdfPlan` already bound their paths before the first
+    // stat/join. `importTokenFrom` does synchronous statSync + readFileSync
+    // on the main process, so the picker's answer needs the same domain.
+    if (!isWithinLength(tokenPath, MAX_EXPORT_PATH_LENGTH)) return null
     try {
-      const got = importTokenFrom(r.filePaths[0])
+      const got = importTokenFrom(tokenPath)
       resetClient(got.path, got.tok)
       return { ok: true }
     } catch (e) {
@@ -599,6 +618,10 @@ export function registerSystemIpc(demoMode = false) {
       // explaining the limit.
       if (!isWithinLength(text, MAX_EXPORT_TEXT)) return { error: EXPORT_TEXT_TOO_LARGE }
       const cfg = loadConfig()
+      // `cfg.exportDir` is a config read answer, not a renderer argument:
+      // keep it in the same path domain before path.join copies it into the
+      // native dialog's defaultPath. An invalid value falls back to Downloads.
+      if (!isWithinLength(cfg.exportDir, MAX_EXPORT_PATH_LENGTH)) cfg.exportDir = ''
       // Both come from the renderer.  Neither is a path the dialog has to
       // honour: keep only a filename for the starting point and an ordinary
       // alphanumeric suffix for the filter.
@@ -633,7 +656,7 @@ export function registerSystemIpc(demoMode = false) {
         // written, and refusing to return it would hide a successful export.
         const exportDirFromDialog = path.dirname(r.filePath)
         if (isWithinLength(exportDirFromDialog, MAX_EXPORT_PATH_LENGTH)) {
-          saveConfig({ ...loadConfig(), exportDir: exportDirFromDialog })
+          saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), exportDir: exportDirFromDialog })
         }
         return { path: r.filePath }
       } catch (e) {
@@ -677,6 +700,11 @@ export function registerSystemIpc(demoMode = false) {
       PICKED_FILE_LANES,
       async (p): Promise<PickedImportFile | { skipped: string }> => {
         const name = path.basename(p)
+        // limitPickedFilePaths bounds how many paths, not how long one is.
+        // The three lanes stat and readFile each path, and the sibling
+        // export plan already refuses an over-long one before path.basename.
+        // Name it in `skipped` like any other unreadable picked file.
+        if (p.length > MAX_EXPORT_PATH_LENGTH) return { skipped: name }
         try {
           let size: number
           try {

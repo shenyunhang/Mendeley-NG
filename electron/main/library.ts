@@ -2,7 +2,8 @@ import fsp from 'node:fs/promises'
 import { Mendeley, findToken, retireClientGenerations, type Token } from './mendeley'
 import { attachPdfsAsync } from './pdfindex'
 import { pullPdfTail } from './pdfTail'
-import { loadConfig, readLibraryForUpdateAsync, saveConfig, saveLibraryFromSync } from './store'
+import { configFallback, loadConfig, readLibraryForUpdateAsync, saveConfig, saveLibraryFromSync } from './store'
+import { restoreConfigAnswer } from '../../shared/configRead'
 import { status } from './window'
 import { protectLocalAdditions, reconcileSyncWrite } from '../../shared/libraryReconcile'
 import {
@@ -166,7 +167,11 @@ async function pull(full: boolean) {
   // Persist config *before* the library: a corrupt config makes saveConfig
   // throw, and that must abort the pull before library.json is overwritten,
   // otherwise a partially committed pull leaves no `done` status behind.
-  saveConfig({ ...loadConfig(), lastSync: new Date().toISOString() })
+  // `config:set` merges onto restoreConfigAnswer because the tolerant read
+  // would persist a hand-edited key again. This watermark is a fifth writer
+  // of the same file and runs on every pull, so it reads the same cleaned
+  // answer rather than re-persisting an unknown key or an over-long path.
+  saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), lastSync: new Date().toISOString() })
   // A pull runs for seconds or minutes, and everything it writes comes from
   // the snapshot taken at the top. The three-way reconcile now runs at the
   // head of the same write queue as every local edit, against that head's

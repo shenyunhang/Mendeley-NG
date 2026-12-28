@@ -1,5 +1,6 @@
 import { DEFAULT_PDF_TEMPLATE } from '../../shared/types'
 import type { Doc } from '../../shared/types'
+import { isWithinLength, MAX_PDF_NAME_TEMPLATE } from '../../shared/ipcInputCaps'
 
 /** Name a downloaded PDF from a template.  Segments left empty by a missing
  *  field are dropped rather than leaving a run of dangling separators, so
@@ -45,7 +46,15 @@ export function pdfNameFor(
   // cut a title like "State-of-the-art survey" into five segments and
   // rejoined it with spaces, silently rewriting the title. Empty segments
   // from missing fields are dropped before the pieces are put back.
-  const parts = template
+  // `config:set`, the rename handler and uniquePdfPath all bound the naming
+  // template, but the two producers read it from the tolerant config read.
+  // Bound at the split itself: the regex replacement below runs once per
+  // segment, once per imported or downloaded PDF, and the result is sliced
+  // to 150 characters anyway, so a long template is pure main-thread work.
+  const boundedTemplate = isWithinLength(template, MAX_PDF_NAME_TEMPLATE)
+    ? template
+    : DEFAULT_PDF_TEMPLATE
+  const parts = boundedTemplate
     .split(/\s*-\s*/)
     // `vals` is a plain object, so a template like `{__proto__}` or
     // `{constructor}` used to read an inherited value and stringify it into

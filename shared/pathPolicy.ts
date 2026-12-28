@@ -104,12 +104,20 @@ export function canServePdf(
   const p = api(platform)
   if (!p.isAbsolute(candidate)) return false
   const wanted = fold(p.resolve(candidate), platform)
+  // The candidate is bounded by the caller, but `roots` comes from the
+  // deliberately tolerant config read and `knownFiles` from library.json.
+  // `isPathWithin` resolves both sides on every call: one pdf.js range
+  // request (or one row of a 20,000-file export plan) used to pay a
+  // `p.resolve` over a megabyte-long root. Both sides now read the same
+  // path domain the OS dialog answers and config:set writes already use.
   for (const root of input.roots) {
-    if (typeof root === 'string' && root && isPathWithin(root, candidate, platform)) return true
+    if (isWithinLength(root, MAX_EXPORT_PATH_LENGTH) && root &&
+        isPathWithin(root, candidate, platform)) return true
   }
   if (input.knownSet?.has(wanted)) return true
   for (const file of input.knownFiles ?? []) {
-    if (typeof file === 'string' && file && pdfPathKey(file, platform) === wanted) return true
+    if (isWithinLength(file, MAX_EXPORT_PATH_LENGTH) && file &&
+        pdfPathKey(file, platform) === wanted) return true
   }
   return false
 }

@@ -138,10 +138,10 @@ describe('the network and the disk read the same answer domains', () => {
     expect((system.match(/isWithinLength\((?:pdfDir|dir), MAX_EXPORT_PATH_LENGTH\)/g) ?? [])).toHaveLength(2)
     const pickPdfDir = between(system, "ipcMain.handle('dialog:pickPdfDir'", "ipcMain.handle('dialog:pickDir'")
     expect(pickPdfDir.indexOf('if (!isWithinLength(pdfDir, MAX_EXPORT_PATH_LENGTH)) return null'))
-      .toBeLessThan(pickPdfDir.indexOf('saveConfig({ ...loadConfig(), pdfDir })'))
+      .toBeLessThan(pickPdfDir.indexOf('saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), pdfDir })'))
     const pickDir = between(system, "ipcMain.handle('dialog:pickDir'", '/**\n   * What copying')
     expect(pickDir.indexOf('if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) return null'))
-      .toBeLessThan(pickDir.indexOf('saveConfig({ ...loadConfig(), exportDir: dir })'))
+      .toBeLessThan(pickDir.indexOf('saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), exportDir: dir })'))
   })
 
   it('the synchronous listing answers no match at the same ceiling', () => {
