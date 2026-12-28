@@ -61,6 +61,23 @@ export function continuousPageBox(
   return { h, w, height: h ? h + gap : undefined, width: w || undefined }
 }
 
+/** Both the fit effect and the grace timer need only the *number* of pages
+ *  already measured. `Object.keys(sizes).length` allocated one string per
+ *  page of a long paper on every render of the reader, including renders
+ *  where `sizes` had not changed at all. `mergeMeasuredSizes` returns a new
+ *  object for every accepted batch and `prev` otherwise, so the table's
+ *  identity is the version stamp: one count per identity, weak keys retire
+ *  it together with the table. Pure rule aside from the identity cache. */
+const measuredCounts = new WeakMap<object, number>()
+
+export function measuredSizeCount(sizes: object): number {
+  const hit = measuredCounts.get(sizes)
+  if (hit !== undefined) return hit
+  const count = Object.keys(sizes).length
+  measuredCounts.set(sizes, count)
+  return count
+}
+
 /** The shape `memo` compares. `content` is opaque to this rule: it is an
  *  object whose identity says the reader rendered again. */
 export interface ContinuousPageShape {

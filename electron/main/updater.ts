@@ -7,6 +7,7 @@ import { safeSend } from '../../shared/safeSend'
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 import { MAX_RELEASE_NOTES_ENTRIES, MAX_RELEASE_NOTES_TEXT } from '../../shared/readBudget'
 import { isWithinLength, MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
+import { ipcErrorText } from '../../shared/errorAnswer'
 import { clampToRange } from '../../shared/clamp'
 
 // One definition, in shared/types, re-exported so callers that imported it
@@ -330,11 +331,11 @@ async function runCheck(): Promise<CheckResult> {
   } catch (e) {
     reportUpdateError(e)
     // HttpExecutor errors carry a URL, response fragments and stack text.
-    // `reportUpdateError` already bounds `message`; the IPC answer uses the
-    // same cap. `String(e)` keeps the "Error: " prefix this channel has
-    // always handed to `friendlyError`, while the cap removes the unbounded
-    // tail rather than shipping the raw exception to the error banner.
-    return { error: String(e).slice(0, MAX_UPDATE_ERROR_TEXT) }
+    // `reportUpdateError` already bounds `message`; the IPC answer now reads
+    // the shared formatter so both use the same 300-character cap. It keeps
+    // `String(e)` (and so the "Error: " prefix `friendlyError` expects) while
+    // removing the unbounded tail from the error banner.
+    return { error: ipcErrorText(e) }
   }
 }
 
@@ -349,9 +350,12 @@ function releaseNotesText(notes: UpdateInfo['releaseNotes']): string {
   // needs the same sort of ceiling the other IPC strings already have.
   if (typeof notes === 'string') return notes.slice(0, MAX_RELEASE_NOTES_TEXT)
   if (Array.isArray(notes)) {
+    // fullChangelog hands over every release note ever written. Bounding the
+    // number of records still let 64 unbounded notes into one join() before
+    // the final slice, so bound each record at the same text ceiling first.
     return notes
       .slice(0, MAX_RELEASE_NOTES_ENTRIES)
-      .map((n) => (typeof n?.note === 'string' ? n.note : ''))
+      .map((n) => (typeof n?.note === 'string' ? n.note.slice(0, MAX_RELEASE_NOTES_TEXT) : ''))
       .filter((note) => note.length > 0)
       .join('\n')
       .slice(0, MAX_RELEASE_NOTES_TEXT)

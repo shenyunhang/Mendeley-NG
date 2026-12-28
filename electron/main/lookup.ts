@@ -94,9 +94,14 @@ function fromCrossref(it: CrItem): Partial<Doc> {
   const authors = (it.author ?? [])
     .slice(0, MAX_CLOUD_BODY_ARRAY)
     .map((a) => {
-      if (a.family || a.given) return { first_name: a.given ?? '', last_name: a.family ?? '' }
+      // The array door counts 1024 authors, never one name. An oversize
+      // name used to reach isCloudPatchAllowed as an oversize patch field,
+      // so the whole candidate was refused after it had crossed IPC.
+      const given = cloudText(a.given) ?? ''
+      const family = cloudText(a.family) ?? ''
+      if (family || given) return { first_name: given, last_name: family }
       // organisations come through as a single "name"
-      return splitPersonName(a.name ?? '')
+      return splitPersonName(cloudText(a.name) ?? '')
     })
     .filter((a) => a.last_name)
   const type = it.type ? CROSSREF_TYPE[it.type] : undefined
@@ -192,7 +197,12 @@ async function crossrefByTitle(title: string, year?: number | null): Promise<Can
   const j = (await getJson(u)) as { message?: { items?: CrItem[] } } | null
   const out: Candidate[] = []
   for (const it of (j?.message?.items ?? []).slice(0, MAX_CROSSREF_ITEMS)) {
-    const t = it.title?.[0] ?? ''
+    // This title is not only the patch field fromCrossref() bounds: it also
+    // feeds acceptable()/ratio() and becomes MetaCandidate.title across IPC.
+    // One Crossref answer therefore needs the same free-text ceiling on both
+    // the candidate and the patch, or an oversize string reaches the O(n·m)
+    // comparison and the candidate row before the write door refuses it.
+    const t = cloudText(it.title?.[0]) ?? ''
     if (!acceptable(title, t)) continue
     // a near-identical title from the wrong decade is a different paper: a
     // survey or a follow-up sharing the name.  Only trust the year when we
@@ -237,7 +247,11 @@ async function arxivByTitle(title: string): Promise<Candidate[]> {
   const entries = xml.split('<entry>', MAX_ARXIV_ENTRIES + 1).slice(1)
   const out: Candidate[] = []
   for (const e of entries) {
-    const t = decodeXml((e.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())
+    // arxivById() answers the same Atom <title> through cloudText(); this
+    // title additionally becomes patch.title and is walked by acceptable()
+    // and ratio(), so a single multi-megabyte <title> in the bounded feed
+    // needs the same door at this entrance.
+    const t = cloudText(decodeXml((e.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').trim())) ?? ''
     if (!acceptable(title, t)) continue
     // The Atom feed still answers with an http id even when queried over
     // https, so both spellings must resolve to the same arXiv identifier.
@@ -273,7 +287,11 @@ function atomNames(entry: string): string[] {
   const out: string[] = []
   for (const m of entry.matchAll(/<name>([^<]+)<\/name>/g)) {
     if (out.length >= MAX_CLOUD_BODY_ARRAY) break
-    out.push(m[1]!)
+    // One <name> is still an unbounded string inside an 8 MiB feed. Skip it
+    // rather than let isCloudPatchAllowed refuse the candidate's whole patch.
+    const name = cloudText(m[1])
+    if (name === undefined) continue
+    out.push(name)
   }
   return out
 }
@@ -349,10 +367,11 @@ async function catalogByDoi(
           ? {
               // The same array ceiling `isCloudPatchAllowed` reads before
               // this patch is sent to the cloud; a catalogue answer with a
-              // thousand authors is not a thousand-author paper.
+              // thousand authors is not a thousand-author paper. Each name
+              // keeps that door's per-string ceiling too.
               authors: it.authors.slice(0, MAX_CLOUD_BODY_ARRAY).map((a) => ({
-                first_name: a.first_name ?? '',
-                last_name: a.last_name ?? ''
+                first_name: cloudText(a.first_name) ?? '',
+                last_name: cloudText(a.last_name) ?? ''
               }))
             }
           : {}),

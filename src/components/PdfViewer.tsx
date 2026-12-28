@@ -51,7 +51,7 @@ import { createFrameSchedule } from '../lib/frameSchedule'
 import { createZoomWheelSchedule, zoomWheelFactor, ZOOM_WHEEL_FRAME_MS } from '../lib/zoomWheelSchedule'
 import { dragRectFor } from '../lib/dragRect'
 import { createRefRegistry, type RefRegistry } from '../lib/refRegistry'
-import { continuousPageBox, sameContinuousPage } from '../lib/continuousPageFacts'
+import { continuousPageBox, measuredSizeCount, sameContinuousPage } from '../lib/continuousPageFacts'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { findCountLine as answerFindCountLine } from '../lib/findHitCap'
@@ -1089,7 +1089,7 @@ export default memo(function PdfViewer({
       current: scaleRef.current,
       next,
       mode,
-      measured: Object.keys(sizes).length,
+      measured: measuredSizeCount(sizes),
       numPages,
       forced
     })) setScale(next)
@@ -1107,7 +1107,7 @@ export default memo(function PdfViewer({
   // batch resets the clock; a fully measured column needs no timer at all.
   useEffect(() => {
     if (zoomMode === 'manual' || !continuous) return
-    if (Object.keys(sizes).length >= numPages) return
+    if (measuredSizeCount(sizes) >= numPages) return
     const timer = setTimeout(() => {
       forceFit.current = true
       setTick((t) => t + 1)

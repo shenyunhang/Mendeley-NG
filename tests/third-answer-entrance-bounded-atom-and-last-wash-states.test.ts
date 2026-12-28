@@ -63,7 +63,8 @@ describe('the third entrance of the updater answer rules', () => {
   it('the check error keeps its prefix and gains the shared length cap', () => {
     const src = read('electron/main/updater.ts')
     const body = between(src, 'async function runCheck()', '/** `UpdateInfo')
-    expect(body).toContain('return { error: String(e).slice(0, MAX_UPDATE_ERROR_TEXT) }')
+    expect(body).toContain('return { error: ipcErrorText(e) }')
+    expect(src).toContain("import { ipcErrorText } from '../../shared/errorAnswer'")
     expect(src).toContain('const MAX_UPDATE_ERROR_TEXT = 300')
     expect(src).toContain('return { ok: false, error: updateErrorText(e) }')
     expect(body).not.toContain('return { error: String(e) }')

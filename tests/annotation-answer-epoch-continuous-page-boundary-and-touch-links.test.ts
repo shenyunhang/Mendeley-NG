@@ -203,7 +203,7 @@ describe('one wrapper per page, but only changed wrappers render', () => {
 
   it('the viewer hands the bundle to a memoised row with the shared comparator', () => {
     const viewer = read('src/components/PdfViewer.tsx')
-    expect(viewer).toContain("import { continuousPageBox, sameContinuousPage } from '../lib/continuousPageFacts'")
+    expect(viewer).toContain("import { continuousPageBox, measuredSizeCount, sameContinuousPage } from '../lib/continuousPageFacts'")
     expect(viewer).toContain('const ContinuousPage = memo(function ContinuousPage(')
     expect(viewer).toContain('}, sameContinuousPage)')
     expect(viewer).toContain('const contPageContent: ContinuousPageContent = {')

@@ -84,7 +84,9 @@ describe('one author-name rule for the catalogue, the feed and the importers', (
   it('the lookup uses the shared rule in all three author sites', () => {
     const lookup = read('electron/main/lookup.ts')
     expect(lookup).toContain("import { personNames, splitPersonName } from '../../src/lib/splitPersonName'")
-    expect(lookup).toContain('return splitPersonName(a.name ?? \'\')')
+    expect(lookup).toContain("return splitPersonName(cloudText(a.name) ?? '')")
+    expect(lookup).toContain('const given = cloudText(a.given) ?? \'\'')
+    expect(lookup).toContain('first_name: cloudText(a.first_name) ?? \'\'')
     expect((lookup.match(/personNames\(/g) ?? [])).toHaveLength(2)
     expect((lookup.match(/splitPersonName\(/g) ?? [])).toHaveLength(1)
     expect(lookup).not.toContain("parts.slice(0, -1).join(' ')")

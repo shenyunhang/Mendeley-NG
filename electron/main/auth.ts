@@ -197,12 +197,17 @@ function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult
       e.preventDefault()
       const code = u.searchParams.get('code')
       if (!code) {
+        // error_description is a query parameter from the redirect, not a
+        // local diagnostic. It reaches AuthResult.error, the failure line
+        // and the copyable failure text, so it needs the same 300-character
+        // answer ceiling as the other three terminal arms of this flow.
         finish({
           ok: false,
-          error:
+          error: ipcErrorText(
             u.searchParams.get('error_description') ??
             u.searchParams.get('error') ??
             'Mendeley 没有返回 code'
+          )
         })
         return
       }

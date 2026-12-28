@@ -119,10 +119,11 @@ describe('one clamp for every injected room', () => {
     expect(isWithinByteCap(10, 0)).toBe(true)
   })
 
-  it('all six IPC payload rooms go through the same clamp', () => {
+  it('every IPC payload room goes through the same clamp', () => {
     const caps = read('shared/ipcInputCaps.ts')
     expect(caps).toContain("import { normalizedInjectedRoom } from './workQueueCeiling'")
-    expect((caps.match(/normalizedInjectedRoom\(/g) ?? [])).toHaveLength(6)
+    expect((caps.match(/normalizedInjectedRoom\(/g) ?? [])).toHaveLength(7)
+    expect(caps).toContain('normalizedInjectedRoom(textCap, MAX_NOTE_TEXT, MAX_NOTE_TEXT, 1)')
     expect(caps).toContain('normalizedInjectedRoom(cap, MAX_ANNOTATION_ROWS, MAX_ANNOTATION_ROWS)')
     expect(caps).toContain('normalizedInjectedRoom(cap, MAX_EXPORT_PLAN_FILES, MAX_EXPORT_PLAN_FILES)')
     expect(caps).toContain('totalTextCap, MAX_CLOUD_BODY_TOTAL_TEXT, MAX_CLOUD_BODY_TOTAL_TEXT')

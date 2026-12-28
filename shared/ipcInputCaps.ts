@@ -314,7 +314,10 @@ export function isNoteInputAllowed(
   textCap: number = MAX_NOTE_TEXT
 ): boolean {
   if (!isDocIdAllowed(docId)) return false
-  const room = Number.isFinite(textCap) && textCap > 0 ? Math.floor(textCap) : MAX_NOTE_TEXT
+  // An injected cap is an allocation bound, not a product limit: the other
+  // injected rooms clamp to their named maximum so a finite 1e9 cannot turn
+  // the door into a no-op. Keep the caller's `> 0` meaning with min = 1.
+  const room = normalizedInjectedRoom(textCap, MAX_NOTE_TEXT, MAX_NOTE_TEXT, 1)
   return isWithinLength(text, room)
 }
 

@@ -32,8 +32,13 @@ export function createCitationCountValuesCache() {
       const hit = answers.get(next)
       if (hit !== undefined) return hit
       const built = new Map<string, number>()
-      for (const [id, counts] of Object.entries(next)) {
-        const primary = primaryCitationCount(counts)
+      // The read door admits at most 20,000 rows, but Object.entries()
+      // materialises one tuple per row on every new table identity before
+      // the value comparison can keep the old Map. Walk own keys directly:
+      // same insertion order, same Map, no intermediate array.
+      for (const id in next) {
+        if (!Object.hasOwn(next, id)) continue
+        const primary = primaryCitationCount(next[id])
         if (primary) built.set(id, primary.count)
       }
       if (lastAnswer && sameAnswerMap(lastAnswer, built)) {

@@ -526,6 +526,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             className="pane-head-stat"
             title={t('已选 {n} 条', { n: picked.length })}
             role="status"
+            aria-live="off"
           >
             {t('已选 {n} 条', { n: picked.length })}
           </span>
