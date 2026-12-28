@@ -275,7 +275,9 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         <span className="grow" />
         {/* The tooltip is the whole line, so visible text and title are the
             same answer; a progress tick used to interpolate it twice. */}
-        <span className="pane-head-stat" title={headStat} role="status">{headStat}</span>
+        {/* The three counts change on every tick and every row press; the
+            whole sentence stays in the title and in the visible text. */}
+        <span className="pane-head-stat" title={headStat} role="status" aria-live="off">{headStat}</span>
         {/* A whole reference file is preselected. Without these two presses,
             importing two papers out of thousands meant unticking every row
             through every page. 全选 keeps the initial rule: duplicates and

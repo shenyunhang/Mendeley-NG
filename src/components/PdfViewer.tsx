@@ -1135,6 +1135,10 @@ export default memo(function PdfViewer({
    *  cache's ordering rules are checked without a DOM in the smoke run. */
   const prefetch = useRef(
     new PrefetchCache<HTMLCanvasElement>(6, (s) => {
+      // A warm already in flight settles after the pane is gone and still
+      // calls `stamp()`. Do not let an orphaned flight write the previous
+      // paper's diagnostics back onto <html> after the cleanup below.
+      if (!prefetchAlive.current) return
       const d = document.documentElement.dataset
       d.pfSize = String(s.size)
       d.pfKeys = s.keys.join(',')
@@ -1171,6 +1175,17 @@ export default memo(function PdfViewer({
     return () => {
       prefetchAlive.current = false
       prefetch.current.clear()
+      // These five keys live on <html>, outside the pane React unmounts,
+      // and `PrefetchCache.clear()` deliberately does not stamp. Closing
+      // the reader used to leave the last paper's cache and render source
+      // behind for the next paper's diagnostics to read; `usePdfFind`
+      // deletes its own three keys for the same reason.
+      const d = document.documentElement.dataset
+      delete d.pfSize
+      delete d.pfKeys
+      delete d.pfWarm
+      delete d.pfLast
+      delete d.renderSrc
     }
   }, [])
 

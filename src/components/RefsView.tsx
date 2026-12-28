@@ -267,7 +267,10 @@ export default memo(function RefsView({
       <div className="pane-head">
         <span>{t('参考文献')}</span>
         <span className="grow" />
-        <span className="pane-head-stat" title={headStat} role="status">
+        {/* The index count changes on every progress tick. The whole sentence
+            stays in the title and in the visible text; the sibling panes
+            already took their head stats out of the polite live region. */}
+        <span className="pane-head-stat" title={headStat} role="status" aria-live="off">
           {headStat}
         </span>
         <button

@@ -493,7 +493,12 @@ export function registerSystemIpc(demoMode = false) {
             // unrepresentable size is left out of the number rather than
             // making every later progress beat inexact.
             if (Number.MAX_SAFE_INTEGER - bytes >= a.size) bytes += a.size
-            if (a.error) recordSkipSample(failedSample, { from: c.from, error: a.error }, MAX_LEAVE_FAILED_SAMPLE)
+            // The name is one of the export plan's `from` paths, allowed up
+            // to MAX_EXPORT_PATH_LENGTH at the payload door. Every other
+            // diagnostic sample clamps its name to a one-line string before
+            // crossing IPC; the renderer only reads `failed.length`, so the
+            // extra 3.5 KB per row was pure structured-clone residency.
+            if (a.error) recordSkipSample(failedSample, { from: boundedSkipSampleName(c.from), error: a.error }, MAX_LEAVE_FAILED_SAMPLE)
             done++
             // every fiftieth, plus the last: five thousand sends would cost
             // more than the copying, and nothing in between is worth seeing

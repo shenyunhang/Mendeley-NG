@@ -404,7 +404,7 @@ describe('the touch list, the tooltip and the standing conventions stay put', ()
 
   it('the import head line is one answer for text and tooltip', () => {
     const view = read('src/components/ImportView.tsx')
-    expect(view).toContain('title={headStat} role="status">{headStat}</span>')
+    expect(view).toContain('title={headStat} role="status" aria-live="off">{headStat}</span>')
     expect(view).toContain('const headStat = useMemo(')
   })
 

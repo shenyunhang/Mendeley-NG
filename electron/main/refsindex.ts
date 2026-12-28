@@ -621,6 +621,11 @@ export async function buildRefsIndex(
   }
   activeCandidates = list
   const total = list.length
+  // `parseCache` stops copying at MAX_REFS_CACHE_ENTRIES, so a build that
+  // wrote past that ceiling checkpointed a table whose tail was silently
+  // dropped on the next launch. Count new keys as the pool sets them; only a
+  // new id can cross the ceiling, replacing one keeps the count.
+  let entryCount = Object.keys(c.entries).length
   const skipped: string[] = []
   let done = 0
   let lastPing = 0
@@ -680,6 +685,13 @@ export async function buildRefsIndex(
       }
       const mtime = Math.floor(st.mtimeMs)
       const prev = c.entries[d.id]
+      // A paper with no cached entry cannot be admitted once the table has
+      // reached the read door's ceiling. Say so through the existing skipped
+      // sample instead of checkpointing a row that would vanish on restart.
+      if (prev === undefined && entryCount >= MAX_REFS_CACHE_ENTRIES) {
+        await advance()
+        return `${d.id}: 索引条目已达上限`
+      }
       // Same moment and same length: the cached section is this file's section.
       if (sameIndexedFile(prev, mtime, st.size)) {
         await advance()
@@ -702,6 +714,7 @@ export async function buildRefsIndex(
           // on every run; the reason travels back in `skipped`.
           entrySetVersion = bumpForEntrySet(entrySetVersion, d.id in c.entries)
           c.entries[d.id] = { mtime, size: st.size, text: '', page: got.page }
+          if (prev === undefined) entryCount++
           entriesVersion++
           reason = `${d.id}: 未找到 References`
         } else if (!isWithinLength(got.text, MAX_REF_ENTRY_TEXT)) {
@@ -719,6 +732,7 @@ export async function buildRefsIndex(
             text: got.text,
             page: got.page
           }
+          if (prev === undefined) entryCount++
           entriesVersion++
         }
       } catch (e) {

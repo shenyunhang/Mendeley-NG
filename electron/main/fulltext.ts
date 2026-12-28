@@ -5,6 +5,7 @@ import {
   boundedUtf8,
   MAX_CORPUS_BYTES,
   MAX_FULLTEXT_META_BYTES,
+  MAX_FULLTEXT_META_ENTRIES,
   pdfTextRunsAllowed
 } from '../../shared/readBudget'
 import { isImportPdfSizeAllowed, isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
@@ -525,6 +526,13 @@ function saveMetaSync(owned: Meta | null = meta) {
  *  append to (or replace in) the table it owns while a query is running. */
 let sortedCache: SortedEntryCache<Meta['entries'][string]> | null = null
 
+/** The entry table `appendEntry` last counted, keyed by the table object
+ *  itself. Both build chains replace `m.entries` when they rewind the corpus,
+ *  so identity is the cheapest correct invalidation; recounting the keys on
+ *  every paper would turn a whole-library build into a quadratic walk. */
+let entryCountOwner: Meta['entries'] | null = null
+let entryCount = 0
+
 function sortedEntries(m: Meta): [string, Meta['entries'][string]][] {
   const count = Object.keys(m.entries).length
   if (sortedCache && sortedCache.owner === m && sortedCache.count === count) {
@@ -757,6 +765,17 @@ async function appendEntry(
   g: Got,
   anchor: Anchor
 ): Promise<Anchor> {
+  const isNewEntry = !(d.id in m.entries)
+  if (entryCountOwner !== m.entries) {
+    entryCountOwner = m.entries
+    entryCount = Object.keys(m.entries).length
+  }
+  // `isFullTextMetaShape` refuses a table past MAX_FULLTEXT_META_ENTRIES, and
+  // `adoptMeta` treats such a table as an empty index. One more key at that
+  // ceiling used to write a meta the next launch discarded, together with the
+  // whole corpus behind it. Stop before the corpus write so no orphan bytes
+  // are appended; the run's anchors, progress and bytes stay in step.
+  if (isNewEntry && entryCount >= MAX_FULLTEXT_META_ENTRIES) return anchor
   const buf = Buffer.from(g.text, 'utf8')
   // written at an explicit position rather than appended: append always goes
   // to the end of the file, and the byte anchor has just been brought back to
@@ -784,6 +803,7 @@ async function appendEntry(
     sortedCache = null
   }
   m.entries[d.id] = entry
+  if (isNewEntry) entryCount++
   const next = {
     at: anchor.at + g.text.length,
     byteAt: anchor.byteAt + buf.length

@@ -258,6 +258,11 @@ export function registerMarksIpc() {
         const mine: Annotation[] = current
         const candidates: { id: string; pos: PdfPos[] }[] = []
         for (const a of current) {
+          // Only the first MAX_PUSH_HIGHLIGHTS rows can reach the pool below,
+          // so stop copying at that ceiling instead of materialising one
+          // object per row of a legal 20,000-row table for every paper in
+          // the three-lane start-up pass.
+          if (candidates.length >= MAX_PUSH_HIGHLIGHTS) break
           if (!a.remoteId && !!a.pos?.length) candidates.push({ id: a.id, pos: a.pos! })
         }
         const { merged } = mergeCloudAnnotations(

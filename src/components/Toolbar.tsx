@@ -1,6 +1,7 @@
 import { memo, useMemo, useRef, useState, type RefObject } from 'react'
 import type { PickedImportPdf } from '../../shared/importFileRules'
 import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { FAILURE, ignoreFailure } from '../../shared/failures'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import {
   PROJECT_URL,
@@ -389,6 +390,11 @@ export default memo(function Toolbar(p: Props) {
         void userDialogAnswer(window.api.importToken())
           .then((r) => act(tokenAnswerIntent(r), r?.error))
           .catch((e) => act('report', e))
+          // The reporter composes the failure sentence with a translator.
+          // If that arm itself throws, name the derived tail instead of
+          // letting the window's unhandledrejection gate show a second,
+          // unrelated banner.
+          .catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
       }
     },
     { sep: true },
@@ -437,6 +443,7 @@ export default memo(function Toolbar(p: Props) {
             if (!tokenScope.current.mayReport(from)) return
             p.onErr(friendlyError(e, what, t))
           })
+          .catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))
       }
     },
     {

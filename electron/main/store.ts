@@ -1063,6 +1063,13 @@ export async function setNoteAsync(docId: string, text: string): Promise<void> {
     // unchanged note must not rewrite years of text while another paper's
     // real save is queued behind it.
     if (!tableEntryChanged(notes, docId, value || undefined)) return SKIP_JSON_WRITE
+    // `notesFromRaw` refuses a table past MAX_LOCAL_NOTES_ROWS. Writing one
+    // more key at that ceiling used to produce a file the next read — this
+    // chain's own head included — rejected forever, locking every note in
+    // the library. Replacing or deleting a key cannot cross the ceiling.
+    if (value && !(docId in notes) && Object.keys(notes).length >= MAX_LOCAL_NOTES_ROWS) {
+      return SKIP_JSON_WRITE
+    }
     if (value) notes[docId] = value
     else delete notes[docId]
     return notes
@@ -1189,6 +1196,14 @@ export async function setReadingAsync(docId: string, page: number): Promise<void
     // chain has a skip answer for exactly this, and the annotations table
     // already uses it.
     if (!tableEntryChanged(reading, docId, next)) return SKIP_JSON_WRITE
+    // Both read guards (`assertReadingRaw` and `readingFromRaw`) refuse more
+    // than MAX_LOCAL_READING_ROWS keys. A debounced page flush for a paper
+    // never opened before used to write the one key that made the whole
+    // file unreadable, so the next flush failed at the chain head and
+    // reading positions stopped being saved at all.
+    if (!(docId in reading) && Object.keys(reading).length >= MAX_LOCAL_READING_ROWS) {
+      return SKIP_JSON_WRITE
+    }
     reading[docId] = next
     return reading
   })
@@ -1435,6 +1450,13 @@ export async function queueAnnotationsTransform(
       }
     }
     if (!Array.isArray(next)) throw new Error('标注列表格式不正确，原文件未被替换。')
+    // `saveAnnotationsAsync` applies `assertAnnotationRaw` before its whole-
+    // table overwrite. This queued transform is the other writer of the same
+    // file (start-up merge, scoped edit, sync, markPushedMany), and its
+    // mutators append to a table the read door already allowed to reach
+    // MAX_LOCAL_ANNOTATION_ROWS. One unbounded or non-object answer made
+    // the next `annotationChainHead` reject forever.
+    assertAnnotationRaw(next)
     changed = scopedChanged === null
       ? annotationTableChanged(current, next)
       : scopedChanged
