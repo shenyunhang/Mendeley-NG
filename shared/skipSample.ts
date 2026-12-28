@@ -20,6 +20,7 @@
  * `normalizedInjectedRoom`; this one now does too.
  */
 import { normalizedInjectedRoom } from './workQueueCeiling'
+import { MAX_DIALOG_TEXT } from './ipcInputCaps'
 
 /** The largest honest diagnostic sample: thirty rows is already more than a
  *  failure panel can quote, and the honest `total` carries the rest. [推断] */
@@ -48,4 +49,16 @@ export function resetSkipSample<T>(sample: SkipSample<T>): void {
 /** What the panel may quote as the number of failures. */
 export function shownSkipCount(total: number | undefined | null, shown: number): number {
   return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : shown
+}
+
+/**
+ * The name in a diagnostic row is an external answer too: a full-text skip
+ * takes `path.basename()` of a cached `localPdf`, and the import picker takes
+ * one from a path the OS dialog chose. Neither file can have a name anywhere
+ * near a dialog-sized string, so the same one-line ceiling the saved-view
+ * names use is a generous bound. The *count* stays honest through `total`;
+ * only the quoted prefix is capped. [推断]
+ */
+export function boundedSkipSampleName(raw: unknown): string {
+  return typeof raw === 'string' ? raw.slice(0, MAX_DIALOG_TEXT) : ''
 }

@@ -1,5 +1,17 @@
 import type { Doc } from '../../shared/types'
 import { isSafeExternalUrl } from '../../shared/externalUrl'
+import { MAX_CLOUD_BODY_ARRAY, MAX_EXTERNAL_URL_LENGTH } from '../../shared/ipcInputCaps'
+
+/** One row of library.json can carry a hand-edited `websites` array, and the
+ *  details pane draws every entry as its own link. The array ceiling the cloud
+ *  bodies already use is the same allocation bound here: a pane with a
+ *  thousand source links is already past anything a reader can scan, and
+ *  `documentDoi` walks this list just to find its first DOI. [推断] */
+const MAX_SOURCE_LINKS = MAX_CLOUD_BODY_ARRAY
+/** Leave room for `url`, the two DOI fields and the two arXiv fields, so a
+ *  saturated `websites` array cannot hide the identifier `documentDoi` looks
+ *  for at the end of the same list. */
+const MAX_WEBSITE_LINKS = MAX_SOURCE_LINKS - 6
 
 /**
  * Where a paper can actually be opened.
@@ -50,7 +62,11 @@ const arxivId = (raw: string): string =>
 export function documentSourceLinks(doc: Doc): DocumentSourceLink[] {
   const out: DocumentSourceLink[] = []
   const add = (raw: unknown, origin: DocumentSourceLinkOrigin, label: string) => {
+    if (out.length >= MAX_SOURCE_LINKS) return
     if (typeof raw !== 'string') return
+    // Bound before the first copy, as the protocol handler does for its
+    // pathname: `trim()` on an unbounded field allocates it again.
+    if (raw.length > MAX_EXTERNAL_URL_LENGTH) return
     const url = raw.trim()
     if (!url || !isSafeExternalUrl(url)) return
     out.push({ url, label, origin })
@@ -58,7 +74,8 @@ export function documentSourceLinks(doc: Doc): DocumentSourceLink[] {
 
   add(doc.url, 'url', 'url')
   const websites = doc.websites ?? []
-  for (let i = 0; i < websites.length; i++) {
+  const websiteRoom = Math.min(websites.length, MAX_WEBSITE_LINKS)
+  for (let i = 0; i < websiteRoom; i++) {
     add(websites[i], 'websites', `websites[${i}]`)
   }
 

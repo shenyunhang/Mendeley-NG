@@ -82,6 +82,18 @@ function cloudText(value: unknown): string | undefined {
   return isWithinLength(value, MAX_CLOUD_BODY_STRING) ? (value as string) : undefined
 }
 
+/** Identifiers are not free text. A DOI or arXiv id answers a different, much
+ *  smaller domain than `--cloud-body-string`: `cleanIdentifiers`,
+ *  `isCloudIdAllowed` and the citation-count DOI shape all use the id cap,
+ *  and a longer identifier is refused by `isCloudPatchAllowed` anyway. Asking
+ *  the same cap on the way in keeps an overlong answer out of the candidate
+ *  instead of letting it cross IPC and then be rejected at the apply click. */
+function cloudId(value: unknown): string | undefined {
+  return typeof value === 'string' && isWithinLength(value, MAX_CLOUD_ID_LENGTH) && value
+    ? value
+    : undefined
+}
+
 function fromCrossref(it: CrItem): Partial<Doc> {
   const title = cloudText(it.title?.[0])
   const source = cloudText(it['container-title']?.[0])
@@ -90,7 +102,7 @@ function fromCrossref(it: CrItem): Partial<Doc> {
   const issue = cloudText(it.issue)
   const pages = cloudText(it.page)
   const url = cloudText(it.URL)
-  const doi = cloudText(it.DOI)
+  const doi = cloudId(it.DOI)
   const year = answerYear(it.issued?.['date-parts']?.[0]?.[0])
   const authors = (it.author ?? [])
     .slice(0, MAX_CLOUD_BODY_ARRAY)
@@ -105,7 +117,13 @@ function fromCrossref(it: CrItem): Partial<Doc> {
       return splitPersonName(cloudText(a.name) ?? '')
     })
     .filter((a) => a.last_name)
-  const type = it.type ? CROSSREF_TYPE[it.type] : undefined
+  // The Crossref answer names the type with an arbitrary string. A plain
+  // object lookup would answer `Object.prototype` for `__proto__` and then
+  // put a non-string `type` into the candidate patch; asking the own keys
+  // keeps this entrance on the same whitelist as `CATALOG_TYPE`.
+  const type = it.type && Object.hasOwn(CROSSREF_TYPE, it.type)
+    ? CROSSREF_TYPE[it.type]
+    : undefined
   return {
     ...(title ? { title } : {}),
     ...(authors.length ? { authors } : {}),
@@ -148,6 +166,13 @@ async function getJson(
 }
 
 async function crossrefByDoi(doi: string): Promise<Candidate | null> {
+  // `meta:lookup` takes this DOI from library.json, not from the typed search
+  // box: `documentDoi(doc)?.id ?? doc.identifiers?.doi ?? doc.doi` is an
+  // external answer with no door of its own on the way into this URL. The
+  // sibling identifier entrances (`arxivById`, `cleanIdentifiers`,
+  // `isCitationLookupDoi`) all use the id shape, so a hand-edited row can no
+  // longer build a megabyte Crossref path before any timeout applies.
+  if (!cloudId(doi)) return null
   const j = (await getJson(
     `https://api.crossref.org/works/${encodeURIComponent(doi)}`
   )) as { message?: CrItem } | null
@@ -467,6 +492,12 @@ async function resolveDoi(
   doi: string,
   bearer?: string
 ): Promise<MetaCandidate[]> {
+  // The paste box admits a whole `MAX_SEARCH_QUERY` phrase, and the DOI test
+  // above only looks at its prefix. Both the catalogue and the Crossref
+  // single-work route put the rest into a URL, while the identifiers they
+  // answer with are bounded by the much smaller id ceiling. Ask that same
+  // shape before the two requests are opened.
+  if (!cloudId(doi)) return []
   const [cat, cr] = await Promise.all([catalogByDoi(doi, bearer), crossrefByDoi(doi)])
   if (!cat.length) return cr ? [cr] : []
   const merged: Partial<Doc> = { ...cat[0].patch, ...(cr?.patch ?? {}) }

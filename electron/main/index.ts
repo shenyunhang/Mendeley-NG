@@ -180,14 +180,51 @@ app.whenReady().then(async () => {
     const deadline = setTimeout(cancel, PDF_SERVE_TIMEOUT_MS)
     deadline.unref?.()
     if (req.signal.aborted) cancel()
+    // `net.fetch` settles when the headers arrive, not when the body has been
+    // read. Clearing the deadline in `finally` as soon as the Response exists
+    // left a stalled or vanished network share able to hold pdf.js's body
+    // reader forever: the status was 200, no abort had fired, and the timer
+    // that would have aborted the request was already gone. The deadline and
+    // the forwarding listener now belong to the body stream and are released
+    // when it closes or the renderer cancels it. `release` is assigned in the
+    // `finally` below, which runs before the Response is handed to Electron.
+    let streaming = false
+    let release: () => void = () => {}
     try {
-      return await net.fetch(pathToFileURL(p).href, { signal: ctl.signal })
+      const served = await net.fetch(pathToFileURL(p).href, { signal: ctl.signal })
+      if (served.body) {
+        streaming = true
+        const reader = served.body.getReader()
+        return new Response(
+          new ReadableStream({
+            async pull(controller) {
+              try {
+                const { done, value } = await reader.read()
+                if (done) { controller.close(); release() }
+                else controller.enqueue(value)
+              } catch (e) {
+                controller.error(e)
+                release()
+              }
+            },
+            cancel(reason) {
+              void reader.cancel(reason).catch(() => undefined)
+              release()
+            }
+          }),
+          { status: served.status, statusText: served.statusText, headers: served.headers }
+        )
+      }
+      return served
     } catch (e) {
       console.warn('[mendeley-ng] cannot serve library PDF:', String(e))
       return new Response('pdf unavailable', { status: 504 })
     } finally {
-      clearTimeout(deadline)
-      req.signal.removeEventListener('abort', cancel)
+      release = () => {
+        clearTimeout(deadline)
+        req.signal.removeEventListener('abort', cancel)
+      }
+      if (!streaming) release()
     }
   })
 

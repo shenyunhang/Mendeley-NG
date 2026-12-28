@@ -221,7 +221,16 @@ export async function readBoundedResponseJson(
   }
   const bytes = await collectBytes(reader, limit)
   if (bytes === null) return null
-  return JSON.parse(new TextDecoder('utf-8').decode(bytes)) as unknown
+  // A 200 whose body is an HTML error page, or a stream cut off mid-object,
+  // is a bounded but unparseable answer. `boundedUtf8` already answers null
+  // for bytes it cannot decode, so the JSON sibling does the same instead of
+  // rejecting with a SyntaxError: `createDocumentFromFile` has no catch of
+  // its own and would hand that raw text to the import pane's failure line.
+  try {
+    return JSON.parse(new TextDecoder('utf-8').decode(bytes)) as unknown
+  } catch {
+    return null
+  }
 }
 
 /** GET /files/{id} answers 303 to a presigned URL. Only HTTPS, without

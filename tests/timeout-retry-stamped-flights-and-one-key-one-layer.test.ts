@@ -209,7 +209,8 @@ describe('a timed-out parse is not a paper without references', () => {
   it('a full-text timeout already says why and never writes an entry', () => {
     const src = read('electron/main/fulltext.ts')
     expect(src).toContain("if (!got) return { text: '', bounds: [], why: '读超时' }")
-    expect(src).toContain('recordSkipSample(skips, { name: path.basename(d.localPdf ?? \'\'), why: g.why }, MAX_SKIPPED)')
+    expect(src).toContain('recordSkipSample(skips, { name: boundedSkipSampleName(path.basename(d.localPdf ?? \'\')), why: g.why }, MAX_SKIPPED)')
+    expect(src).toContain('boundedSkipSampleName, makeSkipSample, recordSkipSample, resetSkipSample')
   })
 })
 

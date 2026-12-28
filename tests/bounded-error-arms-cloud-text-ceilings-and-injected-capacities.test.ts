@@ -108,11 +108,12 @@ describe('lookup free-text fields answer the same cap the write door reads', () 
       'const issue = cloudText(it.issue)',
       'const pages = cloudText(it.page)',
       'const url = cloudText(it.URL)',
-      'const doi = cloudText(it.DOI)',
+      'const doi = cloudId(it.DOI)',
       '...(title ? { title } : {})',
       '...(doi ? { identifiers: { doi } } : {})'
     ]) expect(crossref).toContain(line)
     expect(crossref).not.toContain('{ title: it.title[0] }')
+    expect(lookup).toContain('isWithinLength(value, MAX_CLOUD_ID_LENGTH)')
   })
 
   it('the catalogue arm gates its title, source and link at the same door', () => {

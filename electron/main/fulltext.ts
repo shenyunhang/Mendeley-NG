@@ -8,7 +8,7 @@ import {
   pdfTextRunsAllowed
 } from '../../shared/readBudget'
 import { isImportPdfSizeAllowed, isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
-import { makeSkipSample, recordSkipSample, resetSkipSample } from '../../shared/skipSample'
+import { boundedSkipSampleName, makeSkipSample, recordSkipSample, resetSkipSample } from '../../shared/skipSample'
 import {
   extendSortedEntryCache,
   makeSortedEntryCache,
@@ -1081,7 +1081,7 @@ export async function ftBuild(
         // if every path in the library is stale the run finishes having
         // read nothing, and "还没有索引" is the last thing that should
         // greet somebody who just watched it finish.
-        recordSkipSample(skips, { name: path.basename(d.localPdf ?? ''), why: '文件不在原处' }, MAX_SKIPPED)
+        recordSkipSample(skips, { name: boundedSkipSampleName(path.basename(d.localPdf ?? '')), why: '文件不在原处' }, MAX_SKIPPED)
       }
       ping(path.basename(todo[0]?.d.localPdf ?? ''))
       const got = await Promise.all(
@@ -1099,7 +1099,7 @@ export async function ftBuild(
           // nothing at all — one paper failing this way while four thousand
           // others are read is a different thing and is reported per paper.
           if (g.err && isReaderFailure(g.err) && !readerErr) readerErr = g.err
-          recordSkipSample(skips, { name: path.basename(d.localPdf ?? ''), why: g.why }, MAX_SKIPPED)
+          recordSkipSample(skips, { name: boundedSkipSampleName(path.basename(d.localPdf ?? '')), why: g.why }, MAX_SKIPPED)
           continue
         }
         const next = await appendEntry(handle, fresh, d, st, g, { at, byteAt })

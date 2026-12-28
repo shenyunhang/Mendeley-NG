@@ -126,7 +126,8 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
   it('an unreadable picked file is named back to the reader', () => {
     const system = read('electron/main/ipc/system.ts')
     expect(system).toContain('return { skipped: name }')
-    expect(system).toContain("if ('skipped' in item) skipped.push(item.skipped)")
+    expect(system).toContain("if ('skipped' in item) skipped.push(boundedSkipSampleName(item.skipped))")
+    expect(system).toContain('boundedSkipSampleName, makeSkipSample, recordSkipSample')
     expect(system).toContain('return { files, skipped, overflow }')
     const app = read('src/App.tsx')
     expect(app).toContain('const { files, skipped, overflow } = await userDialogAnswer(window.api.openRefFiles({')

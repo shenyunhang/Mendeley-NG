@@ -28,7 +28,7 @@ import {
   MAX_EXPORT_TEXT,
   MAX_LEAVE_FAILED_SAMPLE
 } from '../../../shared/ipcInputCaps'
-import { makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
+import { boundedSkipSampleName, makeSkipSample, recordSkipSample } from '../../../shared/skipSample'
 import { pdfGuardCacheHit, type PdfGuardCache } from '../../../shared/pdfGuardCache'
 import { createIdentityAnswerFlights } from '../../../shared/pdfGuardFlights'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
@@ -738,7 +738,11 @@ export function registerSystemIpc(demoMode = false) {
     const files: PickedImportFile[] = []
     const skipped: string[] = []
     for (const item of picked) {
-      if ('skipped' in item) skipped.push(item.skipped)
+      // The name in this answer is only a diagnostic: the picker's real file
+      // name stays untouched. It crosses IPC into the import pane, so the
+      // diagnostic sample applies the same one-line bound as the full-text
+      // skips before it is pushed.
+      if ('skipped' in item) skipped.push(boundedSkipSampleName(item.skipped))
       else files.push(item)
     }
     return { files, skipped, overflow }
