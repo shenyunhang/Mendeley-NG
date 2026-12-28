@@ -113,8 +113,16 @@ export async function collectPaged<T extends { id?: string | null }>(
       onPage?.(out.length)
       break
     }
-    const fresh = rows.filter((r) => !r.id || !seen.has(r.id))
-    const newIds = rows.filter((r) => !!r.id && !seen.has(r.id)).length
+    // Every `id` on the page is an answer too, not just the last one that
+    // becomes the marker. It is copied into `out` (and from there into the
+    // library's stringify and the renderer's structured clone) and into the
+    // cumulative `seen` Set. The byte ceiling on a page bounds the total, not
+    // one value, so an 8 MiB answer can still hand back a megabyte-long id.
+    // A truncated id would name a different document, so a row outside the
+    // cloud-id domain is dropped, the same way filePages skips one bad id.
+    const rowIdAllowed = (r: T): boolean => !r.id || isWithinLength(r.id, MAX_CLOUD_ID_LENGTH)
+    const fresh = rows.filter((r) => rowIdAllowed(r) && (!r.id || !seen.has(r.id)))
+    const newIds = fresh.filter((r) => !!r.id && !seen.has(r.id)).length
     // Keep this page's rows before deciding to stop: a page can mix duplicate
     // ids with new rows that have no id at all, and those must not be lost.
     out.push(...fresh)

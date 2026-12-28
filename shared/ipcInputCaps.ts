@@ -430,6 +430,19 @@ export function isFolderPatchAllowed(body: unknown): boolean {
   return name === undefined || isWithinLength(name, MAX_SEARCH_QUERY)
 }
 
+/** One document or folder answer is merged into library.json and handed back
+ *  over IPC. `request()` bounds its bytes and parses the JSON, but not the
+ *  shape of the object: `patchedRow`, `draft.addDoc` and `applyFolderAnswer`
+ *  spread it into the twelve-megabyte table before its next stringify. The
+ *  PATCH body door already owns the walk for keys, array lengths, single
+ *  strings and finite numbers, so the answer side reads that same walk with
+ *  the total-text room of a single library row rather than a whole export.
+ *  [推断] No telemetry behind the room: a real row is a few kilobytes. */
+export const MAX_CLOUD_ANSWER_TOTAL_TEXT = MAX_NOTE_TEXT
+export function isCloudAnswerAllowed(answer: unknown): boolean {
+  return isCloudPatchAllowed(answer, MAX_CLOUD_ANSWER_TOTAL_TEXT)
+}
+
 /** One verdict for every door. The ASCII marker is deliberately not a network
  *  or a file error: `describeActionFailure` then answers with the ordinary
  *  "try again in a moment" sentence in whichever language the reader picked. */

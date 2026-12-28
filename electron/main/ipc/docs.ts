@@ -25,7 +25,9 @@ import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { ignoreFailure, FAILURE } from '../../../shared/failures'
 import {
   assertCloudInput,
+  CLOUD_INPUT_REFUSED,
   IMPORT_PDF_TOO_LARGE,
+  isCloudAnswerAllowed,
   isCloudIdAllowed,
   isCloudPatchAllowed,
   isFolderPatchAllowed,
@@ -80,6 +82,16 @@ async function publishLookupCounts(answer: CountsAnswer | null): Promise<void> {
   }
 }
 
+/** The answer side of the PATCH door. A network reply is not an input the
+ *  renderer chose, but it is merged into library.json and crosses IPC on its
+ *  way back, so it answers to the same shape and text ceilings. The refusal
+ *  text is the stable ASCII marker the renderer's failure classifier already
+ *  knows; a truncated row would be a different document. */
+function acceptCloudAnswer<T>(answer: T): T {
+  if (!isCloudAnswerAllowed(answer)) throw new Error(CLOUD_INPUT_REFUSED)
+  return answer
+}
+
 export function registerDocsIpc() {
   ipcMain.handle('doc:patch', async (_e, id: string, body: Record<string, unknown>) => {
     // Both shapes become one cloud request body and then one merged row in the
@@ -87,7 +99,7 @@ export function registerDocsIpc() {
     // from turning into an unbounded stringify on the main thread.
     assertCloudInput(isCloudIdAllowed(id) && isCloudPatchAllowed(body))
     const c = ensureClient()
-    const updated = await c.patchDocument(id, body)
+    const updated = acceptCloudAnswer(await c.patchDocument(id, body))
     // The queued write gives an empty base when library.json does not exist
     // yet: the cloud PATCH has already succeeded, so its result must be
     // persisted even on a machine that has never synced or whose cache was
@@ -161,7 +173,7 @@ export function registerDocsIpc() {
     const namesReady = pdfDir && !existing?.localPdf
       ? settledWork(readPdfNames(pdfDir))
       : null
-    const restored = await c.restoreDocument(id)
+    const restored = acceptCloudAnswer(await c.restoreDocument(id))
     // The cloud answer alone leaves the disk behind. A restore that only
     // changes React state makes the next incremental pull disagree with the
     // screen: the main process treats library.json as the truth, so the row
@@ -242,7 +254,7 @@ export function registerDocsIpc() {
     async (_e, id: string, body: { name?: string; parent_id?: string | null }) => {
       assertCloudInput(isCloudIdAllowed(id) && isFolderPatchAllowed(body))
       const c = ensureClient()
-      const f = await c.patchFolder(id, body)
+      const f = acceptCloudAnswer(await c.patchFolder(id, body))
       await queueLibraryWrite((lib) => {
         // A no-op answer must not replace the folders array: the write queue
         // compares row identity and would stringify the whole library for a
@@ -266,7 +278,7 @@ export function registerDocsIpc() {
   ipcMain.handle('folder:create', async (_e, name: string) => {
     assertCloudInput(isWithinLength(name, MAX_SEARCH_QUERY))
     const c = ensureClient()
-    const f = await c.createFolder(name)
+    const f = acceptCloudAnswer(await c.createFolder(name))
     await queueLibraryWrite((lib) => {
       lib.folders = [...lib.folders, f]
     })
@@ -276,7 +288,7 @@ export function registerDocsIpc() {
   ipcMain.handle('doc:create', async (_e, body: Record<string, unknown>) => {
     assertCloudInput(isCloudPatchAllowed(body))
     const c = ensureClient()
-    const doc = await c.createDocument(body)
+    const doc = acceptCloudAnswer(await c.createDocument(body))
     await queueLibraryWrite((_lib, draft) => {
       draft.addDoc(doc)
     })
@@ -378,7 +390,7 @@ export function registerDocsIpc() {
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR
       const dirReady = settledWork(fsp.mkdir(dir, { recursive: true }))
-      const created = await c.createDocumentFromFile(name, buf)
+      const created = acceptCloudAnswer(await c.createDocumentFromFile(name, buf))
       // The server reads metadata out of the PDF itself — title, authors, year
       // and identifiers all come back filled in for a real paper, and that is
       // far better than anything the file name can tell us.  Only fall back to

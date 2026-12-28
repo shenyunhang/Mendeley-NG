@@ -173,6 +173,10 @@ describe('the PDF scheme holds its deadline until the body is consumed', () => {
     expect(tail).toContain('clearTimeout(deadline)')
     expect(tail).toContain("req.signal.removeEventListener('abort', cancel)")
     expect(tail.indexOf('clearTimeout(deadline)')).toBeGreaterThan(tail.indexOf('catch (e)'))
-    expect(tail).toContain('{ status: served.status, statusText: served.statusText, headers: served.headers }')
+    expect(tail).toContain(
+      '{ status: served.status, statusText: served.statusText.slice(0, MAX_IPC_ERROR_TEXT), headers: served.headers }'
+    )
+    expect(tail).toContain('releaseReader?.()')
+    expect(tail.indexOf('releaseReader?.()')).toBeGreaterThan(tail.indexOf('clearTimeout(deadline)'))
   })
 })

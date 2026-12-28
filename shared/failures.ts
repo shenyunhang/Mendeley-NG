@@ -63,7 +63,8 @@ export const FAILURE = {
   undoTail: 'the tail of an undo step has no owner',
   identifierAnswerTail: 'the tail of an identifier lookup has no owner',
   mergeAnswerTail: 'the tail of a duplicate merge has no owner',
-  annotationEditTail: 'the tail of an annotation edit answer has no owner'
+  annotationEditTail: 'the tail of an annotation edit answer has no owner',
+  pdfServeReaderRelease: 'a cancelled PDF range request could not release its body reader'
 } as const
 
 export type FailureReason = (typeof FAILURE)[keyof typeof FAILURE]

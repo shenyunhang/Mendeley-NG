@@ -27,6 +27,8 @@ import { disposeAnnotationNotify } from './store'
 import { canServePdf, pdfPathKey } from '../../shared/pathPolicy'
 import { MAX_EXPORT_PATH_LENGTH, isWithinLength } from '../../shared/ipcInputCaps'
 import { MAX_EXTERNAL_URL_LENGTH } from '../../shared/ipcInputCaps'
+import { MAX_IPC_ERROR_TEXT } from '../../shared/errorAnswer'
+import { ignoreFailure, FAILURE } from '../../shared/failures'
 import { identityCacheHit, type IdentityCache } from '../../shared/pdfGuardCache'
 import { createIdentityAnswerFlights } from '../../shared/pdfGuardFlights'
 import { safeSend } from '../../shared/safeSend'
@@ -190,11 +192,23 @@ app.whenReady().then(async () => {
     // `finally` below, which runs before the Response is handed to Electron.
     let streaming = false
     let release: () => void = () => {}
+    let releaseReader: (() => void) | null = null
     try {
       const served = await net.fetch(pathToFileURL(p).href, { signal: ctl.signal })
       if (served.body) {
         streaming = true
         const reader = served.body.getReader()
+        // `collectBytes` releases its body reader on every exit path; this
+        // streaming wrapper did not, so cancelling a range request (the
+        // common path when the reader turns a page) left `served.body`
+        // locked. `releaseLock()` can answer TypeError while a `pull` read
+        // is still pending; that is not a PDF failure, so name it and keep
+        // the deadline/listener cleanup unconditional.
+        releaseReader = () => {
+          try { reader.releaseLock() } catch (e) {
+            ignoreFailure(FAILURE.pdfServeReaderRelease, e)
+          }
+        }
         return new Response(
           new ReadableStream({
             async pull(controller) {
@@ -212,7 +226,7 @@ app.whenReady().then(async () => {
               release()
             }
           }),
-          { status: served.status, statusText: served.statusText, headers: served.headers }
+          { status: served.status, statusText: served.statusText.slice(0, MAX_IPC_ERROR_TEXT), headers: served.headers }
         )
       }
       return served
@@ -223,6 +237,8 @@ app.whenReady().then(async () => {
       release = () => {
         clearTimeout(deadline)
         req.signal.removeEventListener('abort', cancel)
+        releaseReader?.()
+        releaseReader = null
       }
       if (!streaming) release()
     }

@@ -16,6 +16,7 @@
  * Pure: fixed arrays in, one answer out, no mutation of the snapshot.
  */
 import { MAX_PDF_LISTING_ENTRIES } from './readBudget'
+import { normalizedInjectedRoom } from './workQueueCeiling'
 import type { Doc } from './types'
 
 export function ftDocsPlan(all: Doc[], limit: number): Doc[] {
@@ -23,8 +24,19 @@ export function ftDocsPlan(all: Doc[], limit: number): Doc[] {
   // `MENDELEY_FT_LIMIT` is an injected env read: `Number.isFinite(1e9)` is
   // true in ftops, so the slice bound could still cover a whole library (and
   // the `filter` before it still allocates that whole array). The read side
-  // already names the largest legitimate library; use that same ceiling here,
-  // without changing the deliberate `limit <= 0` / NaN answers.
-  const room = Math.min(MAX_PDF_LISTING_ENTRIES, limit)
-  return all.filter((d) => d.localPdf).slice(0, room)
+  // already names the largest legitimate library; the same injected-room rule
+  // every sibling ceiling uses clamps to it. A fallback of 0 keeps the
+  // deliberate NaN answer (no papers), and `min` of 0 keeps that answer.
+  const room = normalizedInjectedRoom(limit, 0, MAX_PDF_LISTING_ENTRIES, 0)
+  if (room <= 0) return []
+  // One counted walk with an early exit instead of filter-then-slice: the
+  // filter allocated the whole filtered library before the ceiling was ever
+  // looked at, on the same synchronous door the status bar and both build
+  // chains read.
+  const out: Doc[] = []
+  for (let i = 0; i < all.length && out.length < room; i++) {
+    const d = all[i]!
+    if (d.localPdf) out.push(d)
+  }
+  return out
 }

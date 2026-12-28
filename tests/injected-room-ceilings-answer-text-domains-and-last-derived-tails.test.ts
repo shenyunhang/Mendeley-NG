@@ -130,7 +130,8 @@ describe('the last injected rooms stop trusting a finite number', () => {
     expect(ftDocsPlan(rows, 0)).toBe(rows)
     expect(MAX_PDF_LISTING_ENTRIES).toBe(20_000)
     expect(ftDocs).toContain("import { MAX_PDF_LISTING_ENTRIES } from './readBudget'")
-    expect(ftDocs).toContain('const room = Math.min(MAX_PDF_LISTING_ENTRIES, limit)')
+    expect(ftDocs).toContain('normalizedInjectedRoom(limit, 0, MAX_PDF_LISTING_ENTRIES, 0)')
+    expect(ftDocs).not.toContain('.slice(0, room)')
     expect(ftDocs).toContain('if (limit <= 0) return all')
   })
 

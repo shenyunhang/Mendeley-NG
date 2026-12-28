@@ -49,6 +49,7 @@ import {
 } from '../../../shared/startupMarksBudget'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { ipcErrorText } from '../../../shared/errorAnswer'
+import { boundedSkipSampleName } from '../../../shared/skipSample'
 
 /** A page can carry dozens of new highlights. Three in flight matches the
  *  start-up annotation pool: enough to stop the serial wait, small enough
@@ -166,7 +167,10 @@ export function registerMarksIpc() {
     const out = { docs: 0, pulled: 0, pushed: 0, skipped: [] as string[], skippedTotal: 0 }
     const recordSkip = (entry: string) => {
       out.skippedTotal++
-      if (out.skipped.length < MAX_MARKS_SKIPPED) out.skipped.push(entry)
+      // The same one-line ceiling the full-text and export samples use:
+      // a document id plus the formatter's 300-character tail is 502 at its
+      // widest, just past MAX_DIALOG_TEXT; skippedTotal keeps the count.
+      if (out.skipped.length < MAX_MARKS_SKIPPED) out.skipped.push(boundedSkipSampleName(entry))
     }
     let c: ReturnType<typeof ensureClient>
     try {

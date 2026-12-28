@@ -122,7 +122,9 @@ describe('the bounded start-up annotation diagnostic reports the real count', ()
     expect(MAX_MARKS_SKIPPED).toBe(30)
     const marks = read('electron/main/ipc/marks.ts')
     expect(marks).toContain('skippedTotal: 0')
-    expect(marks).toContain('if (out.skipped.length < MAX_MARKS_SKIPPED) out.skipped.push(entry)')
+    expect(marks).toContain(
+      'if (out.skipped.length < MAX_MARKS_SKIPPED) out.skipped.push(boundedSkipSampleName(entry))'
+    )
     expect(marks).toContain('recordSkip(docId + ')
     expect(read('src/lib/hooks/useLibrary.ts')).toContain('r?.skipped ?? [], r?.skippedTotal')
     expect(read('src/global.d.ts')).toContain('skippedTotal?: number')

@@ -75,7 +75,10 @@ describe('a paging marker is an id, not an unbounded answer string', () => {
       markers.push(marker)
       return [{ id: 'a' }, { id: long }]
     }, 2)
-    expect(rows.map((r) => r.id)).toEqual(['a', long])
+    // The overlong id stops the walk as a marker, and its own row no longer
+    // reaches `out` or the cumulative `seen` Set: a megabyte-long id would
+    // otherwise be spread into library.json's stringify on the way out.
+    expect(rows.map((r) => r.id)).toEqual(['a'])
     expect(markers).toEqual([undefined])
   })
 
@@ -106,6 +109,8 @@ describe('a paging marker is an id, not an unbounded answer string', () => {
     const paged = read('shared/paged.ts')
     const files = read('shared/filePages.ts')
     expect(paged).toContain('if (!isWithinLength(next, MAX_CLOUD_ID_LENGTH)) break')
+    expect(paged).toContain('const rowIdAllowed = (r: T): boolean => !r.id || isWithinLength(r.id, MAX_CLOUD_ID_LENGTH)')
+    expect(paged).toContain('rows.filter((r) => rowIdAllowed(r) && (!r.id || !seen.has(r.id)))')
     expect(files).toContain('if (!isWithinLength(row.document_id, MAX_CLOUD_ID_LENGTH)) continue')
     expect(paged.indexOf('if (!isWithinLength(next, MAX_CLOUD_ID_LENGTH)) break'))
       .toBeLessThan(paged.indexOf('marker = next'))
