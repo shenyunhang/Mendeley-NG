@@ -45,3 +45,26 @@ export function walkPageCount(raw: number): number {
   if (!Number.isFinite(raw)) return 0
   return clampToRange(Math.floor(raw), 0, MAX_READING_PAGE)
 }
+
+/** `getPageIndex(ref)` answers a zero-based index out of the PDF's own
+ *  destination table. It is the same class of external number as `/Pages
+ *  /Count`: two consumers (the outline jump and the internal-link fold) turn
+ *  it into a one-based page that is handed straight to `setPage`, and
+ *  `Number.isFinite(1e9)` is true. One rule keeps the two readers on the
+ *  same value domain as the saved-position door. Non-finite, negative and
+ *  out-of-ceiling answers are "no jump", the same answer an unresolved
+ *  destination already got. */
+export function destinationPageOf(index: unknown): number | null {
+  const n = Number(index)
+  if (!Number.isFinite(n) || n < 0) return null
+  const page = Math.floor(n) + 1
+  return page >= 1 && page <= MAX_READING_PAGE ? page : null
+}
+
+/** The folded link pages come from `destPage`, but the fold is a pure rule
+ *  with injected answers; it reads the same ceiling rather than inventing a
+ *  second one. */
+export function isDestinationPageAllowed(page: unknown): page is number {
+  return typeof page === 'number' && Number.isFinite(page) &&
+    page >= 1 && page <= MAX_READING_PAGE
+}

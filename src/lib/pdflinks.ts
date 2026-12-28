@@ -2,6 +2,9 @@ import type * as pdfjs from 'pdfjs-dist'
 import { foldLinkPages, LINK_DEST_LANES, MAX_LINK_ANNOTATIONS, MAX_LINK_ANNOTATION_ENTRIES } from './linkDestLanes'
 import { parallelInOrder } from './parallelInOrder'
 import { boundedPdfPageRead } from './pdfPageCeiling'
+import { destinationPageOf } from '../../shared/readingPage'
+import { isSafeExternalUrl } from '../../shared/externalUrl'
+import { isWithinLength, MAX_EXTERNAL_URL_LENGTH } from '../../shared/ipcInputCaps'
 import type { Size } from './pdfgeom'
 
 /**
@@ -38,20 +41,22 @@ interface RawLink {
 }
 
 /**
- * Which protocols are allowed to leave the app.
+ * Only the addresses the main process will actually open are drawn.
  *
- * A PDF is a file somebody else wrote, and its links are data, not code: a
- * `javascript:` or a `file:` destination in a paper from an unknown source is
- * not something to hand to the shell.  Anything else is dropped, which is
- * better than opening it and better than showing a link that does nothing.
+ * A PDF is a file somebody else wrote, and its links are data, not code. The
+ * local `SAFE` set used to include `mailto:` while `isSafeExternalUrl` — the
+ * `shell:openExternal` door — accepts only http/https, so an email link was
+ * drawn as clickable and then always answered 「打开链接失败」. It also ran
+ * `new URL()` on the raw annotation string with no length bound, while both
+ * the shell door and the cloud redirect door bound theirs. The shared rule
+ * answers the scheme and the raw length; the normalised `href` gets the same
+ * ceiling again because percent-escapes can grow it.
  */
-const SAFE = new Set(['http:', 'https:', 'mailto:'])
-
 function safeUrl(raw?: string): string | undefined {
-  if (!raw) return undefined
+  if (!isSafeExternalUrl(raw)) return undefined
   try {
-    const u = new URL(raw)
-    return SAFE.has(u.protocol) ? u.href : undefined
+    const u = new URL(raw as string)
+    return isWithinLength(u.href, MAX_EXTERNAL_URL_LENGTH) ? u.href : undefined
   } catch {
     return undefined
   }
@@ -88,7 +93,7 @@ async function destPage(
     const ref = Array.isArray(d) ? d[0] : null
     if (!ref) return null
     const idx = await pdf.getPageIndex(ref)
-    return Number.isFinite(idx) ? idx + 1 : null
+    return destinationPageOf(idx)
   } catch {
     return null
   }

@@ -309,6 +309,22 @@ function linesOfPage(items: TextItem[]): string[] {
   return out
 }
 
+/** Accumulate the tail without `push(...rows)` (one argument slot per line)
+ *  and without a join that can outgrow the cache door. `room.left` counts the
+ *  separator too, so `lines.join(' ')` stays within MAX_REF_ENTRY_TEXT. */
+function appendRefLines(
+  lines: string[],
+  rows: readonly string[],
+  room: { left: number }
+): void {
+  for (const row of rows) {
+    const cost = row.length + (lines.length ? 1 : 0)
+    if (cost > room.left) return
+    lines.push(row)
+    room.left -= cost
+  }
+}
+
 interface Extracted {
   text: string
   page: number
@@ -398,6 +414,12 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
     if (shouldStop()) return empty
     let page = 0
     const lines: string[] = []
+    // The cache door refuses a section above MAX_REF_ENTRY_TEXT, but that
+    // check used to run *after* `lines.join(' ')` had built up to twenty
+    // pages of two-million-character text layers on the main process, and
+    // an argument spread handed one argument slot per line to the runtime.
+    // Spend the same named budget while accumulating, with a counted loop.
+    const room = { left: MAX_REF_ENTRY_TEXT }
     let collecting = false
     for (let i = 0; i < rowsByPage.length; i++) {
       const rows = rowsByPage[i]!
@@ -406,10 +428,10 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
         if (k >= 0) {
           collecting = true
           page = pages[i]!
-          lines.push(...rows.slice(k + 1))
+          appendRefLines(lines, rows.slice(k + 1), room)
         }
       } else {
-        lines.push(...rows)
+        appendRefLines(lines, rows, room)
       }
     }
     return { text: lines.join(' ').replace(/\s+/g, ' ').trim(), page, found: collecting }
@@ -539,9 +561,16 @@ function countIndexed(c: RefsCache): number {
   // `refs:status` is polled while a build writes entries. The answer depends
   // on the contents, so it follows the content clock and is computed once per
   // version instead of filtering every row on each poll and each keystroke.
-  countFor = cachedCount(countFor, entriesVersion, () =>
-    Object.values(c.entries).filter((e) => e.text).length
-  )
+  countFor = cachedCount(countFor, entriesVersion, () => {
+    // One counted, own-key walk. `Object.values(...).filter(...)` built an
+    // array of the whole 20,000-entry table plus a second filtered array on
+    // every content version, even though the answer is a single number.
+    let n = 0
+    for (const id in c.entries) {
+      if (Object.hasOwn(c.entries, id) && c.entries[id]?.text) n++
+    }
+    return n
+  })
   return countFor.count
 }
 

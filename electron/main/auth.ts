@@ -22,6 +22,8 @@
 import { BrowserWindow } from 'electron'
 import { FAILURE, ignoreFailure } from '../../shared/failures'
 import { ipcErrorText } from '../../shared/errorAnswer'
+import { isSafeExternalUrl } from '../../shared/externalUrl'
+import { isWithinLength, MAX_CLOUD_CREDENTIAL_LENGTH } from '../../shared/ipcInputCaps'
 import { AUTH_CANCELLED_MESSAGE, AUTH_TIMEOUT_MESSAGE, AUTH_TIMEOUT_MS, OAUTH_REDIRECT } from '../../shared/types'
 import { exchangeCode, saveToken, type Token } from './mendeley'
 import { resetClient } from './library'
@@ -186,7 +188,13 @@ function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult
       }
     }
 
+    /** The redirect is an external answer: the URL string is parsed on the
+     *  main thread and its `code` is copied into a URLSearchParams POST body.
+     *  Both use the ceilings their sibling doors already declare — the shell
+     *  URL length for the former, the credential length for the latter — so
+     *  a login page cannot turn one navigation into an unbounded body. */
     const onNavigation = (e: { preventDefault: () => void }, url: string) => {
+      if (!isSafeExternalUrl(url)) return
       let u: URL
       try {
         u = new URL(url)
@@ -216,6 +224,13 @@ function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult
       // a successful token swap into a rejected derived promise and an
       // unrelated "operation failed" line. `finish` is idempotent, so the
       // same terminal answer is the honest catch here as it is for `loadURL`.
+      // A `code` past the credential ceiling would become an unbounded
+      // URLSearchParams body in exchangeCode. Answer at this terminal door
+      // instead of leaving the setup sheet on "授权中…" until the timeout.
+      if (!isWithinLength(code, MAX_CLOUD_CREDENTIAL_LENGTH)) {
+        finish({ ok: false, error: ipcErrorText('authorization code too long') })
+        return
+      }
       void swap(code).then(finish).catch((e) => finish({ ok: false, error: ipcErrorText(e) }))
     }
 

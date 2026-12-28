@@ -1,5 +1,6 @@
 import { clampToRange } from '../../shared/clamp'
 import { walkPageCount } from '../../shared/readingPage'
+import { destinationPageOf } from '../../shared/readingPage'
 import { pdfFontOptionsFromUrl } from '../../shared/pdfFontOptions'
 import { ignoreFailure, reportFailure, FAILURE } from '../../shared/failures'
 import {
@@ -1385,8 +1386,12 @@ export default memo(function PdfViewer({
    * into view.
    */
   const reveal = (n: number) => {
-    setPage(n)
-    if (continuous) scheduleFrame(() => scrollToPage(n))
+    // Links, citation markers and find hits all arrive here. A destination
+    // out of the paper's own range used to set an undrawable page and leave
+    // the reader's paging keys answering for a page that does not exist.
+    const want = clampToRange(n, 1, numPages || 1)
+    setPage(want)
+    if (continuous) scheduleFrame(() => scrollToPage(want))
   }
   const {
     findOpen,
@@ -1648,14 +1653,18 @@ export default memo(function PdfViewer({
       })
       if (currentDocId.current !== docAtStart || pdfRef.current !== pdfAtStart) return
       if (idx !== null && Number.isFinite(idx)) {
-        setPage(idx + 1)
-        // in continuous mode the column has to be moved as well; the page box
-        // alone only labels the page, it does not bring it into view
-        if (continuous) scheduleFrame(() => {
-          if (currentDocId.current === docAtStart && pdfRef.current === pdfAtStart) {
-            scrollToPage(idx + 1)
-          }
-        })
+        const at = destinationPageOf(idx)
+        if (at !== null) {
+          const want = clampToRange(at, 1, numPages || 1)
+          setPage(want)
+          // in continuous mode the column has to be moved as well; the page box
+          // alone only labels the page, it does not bring it into view
+          if (continuous) scheduleFrame(() => {
+            if (currentDocId.current === docAtStart && pdfRef.current === pdfAtStart) {
+              scrollToPage(want)
+            }
+          })
+        }
       }
     } catch {
       /* outlines pointing at a missing destination are common enough */

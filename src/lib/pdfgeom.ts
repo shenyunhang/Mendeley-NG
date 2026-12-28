@@ -97,6 +97,20 @@ export interface OutlineRow {
  *  sidebar paints first; normal outlines never come near either number. `[推断]` */
 export const MAX_OUTLINE_ROWS = 4000
 export const MAX_OUTLINE_DEPTH = 16
+/** One bookmark title is an external string too. The row ceiling bounds how
+ *  many are read, but each one still goes into a button's text and `title`
+ *  attribute. Section names are short; this only refuses a damaged or
+ *  generated outline from putting a whole document in one row. [推断] */
+export const MAX_OUTLINE_TITLE = 500
+
+/** Keep the node's identity for ordinary outlines; only an over-ceiling title
+ *  gets a shallow copy, so `dest` and `items` still reach the jump and the
+ *  frame stack. */
+export function boundedOutlineNode(node: OutlineNode): OutlineNode {
+  return typeof node?.title === 'string' && node.title.length > MAX_OUTLINE_TITLE
+    ? { ...node, title: node.title.slice(0, MAX_OUTLINE_TITLE) }
+    : node
+}
 
 /** Depth-first walk of the outline tree into a flat, indented list. */
 export function flattenOutline(items: OutlineNode[], depth = 0): OutlineRow[] {
@@ -113,7 +127,7 @@ export function flattenOutline(items: OutlineNode[], depth = 0): OutlineRow[] {
       stack.pop()
       continue
     }
-    const node = frame.items[frame.at++]!
+    const node = boundedOutlineNode(frame.items[frame.at++]!)
     out.push({ node, depth: frame.depth })
     if (frame.depth < MAX_OUTLINE_DEPTH && node.items?.length) {
       stack.push({ items: node.items, at: 0, depth: frame.depth + 1 })

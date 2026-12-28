@@ -1,4 +1,5 @@
 import { PAGE_WALK_LANES } from './pageWalk'
+import { isDestinationPageAllowed } from '../../shared/readingPage'
 
 /**
  * The destinations of the links on one page, read on small lanes.
@@ -53,7 +54,8 @@ export interface LinkDestPair<B> {
  * link that does not appear, matching the old serial loop's `if (!page)
  * continue`. Non-finite and zero answers are treated the same way; page
  * numbers are one-based. Shorter answer arrays leave the tail out rather
- * than throwing, so a refused batch cannot turn into a broken page.
+ * than throwing, so a refused batch cannot turn into a broken page. An answer
+ * outside the destination value domain is dropped with the unresolved ones.
  */
 export function foldLinkPages<B>(
   boxes: readonly B[],
@@ -62,7 +64,7 @@ export function foldLinkPages<B>(
   const out: LinkDestPair<B>[] = []
   for (let i = 0; i < boxes.length; i++) {
     const page = pages[i]
-    if (page == null || !Number.isFinite(page) || page < 1) continue
+    if (!isDestinationPageAllowed(page)) continue
     out.push({ index: i, box: boxes[i]!, page })
   }
   return out

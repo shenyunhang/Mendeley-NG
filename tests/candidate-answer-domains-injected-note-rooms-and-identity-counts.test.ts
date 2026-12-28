@@ -77,7 +77,7 @@ describe('the shared answer formatter owns the last unbounded exits', () => {
 
   it('the redirect error_description crosses the answer boundary capped', () => {
     const auth = read('electron/main/auth.ts')
-    const nav = around(auth, 'const onNavigation = (', 800)
+    const nav = around(auth, 'const onNavigation = (', 900)
     expect(nav).toContain('error: ipcErrorText(')
     expect(nav).toContain("u.searchParams.get('error_description')")
     expect(nav).toContain("u.searchParams.get('error')")
