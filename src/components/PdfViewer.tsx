@@ -63,6 +63,7 @@ import { pageInWindow } from '../lib/pageWindow'
 import { pageNumbers } from '../lib/pageNumbers'
 import { annotationPages } from '../lib/annotationPages'
 import {
+  overlayHitBounds,
   overlayHitKey,
   overlayHitLabel,
   overlayHitStyle,
@@ -1752,10 +1753,7 @@ export default memo(function PdfViewer({
     <div
       style={{
         position: 'absolute',
-        left: `${d.x * 100}%`,
-        top: `${d.y * 100}%`,
-        width: `${d.w * 100}%`,
-        height: `${d.h * 100}%`,
+        ...overlayHitBounds(d),
         background: DEFAULT_HIGHLIGHT_COLOR,
         opacity: 0.35,
         pointerEvents: 'none'
@@ -1799,10 +1797,7 @@ export default memo(function PdfViewer({
           className={index === findAt ? 'find-hit cur' : 'find-hit'}
           style={{
             position: 'absolute',
-            left: `${r.x * 100}%`,
-            top: `${r.y * 100}%`,
-            width: `${r.w * 100}%`,
-            height: `${r.h * 100}%`
+            ...overlayHitBounds(r)
           }}
         />
       ))
@@ -1851,6 +1846,10 @@ export default memo(function PdfViewer({
     const out: Record<number, ReactNode> = {}
     for (const k of Object.keys(links)) {
       const n = Number(k)
+      // `setLazyPageValue` / `inWindow` only ever write integer page keys in
+      // the visible window. A foreign key would make `n` NaN and put
+      // `out[NaN]` and a `"NaN:0:0"` hotspot key into these identity caches.
+      if (!Number.isInteger(n) || n < 1) continue
       if (!links[n].length) continue
       // A batch of pages arriving must not rebuild every page that was
       // already built.  The links of the pages already done are the very
@@ -1895,10 +1894,7 @@ export default memo(function PdfViewer({
             title={own ? t('库内：{title}', { title: own.title ?? '' }) : l.url ? l.url : t('跳到第 {n} 页', { n: l.page ?? 1 })}
             style={{
               position: 'absolute',
-              left: `${l.x * 100}%`,
-              top: `${l.y * 100}%`,
-              width: `${l.w * 100}%`,
-              height: `${l.h * 100}%`,
+              ...overlayHitBounds(l),
               // the layer only claims the pointer when it is allowed to answer it
               pointerEvents: marking ? 'none' : 'auto'
             }}
@@ -2127,6 +2123,7 @@ export default memo(function PdfViewer({
     const out: Record<number, ReactNode> = {}
     for (const k of Object.keys(marks)) {
       const n = Number(k)
+      if (!Number.isInteger(n) || n < 1) continue
       if (
         last.out[n] !== undefined &&
         last.marks[n] === marks[n] &&
@@ -2161,10 +2158,7 @@ export default memo(function PdfViewer({
                   aria-label={t('引文 [{nums}]', { nums: m.nums.join(', ') })}
                   style={{
                     position: 'absolute',
-                    left: `${r.x * 100}%`,
-                    top: `${r.y * 100}%`,
-                    width: `${r.w * 100}%`,
-                    height: `${r.h * 100}%`,
+                    ...overlayHitBounds(r),
                     // the layer stands down while highlighting is on, exactly
                     // as the links do: a drag across the page must not stop on
                     // a card on its way

@@ -133,8 +133,12 @@ export function useExport({
       // a lost channel through the caller's existing catch.
       return await userDialogAnswer(window.api.saveText(name, text, kind, ext, title))
     } finally {
+      // The ref is a gate, not a state write: it must always be released or
+      // the next export stays disabled forever. The visible `saving` state
+      // belongs to the tree, so the same lifetime rule as the long run's
+      // answers applies to this cleanup arm.
       savingRef.current = false
-      setSaving(false)
+      if (runLife.current.mayReport()) setSaving(false)
     }
   }
 
@@ -174,7 +178,10 @@ export function useExport({
       const r = await askSaveText(
         `library.${fmt}`, text, kind, fmt, t('导出为 {kind}', { kind })
       )
-      if (!r) return
+      // A native save dialog has no clock: its answer can land after the
+      // tree went away. The chain's own lifetime rule applies to the three
+      // plain exports too, not only to `leaveLibrary`.
+      if (!runLife.current.mayReport() || !r) return
       if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
@@ -183,7 +190,7 @@ export function useExport({
         )
       }
     } catch (e) {
-      setErr(friendlyError(e, t('导出失败'), t))
+      if (runLife.current.mayReport()) setErr(friendlyError(e, t('导出失败'), t))
     }
   }
   const exportBib = () => void exportAs('bib')
@@ -210,7 +217,7 @@ export function useExport({
         'md',
         t('导出为 {kind}', { kind: t('笔记（Markdown）') })
       )
-      if (!r) return
+      if (!runLife.current.mayReport() || !r) return
       if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
@@ -219,7 +226,7 @@ export function useExport({
         )
       }
     } catch (e) {
-      setErr(friendlyError(e, t('导出笔记失败'), t))
+      if (runLife.current.mayReport()) setErr(friendlyError(e, t('导出笔记失败'), t))
     }
   }
   /** The two id Sets belong to the notes and the highlights themselves.
@@ -247,6 +254,7 @@ export function useExport({
         window.api.loadAnnotations(), IPC_STATUS_TIMEOUT_MS,
         () => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)
       )
+      if (!runLife.current.mayReport()) return
       const pickedIds = new Set(target.map((d) => d.id))
       const allIds = new Set(docs.map((d) => d.id))
       const picked = all.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
@@ -258,7 +266,7 @@ export function useExport({
         'md',
         t('导出为 {kind}', { kind: t('标注（Markdown）') })
       )
-      if (!r) return
+      if (!runLife.current.mayReport() || !r) return
       if (r.error) setErr(saveTextFailure(r.error, t))
       else if (r.path) {
         flashBatch(
@@ -267,7 +275,7 @@ export function useExport({
         )
       }
     } catch (e) {
-      setErr(friendlyError(e, t('导出标注失败'), t))
+      if (runLife.current.mayReport()) setErr(friendlyError(e, t('导出标注失败'), t))
     }
   }
   /**

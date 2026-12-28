@@ -20,6 +20,7 @@
  * Deliberately pure: no Electron, no filesystem, no matcher, no clock.
  */
 
+import { isDocIdAllowed, isWithinLength, MAX_EXPORT_PATH_LENGTH } from './ipcInputCaps'
 import { reattachChanges, type ReattachLikeRow, type ReattachMatchRow } from './reattachPlan'
 
 /** Exactly the fields the renderer's narrow answer owns, by id. */
@@ -37,7 +38,17 @@ export function reattachAnswerRows(
   changes: ReadonlyMap<string, string | undefined>
 ): ReattachAnswerRow[] {
   const rows: ReattachAnswerRow[] = []
-  for (const [id, localPdf] of changes) rows.push({ id, localPdf })
+  for (const [id, localPdf] of changes) {
+    // These are the two fields the renderer narrows by, so they are the two
+    // fields that must obey the local-id and path domains before crossing
+    // IPC. `pdfindex.ts` only bounds `pdfDir`, and `librarySnapshotFromRaw`
+    // only checks that `docs` is an array: an oversized or prototype-shaped
+    // id cannot match a row on the other side, and an oversized `localPdf`
+    // would be cloned back into React state for no reader action at all.
+    if (!isDocIdAllowed(id)) continue
+    if (localPdf !== undefined && !isWithinLength(localPdf, MAX_EXPORT_PATH_LENGTH)) continue
+    rows.push({ id, localPdf })
+  }
   return rows
 }
 

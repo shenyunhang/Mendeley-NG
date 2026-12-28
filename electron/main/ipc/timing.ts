@@ -33,6 +33,13 @@ const MAX_RECORDS = 4000
  *  just to round two numbers per entry. 128 is above the number of registered
  *  channels (73) while keeping the distinct-bucket count bounded. [推断] */
 const MAX_TIMING_CHANNELS = 128
+/** A single non-yielding handler block is milliseconds, not minutes. Real
+ *  records are already rounded by `push`; this bound only decides whether an
+ *  injected, hand-built list can poison the summary's sums. `round` multiplies
+ *  by ten, so a finite 1e308 would still become Infinity there. Ten minutes
+ *  leaves two orders of magnitude above any real measurement, and 4,000 such
+ *  records still sum to a finite number. [推断] */
+const MAX_TIMING_SYNC_MS = 600_000
 /** One fixed set of slots, reused for the life of the process. A growing
  *  array trimmed by `slice(-MAX_RECORDS)` on every push copied 4,000 records
  *  inside the very callback that was measuring the IPC's `totalMs`. */
@@ -138,16 +145,24 @@ export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTim
   let blockedMs = 0
   let worstBlockMs = 0
   for (const r of list) {
-    blockedMs += r.syncMs
-    if (r.syncMs > worstBlockMs) worstBlockMs = r.syncMs
+    // `slowestIpc` already refuses a non-finite *room*; the injected records
+    // have no such door. One NaN/1e308 `syncMs` would poison every sum and
+    // worst value that the perf answer sends over IPC, and make the ordered
+    // insertion in `slowestIpc` degenerate. Calls are still counted: the
+    // record happened, only its measurement is unusable.
+    const ms = Number.isFinite(r.syncMs) && r.syncMs >= 0 && r.syncMs <= MAX_TIMING_SYNC_MS
+      ? r.syncMs
+      : 0
+    blockedMs += ms
+    if (ms > worstBlockMs) worstBlockMs = ms
     const b = byChannel[r.channel]
     if (b) {
       b.calls++
-      b.blockedMs += r.syncMs
-      if (r.syncMs > b.worstBlockMs) b.worstBlockMs = r.syncMs
+      b.blockedMs += ms
+      if (ms > b.worstBlockMs) b.worstBlockMs = ms
     } else if (channels.length < MAX_TIMING_CHANNELS) {
       channels.push(r.channel)
-      byChannel[r.channel] = { calls: 1, blockedMs: r.syncMs, worstBlockMs: r.syncMs }
+      byChannel[r.channel] = { calls: 1, blockedMs: ms, worstBlockMs: ms }
     }
   }
   for (const channel of channels) {

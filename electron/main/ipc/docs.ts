@@ -89,6 +89,14 @@ async function publishLookupCounts(answer: CountsAnswer | null): Promise<void> {
  *  knows; a truncated row would be a different document. */
 function acceptCloudAnswer<T>(answer: T): T {
   if (!isCloudAnswerAllowed(answer)) throw new Error(CLOUD_INPUT_REFUSED)
+  // The walk above bounds keys, strings and numbers but not the character
+  // domain of the answer's own id. `folder:patch`, `folder:delete` and the
+  // sync's `uploaded` rows all ask `isCloudIdAllowed` before acting on one;
+  // a PATCH/create answer with `id: '../x'` would otherwise be appended to
+  // `lib.folders` and written to library.json by a door its own input side
+  // refuses. Absent ids stay absent for the channels that do not use them.
+  const id = (answer as { id?: unknown } | null)?.id
+  if (id !== undefined && !isCloudIdAllowed(id)) throw new Error(CLOUD_INPUT_REFUSED)
   return answer
 }
 

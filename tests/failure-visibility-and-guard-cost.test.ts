@@ -57,7 +57,7 @@ describe('a write that did not land is not described as a success', () => {
     const hook = read('src/lib/hooks/usePdfAnnotations.ts')
     expect(hook).toContain("const saved = await enqueueEdit({ kind: 'add', docId, annotation: a }, docId)")
     expect(hook).toContain('if (!saved) return null')
-    expect(hook.indexOf('if (!saved) return null')).toBeLessThan(hook.indexOf('if (docIdRef.current === docId) setSel(a.id)'))
+    expect(hook.indexOf('if (!saved) return null')).toBeLessThan(hook.indexOf('if (alive.current && docIdRef.current === docId) setSel(a.id)'))
   })
 
   it('one annotation asks for its page size once, not once per rectangle', () => {

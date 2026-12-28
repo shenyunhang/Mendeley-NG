@@ -830,7 +830,12 @@ export default memo(function Toolbar(p: Props) {
               console.warn('[ft] status unavailable', failureDetail(e))
               if (belongsHere()) p.onErr(friendlyError(e, t('索引状态读取失败'), t))
             } finally {
-              setStatusPending(false)
+              // The try and catch arms already ask `belongsHere()`. Without
+              // the same gate here, a late first read clears the pending flag
+              // of the second read: the button unlocks and `aria-busy` drops
+              // while its status request is still in flight, so a third
+              // press can bypass the generation/epoch doors once.
+              if (belongsHere()) setStatusPending(false)
             }
           }
         }}

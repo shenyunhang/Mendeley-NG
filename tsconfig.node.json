@@ -190,6 +190,7 @@
     "src/lib/paperTitleLine.ts",
     "src/lib/pickerLabels.ts",
     "src/lib/pdfPageCeiling.ts",
+    "src/lib/pdflinks.ts",
     "src/lib/pdfTaskCleanup.ts",
     "src/lib/pdfMetaIds.ts",
     "src/lib/pdfTextRuns.ts",

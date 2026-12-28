@@ -337,7 +337,10 @@ export function usePdfAnnotations(o: {
     // same annotation was described as both saved and failed.
     const saved = await enqueueEdit({ kind: 'add', docId, annotation: a }, docId)
     if (!saved) return null
-    if (docIdRef.current === docId) setSel(a.id)
+    // The queue's answer belongs to the pane, not just to the paper: a write
+    // that settles after the reader closed must not select a mark on the
+    // next tree, exactly as `enqueueEdit` already gates its rows answer.
+    if (alive.current && docIdRef.current === docId) setSel(a.id)
     return a.id
   }
 
@@ -345,7 +348,9 @@ export function usePdfAnnotations(o: {
   const undoHighlight = async (id: string) => {
     const docId = o.docId
     const answer = await enqueueEdit({ kind: 'remove', docId, id }, docId)
-    if (docIdRef.current === docId) {
+    // Same two-part gate as the add answer: `docIdRef` keeps its old value
+    // after unmount, so on its own it is not a lifetime check.
+    if (alive.current && docIdRef.current === docId) {
       setSel(null)
       setJustMade(null)
     }

@@ -66,14 +66,27 @@ function safeUrl(raw?: string): string | undefined {
  *  the page's own box has its origin at the top. */
 function linkBox(rect: number[] | undefined, s: Size) {
   if (!rect || rect.length < 4 || !s.w || !s.h) return null
+  // `!(w > 0)` catches NaN but not Infinity: two very large finite corners
+  // can subtract to Infinity, and dividing by a finite size keeps it there.
+  // `Infinity%` is dropped by layout yet the <a> stays in the DOM and in the
+  // tab order, so the link layer must own the same finite rule as
+  // `overlayHitBounds` and `runRect`.
+  if (!Number.isFinite(s.w) || !Number.isFinite(s.h)) return null
+  for (const corner of [rect[0], rect[1], rect[2], rect[3]]) {
+    if (!Number.isFinite(corner)) return null
+  }
   const x1 = Math.min(rect[0], rect[2])
   const x2 = Math.max(rect[0], rect[2])
   const y1 = Math.min(rect[1], rect[3])
   const y2 = Math.max(rect[1], rect[3])
   const w = (x2 - x1) / s.w
   const h = (y2 - y1) / s.h
+  if (!Number.isFinite(w) || !Number.isFinite(h)) return null
   if (!(w > 0) || !(h > 0)) return null
-  return { x: x1 / s.w, y: (s.h - y2) / s.h, w, h }
+  const x = x1 / s.w
+  const y = (s.h - y2) / s.h
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return { x, y, w, h }
 }
 
 /**

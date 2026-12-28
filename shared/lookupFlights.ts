@@ -74,7 +74,13 @@ export function lookupAnswerKey(
   // field as absent instead of calling `.slice` on a number and rejecting
   // the whole metadata invoke with a native TypeError.
   const keyField = (v: unknown) => typeof v === 'string' ? v.slice(0, MAX_LOOKUP_KEY_FIELD) : ''
-  return JSON.stringify([docId, keyField(doi), keyField(title), year ?? ''])
+  // The same cap owns the id: `docs.ts` passes a cloud id off the library
+  // row, and a hand-edited library.json can hold a 256 KiB field there too.
+  // A year is a small integer (`isCrossrefYear` uses 1500..2100); anything
+  // else becomes `null` in JSON.stringify or an unbounded stringified value
+  // in the 24-entry answer LRU, the 32-entry counts LRU and the flights Map.
+  const keyYear = typeof year === 'number' && Number.isFinite(year) ? year : ''
+  return JSON.stringify([keyField(docId), keyField(doi), keyField(title), keyYear])
 }
 
 interface LookupJob<T> {
