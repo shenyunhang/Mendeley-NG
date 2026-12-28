@@ -25,6 +25,7 @@
  * page of unbounded rows would be spread into `out.push(...fresh)` before
  * any existing rule could look at it.
  */
+import { MAX_CLOUD_ID_LENGTH, isWithinLength } from './ipcInputCaps'
 import { MAX_PAGED_ROWS, pagedPageRowsAllowed, pagedTotalRowsAllowed } from './readBudget'
 
 /** Injected clock and ceiling, so a walk of hundreds of pages can be tested
@@ -126,6 +127,16 @@ export async function collectPaged<T extends { id?: string | null }>(
     if (rows.length < limit) break
     const next = rows[rows.length - 1]?.id
     if (!next || next === marker) break
+    // The marker is the last row's own id, so it is an answer from the
+    // endpoint, not an input the app owns. It goes straight into
+    // `new URLSearchParams({ marker })` for up to 200 more requests, and
+    // `rows` is bounded by bytes and by row count but not by the length of
+    // one id: an 8 MiB answer can still hand back a megabyte-long final id.
+    // The cloud-id ceiling every IPC channel uses is the same value domain
+    // here; a marker outside it stops the walk instead of building one more
+    // oversized URL. The rows already collected stay honest: stopping on a
+    // bad marker is the same answer as a marker that does not move.
+    if (!isWithinLength(next, MAX_CLOUD_ID_LENGTH)) break
     marker = next
   }
   return out

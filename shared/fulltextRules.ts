@@ -105,8 +105,15 @@ export function isFullTextMetaShape(m: unknown): m is FullTextMeta {
 /** The highest offset the entry table claims, in code units. */
 export function endOf(m: FullTextMeta): number {
   let at = 0
-  for (const e of Object.values(m.entries)) {
-    if (e.start + e.len > at) at = e.start + e.len
+  // The offset table is capped at MAX_FULLTEXT_META_ENTRIES keys, but
+  // `Object.values` still materialises one array of every entry just to
+  // read two numbers from each. Walking own keys keeps the cold-start
+  // adoption and the append point allocation-free, like the counted walks
+  // in the other local row tables.
+  for (const key in m.entries) {
+    if (!Object.hasOwn(m.entries, key)) continue
+    const e = m.entries[key]
+    if (e && e.start + e.len > at) at = e.start + e.len
   }
   return at
 }

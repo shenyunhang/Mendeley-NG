@@ -141,6 +141,14 @@ function bodyReader(res: ResponseLike): ChunkReader | null {
   }
 }
 
+/** The byte cap bounds the answer, not the number of chunks that carry it.
+ *  `parts` is an array of Uint8Array, and an endpoint that answers with
+ *  one-byte chunks can hand the reader millions of them before `total`
+ *  crosses the ceiling: 4096 leaves room for the smallest chunks any HTTP
+ *  stack in this app produces while keeping the array a fixed small size.
+ *  [推断] */
+export const MAX_RESPONSE_CHUNKS = 4096
+
 async function collectBytes(reader: ChunkReader, cap: number): Promise<Uint8Array | null> {
   const parts: Uint8Array[] = []
   let total = 0
@@ -150,7 +158,7 @@ async function collectBytes(reader: ChunkReader, cap: number): Promise<Uint8Arra
       if (step.done) break
       const chunk = step.value ?? new Uint8Array(0)
       total += chunk.byteLength
-      if (total > cap) {
+      if (total > cap || parts.length >= MAX_RESPONSE_CHUNKS) {
         await reader.cancel().catch(() => undefined)
         return null
       }
@@ -215,9 +223,17 @@ export async function readBoundedResponseJson(
     // gate on this branch is the declared Content-Length.
     const value = (await res.json?.()) ?? null
     if (value === null) return null
-    return isWithinByteCap(new TextEncoder().encode(JSON.stringify(value)).byteLength, limit)
-      ? value
-      : null
+    // A response-like double can hand back any JS value, not just parsed
+    // JSON: `JSON.stringify` throws on a BigInt or a cycle. The stream
+    // branch already answers null for a body it cannot decode, so this
+    // fallback must not turn the same class of bad answer into a reject.
+    try {
+      return isWithinByteCap(new TextEncoder().encode(JSON.stringify(value)).byteLength, limit)
+        ? value
+        : null
+    } catch {
+      return null
+    }
   }
   const bytes = await collectBytes(reader, limit)
   if (bytes === null) return null
@@ -264,7 +280,13 @@ export function pagedPageRowsAllowed(count: number, limit: number): boolean {
 }
 
 export function pagedTotalRowsAllowed(count: number, cap: number = MAX_PAGED_ROWS): boolean {
-  return Number.isFinite(count) && count >= 0 && count <= byteCap(cap)
+  // `byteCap` normalises an injected *byte* ceiling up to MAX_CORPUS_BYTES.
+  // Using it for a row count let any finite injected `cap` (or the default
+  // fallback of MAX_LOCAL_TABLE_BYTES) raise the walk's row ceiling to
+  // hundreds of millions, so the one rule that should name the maximum for
+  // `out.push(...fresh)` was the last one still using the wrong domain.
+  const rows = normalizedInjectedRoom(cap, MAX_PAGED_ROWS, MAX_PAGED_ROWS)
+  return Number.isFinite(count) && count >= 0 && count <= rows
 }
 
 /** One answer out of pdf.js, used by both indexers before their synchronous

@@ -6,6 +6,7 @@ import type { CloudAnnotation, Doc, Folder } from '../../shared/types'
 import { collectFileDocumentIds, type FilePageRow } from '../../shared/filePages'
 import { collectPaged } from '../../shared/paged'
 import { CLOUD_INPUT_REFUSED, isCloudIdAllowed } from '../../shared/ipcInputCaps'
+import { isFileHashAllowed } from '../../shared/ipcInputCaps'
 import { clampToRange } from '../../shared/clamp'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_DOWNLOAD_TIMEOUT_MS, CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
@@ -309,7 +310,18 @@ export class Mendeley {
     // built from a prefix of the catalogue.
     const txt = await readBoundedResponseText(res)
     if (txt === null) throw new Error(`${method} ${p} -> response exceeded ${MAX_CLOUD_RESPONSE_BYTES} bytes`)
-    return (txt.trim() ? JSON.parse(txt) : undefined) as T
+    // `readBoundedResponseJson` answers null for a bounded but unparseable
+    // body, while this JSON client must *reject*: returning undefined would
+    // end a paged walk and write a library built from a prefix. A 200 with
+    // an HTML error page or a stream cut mid-object used to escape as a raw
+    // SyntaxError, whose text goes to the reader's failure line with no
+    // channel or endpoint in it. Name the failure instead, keeping the
+    // "no partial answer" contract of the two ceilings above.
+    try {
+      return (txt.trim() ? JSON.parse(txt) : undefined) as T
+    } catch {
+      throw new Error(`${method} ${p} -> invalid JSON response`)
+    }
   }
 
   /** Full or incremental pull.  `view=all` is mandatory: the default view
@@ -513,7 +525,13 @@ export class Mendeley {
     const files = await this.request<{ filehash?: string }[]>('GET', '/files', {
       params: { document_id: documentId, limit: '10' }
     })
-    return files?.[0]?.filehash ?? null
+    // The answer crosses IPC (`annotations:fileHash`) and is copied into
+    // every POST /annotations body by the startup sync. The push door
+    // already refuses a filehash above MAX_FILE_HASH_LENGTH, so accepting a
+    // longer one here only built requests that could never have come from
+    // the renderer. Absent stays null, exactly as before.
+    const hash = files?.[0]?.filehash ?? null
+    return isFileHashAllowed(hash) ? hash : null
   }
 
   /** Move to trash.  Mendeley has no hard delete for documents. */
