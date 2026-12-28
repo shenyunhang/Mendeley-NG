@@ -25,7 +25,7 @@
  * page of unbounded rows would be spread into `out.push(...fresh)` before
  * any existing rule could look at it.
  */
-import { MAX_CLOUD_ID_LENGTH, isWithinLength } from './ipcInputCaps'
+import { isCloudAnswerAllowed, MAX_CLOUD_ID_LENGTH, isWithinLength } from './ipcInputCaps'
 import { MAX_PAGED_ROWS, pagedPageRowsAllowed, pagedTotalRowsAllowed } from './readBudget'
 
 /** Injected clock and ceiling, so a walk of hundreds of pages can be tested
@@ -147,5 +147,15 @@ export async function collectPaged<T extends { id?: string | null }>(
     if (!isWithinLength(next, MAX_CLOUD_ID_LENGTH)) break
     marker = next
   }
-  return out
+  // The fourth guard is on the shape of the rows themselves. The id and the
+  // marker are answers, but so is every other field the walk has been copying
+  // into `out`: a bounded 8 MiB response can still hold one multi-megabyte
+  // title, and `out` goes straight into library.json's whole-table stringify
+  // and the renderer's structured clone. The single-row answer doors
+  // (`acceptCloudAnswer` in ipc/docs.ts) already ask `isCloudAnswerAllowed`;
+  // this is the paged sibling of that door. Drop a bad row instead of
+  // truncating it or refusing the whole walk: a truncated document would be
+  // a different document, and `rowIdAllowed` above already established the
+  // one-bad-row answer for this walk.
+  return out.filter(isCloudAnswerAllowed)
 }

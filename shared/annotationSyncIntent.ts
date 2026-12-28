@@ -35,6 +35,7 @@ import {
   MAX_CLOUD_BODY_ARRAY,
   MAX_CLOUD_BODY_KEYS,
   MAX_CLOUD_BODY_STRING,
+  isCloudIdAllowed,
   isDocIdAllowed,
   isWithinLength
 } from './ipcInputCaps'
@@ -149,7 +150,9 @@ function cloudAllowed(value: unknown, budget: SyncTextBudget): boolean {
   for (const c of value) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return false
     const row = c as Record<string, unknown>
-    if (!isWithinLength(row.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !row.id) return false
+    // `syncCloudRow` writes this id straight into `remoteId`, so it is the
+    // same value domain as `uploaded` and as the delete channel's door.
+    if (!isCloudIdAllowed(row.id)) return false
     if (!CLOUD_TYPES.includes(row.type as string)) return false
     if (row.text !== undefined && !isWithinLength(row.text, MAX_ANNOTATION_EDIT_TEXT)) return false
     // `created` is a timestamp string, not prose. The other id-shaped fields
@@ -200,7 +203,12 @@ function uploadedAllowed(value: unknown, budget: SyncTextBudget): boolean {
     const keys = Object.keys(row)
     if (keys.length > MAX_CLOUD_BODY_KEYS) return false
     if (!isWithinLength(row.id, MAX_ANNOTATION_EDIT_ID_LENGTH) || !row.id) return false
-    if (!isWithinLength(row.remoteId, MAX_ANNOTATION_EDIT_ID_LENGTH) || !row.remoteId) return false
+    // The id here came back from POST /annotations and is later handed to
+    // `annotations:deleteRemote`, whose door is `isCloudIdAllowed`. The
+    // generic length bound accepted a 4096-character id with `/`, `?` or `#`
+    // that could be written but never deleted, and that would address a
+    // different endpoint. One domain owns both the write and the delete.
+    if (!isCloudIdAllowed(row.remoteId)) return false
     if (!annotationBoxesAllowed(row.pos)) return false
     for (const key of keys) {
       if (key === 'id' || key === 'remoteId') continue

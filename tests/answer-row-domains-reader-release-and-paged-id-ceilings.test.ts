@@ -80,11 +80,12 @@ describe('a cloud answer answers to the PATCH body door before it is persisted',
       'c.patchFolder(id, body)',
       'c.createFolder(name)',
       'c.createDocument(body)',
-      'c.createDocumentFromFile(name, buf)'
+      'c.createDocumentFromFile(name, buf)',
+      'c.patchDocument(created.id, patch)'
     ]) {
       expect(docs).toContain('acceptCloudAnswer(await ' + call + ')')
     }
-    expect((docs.match(/acceptCloudAnswer\(await /g) ?? [])).toHaveLength(6)
+    expect((docs.match(/acceptCloudAnswer\(await /g) ?? [])).toHaveLength(7)
     expect((docs.match(/assertCloudInput\(/g) ?? [])).toHaveLength(13)
     expect(docs).toContain('const row = patchedRow(found, updated)')
     const caps = read('shared/ipcInputCaps.ts')

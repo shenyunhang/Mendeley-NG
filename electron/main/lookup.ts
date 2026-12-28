@@ -16,6 +16,7 @@ import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
 import { isWithinLength, MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
 import { MAX_CLOUD_ID_LENGTH } from '../../shared/ipcInputCaps'
 import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
+import { isSafeExternalUrl } from '../../shared/externalUrl'
 
 /**
  * Metadata lookup, the replacement for Mendeley Desktop's "Update Details".
@@ -82,6 +83,17 @@ function cloudText(value: unknown): string | undefined {
   return isWithinLength(value, MAX_CLOUD_BODY_STRING) ? (value as string) : undefined
 }
 
+/** A link is a destination, not prose. `cloudText` deliberately accepts any
+ *  string up to 256 KiB, but `patch.url` is later written back to the cloud
+ *  and put in library.json, while the renderer's `documentSourceLinks` and
+ *  `pdflinks` only open addresses that pass `isSafeExternalUrl` (http/https,
+ *  MAX_EXTERNAL_URL_LENGTH). Asking that same rule here keeps a `javascript:`
+ *  or multi-megabyte answer from being stored as a link that can never open. */
+function cloudUrl(value: unknown): string | undefined {
+  const text = cloudText(value)
+  return text && isSafeExternalUrl(text) ? text : undefined
+}
+
 /** Identifiers are not free text. A DOI or arXiv id answers a different, much
  *  smaller domain than `--cloud-body-string`: `cleanIdentifiers`,
  *  `isCloudIdAllowed` and the citation-count DOI shape all use the id cap,
@@ -101,7 +113,7 @@ function fromCrossref(it: CrItem): Partial<Doc> {
   const volume = cloudText(it.volume)
   const issue = cloudText(it.issue)
   const pages = cloudText(it.page)
-  const url = cloudText(it.URL)
+  const url = cloudUrl(it.URL)
   const doi = cloudId(it.DOI)
   const year = answerYear(it.issued?.['date-parts']?.[0]?.[0])
   const authors = (it.author ?? [])
@@ -378,7 +390,7 @@ async function catalogByDoi(
     const title = cloudText(it.title)
     if (!title) continue
     const source = cloudText(it.source)
-    const url = cloudText(it.link)
+    const url = cloudUrl(it.link)
     // `resolveDoi` already cleans the identifiers it merges; the catalogue's
     // own patch must use the same key whitelist rather than handing an
     // arbitrary object across IPC and into the create body.

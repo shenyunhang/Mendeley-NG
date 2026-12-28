@@ -424,7 +424,7 @@ export function registerDocsIpc() {
           // the existing named warning below, because the PDF is local and
           // the record already exists.
           assertCloudInput(isCloudPatchAllowed(patch))
-          doc = await c.patchDocument(created.id, patch)
+          doc = acceptCloudAnswer(await c.patchDocument(created.id, patch))
         } catch (e) {
           // A rejected guess is not worth failing the import over: the PDF is
           // local and the record exists. It is worth a named line in the main

@@ -107,7 +107,7 @@ describe('lookup free-text fields answer the same cap the write door reads', () 
       'const volume = cloudText(it.volume)',
       'const issue = cloudText(it.issue)',
       'const pages = cloudText(it.page)',
-      'const url = cloudText(it.URL)',
+      'const url = cloudUrl(it.URL)',
       'const doi = cloudId(it.DOI)',
       '...(title ? { title } : {})',
       '...(doi ? { identifiers: { doi } } : {})'
@@ -121,7 +121,7 @@ describe('lookup free-text fields answer the same cap the write door reads', () 
     expect(catalog).toContain('const title = cloudText(it.title)')
     expect(catalog).toContain('if (!title) continue')
     expect(catalog).toContain('const source = cloudText(it.source)')
-    expect(catalog).toContain('const url = cloudText(it.link)')
+    expect(catalog).toContain('const url = cloudUrl(it.link)')
     expect(catalog).toContain('...(source ? { source } : {})')
     expect(catalog).toContain('...(url ? { url } : {})')
     expect(catalog).toContain('const identifiers = cleanIdentifiers(it.identifiers)')

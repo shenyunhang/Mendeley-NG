@@ -50,6 +50,7 @@ import {
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { ipcErrorText } from '../../../shared/errorAnswer'
 import { boundedSkipSampleName } from '../../../shared/skipSample'
+import { CLOUD_INPUT_REFUSED, isCloudAnswerAllowed } from '../../../shared/ipcInputCaps'
 
 /** A page can carry dozens of new highlights. Three in flight matches the
  *  start-up annotation pool: enough to stop the serial wait, small enough
@@ -100,8 +101,8 @@ export function registerMarksIpc() {
       return parallelInOrder<HighlightToPush, CloudAnnotation>(
         items,
         PUSH_CONCURRENCY,
-        (it) =>
-          c.createAnnotation({
+        async (it) => {
+          const answer = await c.createAnnotation({
             document_id: docId,
             filehash,
             type: 'highlight',
@@ -113,6 +114,18 @@ export function registerMarksIpc() {
               }
             ]
           })
+          // The renderer pairs each answer by index and writes its id into
+          // annotations.json as a remoteId. The start-up push already uses
+          // the same two doors for this POST's answer; this was the last
+          // cloud POST answer handed back across IPC unchecked, so a long
+          // or oddly shaped id could be persisted here and then refused by
+          // annotations:deleteRemote's `isCloudIdAllowed`. A rejection keeps
+          // the caller's existing "still local-only, try again" answer.
+          if (!isCloudAnswerAllowed(answer) || !isCloudIdAllowed(answer?.id)) {
+            throw new Error(CLOUD_INPUT_REFUSED)
+          }
+          return answer
+        }
       )
     }
   )

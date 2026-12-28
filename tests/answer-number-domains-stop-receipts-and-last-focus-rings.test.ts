@@ -154,7 +154,7 @@ describe('the last local row table and the last answer-shaped PATCH body', () =>
   it('the identifiers spread from POST /documents cross the same PATCH door', () => {
     const at = docs.indexOf('assertCloudInput(isCloudPatchAllowed(patch))')
     expect(at).toBeGreaterThan(0)
-    expect(docs.slice(at, at + 320)).toContain('doc = await c.patchDocument(created.id, patch)')
+    expect(docs.slice(at, at + 340)).toContain('doc = acceptCloudAnswer(await c.patchDocument(created.id, patch))')
     expect(docs.slice(at - 1100, at)).toContain('const ident: Record<string, string> =')
     expect(docs.match(/assertCloudInput\(/g) ?? []).toHaveLength(13)
   })

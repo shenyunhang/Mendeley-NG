@@ -7,6 +7,7 @@ import { collectFileDocumentIds, type FilePageRow } from '../../shared/filePages
 import { collectPaged } from '../../shared/paged'
 import { CLOUD_INPUT_REFUSED, isCloudIdAllowed } from '../../shared/ipcInputCaps'
 import { isFileHashAllowed } from '../../shared/ipcInputCaps'
+import { isCloudAnswerAllowed } from '../../shared/ipcInputCaps'
 import { clampToRange } from '../../shared/clamp'
 import { UA } from '../../shared/userAgent'
 import { CLOUD_DOWNLOAD_TIMEOUT_MS, CLOUD_REQUEST_TIMEOUT_MS } from '../../src/lib/timing'
@@ -371,7 +372,15 @@ export class Mendeley {
     const r = await this.request<FileMeta[]>('GET', '/files', {
       params: { document_id: documentId, limit: '1' }
     })
-    return r?.[0] ?? null
+    // `file_name` becomes the local PDF name and reaches `pdfNameFor`, which
+    // only truncates *after* three regex passes over the whole string; `id`
+    // is concatenated into `/files/{id}` by downloadFile. Every sibling
+    // answer in this client already asks its own door (fileHash, downloadFile,
+    // createDocumentFromFile). A row outside the same cloud answer shape is
+    // not an attachment this channel can act on, so answer null rather than
+    // letting the oversized text reach the rename pass and the path.
+    const row = r?.[0] ?? null
+    return isCloudAnswerAllowed(row) ? (row as FileMeta) : null
   }
 
   /**
