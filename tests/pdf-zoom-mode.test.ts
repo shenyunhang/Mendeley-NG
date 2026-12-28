@@ -26,7 +26,7 @@ describe('the fit buttons re-fit on every press', () => {
   const src = () => read('src/components/PdfViewer.tsx')
 
   it('the fit effect is driven by a tick as well as the mode', () => {
-    expect(src()).toMatch(/}, \[zoomMode, page, sizes, tick, continuous\]\)/)
+    expect(src()).toMatch(/}, \[zoomMode, page, sizes, tick, continuous, numPages\]\)/)
   })
 
   it('both buttons go through applyZoomMode, which forces a recompute', () => {
@@ -69,7 +69,7 @@ describe('the fit buttons re-fit on every press', () => {
     // mode already `fit-width` left the zoom where it was and looked dead.
     const viewer = src()
     const block = viewer.slice(viewer.indexOf('if (zoomMode === \'manual\') return'))
-    const fit = block.slice(0, block.indexOf('}, [zoomMode, page, sizes, tick, continuous])'))
+    const fit = block.slice(0, block.indexOf('}, [zoomMode, page, sizes, tick, continuous, numPages])'))
     expect(fit).toContain('void sizeOf(page)')
     // the measurement must land in a dependency of the effect, or nothing
     // re-runs once it arrives

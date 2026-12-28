@@ -24,6 +24,7 @@ import {
   MAX_EXPORT_PATH_LENGTH,
   MAX_SEARCH_QUERY
 } from '../../../shared/ipcInputCaps'
+import { MAX_PDF_LISTING_ENTRIES } from '../../../shared/readBudget'
 import { boundedSkipSampleName } from '../../../shared/skipSample'
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import {
@@ -124,7 +125,12 @@ export function registerFilesIpc() {
         // used to be synchronous in one loop, so the main process could not
         // answer anything else for the length of the whole batch. The rows are
         // read-only here: never mutate what the snapshot returns.
-        const rows = (await loadLibrarySnapshotAsync())?.docs ?? []
+        // Pool lanes bound how many renames happen at once, not how many
+        // arrays of library size this run allocates. The read side already
+        // names the largest legitimate library; take that same prefix before
+        // `candidates`, `checked`, `plan`, `claims` and the touched map are
+        // all built from it.
+        const rows = ((await loadLibrarySnapshotAsync())?.docs ?? []).slice(0, MAX_PDF_LISTING_ENTRIES)
         const candidates = rows.filter((d) => d.localPdf)
         const checkTotal = candidates.length
         const checkEvery = renameProgressEvery(checkTotal)

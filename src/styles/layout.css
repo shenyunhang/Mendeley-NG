@@ -256,10 +256,15 @@ html[lang='en'] {
   background: var(--accent-soft);
 }
 .menu-item:disabled {
-  color: var(--fg-dim);
+  /* The shell's disabled token, also used by row menus and the results
+     pane. Keeping the surface on --fg-dim here meant a later retune of
+     --fg-disabled would silently miss the toolbar dropdown. */
+  color: var(--fg-disabled);
   cursor: default;
 }
-.menu-item.danger {
+/* Declared after :disabled on purpose, so a disabled danger item cannot be
+   repainted as if it were still an available destructive command. */
+.menu-item.danger:not(:disabled) {
   color: var(--danger-fg);
 }
 .menu-sep {

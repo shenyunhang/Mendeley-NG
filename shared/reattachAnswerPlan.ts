@@ -21,6 +21,7 @@
  */
 
 import { isDocIdAllowed, isWithinLength, MAX_EXPORT_PATH_LENGTH } from './ipcInputCaps'
+import { MAX_PDF_LISTING_ENTRIES } from './readBudget'
 import { reattachChanges, type ReattachLikeRow, type ReattachMatchRow } from './reattachPlan'
 
 /** Exactly the fields the renderer's narrow answer owns, by id. */
@@ -47,6 +48,12 @@ export function reattachAnswerRows(
     // would be cloned back into React state for no reader action at all.
     if (!isDocIdAllowed(id)) continue
     if (localPdf !== undefined && !isWithinLength(localPdf, MAX_EXPORT_PATH_LENGTH)) continue
+    // The two field domains are not a whole-answer ceiling. `changes` is one
+    // cell per library row, and the narrow renderer merge reads every row of
+    // the answer; a hand-edited library.json would otherwise structured-clone
+    // an unbounded array through an invoke the renderer gives a fixed timeout.
+    // Use the same ceiling the PDF listing and the local row tables read with.
+    if (rows.length >= MAX_PDF_LISTING_ENTRIES) break
     rows.push({ id, localPdf })
   }
   return rows

@@ -415,11 +415,18 @@ export default memo(function RefsView({
               </button>
             </div>
           ) : building ? (
-            <div className="empty" role="status">{t('正在建立索引，稍后就能搜「{query}」…', { query })}</div>
+            // `query` is the live value of the toolbar search box. A polite
+            // region here replayed the whole sentence (and the word) on every
+            // key while the index was being built; the sr-only stage sentence
+            // above and the native progress bar own the announcement.
+            <div className="empty" role="status" aria-live="off">{t('正在建立索引，稍后就能搜「{query}」…', { query })}</div>
           ) : searching ? (
             <div className="empty" role="status">{t('正在查找…')}</div>
           ) : !groups.length ? (
-            <div className="empty" role="status">
+            // Same reason as the building line: a query-driven "not found"
+            // sentence with two buttons is not a stage announcement. The
+            // terminal state is announced once by the sr-only line above.
+            <div className="empty" role="status" aria-live="off">
               <p>{t('参考文献里没找到「{query}」。', { query })}</p>
               <p className="sub">
                 {t('只搜每篇 PDF 末尾识别出的参考文献段；找不到该段的文献不在这次范围内。')}

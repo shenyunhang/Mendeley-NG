@@ -331,7 +331,7 @@ describe('the reader wiring', () => {
     expect(viewer()).not.toContain('const widest = useMemo(() => widestMeasuredSize(sizes), [sizes])')
     expect(viewer()).not.toContain('for (const k of Object.keys(sizes))')
     // the fit effect's dependency list is pinned by pdf-zoom-mode.test.ts
-    expect(viewer()).toContain('}, [zoomMode, page, sizes, tick, continuous])')
+    expect(viewer()).toContain('}, [zoomMode, page, sizes, tick, continuous, numPages])')
   })
 
   it('fits a column by its binding page and a single page by itself', () => {

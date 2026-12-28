@@ -193,7 +193,7 @@ describe('a render task that never answers still reaches the failure path', () =
     const opening = viewer.slice(viewer.indexOf('const task = pdfjs.getDocument('), viewer.indexOf('// Where the reader left off'))
     expect(opening).toContain('boundedRenderTask(task)')
     expect(opening).toContain(".then(async (p) => {")
-    expect(opening).toContain('setErr(describeActionFailure(e, t))')
+    expect(opening).toContain('setErr(describeActionFailure(e, translatorRef.current))')
     // The four reads bounded in the previous pass are still bounded.
     expect((viewer.match(/boundedPdfPageRead\(/g) ?? [])).toHaveLength(4)
     expect((viewer.match(/getPage\(/g) ?? [])).toHaveLength(3)

@@ -527,7 +527,16 @@ async function candidatesAsync(): Promise<Doc[]> {
   if (candidatesInFlight && candidatesInFlight.snapshot === snapshot) {
     return candidatesInFlight.promise
   }
-  const docs = (snapshot?.docs ?? []).filter((d) => !!d.localPdf)
+  // The read, the cache and the write side of this index all stop at
+  // MAX_REFS_CACHE_ENTRIES; the stat pool used to be the one sibling that
+  // filtered the whole snapshot first. A pool lane bounds concurrency, not
+  // how many paths there are, and candidateCache.list held all of them.
+  const docs: Doc[] = []
+  for (const d of snapshot?.docs ?? []) {
+    if (!d.localPdf) continue
+    if (docs.length >= MAX_REFS_CACHE_ENTRIES) break
+    docs.push(d)
+  }
   const box: { snapshot: unknown; promise: Promise<Doc[]> } = {
     snapshot,
     promise: Promise.resolve([])

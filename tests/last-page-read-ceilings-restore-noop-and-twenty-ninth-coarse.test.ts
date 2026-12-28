@@ -163,7 +163,7 @@ describe('the last silent dynamic lines and one dead-end empty state', () => {
     expect(read('src/components/FullTextView.tsx'))
       .toContain('<div className="empty" role="status">')
     expect(read('src/components/RefsView.tsx'))
-      .toContain('<div className="empty" role="status">{t(\'正在建立索引，稍后就能搜「{query}」…\', { query })}</div>')
+      .toContain('<div className="empty" role="status" aria-live="off">{t(\'正在建立索引，稍后就能搜「{query}」…\', { query })}</div>')
     const settings = read('src/components/Settings.tsx')
     expect(settings).toContain('role="status"')
     expect(settings).toContain('aria-live="off"')

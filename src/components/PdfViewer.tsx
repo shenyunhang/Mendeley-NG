@@ -302,6 +302,14 @@ export default memo(function PdfViewer({
   }) => Promise<boolean>
 }) {
   const t = useI18n()
+  /** The open and render effects are keyed to the paper and the render, not
+   *  to the language. A failure that arrives while those effects are in flight
+   *  must still be described in the language on screen at the time it lands;
+   *  adding `t` to either dependency array would re-open the PDF and redraw
+   *  the page just because the reader switched language. Same ref the shell
+   *  uses for its installed-once async answers. */
+  const translatorRef = useRef(t)
+  translatorRef.current = t
   /** Two boxes in here used to feed a full-document scan and a local write
    *  door without knowing their caps. Both sentences come from the same
    *  dictionary key the other capped boxes use. */
@@ -416,6 +424,14 @@ export default memo(function PdfViewer({
   const [importingToken, setImportingToken] = useState(false)
   /** Pressing 重试打开 re-runs the load effect without changing the document. */
   const [openRetry, setOpenRetry] = useState(0)
+  /** One identity for the four reader hooks that key their caches, epochs and
+   *  reset effects off "which document is open". A file path is not that
+   *  identity: a retry of the same path, or two rows pointing at one file,
+   *  open a fresh pdf.js proxy without the path changing. The path stays in
+   *  the key so re-attaching one id to another file is still a new document.
+   *  Computed during render, like `sizeScope.switchTo`, so effects and
+   *  in-flight promises see the new epoch in the same commit. */
+  const readerIdentity = `${doc.id}:${openRetry}:${doc.localPdf ?? ''}`
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -547,7 +563,7 @@ export default memo(function PdfViewer({
     scale,
     numPages,
     continuous,
-    docKey: doc.localPdf,
+    docKey: readerIdentity,
     sizes,
     pageRef,
     onPage: setPage,
@@ -679,7 +695,7 @@ export default memo(function PdfViewer({
       .catch((e) => {
         if (dead) return
         console.warn('[mendeley-ng] open pdf:', failureDetail(e))
-        setErr(describeActionFailure(e, t))
+        setErr(describeActionFailure(e, translatorRef.current))
       })
     return () => {
       dead = true
@@ -1095,7 +1111,10 @@ export default memo(function PdfViewer({
       numPages,
       forced
     })) setScale(next)
-  }, [zoomMode, page, sizes, tick, continuous])
+    // `numPages` is an input to `shouldCommitColumnFit`'s "measured every
+    // page" decision, not a display value. The pages-only change used to rely
+    // on `sizes`/`tick` happening to move in the same commit.
+  }, [zoomMode, page, sizes, tick, continuous, numPages])
 
   // One wrapper per page is the scroll range, so the wrapper list has to stay
   // O(pages). The numbers that produce it do not: `page` changes on every
@@ -1160,9 +1179,14 @@ export default memo(function PdfViewer({
   // pushed out by the LRU.  Clearing on every scale change used to throw away
   // the neighbours a moment before the user turned to them.
   //
+  // `clear()` is also the cache's only generation door: the bitmap key has no
+  // document identity in it, and an in-flight render is stopped by becoming a
+  // stale flight. A retry of the same path, or two rows pointing at one file,
+  // load a fresh pdf.js proxy without `doc.localPdf` changing, so this has to
+  // follow the same three-part identity the open effect and `sizeScope` use.
   useEffect(() => {
     prefetch.current.clear()
-  }, [doc.localPdf])
+  }, [doc.localPdf, doc.id, openRetry])
 
   /** The neighbour cache belongs to the mounted reader, not to the window.
    *  Six canvases can hold hundreds of megabytes, and a warm that outlives
@@ -1426,7 +1450,7 @@ export default memo(function PdfViewer({
     pdf,
     numPages,
     pageRef,
-    docKey: doc.localPdf,
+    docKey: readerIdentity,
     hitQuery,
     paneRef,
     onJump: reveal
@@ -1449,7 +1473,7 @@ export default memo(function PdfViewer({
     numPages,
     continuous,
     page,
-    docKey: doc.localPdf
+    docKey: readerIdentity
   })
 
   const { list, marks } = usePdfRefs({
@@ -1457,7 +1481,7 @@ export default memo(function PdfViewer({
     numPages,
     continuous,
     page,
-    docKey: doc.localPdf
+    docKey: readerIdentity
   })
   /** The page the reference list opens on; markers before it are the body's.
    *  0 while the list is still being looked for, and nothing is offered until
@@ -1492,7 +1516,7 @@ export default memo(function PdfViewer({
       if (isRenderCancelled(e)) return
       if (generation.current.retireEpoch() !== epoch) return
       console.warn('[mendeley-ng] render pdf:', failureDetail(e))
-      setErr(describeActionFailure(e, t))
+      setErr(describeActionFailure(e, translatorRef.current))
     })
     // Leaving the effect retires any draw that is still awaiting a bitmap or
     // text content; a new effect immediately claims the next generation.

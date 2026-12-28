@@ -102,7 +102,7 @@ describe('a retired draw cannot name a failure for the page now on screen', () =
     const effect = viewer.slice(viewer.indexOf('const epoch = generation.current.retireEpoch()'))
     const catchBlock = effect.slice(0, effect.indexOf('return () => generation.current.invalidate()'))
     expect(catchBlock.indexOf('if (generation.current.retireEpoch() !== epoch) return'))
-      .toBeLessThan(catchBlock.indexOf('setErr(describeActionFailure(e, t))'))
+      .toBeLessThan(catchBlock.indexOf('setErr(describeActionFailure(e, translatorRef.current))'))
     expect(read('src/lib/renderGeneration.ts')).toContain('retireEpoch: () => retired')
   })
 })
