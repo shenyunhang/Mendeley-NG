@@ -344,7 +344,10 @@ export default function Settings({
         </div>
         <div className="set-row">
           <span className="set-key">{t('引文样式')}</span>
-          <select aria-label={t('引文样式')} title={citeHint} value={citeStyle} onChange={(e) => onCiteStyle(e.target.value)}>
+          {/* The hint above already falls back to the default style; the
+              control itself must read the same value or an out-of-domain
+              config answer shows an empty picker next to a valid sample. */}
+          <select aria-label={t('引文样式')} title={citeHint} value={isCiteStyle(citeStyle) ? citeStyle : DEFAULT_CITE_STYLE} onChange={(e) => onCiteStyle(e.target.value)}>
             <option value="author-year">{t('作者（年份）')}</option>
             <option value="authors">{t('全部作者')}</option>
             <option value="numeric">{t('编号')}</option>

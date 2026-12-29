@@ -173,7 +173,11 @@ export function parseBibtex(text: string): Entry[] {
       type: safeType(BIBTEX_TYPE[kind] ?? 'generic'),
       citation_key: key || undefined,
       title: f.title,
-      authors: bibAuthors(f.author ?? ''),
+      // RIS and the EndNote XML reader already stop a single record at the
+      // array ceiling the cloud patch gate enforces; BibTeX hands the same
+      // parsed arrays to that gate, so its authors and keywords need the
+      // same prefix rather than letting one long field refuse the whole row.
+      authors: bibAuthors(f.author ?? '').slice(0, MAX_CLOUD_BODY_ARRAY),
       year: Number.isFinite(year) ? year : undefined,
       source: f.journal || f.booktitle || f.series,
       doi: f.doi,
@@ -183,7 +187,7 @@ export function parseBibtex(text: string): Entry[] {
       issue: f.number,
       pages: f.pages,
       abstract: f.abstract,
-      keywords: f.keywords ? splitList(f.keywords, /[,;]/) : undefined,
+      keywords: f.keywords ? splitList(f.keywords, /[,;]/).slice(0, MAX_CLOUD_BODY_ARRAY) : undefined,
       url: f.url || f.link
     })
   }

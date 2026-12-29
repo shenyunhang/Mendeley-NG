@@ -360,7 +360,10 @@ export function toEndnoteXml(docs: Doc[]): string {
         el('pages', d.pages),
         el('volume', d.volume),
         el('number', d.issue),
-        d.year ? `<dates><year>${d.year}</year></dates>` : '',
+        // BibTeX and RIS escape this value, and every other EndNote field
+        // goes through `el` (or `esc` for the nested URL). A hand-edited row
+        // with markup in `year` used to break the XML for the whole export.
+        d.year ? `<dates>${el('year', d.year)}</dates>` : '',
         el('publisher', d.publisher),
         el('abstract', d.abstract),
         el('electronic-resource-num', ern),

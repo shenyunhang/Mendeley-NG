@@ -100,11 +100,14 @@ export function canServePdf(
   platform: Platform = host()
 ): boolean {
   const { candidate } = input
-  if (typeof candidate !== 'string' || !candidate || candidate.includes('\0')) return false
+  if (typeof candidate !== 'string' || !candidate ||
+      !isWithinLength(candidate, MAX_EXPORT_PATH_LENGTH) || candidate.includes('\0')) return false
   const p = api(platform)
   if (!p.isAbsolute(candidate)) return false
   const wanted = fold(p.resolve(candidate), platform)
-  // The candidate is bounded by the caller, but `roots` comes from the
+  // The candidate now shares the path domain its two siblings below use, so
+  // `p.resolve`/`fold` cannot be handed a megabyte string by a new caller.
+  // `roots` comes from the
   // deliberately tolerant config read and `knownFiles` from library.json.
   // `isPathWithin` resolves both sides on every call: one pdf.js range
   // request (or one row of a 20,000-file export plan) used to pay a

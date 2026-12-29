@@ -337,7 +337,12 @@ export function registerSystemIpc(demoMode = false) {
       // The ladder advances past names already handed out, including ones a
       // real paper supplied. It terminates because `taken` is bounded by the
       // plan itself, and `nextSuffix` keeps each basename from restarting.
-      while (taken.has(name.toLowerCase())) name = nameFor(++n)
+      let hops = 0
+      while (taken.has(name.toLowerCase()) && hops++ < planFiles.length) name = nameFor(++n)
+      // `taken` holds at most one name per plan row, so a legal ladder never
+      // needs more hops than the plan itself. A colliding `nameFor` must not
+      // turn one row into an unbounded main-process loop. [推断]
+      if (taken.has(name.toLowerCase())) continue
       nextSuffix.set(folded, n)
       taken.add(name.toLowerCase())
       copies.push({ from: f, to: `pdf/${name}` })

@@ -310,10 +310,17 @@ export function useLibrary(
         // the reason, releases the button and lets the reader ask again.
         const r = await raceWithTimeout(window.api.sync(full), MANUAL_SYNC_TIMEOUT_MS)
           .catch((e: unknown) => ({ error: ipcErrorText(e) }))
-        if ('error' in r) {
-          onError({ reason: r.error, full })
-        } else {
-          applyPull(r, started, startedFolders)
+        // The one-shot start-up pull already checks this gate before its
+        // `applyPull`. A manual sync that outlives the hook (HMR, a window
+        // rebuilt around a new root) must not publish a whole library into
+        // an unmounted hook or raise its parent's failure banner. The
+        // answer is still returned and `finally` still releases `busy`.
+        if (startupAlive.current) {
+          if ('error' in r) {
+            onError({ reason: r.error, full })
+          } else {
+            applyPull(r, started, startedFolders)
+          }
         }
         // handed back so a caller that wants to do something *after* a
         // successful pull (bring down missing PDFs) can tell success from a

@@ -8,6 +8,7 @@ import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps
 import { safeSend } from '../../shared/safeSend'
 import {
   CITATION_REFRESH_LANES,
+  CITATION_REFRESH_MAX_DOCUMENTS,
   citationRefreshTargets,
   type CitationRefreshTarget
 } from '../../shared/citationRefreshPlan'
@@ -92,6 +93,11 @@ async function documentsWithDoi(): Promise<{ id: string; doi?: string | null }[]
   for (const document of (await loadLibrarySnapshotAsync())?.docs ?? []) {
     const doi = documentDoi(document)?.id
     if (doi && isCitationLookupDoi(doi)) out.push({ id: document.id, doi })
+    // `citationRefreshTargets` stops at the same ceiling, but it only sees
+    // the array after this whole read has materialised it. A hand-edited
+    // library used to pay for every extra row twice: once here in the main
+    // process and again in the plan that discarded it.
+    if (out.length >= CITATION_REFRESH_MAX_DOCUMENTS) break
   }
   return out
 }

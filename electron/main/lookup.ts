@@ -376,7 +376,8 @@ async function catalogByDoi(
   doi: string,
   bearer?: string
 ): Promise<MetaCandidate[]> {
-  if (!bearer) return []
+  // Same id door as the other identifier entrances.
+  if (!bearer || !cloudId(doi)) return []
   const j = (await getJson(
     `https://api.mendeley.com/catalog?doi=${encodeURIComponent(doi)}&limit=3`,
     bearer
@@ -540,7 +541,10 @@ export async function resolveIdentifier(
   bearer?: string
 ): Promise<MetaCandidate[]> {
   const v = value.trim()
-  if (!v) return []
+  // `meta:resolve` already applies this ceiling at the IPC door; the two
+  // title requests below are the only URL exits in this file without a
+  // length or id-shape gate of their own.
+  if (!v || !isWithinLength(v, MAX_SEARCH_QUERY)) return []
   if (/^10\.\d{4,9}\//.test(v) || /^https?:\/\/(dx\.)?doi\.org\//i.test(v)) {
     const doi = v.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
     return resolveDoi(doi, bearer)

@@ -159,7 +159,10 @@ export default function BatchEdit({ count, onClose, onApply }: Props) {
       // The ceiling releases the modal with a classified reason and leaves
       // the retry here; the already-patched rows can still be undone.
       await createActionDeadline(BATCH_APPLY_TIMEOUT_MS).race(onApply(op, val.trim()))
-      onClose()
+      // `catch` and `finally` already gate their own state writes on the
+      // same ref; the success arm is the last tail that could call into the
+      // parent after the dialog has been unmounted mid-flight.
+      if (alive.current) onClose()
     } catch (e) {
       console.warn('[mendeley-ng] batch edit:', failureDetail(e))
       if (alive.current) setError(friendlyError(e, t('批量修改失败'), t))

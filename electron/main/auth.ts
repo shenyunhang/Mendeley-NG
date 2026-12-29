@@ -24,6 +24,7 @@ import { FAILURE, ignoreFailure } from '../../shared/failures'
 import { ipcErrorText } from '../../shared/errorAnswer'
 import { isSafeExternalUrl } from '../../shared/externalUrl'
 import { isWithinLength, MAX_CLOUD_CREDENTIAL_LENGTH } from '../../shared/ipcInputCaps'
+import { CLOUD_INPUT_REFUSED, isCloudCredentialAllowed } from '../../shared/ipcInputCaps'
 import { AUTH_CANCELLED_MESSAGE, AUTH_TIMEOUT_MESSAGE, AUTH_TIMEOUT_MS, OAUTH_REDIRECT } from '../../shared/types'
 import { exchangeCode, saveToken, type Token } from './mendeley'
 import { resetClient } from './library'
@@ -71,6 +72,11 @@ export async function authorize(
   const id = clientId.trim()
   const secret = clientSecret.trim()
   if (!id || !secret) return { ok: false, error: 'client_id 和 client_secret 都要填' }
+  // `auth:authorize` asks `isCloudCredentialAllowed` before calling here,
+  // but the credential also becomes the in-flight identity key and the
+  // `loadURL` parameter. Give the exported function its own door, with the
+  // same refusal text the IPC door already answers with.
+  if (!isCloudCredentialAllowed(id, secret)) return { ok: false, error: CLOUD_INPUT_REFUSED }
   const key = id + '\u0000' + secret
   const held = activeAuth
   if (held) {
