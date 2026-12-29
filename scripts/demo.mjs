@@ -399,10 +399,20 @@ let interrupted = false
 const stop = () => { interrupted = true; child.kill() }
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)
+// A demo that never takes its four screenshots still holds the packaged app,
+// the synthetic profile and the CI job open. The update-schedule smoke uses
+// the same clock; a timeout counts as an interrupted run, i.e. a failure,
+// rather than leaving an unhandled rejection from the kill.
+const timer = setTimeout(() => {
+  console.error('[demo] timed out after 180s')
+  stop()
+}, 180000)
+timer.unref()
 const code = await new Promise((resolve, reject) => {
   child.once('error', reject)
   child.once('close', (code, signal) => resolve(signal || interrupted ? 1 : (code ?? 1)))
 })
+clearTimeout(timer)
 if (code !== 0) {
   process.exitCode = code
 } else {

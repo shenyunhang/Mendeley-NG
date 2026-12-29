@@ -67,7 +67,10 @@ export function overlayHitBounds(rect: Rect): OverlayBounds {
   }
 }
 
-/** The selected ring is a token, not a colour, so it follows the theme. */
+/** The selected ring is a token, not a colour, so it follows the theme. It
+ *  is drawn on pdf.js's white paper, where `--accent` is only 1.85:1 and
+ *  every other paper-facing state already uses `--paper-ring` (6.63:1);
+ *  WCAG 1.4.11 asks 3:1 for a state indicator. */
 export function overlayHitStyle(rect: Rect, color: string, selected: boolean) {
   return {
     position: 'absolute' as const,
@@ -75,7 +78,7 @@ export function overlayHitStyle(rect: Rect, color: string, selected: boolean) {
     background: highlightWash(color),
     cursor: 'pointer' as const,
     mixBlendMode: 'multiply' as const,
-    boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined
+    boxShadow: selected ? '0 0 0 1px var(--paper-ring)' : undefined
   }
 }
 

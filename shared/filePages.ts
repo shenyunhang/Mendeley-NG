@@ -16,7 +16,7 @@
  * Nothing here touches the network: the caller injects the page fetcher, so
  * the paging can be checked with fixed pages instead of a live account.
  */
-import { MAX_CLOUD_ID_LENGTH, isWithinLength } from './ipcInputCaps'
+import { isCloudIdAllowed } from './ipcInputCaps'
 import { collectPaged, PagedCollectOverflowError, type PagedOptions } from './paged'
 import { MAX_PAGED_ROWS, pagedPageRowsAllowed } from './readBudget'
 
@@ -52,9 +52,9 @@ export async function collectFileDocumentIds(
       // `MAX_PAGED_ROWS` bounds how many ids the Set holds, not how long one
       // id is. These strings come from GET /files and are kept for the whole
       // sync, then compared against every document id in the library; the
-      // same cloud-id ceiling the paging marker now asks is the right shape
+      // same cloud-id domain the paging marker now asks is the right shape
       // here. An unusable one is skipped, not used to answer "no PDF".
-      if (!isWithinLength(row.document_id, MAX_CLOUD_ID_LENGTH)) continue
+      if (!isCloudIdAllowed(row.document_id)) continue
       if (ids.size >= MAX_PAGED_ROWS) throw new PagedCollectOverflowError('walk', ids.size)
       ids.add(row.document_id)
     }

@@ -93,7 +93,8 @@ describe('the index commands and the bitmap release arm name their tails', () =>
     expect(
       hook.match(/\.catch\(\(e: unknown\) => ignoreFailure\(FAILURE\.settledAnswerTail, e\)\)/g) ?? []
     ).toHaveLength(4)
-    const release = hook.indexOf('.finally(() => setCanceling(false))')
+    const release = hook.indexOf('.finally(() => {')
+    expect(hook.indexOf('cancelClaim.current.release()', release)).toBeGreaterThan(release)
     expect(release).toBeGreaterThan(-1)
     expect(hook.indexOf(
       '.catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))', release

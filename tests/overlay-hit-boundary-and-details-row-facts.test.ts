@@ -110,7 +110,7 @@ describe('one highlight rectangle answers by value, not by object identity', () 
           background: highlightWash('#8ed6f5'),
           cursor: 'pointer',
           mixBlendMode: 'multiply',
-          boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined
+          boxShadow: selected ? '0 0 0 1px var(--paper-ring)' : undefined
         })
       }
     }

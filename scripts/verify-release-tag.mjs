@@ -40,7 +40,13 @@ const explicitTag = tagIndex >= 0
 const tag = explicitTag ? (args[tagIndex + 1] || '') : (process.env.GITHUB_REF_NAME || '')
 if (!tag) fail('GITHUB_REF_NAME is empty (or pass --tag <name>); this gate runs on a tag push')
 const isRelease = tag.startsWith('v')
-const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+// `git fetch` below is a network OS call, and a hung git credential helper or
+// a stalled remote blocks the whole release gate. `gh api` already has the
+// same clock; every git invocation goes through this helper, so one timeout
+// here covers the tag fetch, cat-file, rev-parse and show-ref calls as well.
+const git = (...a) => execFileSync('git', a, {
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000
+}).trim()
 
 // The checkout already fetches tags (fetch-depth: 0, fetch-tags: true); this
 // is the second line of defence if a future checkout setting regresses.

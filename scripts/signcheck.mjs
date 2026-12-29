@@ -176,14 +176,30 @@ const gatekeeperVerdict = (full) => {
 }
 
 /** Collect the .app bundles unzip left in the temp dir, without descending
- *  into one (spctl assesses the bundle as a unit). */
+ *  into one (spctl assesses the bundle as a unit). A damaged or hostile zip
+ *  can expand into an arbitrarily deep tree, and each .app costs one 120s
+ *  Gatekeeper OS call, so both the directory walk and the number of bundles
+ *  are bounded. An explicit stack keeps the recursion from growing with the
+ *  archive's depth. [推断] */
+const MAX_SIGNCHECK_DIRS = 512
+const MAX_SIGNCHECK_APPS = 8
 const findApps = (dir) => {
   const apps = []
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue
-    const full = path.join(dir, entry.name)
-    if (entry.name.endsWith('.app')) apps.push(full)
-    else apps.push(...findApps(full))
+  const pending = [dir]
+  let visited = 0
+  while (pending.length > 0 && visited < MAX_SIGNCHECK_DIRS) {
+    const current = pending.pop() ?? dir
+    visited++
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const full = path.join(current, entry.name)
+      if (entry.name.endsWith('.app')) {
+        if (apps.length >= MAX_SIGNCHECK_APPS) return apps
+        apps.push(full)
+      } else if (pending.length < MAX_SIGNCHECK_DIRS) {
+        pending.push(full)
+      }
+    }
   }
   return apps
 }

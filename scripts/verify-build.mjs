@@ -40,7 +40,7 @@ for (const name of smokeChunks) toCheck.push(path.join(mainDir, name))
 for (const file of toCheck) {
   if (!fs.existsSync(file)) fail('missing ' + file)
   try {
-    execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' })
+    execFileSync(process.execPath, ['--check', file], { stdio: 'pipe', timeout: 30000 })
   } catch (e) {
     fail('node --check failed for ' + file + '\n' + String(e.stderr || e.message))
   }
@@ -68,7 +68,7 @@ for (const ref of references) {
       // Vite bundles are ESM; feed them through stdin with --input-type=module
       // so a broken bundle is a syntax error rather than a CJS import error.
       execFileSync(process.execPath, ['--input-type=module', '--check'],
-        { input: fs.readFileSync(file), stdio: 'pipe' })
+        { input: fs.readFileSync(file), stdio: 'pipe', timeout: 30000 })
     } catch (e) {
       fail('renderer ESM --check failed for ' + file + '\n' + String(e.stderr || e.message))
     }

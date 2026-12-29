@@ -25,7 +25,7 @@
  * page of unbounded rows would be spread into `out.push(...fresh)` before
  * any existing rule could look at it.
  */
-import { isCloudAnswerAllowed, MAX_CLOUD_ID_LENGTH, isWithinLength } from './ipcInputCaps'
+import { isCloudAnswerAllowed, isCloudIdAllowed } from './ipcInputCaps'
 import { MAX_PAGED_ROWS, pagedPageRowsAllowed, pagedTotalRowsAllowed } from './readBudget'
 
 /** Injected clock and ceiling, so a walk of hundreds of pages can be tested
@@ -120,7 +120,10 @@ export async function collectPaged<T extends { id?: string | null }>(
     // one value, so an 8 MiB answer can still hand back a megabyte-long id.
     // A truncated id would name a different document, so a row outside the
     // cloud-id domain is dropped, the same way filePages skips one bad id.
-    const rowIdAllowed = (r: T): boolean => !r.id || isWithinLength(r.id, MAX_CLOUD_ID_LENGTH)
+    // The domain is the shape *and* the ceiling: an id is later spliced into
+    // /documents/ and /folders/ paths, so length alone still lets `/`, `?`
+    // or a leading dot name a different endpoint.
+    const rowIdAllowed = (r: T): boolean => !r.id || isCloudIdAllowed(r.id)
     const fresh = rows.filter((r) => rowIdAllowed(r) && (!r.id || !seen.has(r.id)))
     const newIds = fresh.filter((r) => !!r.id && !seen.has(r.id)).length
     // Keep this page's rows before deciding to stop: a page can mix duplicate
@@ -144,7 +147,7 @@ export async function collectPaged<T extends { id?: string | null }>(
     // here; a marker outside it stops the walk instead of building one more
     // oversized URL. The rows already collected stay honest: stopping on a
     // bad marker is the same answer as a marker that does not move.
-    if (!isWithinLength(next, MAX_CLOUD_ID_LENGTH)) break
+    if (!isCloudIdAllowed(next)) break
     marker = next
   }
   // The fourth guard is on the shape of the rows themselves. The id and the

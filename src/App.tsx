@@ -2397,10 +2397,15 @@ export default function App() {
       }),
       BATCH_FAILED_MESSAGE_VISIBLE_MS
     )
+    // `failed` is the whole batch's name list (`runBatch` maps every failed
+    // item), so joining it verbatim makes a thousand-paper failure a banner
+    // of thousands of lines that pushes the actionable header off screen.
+    // The import batch already owns `formatFileNames`: name the first few,
+    // count the rest, and keep the header's honest `{m}` total.
     setErr(
       translator('{what}时有 {m} 条没成功（其余 {n} 条已生效）：', {
         what: verb, m: failed.length, n: ok
-      }) + '\n' + failed.join('\n')
+      }) + '\n' + formatFileNames(failed)
     )
   }
 
@@ -2772,7 +2777,7 @@ export default function App() {
         reason: friendlyError(reason, translator('撤销删除失败'), translator)
       }))
     }
-    setErr(lines.concat(failed).join('\n'))
+    setErr(lines.concat(formatFileNames(failed)).join('\n'))
   }
 
   /** Put a record's fields back, one call each: a field the API refuses to

@@ -138,7 +138,7 @@ describe('an intermediate paged id is an answer with the marker ceiling', () => 
     expect(src).toContain('const fresh = rows.filter((r) => rowIdAllowed(r) && (!r.id || !seen.has(r.id)))')
     expect(src).toContain('const newIds = fresh.filter((r) => !!r.id && !seen.has(r.id)).length')
     expect(src.indexOf('const rowIdAllowed')).toBeLessThan(src.indexOf('const newIds'))
-    expect(src.indexOf('if (!isWithinLength(next, MAX_CLOUD_ID_LENGTH)) break'))
+    expect(src.indexOf('if (!isCloudIdAllowed(next)) break'))
       .toBeLessThan(src.indexOf('marker = next'))
   })
 })

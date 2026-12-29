@@ -267,9 +267,10 @@ describe('the last derived tail and the last unnamed status row', () => {
       hook.indexOf('const cancel = useCallback('),
       hook.indexOf('/** The index goes,')
     )
-    expect(arm).toContain('.finally(() => setCanceling(false))')
+    expect(arm).toContain('.finally(() => {')
+    expect(arm).toContain('cancelClaim.current.release()')
     expect(arm.lastIndexOf('.catch((e: unknown) => ignoreFailure(FAILURE.settledAnswerTail, e))'))
-      .toBeGreaterThan(arm.indexOf('.finally(() => setCanceling(false))'))
+      .toBeGreaterThan(arm.indexOf('.finally(() => {'))
   })
 
   it('the sync status row names its tab stop the way the update row does', () => {

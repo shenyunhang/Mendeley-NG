@@ -156,8 +156,8 @@ describe('a paged cloud walk has one ceiling for all of its pages', () => {
           clock.now += 1000
           const n = page++
           return [
-            { id: `f${n}:1`, document_id: `d${n}:1` },
-            { id: `f${n}:2`, document_id: `d${n}:2` }
+            { id: `f${n}-1`, document_id: `d${n}-1` },
+            { id: `f${n}-2`, document_id: `d${n}-2` }
           ]
         },
         2,

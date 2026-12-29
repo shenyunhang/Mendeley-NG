@@ -79,9 +79,9 @@ describe('a paged cloud answer keeps only rows the single-row door accepts', () 
 
   it('the filter is the last line of the walk, after the marker gate', () => {
     const src = read('shared/paged.ts')
-    expect(src).toContain('import { isCloudAnswerAllowed, MAX_CLOUD_ID_LENGTH, isWithinLength }')
+    expect(src).toContain('import { isCloudAnswerAllowed, isCloudIdAllowed }')
     expect(src).toContain('return out.filter(isCloudAnswerAllowed)')
-    expect(src.indexOf('if (!isWithinLength(next, MAX_CLOUD_ID_LENGTH)) break'))
+    expect(src.indexOf('if (!isCloudIdAllowed(next)) break'))
       .toBeLessThan(src.indexOf('return out.filter(isCloudAnswerAllowed)'))
   })
 })

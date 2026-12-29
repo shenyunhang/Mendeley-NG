@@ -575,7 +575,11 @@ export class Mendeley {
     // every POST /annotations body by the startup sync. The push door
     // already refuses a filehash above MAX_FILE_HASH_LENGTH, so accepting a
     // longer one here only built requests that could never have come from
-    // the renderer. Absent stays null, exactly as before.
+    // the renderer. Absent stays null, exactly as before. The row is an
+    // answer like the one `fileMeta` asks `isCloudAnswerAllowed` about;
+    // without that shape door a bounded response can still hand back extra
+    // nested keys that get stringified into every annotation request.
+    if (!isCloudAnswerAllowed(files?.[0] ?? null)) return null
     const hash = files?.[0]?.filehash ?? null
     return isFileHashAllowed(hash) ? hash : null
   }

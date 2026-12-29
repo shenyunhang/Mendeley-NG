@@ -14,6 +14,7 @@ import { sameFtStatus } from '../ftStatusShape'
 import { createFtProgressPublisher } from '../ftProgressPush'
 import { createFtStatusReadEpoch } from '../ftStatusRead'
 import { FAILURE, ignoreFailure } from '../../../shared/failures'
+import { createPressClaim } from '../pressClaim'
 
 /**
  * Full-text search, as a state of its own.
@@ -45,6 +46,12 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
    *  first press's status publication; the references pane already disables
    *  and labels its own stop button for exactly this reason. */
   const [canceling, setCanceling] = useState(false)
+  /** `canceling` is a React state, committed after the press: two presses in
+   * the same frame share the `false` closure and each sends `ftCancel()` with
+   * a new command epoch. The first answer is retired by the second before it
+   * can publish the real index status. `pressClaim.ts` is the same rule the
+   * four window-level stop channels use; this is the fifth. */
+  const cancelClaim = useRef(createPressClaim())
   /** A lookup that rejected is not "no hits". Held as the raw error so the
    *  view can turn it into one actionable sentence in its own language. */
   const [ftError, setFtError] = useState<unknown>(null)
@@ -189,6 +196,7 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
 
   const cancel = useCallback(() => {
     if (canceling) return
+    if (!cancelClaim.current.claim()) return
     setCanceling(true)
     const mine = commandEpoch.current.send()
     boundedIndexCommand(window.api.ftCancel()).then((s) => {
@@ -205,7 +213,13 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
       // Unconditional, so a StrictMode cleanup/remount cannot leave the stop
       // button disabled forever. The chain above already owns its named tail;
       // this last arm cannot reject on its own.
-      .finally(() => setCanceling(false))
+      .finally(() => {
+        // A gate is not a state write: no epoch, no alive, no view identity.
+        // Closing it inside the same unconditional arm as the busy state
+        // keeps one exit for success, failure, timeout and a remount.
+        cancelClaim.current.release()
+        setCanceling(false)
+      })
       // `finally` derives a new promise of its own; without this tail the
       // last arm of a fire-and-forget chain has no owner if React's state
       // setter ever throws (StrictMode remount, a torn-down renderer).

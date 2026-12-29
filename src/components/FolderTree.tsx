@@ -113,6 +113,16 @@ function draggedDocs(dt: DataTransfer): string[] {
   return one && isCloudIdAllowed(one) ? [one] : []
 }
 
+/** The folder being moved uses a custom MIME type too, so an external page
+ *  can set it to anything. `onMove` goes straight to `window.api.patchFolder`
+ *  whose main-process door asks `isCloudIdAllowed`; asking the same domain at
+ *  the drag boundary keeps one id domain on both sides, and stops a huge
+ *  payload from being cloned into every drop target's state. */
+function draggedFolder(dt: DataTransfer): string | null {
+  const id = dt.getData('text/folder-id')
+  return isCloudIdAllowed(id) ? id : null
+}
+
 export default memo(function FolderTree({
   folders,
   tree,
@@ -464,7 +474,7 @@ export default memo(function FolderTree({
                 e.preventDefault()
                 setDragOver(null)
                 const ids = draggedDocs(e.dataTransfer)
-                const folderId = e.dataTransfer.getData('text/folder-id')
+                const folderId = draggedFolder(e.dataTransfer)
                 if (ids.length) {
                   onDrop?.(f.id, ids)
                 } else if (folderId && folderId !== f.id) {
@@ -639,7 +649,7 @@ export default memo(function FolderTree({
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
-            const folderId = e.dataTransfer.getData('text/folder-id')
+            const folderId = draggedFolder(e.dataTransfer)
             if (folderId) onMove?.(folderId, null)
           }}
         />
