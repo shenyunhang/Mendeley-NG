@@ -22,6 +22,7 @@ import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { allImportable, sameImportSelection } from '../lib/importSelection'
 import { importDoneAllowsBackToList } from '../lib/importDoneAction'
+import { createPressClaim } from '../lib/pressClaim'
 
 interface Props {
   entries: Entry[]
@@ -122,6 +123,13 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
    *  real documents that the library still has to show. */
   const stopRef = useRef(false)
   const aliveRef = useRef(true)
+  /** `busy` is committed after the press, while the primary button and the
+   *  failure banner's 重试 both dispatch `run` in the same render closure.
+   *  A second `createDoc` pass over the same selection cannot be rolled
+   *  back, so the ref claim is the synchronous door and `finally` is its
+   *  only exit. Like the copy entrance, the state guard stays as the
+   *  render-facing answer. */
+  const runClaim = useRef(createPressClaim())
   // Leaving the pane through a view change or Esc unmounts it without going
   // through 「停止」 or 「关闭」. Only the close button used to raise the
   // cooperative flag, so those paths kept writing to the cloud after the
@@ -198,6 +206,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
 
   const run = async () => {
     if (busy) return
+    if (!runClaim.current.claim()) return
     stopRef.current = false
     setBusy(true)
     setStopping(false)
@@ -262,7 +271,9 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
       if (aliveRef.current) setError(describeActionFailure(e, t))
     } finally {
       // A fault outside the per-entry catch must not leave the button at
-      // 导入中 forever and the preview locked out.
+      // 导入中 forever and the preview locked out. The claim is a gate, not
+      // a state write: it comes back even when the pane has gone.
+      runClaim.current.release()
       if (aliveRef.current) setBusy(false)
       if (aliveRef.current) setStopping(false)
     }
@@ -342,7 +353,13 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
       {error && (
         <div className="pdf-msg import-error" role="alert">
           <span>{error}</span>
-          <button className="mini-btn" onClick={run}>{t('重试')}</button>
+          <button
+            className="mini-btn"
+            disabled={busy}
+            aria-busy={busy || undefined}
+            title={busy ? t('导入中…') : undefined}
+            onClick={run}
+          >{t('重试')}</button>
         </div>
       )}
       {doneLine && (

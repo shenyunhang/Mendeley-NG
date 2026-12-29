@@ -64,6 +64,7 @@ import { applyCitationCountChanges } from '../shared/citationCountsChanged'
 import { readImportBytes, runBoundCancel, boundedLocalRead } from './lib/boundedLocalRead'
 import { SHORTCUT_ACCESSIBLE_KEYS } from './lib/shortcutHelp'
 import { annotationPages } from './lib/annotationPages'
+import { createPressClaim } from './lib/pressClaim'
 import { rowMenuFacts } from './lib/rowMenuFacts'
 import { rowMenuDisabledHint } from './lib/rowMenuHints'
 import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'
@@ -305,6 +306,9 @@ export default function App() {
    *  the papers already read instead of pretending nothing happened. */
   const [refsStopped, setRefsStopped] = useState(false)
   const [refsStopping, setRefsStopping] = useState(false)
+  /** The cancel channel's own synchronous claim: `refsStopping` is committed
+   *  after the press, and `paneLive` hands the delegate to a memoised panel. */
+  const refsStopClaim = useRef(createPressClaim())
   const [refsProgress, setRefsProgress] = useState<{ done: number; total: number } | null>(null)
   const [refsStatus, setRefsStatus] = useState<{ indexed: number; total: number } | null>(null)
   const [refsError, setRefsError] = useState<string | null>(null)
@@ -437,6 +441,10 @@ export default function App() {
   const [citationRefreshRun, setCitationRefreshRun] = useState<CitationRefreshProgress | null>(null)
   const [citationRefreshStopping, setCitationRefreshStopping] = useState(false)
   const citationRefreshActive = useRef(false)
+  /** The stop press has the same same-frame window as every other cancel
+   *  channel; the in-flight slot above protects the *start* of a refresh,
+   *  not the stop invoke. */
+  const citationStopClaim = useRef(createPressClaim())
   /** The bar's receiving-end publisher: the main process already quantises
    *  its pushes, but a duplicate or a restarted beat is still a fresh object
    *  that repaints the whole window for a number nobody can act on. */
@@ -756,6 +764,7 @@ export default function App() {
    *  read covers both the click and the counter update. */
   const cancelRefsBuild = useCallback(async () => {
     if (refsStopping) return
+    if (!refsStopClaim.current.claim()) return
     const from = refsAnswerScope.current.read()
     setRefsStopping(true)
     try {
@@ -779,6 +788,10 @@ export default function App() {
       if (!refsAnswerScope.current.mayReport(from)) return
       reportRefsFailure(e, '停止索引失败')
     } finally {
+      // The claim is a gate, not a state write: release before the scope
+      // door, or the next visit's stop press is refused for the rest of the
+      // window. The visible flag still belongs to the visit that pressed it.
+      refsStopClaim.current.release()
       // The cancel channel has its own timeout. A late answer from a visit
       // that ended must not clear 「正在停止…」 on the next one.
       if (!refsAnswerScope.current.mayReport(from)) return
@@ -2894,6 +2907,9 @@ export default function App() {
    *  The controller is the export run's, generalised by what it owns: one
    *  unsubscribe, one alive flag, StrictMode's second mount. */
   const renameLife = useRef(createExportRunLife())
+  /** The rename cancel's own synchronous claim, separate from the run life
+   *  that scopes its answers. */
+  const renameStopClaim = useRef(createPressClaim())
   /** The main process caps a rename pass at 64 pushes, but every one of
    *  them still rendered the whole window for a number on the bar. */
   const renameProgress = useRef(createRunProgressPublisher())
@@ -2903,6 +2919,7 @@ export default function App() {
   }, [])
   const cancelRename = async () => {
     if (renameStopping) return
+    if (!renameStopClaim.current.claim()) return
     // The rename invoke in `renameStep` asks `renameLife.mayReport()` before
     // every write. Stopping was the one door in the same cluster that wrote
     // three times unguarded, so a timeout after the tree retired still put
@@ -2921,6 +2938,9 @@ export default function App() {
         setErr(friendlyError(e, translator('停止改名失败'), translator))
       }
     } finally {
+      // Gate first: `mayReport()` answers for the tree's visible line, not
+      // for the run's claim.
+      renameStopClaim.current.release()
       if (renameLife.current.mayReport()) setRenameStopping(false)
     }
   }
@@ -4529,6 +4549,7 @@ export default function App() {
 
   const stopCitationRefresh = async () => {
     if (!citationRefreshActive.current || citationRefreshStopping) return
+    if (!citationStopClaim.current.claim()) return
     const from = viewRef.current.read()
     setCitationRefreshStopping(true)
     try {
@@ -4541,6 +4562,10 @@ export default function App() {
       console.warn('[mendeley-ng] could not stop the citation count refresh:', failureDetail(e))
       if (!viewRef.current.still(from)) return
       setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
+    } finally {
+      // The visible 正在停止… flag is released by the refresh's own
+      // `finally`; only this press's claim belongs to the cancel invoke.
+      citationStopClaim.current.release()
     }
   }
 

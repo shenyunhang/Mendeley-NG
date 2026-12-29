@@ -223,7 +223,7 @@ describe('the machine-readable shortcut list owns the identifier key', () => {
     const byId = read('src/components/AddByIdView.tsx')
     expect(byId).toContain("import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'")
     expect(byId).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.runIdentifier}')
-    expect(byId).toContain("title={t('也可以按 Ctrl/⌘+Enter 查询')}")
+    expect(byId).toContain(": t('也可以按 Ctrl/⌘+Enter 查询')}")
     expect(byId).toContain('if (!(e.ctrlKey || e.metaKey) || e.key !== \'Enter\' || e.repeat) return')
   })
 })

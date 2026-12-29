@@ -202,6 +202,7 @@
     "src/lib/rectLines.ts",
     "src/lib/reattachAnswer.ts",
     "src/lib/progressWatch.ts",
+    "src/lib/pressClaim.ts",
     "src/lib/queryBatches.ts",
     "src/lib/readerKeyNavigation.ts",
     "src/lib/readerFailureLine.ts",

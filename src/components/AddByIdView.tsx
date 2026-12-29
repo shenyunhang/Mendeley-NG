@@ -20,6 +20,7 @@ import { inputCapMessage } from '../lib/inputCeiling'
 import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import { importDoneAllowsBackToList, type ImportRunDone } from '../lib/importDoneAction'
 import { isComposingKey } from '../lib/compositionKey'
+import { createPressClaim } from '../lib/pressClaim'
 
 interface Props {
   docs: Doc[]
@@ -266,6 +267,13 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
    *  flag and the alive flag are set on unmount, so a close ends the batch at
    *  the next await instead of after the last network round trip. */
   const aliveRef = useRef(true)
+  /** Query, add and retry all write `busy`, `stopRef`, `found` and `picked`,
+   *  and two of them are dispatched from independent paths (the button and
+   *  Ctrl/⌘+Enter). React commits `busy` after the press, so a second press
+   *  in the same frame sees the same `false` closure. One ref claim for the
+   *  pane closes that gap. It belongs to the in-flight run, not the mounted
+   *  tree: no revive below, only the unconditional release in `finally`. */
+  const runClaim = useRef(createPressClaim())
   useEffect(() => {
     // React 18 StrictMode reuses the refs after its first cleanup. Without
     // revive, the identifier pool read `!aliveRef.current` as "stop" on the
@@ -321,6 +329,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
     // A whole reference file belongs in the box, not in one unbounded run.
     // Take the first batch and leave the rest where the reader can see it.
     const { batch: qs, rest } = splitQueryBatch(all, MAX_QUERIES)
+    if (!runClaim.current.claim()) return
     setRemaining(rest.length)
     if (rest.length) setText(rest.join('\n'))
     stopRef.current = false
@@ -382,6 +391,9 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
     } finally {
       // An exception outside the per-item catch used to leave the button at
       // 查询中… forever. The dialog is usable again whatever happened.
+      // The claim is a gate, not a state write: it must come back even when
+      // the pane is gone, or a remount could never start another lookup.
+      runClaim.current.release()
       if (aliveRef.current) setBusy(false)
       publishProgress(null)
     }
@@ -393,6 +405,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
   const retryOne = async (qi: number) => {
     const q = found[qi]?.query
     if (!q || busy || retrying !== null) return
+    if (!runClaim.current.claim()) return
     setRetrying(qi)
     try {
       const cands = await raceWithTimeout(
@@ -408,6 +421,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
       const text = describeActionFailure(e, t)
       setFound((prev) => prev.map((f, i) => (i === qi ? { query: q, cands: [], error: text } : f)))
     } finally {
+      runClaim.current.release()
       if (aliveRef.current) setRetrying(null)
     }
   }
@@ -425,6 +439,10 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
   const onBackToInput = useCallback(() => pasteRef.current?.focus(), [])
 
   const add = async () => {
+    // `createDoc` is not idempotent. The button is one dispatch path and the
+    // selection/progress ticks keep the old render closure alive, so a
+    // state-only `busy` cannot be the only door on a run that writes papers.
+    if (!runClaim.current.claim()) return
     stopRef.current = false
     setBusy(true)
     setMsg(null)
@@ -482,6 +500,7 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
       console.warn('[mendeley-ng] create batch:', failureDetail(e))
       if (aliveRef.current) setMsg(describeActionFailure(e, t))
     } finally {
+      runClaim.current.release()
       if (aliveRef.current) setBusy(false)
       publishProgress(null)
     }
@@ -535,7 +554,13 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
           className="primary mini-btn"
           disabled={busy || !picked.length}
           onClick={add}
-          aria-busy={progress?.phase === 'add' || undefined}
+          // `busy` also covers the lookup phase that disables this button;
+          // keying aria-busy off the add phase alone left a disabled control
+          // with no busy state and no reason for it during 查询中…
+          title={busy
+            ? (progress?.phase === 'add' ? t('添加中…') : t('查询中…'))
+            : undefined}
+          aria-busy={busy || undefined}
         >
           {progress?.phase === 'add' ? t('添加中…') : t('添加选中项')}
         </button>
@@ -585,8 +610,10 @@ export default memo(function AddByIdView({ docs, onClose, onAdded }: Props) {
             className="primary"
             disabled={busy || !text.trim()}
             onClick={resolve}
-            title={t('也可以按 Ctrl/⌘+Enter 查询')}
-            aria-busy={progress?.phase === 'resolve' || undefined}
+            title={busy
+              ? (progress?.phase === 'add' ? t('添加中…') : t('查询中…'))
+              : t('也可以按 Ctrl/⌘+Enter 查询')}
+            aria-busy={busy || undefined}
           >
             {progress?.phase === 'resolve' ? t('查询中…') : t('查询')}
           </button>

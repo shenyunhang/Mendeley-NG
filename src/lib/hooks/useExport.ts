@@ -18,6 +18,7 @@ import { exportLeaveBudgetMs } from '../exportBudget'
 import { exportAvailability } from '../exportAvailability'
 import { createExportRunLife } from '../exportRunLife'
 import { createRunProgressPublisher } from '../runProgressPush'
+import { createPressClaim } from '../pressClaim'
 import type { Translator } from '../i18n'
 import type { ConfirmRequest } from '../confirmQueue'
 import {
@@ -90,6 +91,10 @@ export function useExport({
    */
   const [leaveRun, setLeaveRun] = useState<{ done: number; total: number } | null>(null)
   const [leaveStopping, setLeaveStopping] = useState(false)
+  /** The stop channel's own synchronous claim. `leaveStopping` is committed
+   *  after the press, so two presses in the same frame start two invokes and
+   *  two 8-second clocks over the same `activeLeaveRun`. */
+  const leaveStopClaim = useRef(createPressClaim())
   /** A second 「带走整个库」 while the first is choosing a folder, planning
    *  the PDFs or copying them used to overwrite the main process's single
    *  `activeLeaveRun`, so the first run became impossible to stop and two
@@ -144,6 +149,7 @@ export function useExport({
 
   const cancelLeave = async () => {
     if (leaveStopping) return
+    if (!leaveStopClaim.current.claim()) return
     setLeaveStopping(true)
     try {
       // An Electron invoke has no clock of its own. Without a ceiling a lost
@@ -160,6 +166,9 @@ export function useExport({
     } catch (e) {
       if (runLife.current.mayReport()) setErr(friendlyError(e, t('导出失败'), t))
     } finally {
+      // The claim is a gate, not a state write: it must be released even
+      // when the tree has gone, like `savingRef` above.
+      leaveStopClaim.current.release()
       if (runLife.current.mayReport()) setLeaveStopping(false)
     }
   }
