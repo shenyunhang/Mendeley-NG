@@ -11,6 +11,14 @@ export interface DupeGroup {
  *  paper. Kept beside the bound below because the bound is derived from it. */
 export const FUZZY_TITLE_THRESHOLD = 0.9
 
+/** `canReachTitleRatio` turns almost every pair into a cheap integer
+ *  comparison, but a library whose titles are all the same length still
+ *  passes the prune and builds an LCS table for each of O(n^2) pairs on the
+ *  main thread. Cap the expensive evaluations, not the cheap ones, so a
+ *  normal library's answer is byte-for-byte unchanged and a damaged or
+ *  generated one takes a bounded prefix. [推断] */
+const MAX_FUZZY_TITLE_COMPARISONS = 200_000
+
 /**
  * Whether two normalised title lengths could possibly reach the threshold.
  *
@@ -91,7 +99,10 @@ export function findDuplicates(docs: Doc[]): DupeGroup[] {
     byYear.set(y, arr)
   }
   const fuzzy: DupeGroup[] = []
+  let comparisons = 0
+  let atCeiling = false
   for (const [year, list] of byYear) {
+    if (atCeiling) break
     // `ratio` normalises both titles before measuring them, so these are the
     // very lengths the LCS table would be sized to.
     const lengths = list.map((d) => norm(d.title ?? '').length)
@@ -103,11 +114,15 @@ export function findDuplicates(docs: Doc[]): DupeGroup[] {
       for (let j = i + 1; j < list.length; j++) {
         if (used.has(list[j].id)) continue
         if (!canReachTitleRatio(lengths[i]!, lengths[j]!)) continue
+        if (++comparisons > MAX_FUZZY_TITLE_COMPARISONS) { atCeiling = true; break }
         if (ratio(list[i].title ?? '', list[j].title ?? '') >= FUZZY_TITLE_THRESHOLD) {
           cluster.push(list[j])
           used.add(list[j].id)
         }
       }
+      // A cluster cut in half by the ceiling is not an answer; stop before
+      // publishing it and leave the bounded prefix already collected.
+      if (atCeiling) break
       if (cluster.length > 1) {
         fuzzy.push({ key: `fuzzy:${norm(cluster[0].title ?? '')}:${year}`, reason: 'title', docs: cluster })
       }

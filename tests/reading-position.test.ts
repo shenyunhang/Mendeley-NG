@@ -33,7 +33,7 @@ describe('the page the reader turned to is not lost', () => {
     expect(src).toContain('resumeRef.current[id] = at')
     expect(src).toContain('flushReadingPosition(id, at)')
     expect(src).toContain('void localAckAnswer(window.api.setReading(id, at))')
-    expect(src).toContain('if (!answer?.ok) reportFailure(FAILURE.readingPosition)')
+    expect(src).toContain('if (!answer?.ok) report()')
     expect(src).toContain(
       'setTimeout(() => savePosition(id, at), READING_POSITION_PERSIST_DEBOUNCE_MS)'
     )

@@ -4,6 +4,27 @@ import { boundedPdfPageRead } from './pdfPageCeiling'
 import { pdfTextRunsAllowed } from '../../shared/readBudget'
 import { pageTextCharsAllowed } from './pdfTextRuns'
 
+/** A transform, a font height and a wanted width all come out of the PDF
+ *  file. `pdfTextRunsAllowed` bounds how many runs there are and
+ *  `pageTextCharsAllowed` bounds how much text they carry, but neither says
+ *  anything about the numbers themselves: `Util.transform` and
+ *  `item.width * viewport.scale` can be NaN, Infinity or an astronomical
+ *  coordinate on a damaged page. Those values go straight into inline `px`
+ *  styles and `scaleX()`, where `Infinitypx` and `scaleX(Infinity)` leave a
+ *  measured span in the accessibility tree with no usable position. One
+ *  million CSS px is far above the largest page the reader can show
+ *  (20,000 points at the maximum 6x zoom is 120,000 px). [推断] */
+const MAX_TEXT_LAYER_PX = 1_000_000
+
+function textRunPlacementAllowed(tx: number[], height: number, wanted: number): boolean {
+  if (!Number.isFinite(height) || height <= 0 || Math.abs(height) > MAX_TEXT_LAYER_PX) return false
+  if (!Number.isFinite(wanted) || Math.abs(wanted) > MAX_TEXT_LAYER_PX) return false
+  for (let i = 2; i <= 5; i++) {
+    if (!Number.isFinite(tx[i]) || Math.abs(tx[i]) > MAX_TEXT_LAYER_PX) return false
+  }
+  return true
+}
+
 /**
  * An invisible layer of one span per text run, laid out to match the glyphs.
  * Its only job is to make the page selectable, so that a highlight follows the
@@ -48,6 +69,8 @@ export async function drawTextLayer(
     const tx = pdfjs.Util.transform(viewport.transform, item.transform)
     const fontHeight = Math.hypot(tx[2], tx[3])
     if (!fontHeight) continue
+    const wantedWidth = item.width * viewport.scale
+    if (!textRunPlacementAllowed(tx, fontHeight, wantedWidth)) continue
     const span = document.createElement('span')
     span.className = 'tx'
     span.textContent = item.str
@@ -57,13 +80,13 @@ export async function drawTextLayer(
     span.style.top = `${tx[5] - fontHeight}px`
     layer.appendChild(span)
     spans.push(span)
-    wanted.push(item.width * viewport.scale)
+    wanted.push(wantedWidth)
   }
   // measure every span before writing any scaleX, otherwise each read
   // forces a layout and a dense page becomes noticeably sluggish
   const widths = spans.map((s) => s.getBoundingClientRect().width)
   spans.forEach((s, i) => {
-    if (widths[i] > 0.5 && wanted[i] > 0.5) {
+    if (Number.isFinite(widths[i]) && widths[i] > 0.5 && wanted[i] > 0.5) {
       s.style.transform = `scaleX(${wanted[i] / widths[i]})`
     }
   })

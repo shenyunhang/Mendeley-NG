@@ -119,8 +119,8 @@ describe('a late failure belongs to the view that asked', () => {
 
   it('successes, failures and the skipped-file note all check the generation', () => {
     const source = app()
-    expect(source.match(/const from = viewRef\.current\.read\(\)/g) ?? []).toHaveLength(8)
-    expect(source.match(/!viewRef\.current\.still\(from\)/g) ?? []).toHaveLength(13)
+    expect(source.match(/const from = viewRef\.current\.read\(\)/g) ?? []).toHaveLength(9)
+    expect(source.match(/!viewRef\.current\.still\(from\)/g) ?? []).toHaveLength(14)
     expect(read('electron/main/smoke.ts')).toContain('.length === 7')
   })
 })

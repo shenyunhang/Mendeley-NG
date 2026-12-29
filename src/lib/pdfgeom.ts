@@ -1,6 +1,7 @@
 import type * as pdfjs from 'pdfjs-dist'
 import type { CloudAnnotation, PdfPos } from '../../shared/types'
 import { isDestinationPageAllowed } from '../../shared/readingPage'
+import { clampToRange } from '../../shared/clamp'
 
 /**
  * The geometry a PDF viewer keeps having to convert between.
@@ -64,7 +65,12 @@ export function highlightWash(color: string | undefined, alpha = 32): string {
   const c = typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)
     ? color
     : DEFAULT_HIGHLIGHT_COLOR
-  return `color-mix(in srgb, ${c} ${alpha}%, transparent)`
+  // `alpha` goes into the same CSS function as the colour, so it needs the
+  // same kind of answer: a non-finite or out-of-range percentage makes the
+  // whole `color-mix()` invalid and takes the highlight's wash (and the
+  // focus ring it carries) away. Small integers are unchanged. [推断]
+  const a = Number.isFinite(alpha) ? clampToRange(alpha, 0, 100) : 32
+  return `color-mix(in srgb, ${c} ${a}%, transparent)`
 }
 
 /**
@@ -206,15 +212,39 @@ export const posToRect = (p: PdfPos, s: Size): Rect => {
   }
 }
 
-/** The inverse of `posToRect`. */
-export const rectToPos = (r: Rect, page: number, s: Size): PdfPos => ({
-  page,
-  x: r.x * s.w,
-  // y in PDF points is the *bottom* edge, hence the flip
-  y: s.h - (r.y + r.h) * s.h,
-  w: r.w * s.w,
-  h: r.h * s.h
-})
+/** The inverse of `posToRect`.
+ *
+ *  This is the write side of the same answer: `posToRect` refuses a bad size
+ *  and bad box numbers before it paints, and `fromCloudPositions` refuses
+ *  derived differences that overflowed. A hand-drawn rectangle and a
+ *  measured viewport reach here from the other direction and are then
+ *  serialised into annotations.json and the cloud sync intent, so an
+ *  Infinity here becomes a null field on disk. Symmetry with the read side
+ *  is the whole rule: refuse and answer a zero box, never invent a
+ *  position. [推断] */
+export const rectToPos = (r: Rect, page: number, s: Size): PdfPos => {
+  const zero = { page, x: 0, y: 0, w: 0, h: 0 }
+  if (!Number.isFinite(s.w) || !Number.isFinite(s.h) || s.w <= 0 || s.h <= 0) return zero
+  if (!Number.isFinite(r.x) || !Number.isFinite(r.y) ||
+      !Number.isFinite(r.w) || !Number.isFinite(r.h)) return zero
+  const out = {
+    page,
+    x: r.x * s.w,
+    // y in PDF points is the *bottom* edge, hence the flip
+    y: s.h - (r.y + r.h) * s.h,
+    w: r.w * s.w,
+    h: r.h * s.h
+  }
+  // All eight inputs can be finite while the products still overflow:
+  // 1e308 * 20_000, or a (r.y + r.h) that summed to Infinity. A finite
+  // 1e300 * 612 is not an overflow but is just as far outside the page, so
+  // the same answer needs a magnitude domain too. One million points is
+  // fifty times the largest measured page. [推断]
+  if (![out.x, out.y, out.w, out.h].every(
+    (v) => Number.isFinite(v) && Math.abs(v) <= 1_000_000
+  )) return zero
+  return out
+}
 
 /** The key a rendered bitmap is filed under: page, scale and pixel ratio.
  *  A bitmap is only reusable at exactly the size it was drawn at. */

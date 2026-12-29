@@ -16,6 +16,7 @@
  * Pure: no React, no DOM, no Electron, no clock.
  */
 import type { CSSProperties } from 'react'
+import { MAX_CLOUD_ID_LENGTH, MAX_EXPORT_PLAN_FILES } from '../../shared/ipcInputCaps'
 
 /** The selection classes the two list renderers drew inline. `sel` is the
  *  focused answer, `multi` is membership in the wider selection; a row can
@@ -31,8 +32,30 @@ export function selectionClassNames(
 /** A drag carries the whole selection when it starts on one of its rows,
  *  otherwise just that row. One selected paper is not a "selection" for this
  *  purpose: the multi array has to hold more than one id. */
+/** The exact ceiling the drop target in `FolderTree` applies to this JSON. */
+const MAX_DRAGGED_IDS_TEXT = MAX_EXPORT_PLAN_FILES * (MAX_CLOUD_ID_LENGTH + 3)
+
 export function dragIdsForRow(id: string, picked: boolean, multi: string[]): string[] {
-  return picked && multi.length > 1 ? multi : [id]
+  if (!picked || multi.length <= 1) return [id]
+  // The drop target refuses the whole payload when it is longer than the
+  // ceiling above and falls back to `text/doc-id`, so producing a longer
+  // one silently turns a whole-library drag into a one-paper drag after a
+  // multi-megabyte synchronous JSON.stringify on dragstart. Count both the
+  // row budget and the real text length here: cloud ids are shorter than
+  // their ceiling, so a count alone is not the answer, and 20,000 ids of
+  // the maximum length are one bracket over the consumer's constant.
+  // Return the very same array whenever it fits, so the two list renderers
+  // keep their row identity.
+  let text = 2 // the two brackets of the JSON array
+  let used = 0
+  for (const value of multi) {
+    if (used >= MAX_EXPORT_PLAN_FILES) break
+    const next = text + (used ? 1 : 0) + value.length + 2
+    if (next > MAX_DRAGGED_IDS_TEXT) break
+    text = next
+    used++
+  }
+  return used === multi.length ? multi : multi.slice(0, used)
 }
 
 /** The three numbers the virtualiser owns, in the shape the result card's

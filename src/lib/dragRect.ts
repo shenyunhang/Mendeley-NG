@@ -28,14 +28,22 @@ export interface Rect {
   h: number
 }
 
-/** A zero-sized box must not turn a pointer position into Infinity or NaN. */
+/** A zero-sized box must not turn a pointer position into Infinity or NaN,
+ *  and neither must a damaged pointer reading. This answer is the 0..1 rect
+ *  that `rectToPos` turns into PDF points on disk, so it carries the same
+ *  finite rule as the read-side conversions. [推断] */
 export function dragRectFor(start: Point, end: Point, box: Box): Rect {
   const width = box.width || 1
   const height = box.height || 1
-  return {
+  const zero = { x: 0, y: 0, w: 0, h: 0 }
+  const inputs = [start.x, start.y, end.x, end.y, width, height]
+  if (!inputs.every(Number.isFinite) || width <= 0 || height <= 0) return zero
+  const out = {
     x: Math.min(start.x, end.x) / width,
     y: Math.min(start.y, end.y) / height,
     w: Math.abs(end.x - start.x) / width,
     h: Math.abs(end.y - start.y) / height
   }
+  // Two finite extremes can still subtract to Infinity.
+  return Object.values(out).every(Number.isFinite) ? out : zero
 }

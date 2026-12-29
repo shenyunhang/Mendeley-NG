@@ -103,7 +103,7 @@ describe('the three call sites', () => {
     expect(remove).toBeGreaterThan(-1)
     expect(src.indexOf('enqueueWrite((all) => all.filter((a) => a.id !== id), o.docId)', remove))
       .toBeLessThan(src.indexOf('remoteId ? () => window.api.deleteRemoteAnnotation(remoteId)', remove))
-    expect(src.indexOf('if (docIdRef.current === o.docId) setSel(null)', remove))
+    expect(src.indexOf('if (alive.current && docIdRef.current === o.docId) setSel(null)', remove))
       .toBeLessThan(remove)
   })
 

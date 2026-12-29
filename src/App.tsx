@@ -1,6 +1,7 @@
 import {
   isPdfImportFileName,
   limitPickedFilePaths,
+  MAX_IMPORT_TEXT_ENTRIES,
   MAX_PICKED_FILES,
   MAX_PICKED_TOTAL_BYTES,
   pickedFileByteCap,
@@ -3562,6 +3563,11 @@ export default function App() {
 
   const deleteAnnotation = async (mark: Annotation) => {
     if (deletingAnnRef.current) return
+    // The confirmation dialog, the intent write and the cloud follow-up are
+    // three awaits. A failure from a view that was left must not raise the
+    // global banner on the view being read now, or claim a new annotation
+    // generation on its behalf. `openNotes` above owns the same rule.
+    const from = viewRef.current.read()
     // The row on screen already carries the quoted sentence and the paper it
     // belongs to. Reading the whole table before asking a question used to
     // clone every other paper's highlights over IPC just to print one line.
@@ -3613,6 +3619,7 @@ export default function App() {
         )
       }
     } catch (e) {
+      if (!viewRef.current.still(from)) return
       console.warn('[mendeley-ng] delete annotation:', failureDetail(e))
       setErr(friendlyError(e, translator('删除标注失败'), translator))
       // A local invoke that stopped answering may still have landed in the
@@ -4267,7 +4274,20 @@ export default function App() {
       if (!bibliographies.length) return
       if (!viewRef.current.still(from)) return
       const all: Entry[] = []
-      for (const f of bibliographies) all.push(...parseAny(f.name, f.text ?? ''))
+      // Each parser refuses more than MAX_IMPORT_TEXT_ENTRIES for one file,
+      // but MAX_PICKED_FILES bibliographies together could still materialise
+      // 200 × 20,000 entries into one array (with one argument spread per
+      // file) before the import pane ever sees them. Bound the accumulated
+      // prefix with the same constant and let the pane window the drawing.
+      // [推断] Taking a bounded prefix rather than refusing the whole batch.
+      for (const f of bibliographies) {
+        const entries = parseAny(f.name, f.text ?? '')
+        for (const entry of entries) {
+          if (all.length >= MAX_IMPORT_TEXT_ENTRIES) break
+          all.push(entry)
+        }
+        if (all.length >= MAX_IMPORT_TEXT_ENTRIES) break
+      }
       setView({ kind: 'import', entries: all })
     } catch (e) {
       // The file dialog can stay open for a while, and the reader can leave

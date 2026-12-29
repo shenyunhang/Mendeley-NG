@@ -52,7 +52,7 @@ import { createFrameSchedule } from '../lib/frameSchedule'
 import { createZoomWheelSchedule, zoomWheelFactor, ZOOM_WHEEL_FRAME_MS } from '../lib/zoomWheelSchedule'
 import { dragRectFor } from '../lib/dragRect'
 import { createRefRegistry, type RefRegistry } from '../lib/refRegistry'
-import { continuousPageBox, measuredSizeCount, sameContinuousPage } from '../lib/continuousPageFacts'
+import { continuousPageBox, measuredSizeAllowed, measuredSizeCount, sameContinuousPage } from '../lib/continuousPageFacts'
 import type { LinkBox } from '../lib/pdflinks'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { findCountLine as answerFindCountLine } from '../lib/findHitCap'
@@ -500,7 +500,14 @@ export default memo(function PdfViewer({
       return boundedPageSize(async () => {
         const pg = await pdf.getPage(n)
         const vp = pg.getViewport({ scale: 1 })
-        return { w: vp.width, h: vp.height }
+        // The size table feeds continuousPageBox, the fit effect and
+        // rectToPos, which turns a drawn rect into PDF points on disk.
+        // boundedPageSize bounds the clock, not the viewport numbers; a
+        // finite but astronomical viewport would otherwise reach all three
+        // consumers of this one answer. `null` is already the shape of "this
+        // page did not answer", with one bounded retry behind it. [推断]
+        const size = { w: vp.width, h: vp.height }
+        return measuredSizeAllowed(size) ? size : null
       })
     },
     [pdf]
@@ -784,11 +791,20 @@ export default memo(function PdfViewer({
    *  turns "never" into the ordinary reported failure; the late answer keeps
    *  its handler through `raceWithTimeout` and cannot reject unhandled. */
   const flushReadingPosition = useCallback((id: string, at: number) => {
+    // `reportFailure` is the global sink, and its line says a cloud action
+    // did not land. `reading:set` is a purely local position write: a late
+    // answer from a paper that has gone must not raise that line over the
+    // paper now open. `loadReading` uses the same `dead` rule for its own
+    // late answers, and `reportEditFailure` uses the same document scope.
+    const epoch = downloadScope.current.epoch()
+    const report = (e?: unknown) => {
+      if (downloadScope.current.isCurrent(id, epoch)) reportFailure(FAILURE.readingPosition, e)
+    }
     void localAckAnswer(window.api.setReading(id, at))
       .then((answer) => {
-        if (!answer?.ok) reportFailure(FAILURE.readingPosition)
+        if (!answer?.ok) report()
       })
-      .catch((e) => reportFailure(FAILURE.readingPosition, e))
+      .catch((e) => report(e))
   }, [])
   const savePosition = useCallback((id: string, at: number) => {
     if (at <= 1) {

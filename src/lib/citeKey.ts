@@ -24,5 +24,11 @@ const NOT_KEY_CHAR = /[^A-Za-z\u3400-\u9fff]/g
 
 export function citationKeyStem(last: string, year: Doc['year']): string {
   const cleaned = (last || 'anon').replace(NOT_KEY_CHAR, '') || 'anon'
-  return cleaned.toLowerCase() + (Number.isFinite(year) ? year : '')
+  // A year is a small whole number. `Number.isFinite` alone let 2.7 become
+  // `smith2.7` and 1e308 become `smith1e+308` in a `\cite{}` and in an
+  // exported BibTeX/EndNote key; `isCrossrefYear` in the lookup already
+  // demands an integer. Four digits either side of zero keeps every year a
+  // real bibliography can hold while refusing a damaged metadata field. [推断]
+  const y = Number.isInteger(year) && Math.abs(year as number) <= 9999 ? year : ''
+  return cleaned.toLowerCase() + y
 }

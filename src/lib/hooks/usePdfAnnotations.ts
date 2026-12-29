@@ -565,7 +565,7 @@ export function usePdfAnnotations(o: {
     // the local write used to leave the row on screen forever when that
     // invoke never answered, with no busy state and no line to retry from.
     const remoteId = target.remoteId
-    if (docIdRef.current === o.docId) setSel(null)
+    if (alive.current && docIdRef.current === o.docId) setSel(null)
     await afterLocalWrite(
       enqueueEdit({ kind: 'remove', docId: o.docId, id }, o.docId),
       remoteId ? () => window.api.deleteRemoteAnnotation(remoteId) : null,
