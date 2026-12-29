@@ -50,11 +50,20 @@ export function overlayHitBounds(rect: Rect): OverlayBounds {
     Number.isFinite(rect.w) && Number.isFinite(rect.h)
     ? rect
     : { x: 0, y: 0, w: 0, h: 0 }
+  // A finite input is not enough: `1e308 * 100` is Infinity, and a
+  // `1e302%` box still explodes layout while the row stays in the
+  // accessibility tree. Normalised page coordinates are a narrow domain;
+  // 10_000% keeps legacy rects well outside 0..1 intact and refuses the
+  // products that no PDF page can produce. [推断]
+  const pct = (v: number) => {
+    const scaled = v * 100
+    return `${Number.isFinite(scaled) && Math.abs(scaled) <= 10_000 ? scaled : 0}%`
+  }
   return {
-    left: `${r.x * 100}%`,
-    top: `${r.y * 100}%`,
-    width: `${r.w * 100}%`,
-    height: `${r.h * 100}%`
+    left: pct(r.x),
+    top: pct(r.y),
+    width: pct(r.w),
+    height: pct(r.h)
   }
 }
 

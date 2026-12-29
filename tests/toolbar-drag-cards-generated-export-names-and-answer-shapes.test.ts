@@ -68,7 +68,7 @@ describe('a card hung off an anchor scrolled past the left edge', () => {
 
   it('clamps both edges in one rule', () => {
     expect(read('src/lib/cardSpot.ts')).toContain(
-      'Math.max(GAP, Math.min(anchor.left, view.width - card.width - GAP))'
+      'Math.max(GAP, Math.min(aLeft, vw - cardWidth - GAP))'
     )
   })
 })

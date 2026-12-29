@@ -17,8 +17,11 @@ export const ROW_MENU_MARGIN = 8
 /** A typical card before layout: a heading, four actions and a separator. */
 export const ROW_MENU_ESTIMATED_HEIGHT = 240
 
+/** Coordinates, not object identity. NaN is a reading too: `NaN !== NaN`
+ *  would make every layout effect see a moved menu and set state forever. */
 export function sameMenuSpot(a: Spot | null, b: Spot): boolean {
-  return !!a && a.top === b.top && a.left === b.left
+  const same = (x: number, y: number) => x === y || (Number.isNaN(x) && Number.isNaN(y))
+  return !!a && same(a.top, b.top) && same(a.left, b.left)
 }
 
 /**
@@ -42,8 +45,12 @@ export function clampMenuSpot(
   const vh = view && Number.isFinite(view.height) && view.height > 0
     ? view.height
     : height + 2 * ROW_MENU_MARGIN
-  const flipX = x + width + ROW_MENU_MARGIN > vw ? x - width : x
-  const flipY = y + height + ROW_MENU_MARGIN > vh ? y - height : y
+  // The pointer is the one input the three size/view gates did not cover.
+  // Math.min/Math.max/Math.round carry NaN straight into `NaNpx` styles.
+  const px = Number.isFinite(x) ? x : ROW_MENU_MARGIN
+  const py = Number.isFinite(y) ? y : ROW_MENU_MARGIN
+  const flipX = px + width + ROW_MENU_MARGIN > vw ? px - width : px
+  const flipY = py + height + ROW_MENU_MARGIN > vh ? py - height : py
   const maxLeft = Math.max(ROW_MENU_MARGIN, vw - width - ROW_MENU_MARGIN)
   const maxTop = Math.max(ROW_MENU_MARGIN, vh - height - ROW_MENU_MARGIN)
   return {

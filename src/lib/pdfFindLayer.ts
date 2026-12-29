@@ -27,9 +27,16 @@ import type { Rect } from './pdfgeom'
  *  keeping the scan bounded. Local constant on purpose: this module is
  *  bundled on its own by the browser probe in tests/. [推断] */
 const MAX_LAYER_CHARS = 2_000_000
+/** The find bar's own ceiling, kept local for the same reason as the one
+ *  above: a query is a renderer string, not a bounded pdf.js answer. */
+const MAX_LAYER_QUERY = 500
+/** One hit can yield several client rectangles (a wrapped phrase), so the
+ *  drawn boxes need their own ceiling rather than relying on MAX_LAYER_CHARS.
+ *  2_000 matches the cap the page-scan side already publishes. [推断] */
+const MAX_LAYER_RECTS = 2_000
 
 export function findLayerRects(layer: HTMLElement | null, query: string): Rect[] {
-  if (!layer || !query) return []
+  if (!layer || !query || query.length > MAX_LAYER_QUERY) return []
   const box = layer.getBoundingClientRect()
   if (!box.width || !box.height) return []
   const chars: { node: Text; at: number }[] = []
@@ -49,7 +56,7 @@ export function findLayerRects(layer: HTMLElement | null, query: string): Rect[]
   const needle = query.toLowerCase()
   const low = hay.toLowerCase()
   const out: Rect[] = []
-  for (let from = 0; ; ) {
+  for (let from = 0; out.length < MAX_LAYER_RECTS; ) {
     const at = low.indexOf(needle, from)
     if (at < 0) break
     const a = chars[at]
@@ -61,6 +68,7 @@ export function findLayerRects(layer: HTMLElement | null, query: string): Rect[]
       range.setStart(a.node, a.at)
       range.setEnd(b.node, b.at + 1)
       for (const r of Array.from(range.getClientRects())) {
+        if (out.length >= MAX_LAYER_RECTS) break
         if (r.width <= 0 || r.height <= 0) continue
         out.push({
           x: (r.left - box.left) / box.width,

@@ -267,6 +267,10 @@ export function useConfig() {
     }
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
     const onMq = (e: MediaQueryListEvent) => {
+      // The third live answer in this effect. An OS change arriving across
+      // the unmount/remount edge must not advance the theme answer or write
+      // appearance into a tree that has already been disposed.
+      if (dead) return
       answer.observe()
       setSystemTheme((s) => ({ ...s, dark: e.matches }))
     }

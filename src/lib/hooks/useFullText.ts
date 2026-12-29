@@ -138,6 +138,11 @@ export function useFullText(active: boolean, onError: (error: unknown) => void) 
     // The edge, rather than every update: a build reports progress once per
     // paper, and a search is not wanted a thousand times over.
     return window.api.onFtProgress((s) => {
+      // This is the fourth in-flight answer source in the hook. The three
+      // command chains ask `alive.current`; a beat crossing the same edge
+      // must not advance the epoch their `isCurrent(mine)` reads, nor bump
+      // the search epoch on a view that has gone.
+      if (!alive.current) return
       // Every beat owns the epoch and the building edge, including the beats
       // whose number is not worth a render. Only the state write has a gate.
       commandEpoch.current.observe()

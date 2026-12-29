@@ -500,7 +500,19 @@ function candidates(): Doc[] {
   const cached = cachedCandidates(snapshot, now)
   if (cached) return cached
   const docs = snapshot?.docs ?? []
-  const list = docs.filter((d) => d.localPdf && fs.existsSync(d.localPdf))
+  // `candidatesAsync` walks with a counter so the stat pool and the cache
+  // stay under the same ceiling as the read and write sides. The
+  // synchronous status answer still used a filter over the whole snapshot,
+  // materialising one array and doing one `existsSync` per row on the main
+  // thread. Count both the paths checked and the rows kept.
+  const list: Doc[] = []
+  let checked = 0
+  for (const d of docs) {
+    if (!d.localPdf) continue
+    if (checked >= MAX_REFS_CACHE_ENTRIES || list.length >= MAX_REFS_CACHE_ENTRIES) break
+    checked++
+    if (fs.existsSync(d.localPdf)) list.push(d)
+  }
   candidateCache = { snapshot, at: now, list }
   return list
 }

@@ -737,9 +737,13 @@ export default function App() {
       // stopped so the retry button reads as the obvious next step.
       reportRefsFailure(e, watch.stalled() ? '建索引停住了' : '建索引失败')
     } finally {
+      // The build can take minutes. The same scope that refuses a late
+      // error line above must refuse the late status of that visit too, or
+      // the next entry into the pane loses its busy flag and progress bar.
       watch.stop()
       refsBeatRef.current = null
       refsBuildRef.current = false
+      if (scopeRef.current !== 'references') return
       setRefsBuilding(false)
       setRefsStopping(false)
       setRefsProgress(null)
@@ -774,6 +778,9 @@ export default function App() {
       if (!refsAnswerScope.current.mayReport(from)) return
       reportRefsFailure(e, '停止索引失败')
     } finally {
+      // The cancel channel has its own timeout. A late answer from a visit
+      // that ended must not clear 「正在停止…」 on the next one.
+      if (!refsAnswerScope.current.mayReport(from)) return
       setRefsStopping(false)
     }
   }, [refsStopping, reportRefsFailure])
@@ -1037,12 +1044,14 @@ export default function App() {
       setCitationCounts((prev) => applyCitationCountChanges(prev, change))
     })
     const offCountsProgress = window.api.onCitationCountsRefreshProgress((progress) => {
+      if (dead) return
       if (citationRefreshActive.current && citationProgress.current.shouldPublish(progress)) {
         setCitationRefreshRun(progress)
       }
     })
     updateStatePublisher.current.reset()
     const offUpd = window.api.onUpdateState((s) => {
+      if (dead) return
       if (updateStatePublisher.current.shouldPublish(s)) setUpd(s)
       if (s.phase === 'downloaded') {
         // 主进程记录「稍后」，macOS 关窗再开时不重复弹同一个版本的提示。
@@ -1065,7 +1074,13 @@ export default function App() {
       dead = true
       countsAnswer.dispose()
       annEpoch.current.invalidate()
-      if (updateIdleTimer.current !== null) window.clearTimeout(updateIdleTimer.current)
+      // Both debounce timers belong to this effect. Clearing without
+      // nulling leaves a stale id in the ref after StrictMode's remount,
+      // and the next update push would clear the new tree's timer instead.
+      if (updateIdleTimer.current !== null) {
+        window.clearTimeout(updateIdleTimer.current)
+        updateIdleTimer.current = null
+      }
       if (annRefreshTimer.current !== null) {
         window.clearTimeout(annRefreshTimer.current)
         annRefreshTimer.current = null
@@ -4422,7 +4437,13 @@ export default function App() {
    *  `attempt` is the no-gate variant, but it still reports a failed check
    *  on the shared error banner instead of failing silently. */
   const retryUpdate = useCallback(() => void actionGuard.attempt('检查更新', async () => {
+    // The same check the toolbar owns also runs from the settings sheet and
+    // the error row. Its answer is a global banner, so a view left while
+    // the round trip was out must not inherit that failure line. The view
+    // generation, not the token surface: the sheet does not show the guide.
+    const from = viewRef.current.read()
     const r = await updateCheckAnswer(window.api.checkUpdate())
+    if (!viewRef.current.still(from)) return
     if (r?.error) setErr(friendlyError(r.error, translator('检查更新'), translator))
   }), [translator])
 
@@ -4431,6 +4452,10 @@ export default function App() {
    *  narrow pool, a bounded progress stream and a real stop. */
   const refreshCitationCounts = async () => {
     if (citationRefreshActive.current) return
+    // The budget grows with the library, so this is the longest invoke the
+    // toolbar starts. Its banner and progress bar belong to the view that
+    // pressed the button, not to whatever is on screen when it answers.
+    const from = viewRef.current.read()
     citationRefreshActive.current = true
     setCitationRefreshRun({ done: 0, total: 0, recorded: 0 })
     setCitationRefreshStopping(false)
@@ -4442,6 +4467,7 @@ export default function App() {
         window.api.refreshCitationCounts(), budgetMs,
         () => unresponsiveIpcError(budgetMs)
       )
+      if (!viewRef.current.still(from)) return
       const line = result.stopped
         ? translator('已停止，记录了 {n} 个来源的被引次数', { n: result.recorded })
         : result.failed
@@ -4455,15 +4481,19 @@ export default function App() {
       )
     } catch (e) {
       console.warn('[mendeley-ng] citation count refresh:', failureDetail(e))
-      setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
       // The invoke cannot be cancelled from here, but the main process still
       // owns one in-flight slot. Ask it to stop so the reader's next press
       // starts a fresh pass over whatever is still unanswered.
       void runBoundCancel(() => window.api.stopCitationRefresh(), (cancelError) =>
         ignoreFailure(FAILURE.citationRefreshStopAfterTimeout, cancelError)
       )
+      if (!viewRef.current.still(from)) return
+      setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
     } finally {
+      // The in-flight slot is always released; only the visible answer is
+      // scoped, as with the export run's savingRef.
       citationRefreshActive.current = false
+      if (!viewRef.current.still(from)) return
       setCitationRefreshRun(null)
       setCitationRefreshStopping(false)
     }
@@ -4471,6 +4501,7 @@ export default function App() {
 
   const stopCitationRefresh = async () => {
     if (!citationRefreshActive.current || citationRefreshStopping) return
+    const from = viewRef.current.read()
     setCitationRefreshStopping(true)
     try {
       await raceWithTimeout(
@@ -4480,6 +4511,7 @@ export default function App() {
       )
     } catch (e) {
       console.warn('[mendeley-ng] could not stop the citation count refresh:', failureDetail(e))
+      if (!viewRef.current.still(from)) return
       setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
     }
   }
@@ -5869,13 +5901,19 @@ export default function App() {
           onErr={setErr}
           onCheckUpdate={retryUpdate}
           onDownloadUpdate={() => void actionGuard.attempt('下载更新', async () => {
+            const from = viewRef.current.read()
             const r = await updateDownloadAnswer(window.api.downloadUpdate())
+            if (!viewRef.current.still(from)) return
             if (r?.error) setErr(friendlyError(r.error, translator('下载更新'), translator))
           })}
-          onInstallUpdate={() => void runAcknowledgedAction(
-            () => updateInstallAnswer(window.api.installUpdate()),
-            '安装更新', translator, setErr
-          )}
+          onInstallUpdate={() => {
+            const from = viewRef.current.read()
+            void runAcknowledgedAction(
+              () => updateInstallAnswer(window.api.installUpdate()),
+              '安装更新', translator,
+              (line) => { if (viewRef.current.still(from)) setErr(line) }
+            )
+          }}
           onClose={() => {
             setSettings(false)
             setSetSec(null)

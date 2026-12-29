@@ -220,7 +220,7 @@ describe('the ceilings and the gates are wired at the doors that own them', () =
     expect(app).toContain("trashAnswerScope.current.observe(view.kind, view.kind === 'trash')")
     const cancel = app.slice(app.indexOf('const cancelRefsBuild ='), app.indexOf('const retryRefs ='))
     expect(cancel).toContain('refsAnswerScope.current.mayReport(from)')
-    expect(cancel.match(/refsAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(2)
+    expect(cancel.match(/refsAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(3)
     const bin = app.slice(app.indexOf('const restoreTrashed ='), app.indexOf('const toggleTheme ='))
     expect(bin.match(/trashAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(5)
     expect(bin).toContain('const from = trashAnswerScope.current.read()')

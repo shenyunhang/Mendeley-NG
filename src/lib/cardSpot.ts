@@ -46,17 +46,29 @@ export const GAP = 4
  * off the bottom of the window.
  */
 export function spotFor(anchor: Box, card: Box, view: Viewport): Spot {
-  let top = anchor.bottom + GAP
+  // A measured rect or an injected viewport can carry a non-finite number.
+  // Math.min/Math.max/Math.round all preserve NaN, so one bad reading used
+  // to become `NaNpx` on a fixed card that is still in the tab order.
+  const safe = (v: number) => Number.isFinite(v) ? v : 0
+  const aBottom = safe(anchor.bottom)
+  const aTop = safe(anchor.top)
+  const aLeft = Number.isFinite(anchor.left) ? anchor.left : GAP
+  const cardHeight = safe(card.height)
+  const cardWidth = safe(card.width)
+  const vh = safe(view.height)
+  const vw = safe(view.width)
+  let top = aBottom + GAP
   // upwards rather than off the bottom, and only when there is no room below
-  if (top + card.height > view.height - GAP) {
-    top = Math.max(GAP, anchor.top - card.height - GAP)
+  if (top + cardHeight > vh - GAP) {
+    top = Math.max(GAP, aTop - cardHeight - GAP)
   }
   // The anchor can be left of the window when the toolbar has scrolled
   // sideways. Clamping only inside the right-overflow branch left that
   // reading at a negative `left`, cutting off the card's checkboxes and
   // column names with no later reading to pull it back.
-  const left = Math.max(GAP, Math.min(anchor.left, view.width - card.width - GAP))
-  return { top: Math.round(top), left: Math.round(left) }
+  const left = Math.max(GAP, Math.min(aLeft, vw - cardWidth - GAP))
+  const placed = (v: number) => Math.round(Number.isFinite(v) ? v : GAP)
+  return { top: placed(top), left: placed(left) }
 }
 
 /**
@@ -89,7 +101,8 @@ export function anchorInView(anchor: Box, view: Viewport): boolean {
  *  the card on every scroll event even while the anchor sits in a fixed bar.
  *  The card only has to move when a coordinate actually moves. */
 export function sameSpot(a: Spot | null, b: Spot): boolean {
-  return !!a && a.top === b.top && a.left === b.left
+  const same = (x: number, y: number) => x === y || (Number.isNaN(x) && Number.isNaN(y))
+  return !!a && same(a.top, b.top) && same(a.left, b.left)
 }
 
 /** What a state setter should answer when a fresh reading arrives. `spotFor`

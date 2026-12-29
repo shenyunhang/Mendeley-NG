@@ -469,6 +469,13 @@ export default memo(function PdfViewer({
    *  see the new paper immediately. */
   const downloadScope = useRef(createDocumentScope(doc.id))
   downloadScope.current.switchTo(doc.id)
+  /** The three annotation edits report their rejection on the reader's
+   *  message line. A late answer from the paper that has gone must not put
+   *  its failure on the one now open, so the same scope the download uses
+   *  decides here too. */
+  const reportEditFailure = (e: unknown, what: string, id: string, at: number) => {
+    if (downloadScope.current.isCurrent(id, at)) setMsg(friendlyError(e, t(what), t))
+  }
   /** The same epoch rule for page heights. A batch of sixteen `getPage`
    *  calls cannot be cancelled by the reset effect, and `openRetry` rebuilds
    *  the pdf.js proxy without changing `doc.id`; both would otherwise write
@@ -2603,13 +2610,16 @@ export default memo(function PdfViewer({
               <button
                 className="mini-btn"
                 title={t('撤销这条高亮')}
-                onClick={() => void undoHighlight(justMade)
-                  .catch((e) => setMsg(friendlyError(e, t('撤销失败'), t)))
-                  // The report above is itself a derived answer. A throwing
-                  // translator or reporter used to reach App's global
-                  // unhandledrejection banner over one optional edit.
-                  .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
-                }
+                onClick={() => {
+                  const id = doc.id
+                  const at = downloadScope.current.epoch()
+                  void undoHighlight(justMade)
+                    .catch((e) => reportEditFailure(e, '撤销失败', id, at))
+                    // The report above is itself a derived answer. A throwing
+                    // translator or reporter used to reach App's global
+                    // unhandledrejection banner over one optional edit.
+                    .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
+                }}
               >
                 {t('撤销')}
               </button>
@@ -2705,20 +2715,26 @@ export default memo(function PdfViewer({
               className="swatch"
               style={{ background: c }}
               data-selected={selected.color === c ? 'true' : undefined}
-              onClick={() => void recolor(selected.id, c)
-                .catch((e) => setMsg(friendlyError(e, t('修改高亮颜色失败'), t)))
-                .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
-              }
+              onClick={() => {
+                const id = doc.id
+                const at = downloadScope.current.epoch()
+                void recolor(selected.id, c)
+                  .catch((e) => reportEditFailure(e, '修改高亮颜色失败', id, at))
+                  .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
+              }}
               title={c}
               aria-label={t('把高亮改成 {color}', { color: c })}
               aria-pressed={selected.color === c}
             />
           ))}
           <span className="grow" />
-          <button className="danger" onClick={() => void remove(selected.id)
-            .catch((e) => setMsg(friendlyError(e, t('删除标注失败'), t)))
-            .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
-          }>
+          <button className="danger" onClick={() => {
+            const id = doc.id
+            const at = downloadScope.current.epoch()
+            void remove(selected.id)
+              .catch((e) => reportEditFailure(e, '删除标注失败', id, at))
+              .catch((e) => ignoreFailure(FAILURE.annotationEditTail, e))
+          }}>
             {t('删除')}
           </button>
           <input

@@ -63,9 +63,20 @@ export function tooltipBox(
   width = 280,
   height = 64
 ): { left: number; top: number } {
+  // Pointer coordinates and window readings are the six inputs behind a
+  // `position: fixed` bubble. Math.min/max propagate NaN from any of them
+  // into `NaNpx`, so the bubble stays in the accessibility tree but is
+  // nowhere near the control it explains.
+  const safe = (v: number, fallback: number) => Number.isFinite(v) ? v : fallback
+  const px = safe(x, 0)
+  const py = safe(y, 0)
+  const vw = safe(w, 296)
+  const vh = safe(h, 80)
+  const bw = safe(width, 280)
+  const bh = safe(height, 64)
   return {
-    left: Math.max(8, Math.min(x - width / 2, w - width - 8)),
-    top: Math.max(8, Math.min(y + 24, h - height - 8))
+    left: Math.max(8, Math.min(px - bw / 2, vw - bw - 8)),
+    top: Math.max(8, Math.min(py + 24, vh - bh - 8))
   }
 }
 
