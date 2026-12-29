@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { PickedImportPdf } from '../../shared/importFileRules'
 import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { FAILURE, ignoreFailure } from '../../shared/failures'
@@ -229,6 +229,18 @@ export default memo(function Toolbar(p: Props) {
   /** A toggle back and forth is a new context even though the kind on screen
    *  has come back to the same word. */
   const toggleGeneration = useRef(0)
+
+  /** The answer of the status read belongs to the view that asked, but the
+   *  busy lock belongs to this bar for as long as it is mounted. Leaving the
+   *  full-text pane during the eight-second ceiling made `belongsHere()`
+   *  false in the `finally`, so `statusPending` never came back: the toggle
+   *  stayed disabled and `aria-busy` never dropped when the reader returned,
+   *  and the only button that could start a releasing read was that toggle.
+   *  Releasing on the view change is safe because a second press takes a new
+   *  generation, which keeps the older read's `finally` out of its lock. */
+  useEffect(() => {
+    if (p.view.kind !== 'fulltext') setStatusPending(false)
+  }, [p.view.kind])
 
   const searching = p.view.kind === 'fulltext' ? p.ftQuery : p.query
   const atCap = atInputCap(searching, MAX_SEARCH_QUERY)

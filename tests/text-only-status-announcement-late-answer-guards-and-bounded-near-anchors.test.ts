@@ -131,8 +131,8 @@ describe('late answers after a pane unmounts', () => {
   it('a cloud sync reports through one guard and releases only a live busy flag', () => {
     const hook = read('src/lib/hooks/usePdfAnnotations.ts')
     const body = hook.slice(hook.indexOf('const syncCloud = async ()'), hook.indexOf('const remove = async'))
-    expect(body).toContain('const say = (line: string) => { if (alive.current && !settled) o.onMsg(line) }')
-    expect(body).toContain('if (alive.current) o.onBusy(false)')
+    expect(body).toContain('if (alive.current && docIdRef.current === docId && !settled) o.onMsg(line)')
+    expect(body).toContain('if (alive.current && docIdRef.current === docId) o.onBusy(false)')
     expect(body).not.toContain('o.onMsg(o.describeFailure')
     // The progress step uses the same gate as the final lines.
     expect(body).toContain('say(statusLine(\'正在与云端同步… 已处理 {done}/{total} 条\'')

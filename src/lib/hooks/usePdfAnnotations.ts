@@ -189,11 +189,16 @@ export function usePdfAnnotations(o: {
    *  the queue for the next edit. Both write doors share this one sentence. */
   const reportWriteFailure = (
     e: unknown,
+    docId: string,
     report = true,
     onError?: (error: unknown) => void
   ) => {
     console.warn('[mendeley-ng] saveAnnotations:', e)
-    if (report) {
+    // The write queue is deliberately allowed to outlive the pane, so this
+    // rejection can settle on the next paper. Its message line is a raw
+    // `setMsg` belonging to the paper on screen, and the reset effect clears
+    // that line on a switch; an old 「保存高亮失败」 must not overwrite it.
+    if (report && alive.current && docIdRef.current === docId) {
       o.onMsg(o.describeFailure
         ? o.describeFailure(e, '保存高亮失败')
         : friendlyError(e, '保存高亮失败'))
@@ -228,7 +233,7 @@ export function usePdfAnnotations(o: {
       return true
     }
     const tail: Promise<boolean> = writeQueue.current.then(run, run).catch((e) => {
-      reportWriteFailure(e, report, onError)
+      reportWriteFailure(e, docId, report, onError)
       return false
     })
     writeQueue.current = tail
@@ -256,7 +261,7 @@ export function usePdfAnnotations(o: {
     }
     const tail: Promise<AnnotationEditAnswer | null> =
       writeQueue.current.then(run, run).catch((e) => {
-        reportWriteFailure(e)
+        reportWriteFailure(e, docId)
         return null
       })
     writeQueue.current = tail
@@ -403,8 +408,11 @@ export function usePdfAnnotations(o: {
     /** The write queue outlives the pane, but the status line and the busy
      *  flag do not: a sync that answers after the reader was closed must not
      *  put a late line on the next document or reset a busy flag another
-     *  action has since raised. */
-    const say = (line: string) => { if (alive.current && !settled) o.onMsg(line) }
+     *  action has since raised. `alive` covers the pane; the paper identity
+     *  covers the viewer staying mounted across a document switch. */
+    const say = (line: string) => {
+      if (alive.current && docIdRef.current === docId && !settled) o.onMsg(line)
+    }
     let pushed = 0
     let cloudCount = 0
     /** A refused upload leaves its highlight local-only for the next
@@ -534,7 +542,7 @@ export function usePdfAnnotations(o: {
         : friendlyError(e, '同步失败'))
     } finally {
       settled = true
-      if (alive.current) o.onBusy(false)
+      if (alive.current && docIdRef.current === docId) o.onBusy(false)
     }
   }
 

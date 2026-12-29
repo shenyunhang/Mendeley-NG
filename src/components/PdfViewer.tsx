@@ -674,6 +674,12 @@ export default memo(function PdfViewer({
     setBusy(false)
     setDownloadNeedsToken(false)
     setImportingToken(false)
+    // The citation card's copy is the fifth clipboard entrance and has an
+    // eight-second ceiling. Its gate is a ref and always comes back, but the
+    // disabled/aria-busy state is released only when the old paper's epoch
+    // still owns the message line. A switch during that wait left the new
+    // paper's 复制引文 button disabled with no second press to release it.
+    setCiteCopying(false)
     if (!doc.localPdf) return
     let dead = false
     const task = pdfjs.getDocument({
@@ -1625,6 +1631,12 @@ export default memo(function PdfViewer({
     // released inside one frame must commit the rectangle actually drawn.
     const drawn = dragNext.current ?? drag
     dragFrames.dispose()
+    // One epoch for the whole gesture. `commitHighlight` asks pdf.js for the
+    // page size before it writes, so both the receipt and the failure line
+    // can settle after the reader has moved to another paper; the viewer does
+    // not remount on a row change and its message line is a raw `setMsg`.
+    const at = downloadScope.current.epoch()
+    const id = doc.id
     try {
       // a real text selection wins: it follows the words rather than a box
       const picked = selectionRects(selLayers(), page)
@@ -1635,8 +1647,6 @@ export default memo(function PdfViewer({
         // and its 「已高亮」 announcement back on A, with the timeout only
         // starting once A is shown again. The same epoch as download and
         // citation-copy decides who may write that receipt.
-        const at = downloadScope.current.epoch()
-        const id = doc.id
         const made = await commitHighlight(picked.rects, picked.page, picked.text)
         if (downloadScope.current.isCurrent(id, at)) setJustMade(made)
         window.getSelection()?.removeAllRanges()
@@ -1657,7 +1667,7 @@ export default memo(function PdfViewer({
       // the next gesture was refused as well. The selection stays put, the
       // message is one actionable sentence, and the raw cause is only logged.
       console.warn('[mendeley-ng] highlight:', failureDetail(e))
-      setMsg(friendlyError(e, t('高亮保存失败'), t))
+      if (downloadScope.current.isCurrent(id, at)) setMsg(friendlyError(e, t('高亮保存失败'), t))
     } finally {
       dragStart.current = null
       dragBox.current = null

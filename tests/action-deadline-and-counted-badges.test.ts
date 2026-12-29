@@ -163,7 +163,7 @@ describe('the annotation sync and the batch dialog are wired to the clock', () =
     expect(hook).toContain('o.onBusy(false)')
     expect(hook).toContain('if (settled) return')
     expect(hook).toContain('settled = true')
-    expect(hook).toContain('if (report) {')
+    expect(hook).toContain('if (report && alive.current && docIdRef.current === docId) {')
   })
 
   it('the second press says why rather than stacking another run', () => {

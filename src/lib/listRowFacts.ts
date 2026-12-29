@@ -58,6 +58,21 @@ export function dragIdsForRow(id: string, picked: boolean, multi: string[]): str
   return used === multi.length ? multi : multi.slice(0, used)
 }
 
+/** A virtualiser offset comes from a DOM measurement, so it is an external
+ *  number like any pdf.js or IPC answer. React writes this object straight
+ *  into inline style; `Math.min`/`Math.max`/`Math.round` carry NaN into
+ *  `NaNpx`, and two finite extremes still add up to Infinity. [推断] */
+export const MAX_RESULT_CARD_CSS_PX = 1_000_000
+
+/** One normalisation for both numbers the card style owns. A bad value
+ *  collapses to zero rather than inventing a row height: the virtualiser's
+ *  own size table is the authority, and a zero-sized row is invisible while
+ *  an invented one would silently shift every row below it. */
+function resultCardCssPx(value: number, height: boolean): number {
+  if (!Number.isFinite(value) || Math.abs(value) > MAX_RESULT_CARD_CSS_PX) return 0
+  return height && value <= 0 ? 0 : value
+}
+
 /** The three numbers the virtualiser owns, in the shape the result card's
  *  absolute positioning expects. Created inside the row component. */
 export function resultCardStyle(size: number, start: number): CSSProperties {
@@ -66,7 +81,7 @@ export function resultCardStyle(size: number, start: number): CSSProperties {
     top: 0,
     left: 0,
     width: '100%',
-    height: size,
-    transform: `translateY(${start}px)`
+    height: resultCardCssPx(size, true),
+    transform: `translateY(${resultCardCssPx(start, false)}px)`
   }
 }

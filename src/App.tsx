@@ -4513,10 +4513,15 @@ export default function App() {
       if (!viewRef.current.still(from)) return
       setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
     } finally {
-      // The in-flight slot is always released; only the visible answer is
-      // scoped, as with the export run's savingRef.
+      // The in-flight slot, the progress bar and the stopping flag are this
+      // window's state, not the answer of the view that pressed the button.
+      // Scoping their release with `still(from)` left a frozen 正在补查被引次数
+      // bar and a permanently disabled 停止 button when the reader switched
+      // views during what the toolbar calls its longest invoke; the progress
+      // publisher already keys off the released slot, so nothing can revive
+      // the bar afterwards. Only the banner/error answers above are scoped,
+      // as with the export run's savingRef.
       citationRefreshActive.current = false
-      if (!viewRef.current.still(from)) return
       setCitationRefreshRun(null)
       setCitationRefreshStopping(false)
     }

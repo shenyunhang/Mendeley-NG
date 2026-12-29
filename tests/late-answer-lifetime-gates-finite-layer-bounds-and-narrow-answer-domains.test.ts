@@ -26,7 +26,7 @@ describe('a write queue answer belongs to the pane that asked for it', () => {
     const hook = read('src/lib/hooks/usePdfAnnotations.ts')
     expect(hook).toContain('if (alive.current && docIdRef.current === docId) setSel(a.id)')
     expect(hook).toContain('if (alive.current && docIdRef.current === docId) {')
-    expect((hook.match(/if \(alive\.current && docIdRef\.current === docId\)/g) ?? [])).toHaveLength(4)
+    expect((hook.match(/if \(alive\.current && docIdRef\.current === docId\)/g) ?? [])).toHaveLength(5)
     expect(hook.indexOf('if (!saved) return null'))
       .toBeLessThan(hook.indexOf('if (alive.current && docIdRef.current === docId) setSel(a.id)'))
   })

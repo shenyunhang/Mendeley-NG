@@ -31,6 +31,10 @@ import { root } from './_shared.mjs'
 const dist = path.join(root, 'dist')
 const required = process.env.REQUIRE_SIGNATURE === '1'
 const expectSecrets = process.env.EXPECT_SIGNING_SECRETS === '1'
+// The OS calls below are the release gate's last step. A locked dmg, a hung
+// Gatekeeper service or a damaged zip must fail the job instead of blocking
+// it forever; the sibling release-tag gate uses the same clock on `gh api`.
+const OS_CALL_TIMEOUT_MS = 120_000
 
 // A build with no certificate is expected to skip signing; one that opted in
 // is not. Check the configuration before looking at artifacts so the failure
@@ -98,7 +102,7 @@ function checkWindows(names) {
   const lines = execFileSync(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', script],
-    { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }
+    { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: OS_CALL_TIMEOUT_MS }
   ).split(/\r?\n/)
 
   const report = []
@@ -161,7 +165,8 @@ export const verdictFromOutput = (stdout, stderr) =>
 const gatekeeperVerdict = (full) => {
   const result = spawnSync('spctl', ['-a', '-vv', '-t', 'install', full], {
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: OS_CALL_TIMEOUT_MS
   })
   if (result.error) {
     console.error('could not run spctl: ' + result.error.message)
@@ -209,7 +214,9 @@ function checkMacos(names) {
     for (const zip of needArtifacts(names, '.zip', 'dist:macos')) {
       const dest = path.join(tmp, zip)
       fs.mkdirSync(dest)
-      execFileSync('unzip', ['-q', path.join(dist, zip), '-d', dest], { stdio: 'pipe' })
+      execFileSync('unzip', ['-q', path.join(dist, zip), '-d', dest], {
+        stdio: 'pipe', timeout: OS_CALL_TIMEOUT_MS
+      })
       const apps = findApps(dest)
       if (!apps.length) throw new Error(`no .app bundle in ${zip}`)
       for (const app of apps) {

@@ -150,7 +150,7 @@ describe('the remaining late-answer arms ask the same door as their brothers', (
   it('the citation count refresh and the update settings check their generation', () => {
     const refresh = app.slice(app.indexOf('const refreshCitationCounts ='), app.indexOf('const stopCitationRefresh ='))
     expect(refresh).toContain('const from = viewRef.current.read()')
-    expect(refresh.match(/!viewRef\.current\.still\(from\)/g) ?? []).toHaveLength(3)
+    expect(refresh.match(/!viewRef\.current\.still\(from\)/g) ?? []).toHaveLength(2)
     expect(refresh).toContain('citationRefreshActive.current = false')
     const stop = app.slice(app.indexOf('const stopCitationRefresh ='), app.indexOf('/** Ten more toolbar callbacks'))
     expect(stop).toContain('const from = viewRef.current.read()')

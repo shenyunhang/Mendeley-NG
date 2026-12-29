@@ -1,5 +1,5 @@
 import { DEFAULT_FT_PAGES, FULL_TEXT_ALL_PAGES, type FtStatus } from '../../shared/types'
-import { isFullTextAllPages } from '../../shared/fullTextPages'
+import { clampFullTextPages, isFullTextAllPages } from '../../shared/fullTextPages'
 import type { Translator } from './i18n'
 
 /**
@@ -17,9 +17,13 @@ import type { Translator } from './i18n'
  */
 
 /** How far the index read, as a phrase that follows 每篇: the all-pages
- *  default has to read as an answer, not as a zero. */
+ *  default has to read as an answer, not as a zero. `status.pages` and
+ *  `status.voidedPages` cross IPC, and the config they come from can be hand
+ *  edited. The builder already reads the budget through the shared clamp, so
+ *  the sentence has to describe that same number rather than the raw one. */
 export function budgetWords(budget: number, t: Translator): string {
-  return isFullTextAllPages(budget) ? t('全文') : t('前 {budget} 页', { budget })
+  const pages = clampFullTextPages(budget)
+  return isFullTextAllPages(pages) ? t('全文') : t('前 {budget} 页', { budget: pages })
 }
 
 /** The explanation for an index that is missing or cannot be read. One
@@ -35,13 +39,21 @@ export function fullTextIndexReason(status: FtStatus | null, t: Translator): str
       : t('建索引会读一遍本地 PDF 的正文，几千篇要几分钟——中途可以停，下次会接着读。')
 }
 
+/** Both counters arrive over IPC and go straight into a translated sentence
+ *  that is also the clipped head's tooltip and a `role="status"` line. The
+ *  percentage rule in `hitRowLabels` has the same normalisation; a non-finite
+ *  or negative one must not print 「已索引 NaN / undefined 篇」. */
+function indexCount(value: number | undefined): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
 /** The head is the one line that can be clipped on a narrow pane. Its
  *  tooltip is the whole string, not a shorter paraphrase. */
 export function fullTextIndexStat(status: FtStatus | null, t: Translator): string {
   return status
     ? t('已索引 {indexed} / {total} 篇 · 每篇{budget}', {
-      indexed: status.indexed,
-      total: status.total,
+      indexed: indexCount(status.indexed),
+      total: indexCount(status.total),
       budget: budgetWords(status.pages, t)
     })
     : t('索引状态还没读到')
