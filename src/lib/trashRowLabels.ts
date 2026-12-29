@@ -13,16 +13,20 @@
  *
  * Pure: no React, no DOM, no clock.
  */
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import type { Doc } from '../../shared/types'
 import type { Translator } from './i18n'
 
-/** Byte-for-byte the sentence the old inline `openHint` built. */
+/** Byte-for-byte the sentence the old inline `openHint` built. A title from
+ *  `library.json` can be as long as MAX_CLOUD_BODY_STRING on the write side;
+ *  the same one-line room the dialog names use keeps the tooltip and the
+ *  accessible name of a bin row readable. [推断] */
 export function trashOpenHint(d: Doc, t: Translator): string {
   return t(
     d.localPdf
       ? '{title}　点一下打开 PDF'
       : '{title}　没有本地文件，点一下看详情',
-    { title: d.title ?? '' }
+    { title: boundedSkipSampleName(d.title ?? '') }
   )
 }
 
@@ -90,7 +94,7 @@ export function trashRestoreHoldHint(
  *  tag. A rule in two places would let the tag drift from the badge that
  *  names the same file. */
 export function trashRowMetaLine(d: Doc, labels: TrashRowLabels): string {
-  return (d.authors?.[0]?.last_name ?? '')
+  return boundedSkipSampleName(d.authors?.[0]?.last_name)
     + (d.year ? ` ${d.year}` : '')
     + (d.localPdf ? labels.pdfTag : labels.noPdfTag)
 }

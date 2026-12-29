@@ -17,6 +17,7 @@
  *
  * Pure: no React, no DOM, no clock, no Electron.
  */
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import type { Doc } from '../../shared/types'
 import type { DupeGroup } from './dupes'
 import type { Translator } from './i18n'
@@ -131,9 +132,9 @@ export interface DupeRowLabels {
  *  The recycle bin's line has the same author, year and PDF tag; this pane
  *  also shows the source between them, which is why it owns its own rule. */
 export function dupeRowMeta(d: Doc, labels: DupeStaticLabels): string {
-  return (d.authors?.[0]?.last_name ?? '')
+  return boundedSkipSampleName(d.authors?.[0]?.last_name)
     + (d.year ? ` ${d.year}` : '')
-    + (d.source ? ` · ${d.source}` : '')
+    + (d.source ? ` · ${boundedSkipSampleName(d.source)}` : '')
     + (d.localPdf ? labels.pdfTag : labels.noPdfTag)
 }
 
@@ -155,7 +156,7 @@ export function createDupeRowLabelCache(
     row(d) {
       const hit = cache.get(d)
       if (hit && hit.translator === t) return hit.text
-      const title = d.title || labels.untitled
+      const title = boundedSkipSampleName(d.title) || labels.untitled
       const meta = dupeRowMeta(d, labels)
       const text: DupeRowLabels = {
         hint: trashOpenHint(d, t),

@@ -464,10 +464,19 @@ export default memo(function Toolbar(p: Props) {
       // is a surprise rather than a convenience
       label: t('项目主页 ↗'),
       title: t('在默认浏览器里打开 GitHub 仓库：说明、源码、更新日志'),
-      run: () => void runBoundAcknowledgedAction(
-        () => window.api.openExternal(PROJECT_URL),
-        '打开项目主页失败', t, p.onErr
-      )
+      run: () => {
+        // This local channel has a ceiling, so its failure line can still be
+        // out when the reader has moved to another view. The two other
+        // answer arms of this menu read tokenScope before their round trip.
+        const from = tokenScope.current.read()
+        void runBoundAcknowledgedAction(
+          () => window.api.openExternal(PROJECT_URL),
+          '打开项目主页失败', t, (message) => {
+            if (!tokenScope.current.mayReport(from)) return
+            p.onErr(message)
+          }
+        )
+      }
     }
   ], [t, p.upd, p.onSettings, p.onSetup, p.onSync, p.onErr])
 

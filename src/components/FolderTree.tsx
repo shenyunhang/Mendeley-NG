@@ -36,6 +36,7 @@ import {
   MAX_CLOUD_ID_LENGTH,
   MAX_EXPORT_PLAN_FILES
 } from '../../shared/ipcInputCaps'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import {
   FOLDER_PAGE_SIZE,
   firstPage,
@@ -438,6 +439,10 @@ export default memo(function FolderTree({
           const kids = tree.children.get(f.id) ?? []
           const dragging = dragOver === f.id
           const rowLabels = labels.labelsFor(f, t)
+          // The rename box stops at MAX_DIALOG_TEXT; the drawn name and the
+          // two accessible names use the same one-line room, so a hand-edited
+          // folder name cannot make an aria-label longer than the input.
+          const shownName = boundedSkipSampleName(f.name)
           return (
             <div
               key={f.id}
@@ -547,7 +552,7 @@ export default memo(function FolderTree({
                 )}
                 </>
               ) : (
-                <span className="name">{f.name}</span>
+                <span className="name">{shownName}</span>
               )}
 
               <span className="n">{counts.get(f.id) ?? 0}</span>
@@ -556,7 +561,7 @@ export default memo(function FolderTree({
                 <button
                   className="mini"
                   title={rowLabels.renameTitle}
-                  aria-label={`${rowLabels.renameTitle} ${f.name}`}
+                  aria-label={`${rowLabels.renameTitle} ${shownName}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     setDraft(f.name)
@@ -568,7 +573,7 @@ export default memo(function FolderTree({
                 <button
                   className="mini"
                   title={rowLabels.deleteTitle}
-                  aria-label={`${rowLabels.deleteTitle} ${f.name}`}
+                  aria-label={`${rowLabels.deleteTitle} ${shownName}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     onDelete?.(f.id)

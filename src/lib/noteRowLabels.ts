@@ -11,6 +11,7 @@
  * that names it either. Pure: the translator and the shape of a highlight
  * are passed in, no React, no DOM, no clock.
  */
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import type { Annotation, Doc } from '../../shared/types'
 import type { NoteRow } from './notesRows'
 import type { Translator } from './i18n'
@@ -38,7 +39,7 @@ export function noteRowLabels(
 ): NoteRowLabels {
   return {
     openHint: doc
-      ? tr('打开 {title} 第 {page} 页', { title: doc.title ?? '', page })
+      ? tr('打开 {title} 第 {page} 页', { title: boundedSkipSampleName(doc.title), page })
       : tr('这篇已不在库中'),
     text: labelFor(a, tr),
     copyHint: tr('复制这条标注的文本')

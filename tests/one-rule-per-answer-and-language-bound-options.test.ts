@@ -299,8 +299,8 @@ describe('a folder row says its four sentences once', () => {
     expect(tree).toContain('title={rowLabels.deleteTitle}')
     // The tooltip is the fixed sentence; the accessible name adds the row's
     // own name so N rows do not expose N identical "重命名" buttons.
-    expect(tree).toContain('aria-label={`${rowLabels.renameTitle} ${f.name}`}')
-    expect(tree).toContain('aria-label={`${rowLabels.deleteTitle} ${f.name}`}')
+    expect(tree).toContain('aria-label={`${rowLabels.renameTitle} ${shownName}`}')
+    expect(tree).toContain('aria-label={`${rowLabels.deleteTitle} ${shownName}`}')
     expect(tree).not.toContain("t('重命名')}")
   })
 })

@@ -192,8 +192,8 @@ describe('a tree arrow only claims the rows that can fold', () => {
 
   it('each row action names the row it belongs to', () => {
     const src = read('src/components/FolderTree.tsx')
-    expect(src).toContain('aria-label={`${rowLabels.renameTitle} ${f.name}`}')
-    expect(src).toContain('aria-label={`${rowLabels.deleteTitle} ${f.name}`}')
+    expect(src).toContain('aria-label={`${rowLabels.renameTitle} ${shownName}`}')
+    expect(src).toContain('aria-label={`${rowLabels.deleteTitle} ${shownName}`}')
     expect(src).toContain("aria-label={`${t('删除这个保存的搜索')} ${s.name}`}")
     expect(src).toContain('title={rowLabels.renameTitle}')
     expect(src).toContain('title={rowLabels.deleteTitle}')

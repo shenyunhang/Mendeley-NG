@@ -14,6 +14,7 @@
  *
  * Pure: no React, no DOM, no clock.
  */
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import type { Folder } from '../../shared/types'
 import type { Translator } from './i18n'
 
@@ -27,9 +28,14 @@ export interface FolderRowLabels {
 export function folderRowLabels(f: Folder, t: Translator): FolderRowLabels {
   const renameTitle = t('重命名')
   const deleteTitle = t('删除文件夹（其中的文献不会被删）')
+  // FOLDER_NAME_CAP is MAX_DIALOG_TEXT, the same 500-character room these
+  // two sentences now use. The inline rename box writes at that ceiling;
+  // a hand-edited folder name should not make the tree's tooltip and the
+  // accessible name of its two action buttons longer than the box can hold.
+  const name = boundedSkipSampleName(f.name)
   return {
-    dropHint: t('{name} · 可以把文献拖到这里', { name: f.name }),
-    renameLabel: t('给「{name}」改名', { name: f.name }),
+    dropHint: t('{name} · 可以把文献拖到这里', { name }),
+    renameLabel: t('给「{name}」改名', { name }),
     // The old row translated each of these twice, once for the tooltip and
     // once for the accessible name. Both are the same sentence.
     renameTitle,

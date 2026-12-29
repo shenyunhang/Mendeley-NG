@@ -3625,9 +3625,17 @@ export default function App() {
       // answer carries only this paper's rows and the row actually removed.
       const answer = await editAnnotations({ kind: 'remove', docId: mark.docId, id: mark.id })
       const rows = answer.rows
-      setView((v) => (v.kind === 'annotations'
-        ? { ...v, anns: replaceScopedRows(v.anns, mark.docId, rows) }
-        : v))
+      // The failure arm and `openNotes` already check this generation: the
+      // confirmation and the local write are two awaits, so leaving the
+      // annotations view and returning during them must not let the old
+      // paper's rows replace what the view on screen is showing now. The
+      // refresh signal and the cloud follow-up still belong to the write
+      // that succeeded, not to the view, so they stay unconditional.
+      if (viewRef.current.still(from)) {
+        setView((v) => (v.kind === 'annotations'
+          ? { ...v, anns: replaceScopedRows(v.anns, mark.docId, rows) }
+          : v))
+      }
       // The change signal refreshes the export menu's copy on its own clock;
       // asking for it here as well keeps a coalesced read from being missed.
       refreshAnns()
