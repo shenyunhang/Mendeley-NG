@@ -1218,6 +1218,11 @@ export default function App() {
         }
         return
       }
+      // The confirmation dialog and the cloud DELETE both wait. Leaving the
+      // bin and opening a fresh one in that window must not let this answer
+      // mutate the new snapshot; the restore above and both failure arms
+      // already answer through the same door.
+      if (!trashAnswerScope.current.mayReport(from)) return
       setView((v) =>
         v.kind === 'trash' ? { ...v, docs: v.docs.filter((x) => x.id !== id) } : v
       )
@@ -1256,6 +1261,9 @@ export default function App() {
         },
         (done, total) => batchProgress('正在清空回收站', done, total)
       )
+      // Dozens of destructive calls may take minutes; the two view writes
+      // belong to the same generation as the batch report below them.
+      if (!trashAnswerScope.current.mayReport(from)) return
       setView((v) =>
         v.kind === 'trash' ? { ...v, docs: v.docs.filter((d) => !gone.has(d.id)) } : v
       )

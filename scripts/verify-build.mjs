@@ -230,11 +230,26 @@ console.log('font resource wiring OK')
 // lists here; the hosted gates should refuse a bridge that points at nothing.
 const preloadSrc = fs.readFileSync(path.join(root, 'electron/preload/index.ts'), 'utf8')
 const mainSources = []
+// An unbounded recursion over a checkout that should hold a few dozen .ts
+// files is the last unguarded walk in the release gate. Truncating silently
+// would let a renamed channel pass the three-way check below, so hitting
+// either ceiling fails the gate instead. [推断]
+const MAX_VERIFY_BUILD_DIRS = 512
+const MAX_VERIFY_BUILD_SOURCES = 1024
 const walkMain = (dir) => {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walkMain(full)
-    else if (entry.name.endsWith('.ts')) mainSources.push(fs.readFileSync(full, 'utf8'))
+  const pending = [dir]
+  let visited = 0
+  while (pending.length > 0) {
+    if (++visited > MAX_VERIFY_BUILD_DIRS) fail('main source tree is too deep to verify')
+    const current = pending.pop() ?? dir
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name)
+      if (entry.isDirectory()) pending.push(full)
+      else if (entry.name.endsWith('.ts')) {
+        if (mainSources.length >= MAX_VERIFY_BUILD_SOURCES) fail('too many main source files')
+        mainSources.push(fs.readFileSync(full, 'utf8'))
+      }
+    }
   }
 }
 walkMain(path.join(root, 'electron/main'))

@@ -7,6 +7,7 @@ import { usePopoverFocus } from '../lib/hooks/usePopoverFocus'
 import { usePopoverDismiss } from '../lib/hooks/usePopoverDismiss'
 import { useI18n } from '../lib/i18nContext'
 import { isCaptureEscapePress } from '../lib/compositionKey'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import type { SavedView } from '../../shared/types'
 
 interface Props {
@@ -48,6 +49,14 @@ export default function ColumnPicker({
   // per column row and once per view row.
   const colIndex = useMemo(() => columnPickerIndex(cols), [cols])
   const viewTitles = useMemo(() => savedViewTitles(views, t), [views, t])
+  // `savedViewTitle` bounds the name for the row tooltip. The button's
+  // accessible name, the visible label and the delete button's name are
+  // three more exits of that same config field; bound it once at the head
+  // of the window so every exit reads the same one-line answer. [推断]
+  const shownViews = useMemo(
+    () => views.map((v) => ({ ...v, name: boundedSkipSampleName(v.name) })),
+    [views]
+  )
   // Every static sentence in this card is a function of the language alone.
   // A search keystroke re-renders the card but cannot change any of them.
   const labels = useMemo(() => columnPickerLabels(t), [t])
@@ -157,17 +166,17 @@ export default function ColumnPicker({
       {/* A reader who just pressed 保存为视图… needs to see where the answer
           will land. With no views the whole section used to disappear, so the
           card gave a save command with no visible destination. */}
-      {!views.length && (
+      {!shownViews.length && (
         <div className="col-views col-views-empty" role="status">
           <div className="group-head">{labels.views}</div>
           <div className="col-views-hint">{labels.emptyViews}</div>
         </div>
       )}
 
-      {!!views.length && (
+      {!!shownViews.length && (
         <div className="col-views">
           <div className="group-head">{labels.views}</div>
-          {views.map((v) => (
+          {shownViews.map((v) => (
             <div
               key={v.id}
               className="ol-row"

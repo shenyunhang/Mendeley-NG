@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import type { Doc } from '../../shared/types'
 import { useI18n } from '../lib/i18nContext'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
@@ -38,6 +39,14 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
     candidateTypeLabel(doc.type, t)
   ].filter(Boolean), [doc.year, doc.source, doc.type, t])
   const bitsLine = bits.join(' · ')
+  // The copy buttons keep the whole value: a path or an author list is what
+  // the reader is here to carry away. Only the hover attributes are samples,
+  // so one long field cannot put a megabyte into an accessible tooltip. [推断]
+  const shownAuthors = boundedSkipSampleName(authors)
+  const shownBitsLine = boundedSkipSampleName(bitsLine)
+  const shownDoi = boundedSkipSampleName(doi)
+  const shownArxiv = boundedSkipSampleName(arxiv)
+  const shownLocalPdf = boundedSkipSampleName(doc.localPdf)
 
   return (
     <>
@@ -67,7 +76,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
                 year / source / type line are exactly the values a reader
                 carries into a citation or a bug report. */}
             <div className="trash-doc-value">
-              <span title={authors}>{authors}</span>
+              <span title={shownAuthors}>{authors}</span>
               <CopyValueButton
                 value={authors}
                 failure="复制失败"
@@ -81,7 +90,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
           <div className="field">
             <label>{t('年份 / 发表处 / 类型')}</label>
             <div className="trash-doc-value">
-              <span title={bitsLine}>{bitsLine}</span>
+              <span title={shownBitsLine}>{bitsLine}</span>
               <CopyValueButton
                 value={bitsLine}
                 failure="复制失败"
@@ -111,7 +120,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
             {/* The bin is read-only: restoring just to reach the row menu's
                 copy action is one cloud write the reader should not need. */}
             <div className="trash-doc-value">
-              <span title={doi}>{doi}</span>
+              <span title={shownDoi}>{doi}</span>
               <CopyValueButton value={doi} failure="复制 DOI 失败" label="复制 DOI" onErr={onErr} />
             </div>
           </div>
@@ -120,7 +129,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
           <div className="field">
             <label>arXiv</label>
             <div className="trash-doc-value">
-              <span title={arxiv}>{arxiv}</span>
+              <span title={shownArxiv}>{arxiv}</span>
               <CopyValueButton
                 value={arxiv}
                 failure="复制失败"
@@ -133,7 +142,7 @@ export default function TrashedDocPanel({ doc, onRestore, restoring, onPurge, on
         {doc.localPdf && (
           <div className="field">
             <label>{t('本地 PDF')}</label>
-            <div className="trash-doc-pdf" title={doc.localPdf}>
+            <div className="trash-doc-pdf" title={shownLocalPdf}>
               {doc.localPdf}
             </div>
             <div className="trash-doc-actions">

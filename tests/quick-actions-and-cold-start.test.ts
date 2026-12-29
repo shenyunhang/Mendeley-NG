@@ -128,7 +128,7 @@ describe('the shortest first action and cold-start work', () => {
     expect(files).toContain("ipcMain.handle('ft:build', async (_e, rebuild?: boolean) => {")
     expect(files).toContain("ipcMain.handle('ft:cancel', async () => {")
     expect(files).toContain("ipcMain.handle('ft:clear', async () => {")
-    expect(files).toContain("ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))")
+    expect(files).toContain("ipcMain.handle('ft:status', async () => ftStatusAnswerAsync())")
   })
 
   it('the start-up annotation pass pushes one paper on a bounded pool', () => {

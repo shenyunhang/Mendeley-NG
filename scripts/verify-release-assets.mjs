@@ -35,7 +35,8 @@ const fail = (msg) => {
 
 const exists = (name) => {
   const file = path.join(directory, name)
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile() || fs.statSync(file).size <= 0) {
+  const stat = fs.existsSync(file) ? fs.statSync(file) : null
+  if (!stat || !stat.isFile() || stat.size <= 0) {
     fail('missing or empty ' + file)
   }
 }
@@ -110,7 +111,9 @@ for (const item of wanted) {
 
 // A stray installer (another version, another platform, a partial build) must
 // not be uploaded. upload-artifact's globs and `find` would both pick it up.
-for (const name of fs.readdirSync(directory)) {
+// One directory answer for both the installer pass and the blockmap pass.
+const dirNames = fs.readdirSync(directory)
+for (const name of dirNames) {
   if (installerExtensions.test(name) && fs.statSync(path.join(directory, name)).isFile() &&
       !expectedInstallers.has(name)) {
     fail('unexpected installer ' + name)
@@ -119,7 +122,7 @@ for (const name of fs.readdirSync(directory)) {
 
 if (platform === 'all') {
   const expected = new Set(wanted.flatMap((item) => expectedAssets(item, version).blockmaps))
-  const found = fs.readdirSync(directory).filter((name) => name.endsWith('.blockmap'))
+  const found = dirNames.filter((name) => name.endsWith('.blockmap'))
   for (const name of found) {
     if (name.startsWith(`Mendeley-NG-${version}-`) && !expected.has(name)) {
       fail('unexpected blockmap ' + name)

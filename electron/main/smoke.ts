@@ -6244,7 +6244,7 @@ export async function runSmoke() {
         src('electron/main/store.ts').includes('const next = normalizeReadingPage(page)') &&
         src('electron/main/ftops.ts').includes('export async function ftDocsAsync()') &&
         src('electron/main/ipc/files.ts').includes(
-          "ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))"
+          "ipcMain.handle('ft:status', async () => ftStatusAnswerAsync())"
         ) &&
         src('src/lib/hooks/usePdfAnnotations.ts').includes('forDocumentOrCurrent,') &&
         src('src/components/DupesView.tsx').includes('className="n" title={row.meta}') &&

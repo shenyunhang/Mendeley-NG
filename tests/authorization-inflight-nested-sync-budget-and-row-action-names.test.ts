@@ -194,7 +194,7 @@ describe('a tree arrow only claims the rows that can fold', () => {
     const src = read('src/components/FolderTree.tsx')
     expect(src).toContain('aria-label={`${rowLabels.renameTitle} ${shownName}`}')
     expect(src).toContain('aria-label={`${rowLabels.deleteTitle} ${shownName}`}')
-    expect(src).toContain("aria-label={`${t('删除这个保存的搜索')} ${s.name}`}")
+    expect(src).toContain("aria-label={`${t('删除这个保存的搜索')} ${savedNames.get(s.id) ?? ''}`}")
     expect(src).toContain('title={rowLabels.renameTitle}')
     expect(src).toContain('title={rowLabels.deleteTitle}')
     expect(src).toContain('aria-label={rowLabels.renameLabel}')
@@ -219,7 +219,7 @@ describe('row actions in the notes pane and the bin are distinguishable', () => 
 
   it('the destructive bin button keeps its visible word as the name prefix', () => {
     const src = read('src/components/TrashView.tsx')
-    expect(src).toContain('aria-label={`${labels.purge} ${d.title || labels.untitled}`}')
+    expect(src).toContain('aria-label={`${labels.purge} ${boundedSkipSampleName(d.title || labels.untitled)}`}')
     expect(src).toContain('title={labels.purgeHint}')
     expect(src).toContain('{labels.purge}')
     expect(src.indexOf('aria-label={`${labels.purge}')).toBeLessThan(src.indexOf('onPurge(d.id)'))

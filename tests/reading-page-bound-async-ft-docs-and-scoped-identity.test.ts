@@ -97,9 +97,9 @@ describe('one plan serves the synchronous and the async full-text door', () => {
     expect(ftops).toContain('sendFtProgress(await ftStatusAnswerAsync())')
     expect(ftops).toContain('const ftStatusFlights = createIdentityAnswerFlights<FtStatus>()')
     const files = read('electron/main/ipc/files.ts')
-    expect(files).toContain("import { ftDocsAsync, ftStatusAnswerAsync, indexAdded, indexAddedMany, startBuildAsync } from '../ftops'")
+    expect(files).toContain("import { ftStatusAnswerAsync, indexAdded, indexAddedMany, startBuildAsync } from '../ftops'")
     expect(files).toContain("return ftStatusAnswerAsync()")
-    expect(files).toContain("ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))")
+    expect(files).toContain("ipcMain.handle('ft:status', async () => ftStatusAnswerAsync())")
   })
 })
 

@@ -15,14 +15,19 @@
  * ticks and every keystroke in the library box. It is pure, so the answer
  * belongs with the saved list and the language, not with the render.
  */
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import type { SavedSearch } from '../../shared/types'
 import { FILTER_LABEL, type ListFilter } from './filters'
 import type { Translator } from './i18n'
 
-/** The old inline `searchTip`, plus the reader's own name for the row. */
+/** The old inline `searchTip`, plus the reader's own name for the row.
+ *  Both pieces of reader data join one hover string, so the same one-line
+ *  room the other attribute producers use applies to each of them; the
+ *  translated filter names are fixed dictionary words. [推断] */
 export function savedSearchTip(s: SavedSearch, t: Translator): string {
   const keys = s.filters?.length ? s.filters : s.starred ? ['star'] : []
-  return [s.name, s.query, ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
+  return [boundedSkipSampleName(s.name), boundedSkipSampleName(s.query),
+    ...keys.map((k) => t(FILTER_LABEL[k as ListFilter]))]
     .filter(Boolean)
     .join(' · ')
 }

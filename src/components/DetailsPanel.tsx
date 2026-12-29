@@ -11,6 +11,7 @@ import {
   type MetaCandidate
 } from '../../shared/types'
 import { shortDate } from '../../shared/shortDate'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import {
   createDocumentScope,
   valueForDocument,
@@ -658,7 +659,7 @@ export default memo(function DetailsPanel({
               aria-label={t('加入时间')}
               value={shortDate(doc.created) || t('未知')}
               readOnly
-              title={doc.created ?? ''}
+              title={boundedSkipSampleName(doc.created ?? '')}
             />
           </div>
         </div>

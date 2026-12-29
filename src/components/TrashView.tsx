@@ -1,6 +1,7 @@
 import { memo, useDeferredValue, useId, useMemo, useState } from 'react'
 import ResultCapHint from './ResultCapHint'
 import type { Doc } from '../../shared/types'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import { createTrashHayCache } from '../lib/trashHay'
 import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
 import { inputCapMessage } from '../lib/inputCeiling'
@@ -128,7 +129,7 @@ const TrashRow = memo(function TrashRow({
           // The visible word is the prefix, so the name still matches what
           // is on the button (WCAG 2.5.3) while telling a screen-reader
           // user which paper a destructive press will remove forever.
-          aria-label={`${labels.purge} ${d.title || labels.untitled}`}
+          aria-label={`${labels.purge} ${boundedSkipSampleName(d.title || labels.untitled)}`}
           onClick={(e) => {
             e.stopPropagation()
             onPurge(d.id)

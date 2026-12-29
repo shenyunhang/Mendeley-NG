@@ -4,8 +4,8 @@ import path from 'node:path'
 import { ensureClient } from '../library'
 import { pdfNameFor } from '../pdfname'
 import { matchPdfFiles, readPdfNamesStrict } from '../pdfindex'
-import { ftCancel, ftClear, ftSearchAsync, ftStatusAsync, warmFullTextMeta } from '../fulltext'
-import { ftDocsAsync, ftStatusAnswerAsync, indexAdded, indexAddedMany, startBuildAsync } from '../ftops'
+import { ftCancel, ftClear, ftSearchAsync, warmFullTextMeta } from '../fulltext'
+import { ftStatusAnswerAsync, indexAdded, indexAddedMany, startBuildAsync } from '../ftops'
 import { DEFAULT_PDF_DIR, libraryDocById, loadConfig, loadLibrarySnapshotAsync, queueLibraryWrite } from '../store'
 import { parallelInOrder } from '../../../src/lib/parallelInOrder'
 import { DOWNLOAD_LANES } from '../../../src/lib/budgets'
@@ -432,7 +432,11 @@ export function registerFullTextIpc() {
   // Full-text search.  Building the index reads every local PDF, which takes
   // minutes on a large library, so it is started on request and reports
   // progress rather than blocking an invoke for the whole run.
-  ipcMain.handle('ft:status', async () => ftStatusAsync(await ftDocsAsync()))
+  // `ftops` names this channel as one of the callers that wake the identity
+  // flight. Calling ftStatusAsync directly rebuilt a status on the same cold
+  // tick as ft:cancel / ft:clear / a build's first answer, so four callers
+  // sharing one snapshot still warmed the offset table four times.
+  ipcMain.handle('ft:status', async () => ftStatusAnswerAsync())
   // All three commands now answer through one async door. Warm the offset
   // table through libuv first, or the first press after a cold start parses a
   // multi-megabyte file on the main thread inside the handler; the library

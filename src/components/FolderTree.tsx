@@ -256,6 +256,12 @@ export default memo(function FolderTree({
   // could show at most `savedLimit` of them. A stable window keeps the memo
   // from rebuilding on unrelated renders too.
   const savedTips = useMemo(() => savedSearchTips(shownSaved, t), [shownSaved, t])
+  // The visible label and the delete button's accessible name are two more
+  // exits of the same saved name the tooltip above already bounds. [推断]
+  const savedNames = useMemo(
+    () => new Map(shownSaved.map((s) => [s.id, boundedSkipSampleName(s.name)])),
+    [shownSaved]
+  )
   // `.folders .ft-more-pager .ft-empty-action` clips these two labels when
   // the column is dragged narrow. The full sentence belongs on the button as
   // well as in it, and computing it once keeps the tooltip and the text from
@@ -612,13 +618,13 @@ export default memo(function FolderTree({
                 title={savedTips.get(s.id) ?? ''}
                 onClick={() => onSelectSearch?.(s)}
               >
-                <span className="name"><span aria-hidden="true">🔍</span> {s.name}</span>
+                <span className="name"><span aria-hidden="true">🔍</span> {savedNames.get(s.id) ?? ''}</span>
                 <span className="n">{savedCounts?.get(s.id) ?? 0}</span>
                 <span className="acts">
                   <button
                     className="mini"
                     title={t('删除这个保存的搜索')}
-                    aria-label={`${t('删除这个保存的搜索')} ${s.name}`}
+                    aria-label={`${t('删除这个保存的搜索')} ${savedNames.get(s.id) ?? ''}`}
                     onClick={(e) => {
                       e.stopPropagation()
                       onDeleteSearch?.(s.id)

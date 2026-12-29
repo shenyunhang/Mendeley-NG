@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ignoreFailure, FAILURE } from '../../shared/failures'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import ResultCapHint from './ResultCapHint'
 import type { Annotation, Doc } from '../../shared/types'
 import { annotationDotColor } from '../lib/pdfgeom'
@@ -444,7 +445,7 @@ function NotesView({
             const shownRows = open ? g.rows.length : Math.min(RESULT_PAGE_SIZE, g.rows.length)
             return (
               <div key={groupId} className="notes-group">
-                <div className="notes-doc" title={g.doc?.title ?? staticLabels.missing}>
+                <div className="notes-doc" title={boundedSkipSampleName(g.doc?.title ?? staticLabels.missing)}>
                   <span className="notes-count">{g.rows.length}</span>
                   <span className="notes-title">{g.doc?.title ?? staticLabels.missing}</span>
                 </div>

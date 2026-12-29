@@ -90,7 +90,8 @@ if (explicitTag) {
 
 // --- version text ----------------------------------------------------------
 const version = isRelease ? tag.slice(1) : ''
-const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
+const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+const pkg = packageJson.version
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')).version
 console.log('tag version:       ' + (version || '(build-only tag)'))
 console.log('package.json:      ' + pkg)
@@ -102,7 +103,7 @@ if (isRelease && (version !== pkg || version !== lock)) {
 // --- semver monotonicity ---------------------------------------------------
 let latest = ''
 if (isRelease) {
-  const publish = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).build?.publish ?? {}
+  const publish = packageJson.build?.publish ?? {}
   const repo = process.env.GITHUB_REPOSITORY || `${publish.owner}/${publish.repo}`
   if (!repo || repo.includes('undefined')) fail('cannot resolve the repository; set GITHUB_REPOSITORY or build.publish')
   if (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN) {
