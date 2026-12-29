@@ -111,7 +111,7 @@ describe('the cut-off candidate metadata has a whole sentence to read', () => {
     expect(panel).toContain('const meta = candidateRowMeta(c.patch)')
     expect(panel).toContain('<span className="n" title={meta}>{meta}</span>')
     expect((panel.match(/candidateRowMeta\(c\.patch\)/g) ?? []).length).toBe(1)
-    expect(panel).toContain('<span className="t" title={c.title}>')
+    expect(panel).toContain('<span className="t" title={candidateTitleText(c)}>')
   })
 
   it('the stylesheet truncates exactly that span', () => {

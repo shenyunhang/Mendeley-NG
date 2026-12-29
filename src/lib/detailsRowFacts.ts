@@ -1,5 +1,6 @@
 import type { Doc } from '../../shared/types'
 import type { Translator } from './i18n'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 
 /**
  * The answers behind one row of the details pane.
@@ -37,19 +38,25 @@ export function fieldRowValue(
   return typed === undefined ? fieldInitialValue(field) : typed
 }
 
-/** The year, and the source when the candidate knows it. */
+/** The year, and the source when the candidate knows it. A cloud PATCH
+ *  answer may legitimately be MAX_CLOUD_BODY_STRING long; this sentence is
+ *  the row's `title`, its sr-only description and its visible span, so it
+ *  reads the same one-line ceiling as the diagnostic samples. */
 export function candidateRowMeta(patch: Partial<Doc>): string {
   const year = patch.year ?? '—'
-  return patch.source ? `${year} · ${patch.source}` : String(year)
+  const source = boundedSkipSampleName(patch.source)
+  return source ? `${year} · ${source}` : String(year)
 }
 
-/** One name for the whole row, in the interface language. */
+/** One name for the whole row, in the interface language. The candidate
+ *  title crosses IPC into `aria-label`; a 256 KiB one would put the same
+ *  external answer into the accessibility tree of every repaint. */
 export function candidateRowLabel(
   saving: boolean,
   t: Translator,
   title: string
 ): string {
-  return saving ? t('保存中…') : t('用候选元数据补全：{title}', { title })
+  return saving ? t('保存中…') : t('用候选元数据补全：{title}', { title: boundedSkipSampleName(title) })
 }
 
 /** A row with an unsaved edit explains its marker instead of repeating the

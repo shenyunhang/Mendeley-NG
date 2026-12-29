@@ -26,7 +26,10 @@
  * any existing rule could look at it.
  */
 import { isCloudAnswerAllowed, isCloudIdAllowed } from './ipcInputCaps'
-import { MAX_PAGED_ROWS, pagedPageRowsAllowed, pagedTotalRowsAllowed } from './readBudget'
+import {
+  MAX_LOCAL_TABLE_BYTES, MAX_PAGED_ROWS, pagedPageRowsAllowed, pagedTotalRowsAllowed
+} from './readBudget'
+import { normalizedInjectedRoom } from './workQueueCeiling'
 
 /** Injected clock and ceiling, so a walk of hundreds of pages can be tested
  *  without waiting for a real network or a real three minutes. */
@@ -34,6 +37,10 @@ export interface PagedOptions {
   /** `Infinity` or `0` opts out; the default is PAGED_COLLECT_TIMEOUT_MS. */
   timeoutMs?: number
   now?: () => number
+  /** The walk's cumulative text room. An injected absurd value must not turn
+   *  the door into a no-op, so it clamps to the named maximum like every
+   *  other injected room in the shared rules. */
+  textCap?: number
 }
 
 /** One ceiling for all pages of one walk. It matches MANUAL_SYNC_TIMEOUT_MS:
@@ -49,6 +56,51 @@ export const PAGED_COLLECT_TIMEOUT_MS = 180000
  *  asks for 200 or fewer; a finite-but-absurd value is clamped to that same
  *  named maximum instead of trusted. [推断] */
 export const MAX_PAGED_PAGES = 200
+
+/**
+ * One text room for the *whole* walk, in the same units the library table it
+ * feeds is read with. `MAX_PAGED_ROWS` counts rows and
+ * `isCloudAnswerAllowed` bounds one row's text, but 50,000 individually
+ * legal rows still stringify into a gigabyte-sized `library.json` and an
+ * equally large structured clone to the renderer. Per-page response bytes
+ * cannot see this: each of the 200 pages is legal on its own. A walk that
+ * runs out of this room is a named failure, like the row and clock budgets,
+ * never a truncated catalogue that looks complete. [推断] A real 20,000
+ * document library with abstracts is well under one local-table ceiling.
+ */
+export const MAX_PAGED_WALK_TEXT = MAX_LOCAL_TABLE_BYTES
+
+/** Sum the strings one row contributes to the whole-table stringify.
+ *  `isCloudAnswerAllowed` has already bounded depth (8), node count (20,000)
+ *  and total text (256 KiB) for every row this is called on, so this stack
+ *  walk is bounded by that answer instead of by a second set of rules, and
+ *  it never builds the string whose cost the door exists to avoid. */
+export function pagedRowTextLength(row: unknown): number {
+  let total = 0
+  const stack: unknown[] = [row]
+  while (stack.length) {
+    const value = stack.pop()
+    if (typeof value === 'string') {
+      total += value.length
+      continue
+    }
+    if (!value || typeof value !== 'object') continue
+    if (Array.isArray(value)) {
+      for (const v of value) stack.push(v)
+    } else {
+      for (const v of Object.values(value as Record<string, unknown>)) stack.push(v)
+    }
+  }
+  return total
+}
+
+export function pagedWalkTextAllowed(
+  total: number,
+  cap: number = MAX_PAGED_WALK_TEXT
+): boolean {
+  const room = normalizedInjectedRoom(cap, MAX_PAGED_WALK_TEXT, MAX_PAGED_WALK_TEXT)
+  return Number.isFinite(total) && total >= 0 && total <= room
+}
 
 /** An unusable page count falls back to the default, matching `findStep`'s
  *  answer for an unusable publish step and `normalizedLaneLimit`'s for a pool. */
@@ -68,8 +120,10 @@ export class PagedCollectTimeoutError extends Error {
 }
 
 export class PagedCollectOverflowError extends Error {
-  constructor(public readonly scope: 'page' | 'walk', public readonly rows: number) {
-    super(`paged cloud answer exceeded its ${scope} row ceiling (${rows} rows)`)
+  constructor(public readonly scope: 'page' | 'walk' | 'text', public readonly rows: number) {
+    super(scope === 'text'
+      ? `paged cloud answer exceeded its walk text ceiling (${rows} rows)`
+      : `paged cloud answer exceeded its ${scope} row ceiling (${rows} rows)`)
     this.name = 'PagedCollectOverflowError'
   }
 }
@@ -85,12 +139,27 @@ export async function collectPaged<T extends { id?: string | null }>(
   onPage?: (count: number) => void,
   options: PagedOptions = {}
 ): Promise<T[]> {
-  const { timeoutMs = PAGED_COLLECT_TIMEOUT_MS, now = Date.now } = options
+  const {
+    timeoutMs = PAGED_COLLECT_TIMEOUT_MS, now = Date.now, textCap = MAX_PAGED_WALK_TEXT
+  } = options
   const budget = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : Infinity
   const deadline = budget === Infinity ? Infinity : now() + budget
+  const textRoom = normalizedInjectedRoom(textCap, MAX_PAGED_WALK_TEXT, MAX_PAGED_WALK_TEXT)
   const out: T[] = []
   const seen = new Set<string>()
   let marker: string | undefined
+  let totalText = 0
+  /** The one text door for both `out.push` arms. Only rows the final answer
+   *  filter will keep are counted, so a page of malformed rows cannot make
+   *  an otherwise honest walk fail on text it never copies. */
+  const collectText = (batch: T[]): void => {
+    let pageText = 0
+    for (const r of batch) if (isCloudAnswerAllowed(r)) pageText += pagedRowTextLength(r)
+    if (!pagedWalkTextAllowed(totalText + pageText, textRoom)) {
+      throw new PagedCollectOverflowError('text', out.length + batch.length)
+    }
+    totalText += pageText
+  }
   for (let page = 0; page < normalizedPagedPages(maxPages); page++) {
     // Ask the clock before and after every page. A request that used up the
     // remaining budget must not push progress or start another page, and the
@@ -109,6 +178,7 @@ export async function collectPaged<T extends { id?: string | null }>(
     // An endpoint that does not give ids at all still deserves its one page.
     // There is nothing to page with in that case, so stop after taking it.
     if (rows.every((r) => !r.id)) {
+      collectText(rows)
       out.push(...rows)
       onPage?.(out.length)
       break
@@ -125,6 +195,7 @@ export async function collectPaged<T extends { id?: string | null }>(
     // or a leading dot name a different endpoint.
     const rowIdAllowed = (r: T): boolean => !r.id || isCloudIdAllowed(r.id)
     const fresh = rows.filter((r) => rowIdAllowed(r) && (!r.id || !seen.has(r.id)))
+    collectText(fresh)
     const newIds = fresh.filter((r) => !!r.id && !seen.has(r.id)).length
     // Keep this page's rows before deciding to stop: a page can mix duplicate
     // ids with new rows that have no id at all, and those must not be lost.

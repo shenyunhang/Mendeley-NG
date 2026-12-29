@@ -18,6 +18,7 @@ import { describeActionFailure, failureDetail } from '../lib/actionFailure'
 import { firstPage, nextPage, pagingKey, remainingCount, shownLimit } from '../lib/resultPaging'
 import { useI18n } from '../lib/i18nContext'
 import { candidateTypeLabel } from '../lib/candidateLabels'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import { raceWithTimeout } from '../lib/ipcTimeout'
 import { IPC_CLOUD_ACTION_TIMEOUT_MS } from '../lib/timing'
 import { allImportable, sameImportSelection } from '../lib/importSelection'
@@ -63,7 +64,7 @@ const ImportRow = memo(function ImportRow({
       // signal; the left rule says the same thing without touching
       // any text colour or interactive control.
       className={'trash-row' + (duplicate ? ' dup-row' : '')}
-      title={e.title}
+      title={boundedSkipSampleName(e.title)}
     >
       <input
         type="checkbox"

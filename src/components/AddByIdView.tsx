@@ -3,7 +3,9 @@ import CopyValueButton from './CopyValueButton'
 import ResultCapHint from './ResultCapHint'
 import type { Doc, MetaCandidate } from '../../shared/types'
 import { alreadyHave, buildCandidateIndex, type CandidateIndex } from '../lib/candidateDuplicates'
-import { candidateMetaLine, candidateSourceLabel, candidateTypeLabel } from '../lib/candidateLabels'
+import {
+  candidateMetaLine, candidateSourceLabel, candidateTitleText, candidateTypeLabel
+} from '../lib/candidateLabels'
 import type { Translator } from '../lib/i18n'
 import { useI18n } from '../lib/i18nContext'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
@@ -78,7 +80,7 @@ const CandidateRow = memo(function CandidateRow({
       // The touch tooltip walks up from the focused checkbox, never down
       // into the clipped title and metadata spans. The row's own title
       // keeps the whole candidate reachable on keyboard and touch.
-      title={`${c.title} · ${meta}`}
+      title={`${candidateTitleText(c)} · ${meta}`}
     >
       <input
         type="checkbox"
@@ -86,7 +88,7 @@ const CandidateRow = memo(function CandidateRow({
         disabled={busy}
         onChange={() => onToggle(k)}
       />
-      <span className="t" title={c.title}>{c.title}</span>
+      <span className="t" title={candidateTitleText(c)}>{c.title}</span>
       <span className="n" title={meta}>{meta}</span>
       <span className="badge" title={source}>{source}</span>
       {c.patch.type && <span className="badge">{candidateTypeLabel(c.patch.type, t)}</span>}

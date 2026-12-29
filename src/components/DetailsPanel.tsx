@@ -30,7 +30,7 @@ import { DOC_TYPES } from '../lib/doctypes'
 import { docTypeOptions } from '../lib/docTypeOptions'
 import { parsePersonNames } from '../lib/splitPersonName'
 import { sameList, splitList } from '../lib/listText'
-import { candidateScoreLabel, candidateSourceLabel } from '../lib/candidateLabels'
+import { candidateScoreLabel, candidateSourceLabel, candidateTitleText } from '../lib/candidateLabels'
 import { documentSourceLinks, sourceLinkKind } from '../lib/documentSourceLinks'
 import { allDocumentFields, documentFieldIndex, documentFieldsToPatch } from '../lib/allDocumentFields'
 import { detailsFormBaseline, detailsFormDirty } from '../lib/detailsForm'
@@ -1094,7 +1094,7 @@ const CandidateRow = memo(function CandidateRow({
   // otherwise silent; the clipped `.n` span is also too deep for the touch
   // tooltip to reach from the focused row. One sr-only sentence serves both.
   const metaId = useId()
-  const whole = `${c.title} · ${meta}`
+  const whole = `${candidateTitleText(c)} · ${meta}`
   return (
     <div
       className="cand-row"
@@ -1112,7 +1112,7 @@ const CandidateRow = memo(function CandidateRow({
         }
       }}
     >
-      <span className="t" title={c.title}>
+      <span className="t" title={candidateTitleText(c)}>
         {c.title}
       </span>
       <span className="n" title={meta}>{meta}</span>

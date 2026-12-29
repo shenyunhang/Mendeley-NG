@@ -14,6 +14,7 @@
  */
 import type { Entry } from './importText'
 import type { Translator } from './i18n'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 
 export interface ImportRowLabels {
   /** The visible title and the aria-label's fallback share one answer. */
@@ -30,9 +31,12 @@ export function importRowLabels(t: Translator): ImportRowLabels {
   }
 }
 
-/** Byte-for-byte the sentence the old inline `aria-label` built. */
+/** Byte-for-byte the sentence the old inline `aria-label` built. An entry
+ *  is parsed from a legal 16 MiB BibTeX/RIS file, so one field can be much
+ *  longer than any one-line accessible name; the same 500-character prefix
+ *  the diagnostic samples use keeps ordinary entries unchanged. [推断] */
 export function importEntryLabel(e: Entry, t: Translator, untitled: string): string {
-  return t('导入「{title}」', { title: e.title || untitled })
+  return t('导入「{title}」', { title: boundedSkipSampleName(e.title || untitled) })
 }
 
 export interface ImportEntryLabelCache {
@@ -57,7 +61,7 @@ export function createImportEntryLabelCache(): ImportEntryLabelCache {
  *  concatenation answered with three fragments; one string now serves both
  *  the visible line and any tooltip that needs the whole source. */
 export function importEntryMetaLine(e: Entry): string {
-  return (e.authors?.[0]?.last_name ?? '')
+  return boundedSkipSampleName(e.authors?.[0]?.last_name)
     + (e.year ? ` ${e.year}` : '')
-    + (e.source ? ` · ${e.source}` : '')
+    + (e.source ? ` · ${boundedSkipSampleName(e.source)}` : '')
 }

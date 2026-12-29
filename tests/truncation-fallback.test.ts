@@ -37,7 +37,7 @@ describe('every clipped string still has a way to be read', () => {
     ['src/components/FullTextView.tsx', 'title={skipTitle}'],
     ['src/components/NotesView.tsx', 'className="notes-text" title={labels.text}'],
     ['src/components/RowMenu.tsx', 'className="row-menu-head" title={head}'],
-    ['src/components/AddByIdView.tsx', 'className="t" title={c.title}'],
+    ['src/components/AddByIdView.tsx', 'className="t" title={candidateTitleText(c)}'],
     ['src/components/AddByIdView.tsx', 'className="t" title={f.query}'],
     ['src/components/Settings.tsx', 'title={nameTemplate || DEFAULT_PDF_TEMPLATE}'],
     ['src/components/ColumnPicker.tsx', 'title={viewTitles.get(v.id)}'],
@@ -61,7 +61,7 @@ describe('every clipped string still has a way to be read', () => {
   }
 
   it('the already-covered clipped rows keep their tooltips', () => {
-    expect(read('src/components/DetailsPanel.tsx')).toContain('className="t" title={c.title}')
+    expect(read('src/components/DetailsPanel.tsx')).toContain('className="t" title={candidateTitleText(c)}')
     expect(read('src/components/NotesView.tsx')).toContain('className="notes-doc" title=')
     expect(read('src/components/NotesView.tsx')).toContain('className="notes-title"')
     expect(read('src/styles/overlays.css')).toContain('.notes-doc .notes-title {')

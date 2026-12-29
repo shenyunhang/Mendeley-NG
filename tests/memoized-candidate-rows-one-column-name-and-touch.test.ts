@@ -179,7 +179,7 @@ describe('a progress tick no longer redraws the whole result window', () => {
   it('the row markup and the four compact buttons did not change', () => {
     const view = byId()
     expect(view).toContain("className={dup ? 'cand-row cand-dup' : 'cand-row'}")
-    expect(view).toContain('className="t" title={c.title}')
+    expect(view).toContain('className="t" title={candidateTitleText(c)}')
     expect(view).toContain('className="t" title={f.query}')
     expect(view).toContain('className="err-text"')
     expect(view).toContain("className=\"empty\" style={{ padding: '0.4rem 0.6rem' }}")

@@ -1,6 +1,7 @@
 import { docTypeLabel } from './extraTypeLabels'
 import type { Translator } from './i18n'
 import type { MetaCandidate } from '../../shared/types'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 
 /**
  * The catalogue's internal vocabulary is not a label.
@@ -42,7 +43,22 @@ export function candidateScoreLabel(score: number, t: Translator): string {
 }
 
 /**
- * The author, year and source line next to a candidate title.
+ * The title and the author-year-source line that become DOM attributes on a
+ * candidate row.
+ *
+ * `MetaCandidate.title` and every `patch` string crossed IPC under
+ * `MAX_CLOUD_BODY_STRING` (256 KiB), which is the right domain for a PATCH
+ * body but not for a `title` attribute that is rebuilt on every progress
+ * tick and repeated in the row's accessible name. `boundedSkipSampleName`
+ * is the same one-line ceiling the diagnostic samples and view tooltips
+ * read; ordinary catalogue answers are far below it, so both strings are
+ * byte-for-byte unchanged for real rows. [推断]
+ */
+export function candidateTitleText(c: Pick<MetaCandidate, 'title'>): string {
+  return boundedSkipSampleName(c.title)
+}
+
+/** The author, year and source line next to a candidate title.
  *
  * It is one string because the row now gives it the same `title` as its
  * visible text: a long journal name gets ellipsis in the narrow pane, and a
@@ -50,7 +66,7 @@ export function candidateScoreLabel(score: number, t: Translator): string {
  * Keeping the rule here also keeps the label and the tooltip from drifting.
  */
 export function candidateMetaLine(c: Pick<MetaCandidate, 'patch'>): string {
-  return (c.patch.authors?.[0]?.last_name ?? '')
+  return boundedSkipSampleName(c.patch.authors?.[0]?.last_name)
     + (c.patch.year ? ` ${c.patch.year}` : '')
-    + (c.patch.source ? ` · ${c.patch.source}` : '')
+    + (c.patch.source ? ` · ${boundedSkipSampleName(c.patch.source)}` : '')
 }

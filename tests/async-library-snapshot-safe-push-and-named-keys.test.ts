@@ -138,6 +138,6 @@ describe('the settings sheet, the dialog fields and the clipped values announce 
     expect(panel).toContain('<span className="sr-only" id={metaId}>{whole}</span>')
     expect(panel).toContain('<span className="n" title={meta}>{meta}</span>')
     expect((panel.match(/candidateRowMeta\(c\.patch\)/g) ?? [])).toHaveLength(1)
-    expect(read('src/components/AddByIdView.tsx')).toContain('title={`${c.title} · ${meta}`}')
+    expect(read('src/components/AddByIdView.tsx')).toContain('title={`${candidateTitleText(c)} · ${meta}`}')
   })
 })
