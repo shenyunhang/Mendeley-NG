@@ -10,7 +10,7 @@ import { isContextMenuKey, rowMenuAnchorFor, type RowMenuAnchor } from '../lib/c
 import { isActivationKey } from '../lib/keyboardScope'
 import { createSelectionFollower } from '../lib/virtualSelection'
 import type { Translator } from '../lib/i18n'
-import { dragIdsForRow, resultCardStyle, selectionClassNames } from '../lib/listRowFacts'
+import { dragIdsForRow, resultCardStyle, selectionClassNames, virtualTotalCssPx } from '../lib/listRowFacts'
 
 /** One screenful holds a couple of dozen cards. A bounded least-recently-used
  *  window keeps a long scroll from turning the per-card match cache into a
@@ -336,7 +336,7 @@ export default memo(function SearchResults({
         // The virtualiser needs one positioned spacer. Presentation takes it
         // out of the accessibility tree so the options stay children of the
         // listbox instead of children of an unnamed container.
-        <div role="presentation" style={{ height: v.getTotalSize(), position: 'relative' }}>
+        <div role="presentation" style={{ height: virtualTotalCssPx(v.getTotalSize()), position: 'relative' }}>
           {v.getVirtualItems().map((vi) => {
             const d = docs[vi.index]
             return (

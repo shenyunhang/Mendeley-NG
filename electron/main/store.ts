@@ -1102,7 +1102,12 @@ function readingFromRaw(raw: unknown): Record<string, number> {
       throw new Error('reading.json 格式不正确，原阅读位置未被替换。')
     }
     const n = Number((raw as Record<string, unknown>)[k])
-    if (Number.isFinite(n) && n >= 1) out[k] = Math.floor(n)
+    // The write door already answers the whole page domain through
+    // normalizeReadingPage; reading a hand-edited table with a finite but
+    // astronomical page used to answer it raw, so `reading:load` disagreed
+    // with what the next `reading:set` would have written. Bad rows are
+    // still dropped, positive ones are clamped by the shared rule.
+    if (Number.isFinite(n) && n >= 1) out[k] = normalizeReadingPage(n)
   }
   return out
 }

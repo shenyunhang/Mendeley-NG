@@ -135,8 +135,10 @@ describe('a row boundary can actually skip the untouched rows', () => {
 
 describe('each windowed list has one memoised row', () => {
   it('the catalogue and the result cards share the same row facts', () => {
-    expect(table()).toContain("import { dragIdsForRow, selectionClassNames } from '../lib/listRowFacts'")
-    expect(results()).toContain("import { dragIdsForRow, resultCardStyle, selectionClassNames } from '../lib/listRowFacts'")
+    expect(table()).toContain("boundedVirtualCssPx,")
+    expect(table()).toContain("virtualTotalCssPx")
+    expect(table()).toContain("from '../lib/listRowFacts'")
+    expect(results()).toContain("import { dragIdsForRow, resultCardStyle, selectionClassNames, virtualTotalCssPx } from '../lib/listRowFacts'")
     expect(table()).toContain('const ids = dragIdsForRow(d.id, picked, multi)')
     expect(results()).toContain('const ids = dragIdsForRow(d.id, picked, multi)')
     expect(table()).toContain("className={selectionClassNames('row doc-row', selected, picked)}")

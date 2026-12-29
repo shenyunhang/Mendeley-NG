@@ -21,7 +21,12 @@ import { resetKeyEventAction } from '../lib/resetPress'
 import { columnHeadLabelTable } from '../lib/columnHeadLabels'
 import { selectionScrollTarget } from '../lib/virtualSelection'
 import type { Translator } from '../lib/i18n'
-import { dragIdsForRow, selectionClassNames } from '../lib/listRowFacts'
+import {
+  boundedVirtualCssPx,
+  dragIdsForRow,
+  selectionClassNames,
+  virtualTotalCssPx
+} from '../lib/listRowFacts'
 import { shouldSyncHorizontalScroll } from '../lib/librarySnapshot'
 
 interface Props {
@@ -178,8 +183,11 @@ const DocRow = memo(function DocRow({
       // the static chrome is .doc-row, so the type scale comes
       // from --fs-base like the header and the rest of the app.
       style={{
-        height: size,
-        transform: `translateY(${start}px)`,
+        // The catalogue row receives the same DOM measurements as the
+        // result card, so it reads the same pixel domain before React
+        // writes `height` and `translateY` into inline style.
+        height: boundedVirtualCssPx(size, true),
+        transform: `translateY(${boundedVirtualCssPx(start, false)}px)`,
         gridTemplateColumns: COLS
       }}
     >
@@ -546,7 +554,7 @@ export default memo(function DocTable({
         })}
         {/* where the column would land.  Drawn on the header rather than on a
             cell, because a gap after the last column has no cell to draw on. */}
-        {moveKey && dropAt != null && <div className="col-drop" style={{ left: dropX }} />}
+        {moveKey && dropAt != null && <div className="col-drop" style={{ left: boundedVirtualCssPx(dropX, false) }} />}
       </div>
 
       <div
@@ -571,7 +579,7 @@ export default memo(function DocTable({
         {!docs.length ? (
           (empty ?? <div className="empty">{t('没有匹配的文献')}</div>)
         ) : (
-          <div role="rowgroup" style={{ height: v.getTotalSize(), position: 'relative' }}>
+          <div role="rowgroup" style={{ height: virtualTotalCssPx(v.getTotalSize()), position: 'relative' }}>
             {v.getVirtualItems().map((vi) => {
               const d = docs[vi.index]
               return (

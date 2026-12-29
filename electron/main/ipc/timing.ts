@@ -139,6 +139,22 @@ export function slowestIpc(
   return top.map((r) => ({ channel: r.channel, syncMs: r.syncMs, settled: r.settled }))
 }
 
+/** One injected measurement's domain, shared by the accumulator loop and
+ *  the eight-row sample. The latter is built from raw records by
+ *  `slowestIpc`, whose ordering semantics are pinned by existing tests. */
+function boundedTimingSyncMs(value: number): number {
+  return Number.isFinite(value) && value >= 0 && value <= MAX_TIMING_SYNC_MS ? value : 0
+}
+
+/** The eight-row sample is ordered after its values are normalised. This is
+ *  a comparator for at most eight rows, not a copy-and-sort of the ring. */
+function byDescendingSyncMs(
+  a: IpcTimingSummary['slowest'][number],
+  b: IpcTimingSummary['slowest'][number]
+): number {
+  return b.syncMs - a.syncMs
+}
+
 export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTimings()): IpcTimingSummary {
   const byChannel: IpcTimingSummary['byChannel'] = Object.create(null)
   const channels: string[] = []
@@ -171,11 +187,20 @@ export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTim
     b.worstBlockMs = round(b.worstBlockMs)
   }
   const slowest = slowestIpc(list, 8)
+  // The bounded `ms` above answers every accumulator, but the eight slowest
+  // calls are a fifth diagnostic exit built from the *raw* records. A NaN or
+  // 1e308 measurement still wins the ordered insertion and leaves the perf
+  // answer with a non-finite `syncMs`. Normalise the sample with the same
+  // domain, then restore the descending order the field promises; ties keep
+  // call order because Array#sort is stable.
+  const boundedSlowest = slowest
+    .map((r) => ({ ...r, syncMs: boundedTimingSyncMs(r.syncMs) }))
+    .sort(byDescendingSyncMs)
   return {
     calls: list.length,
     blockedMs: round(blockedMs),
     worstBlockMs: round(worstBlockMs),
-    slowest,
+    slowest: boundedSlowest,
     byChannel
   }
 }

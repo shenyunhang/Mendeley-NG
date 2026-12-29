@@ -2,6 +2,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef,
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 import ResultCapHint from './ResultCapHint'
 import type { Annotation, Doc } from '../../shared/types'
+import { annotationDotColor } from '../lib/pdfgeom'
 import { filterNoteRows, sortedNoteRows, type NoteRow } from '../lib/notesRows'
 import { PANE_FILTER_CAP, clipPaneFilterText, paneFilterAtCap, shouldClearPaneFilter } from '../lib/paneFilterInput'
 import { inputCapMessage } from '../lib/inputCeiling'
@@ -139,7 +140,7 @@ const NoteRowView = memo(function NoteRowView({
           if (doc) onOpen(doc, page)
         }}
       >
-        <span className="ann-dot" style={{ background: a.color }} />
+        <span className="ann-dot" style={{ background: annotationDotColor(a.color) }} />
         <span className="pg">p{page}</span>
         <span className="notes-text" title={labels.text}>
           {labels.text}

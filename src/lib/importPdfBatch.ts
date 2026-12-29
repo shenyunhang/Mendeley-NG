@@ -12,6 +12,7 @@
  * values so the sentence around them stays a whole dictionary key.
  */
 import type { Doc } from '../../shared/types'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 
 /** Three uploads in flight: enough to hide the network latency of a pile of
  *  papers, small enough that one reader cannot flood the create endpoint or
@@ -101,13 +102,17 @@ export function retryableImportPdfFiles<T extends ImportPdfSource>(
 
 /** A banner that named every file in a hundred-PDF batch would be unreadable.
  *  Name the first few and count the rest, so the reader can still tell which
- *  papers to drag in again. */
+ *  papers to drag in again. The callers no longer only pass file names: eight
+ *  `runBatch` reports use `d.title || d.id`, and a cloud title is bounded by
+ *  MAX_CLOUD_BODY_STRING (256 KiB) on the write side. Cap each quoted name
+ *  with the same diagnostic-sample rule the main process uses, so three long
+ *  titles cannot turn the bounded sample into a 768 KiB banner. [推断] */
 export function formatFileNames(
   names: readonly string[],
   limit: number = IMPORT_NAMES_SHOWN
 ): string {
   const shown = Math.max(1, Math.floor(limit) || 1)
-  const head = names.slice(0, shown).join('、')
+  const head = names.slice(0, shown).map(boundedSkipSampleName).join('、')
   return names.length > shown ? `${head}… +${names.length - shown}` : head
 }
 

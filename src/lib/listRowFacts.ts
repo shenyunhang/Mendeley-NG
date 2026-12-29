@@ -64,13 +64,26 @@ export function dragIdsForRow(id: string, picked: boolean, multi: string[]): str
  *  `NaNpx`, and two finite extremes still add up to Infinity. [推断] */
 export const MAX_RESULT_CARD_CSS_PX = 1_000_000
 
-/** One normalisation for both numbers the card style owns. A bad value
- *  collapses to zero rather than inventing a row height: the virtualiser's
- *  own size table is the authority, and a zero-sized row is invisible while
- *  an invented one would silently shift every row below it. */
-function resultCardCssPx(value: number, height: boolean): number {
+/** One normalisation for every offset the virtualiser hands a row, in the
+ *  catalogue as well as in the result cards. A bad value collapses to zero
+ *  rather than inventing a row height: the virtualiser's own size table is
+ *  the authority, and a zero-sized row is invisible while an invented one
+ *  would silently shift every row below it. */
+export function boundedVirtualCssPx(value: number, height: boolean): number {
   if (!Number.isFinite(value) || Math.abs(value) > MAX_RESULT_CARD_CSS_PX) return 0
   return height && value <= 0 ? 0 : value
+}
+
+/** The container height is a *sum* of measured rows, not one row's offset,
+ *  so it needs its own ceiling rather than the single-row one. Chromium stops
+ *  laying out past roughly 33 million CSS px; clamping there keeps a legal
+ *  long list scrollable while a hand-built NaN/Infinity answer collapses to
+ *  zero instead of writing `NaNpx` into the rowgroup. [推断] */
+export const MAX_VIRTUAL_TOTAL_CSS_PX = 33_000_000
+
+export function virtualTotalCssPx(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0
+  return Math.min(value, MAX_VIRTUAL_TOTAL_CSS_PX)
 }
 
 /** The three numbers the virtualiser owns, in the shape the result card's
@@ -81,7 +94,7 @@ export function resultCardStyle(size: number, start: number): CSSProperties {
     top: 0,
     left: 0,
     width: '100%',
-    height: resultCardCssPx(size, true),
-    transform: `translateY(${resultCardCssPx(start, false)}px)`
+    height: boundedVirtualCssPx(size, true),
+    transform: `translateY(${boundedVirtualCssPx(start, false)}px)`
   }
 }
