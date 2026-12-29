@@ -423,15 +423,25 @@ export function restoreSmokeConfig() {
  * The installed build and this one are different executables over the same
  * userData, and Electron's single-instance lock does not see across them:
  * both open, both read the library at start, both write the config whenever
- * they feel like it.  Windows only, because that is where this runs; a check
- * that cannot run says nothing rather than guessing.
+ * they feel like it.  Windows only, because that is where this runs; on a
+ * platform where the check cannot run it says nothing, while a check that
+ * started but did not answer refuses the run rather than guessing.
  */
+/** The pre-run check must not become the reason `--smoke` hangs before it
+ *  writes a byte: a busy WMI service can leave `tasklist` pending forever,
+ *  and its default 1 MiB buffer is not a row ceiling. The other OS calls in
+ *  the release tooling already carry a clock and an explicit buffer. [推断] */
+const SMOKE_TASKLIST_TIMEOUT_MS = 30_000
+const SMOKE_TASKLIST_MAX_BUFFER = 8 * 1024 * 1024
+
 function otherInstanceRunning(): string | null {
   if (process.platform !== 'win32') return null
   try {
     const out = execSync('tasklist /NH /FO CSV /FI "IMAGENAME eq Mendeley NG.exe"', {
       encoding: 'utf8',
-      windowsHide: true
+      windowsHide: true,
+      timeout: SMOKE_TASKLIST_TIMEOUT_MS,
+      maxBuffer: SMOKE_TASKLIST_MAX_BUFFER
     })
     const rows = out
       .split(/\r?\n/)
@@ -439,9 +449,18 @@ function otherInstanceRunning(): string | null {
     if (!rows.length) return null
     const pid = rows[0].split('","')[1] ?? '?'
     return `${rows.length} 个进程，第一个 pid ${pid}`
-  } catch {
+  } catch (e) {
     // tasklist answers "no tasks match" with a non-zero exit rather than with
-    // an empty list, so this is the common case and not a failure to report
+    // an empty list, so a numeric exit code is the common case and not a
+    // failure to report. A timeout, a buffer overflow or a spawn error has a
+    // string code (or killed=true): the check did not answer. Saying "no
+    // other instance" here would let --smoke write the real data directory
+    // while a second copy may still be running, which is exactly what the
+    // caller below refuses to do. Refuse with a reason instead. [推断]
+    const err = e as NodeJS.ErrnoException & { killed?: boolean }
+    if (err?.killed || typeof err?.code === 'string') {
+      throw new Error('无法确认是否有另一份 Mendeley NG 在运行：' + String(e))
+    }
     return null
   }
 }

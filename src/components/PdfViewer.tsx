@@ -2,6 +2,7 @@ import { clampToRange } from '../../shared/clamp'
 import { walkPageCount } from '../../shared/readingPage'
 import { destinationPageOf } from '../../shared/readingPage'
 import { pdfFontOptionsFromUrl } from '../../shared/pdfFontOptions'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import { ignoreFailure, reportFailure, FAILURE } from '../../shared/failures'
 import {
   memo,
@@ -1958,7 +1959,7 @@ export default memo(function PdfViewer({
             key={`l-${i}`}
             className={'pdf-link' + (l.url ? ' ext' : '') + (own ? ' own' : '')}
             href={l.url ?? `#page-${l.page}`}
-            title={own ? t('库内：{title}', { title: own.title ?? '' }) : l.url ? l.url : t('跳到第 {n} 页', { n: l.page ?? 1 })}
+            title={own ? t('库内：{title}', { title: boundedSkipSampleName(own.title) }) : l.url ? l.url : t('跳到第 {n} 页', { n: l.page ?? 1 })}
             style={{
               position: 'absolute',
               ...overlayHitBounds(l),
@@ -2908,7 +2909,7 @@ export default memo(function PdfViewer({
                       setSel(a.id)
                       goPage(a.page)
                     }}
-                    title={a.note || a.text || t('高亮')}
+                    title={boundedSkipSampleName(a.note || a.text || t('高亮'))}
                   >
                     <span
                       className="ann-dot"
@@ -3077,7 +3078,7 @@ export default memo(function PdfViewer({
           {cite.items.map((it, i) => (
             <div key={i} className="cite-row">
               <span className="cite-no">[{it.n}]</span>
-              <span className="cite-tx" title={it.text}>{it.text}</span>
+              <span className="cite-tx" title={boundedSkipSampleName(it.text)}>{it.text}</span>
               {/* One marker can name several entries, but a draft usually
                   wants just one of them. The card-wide button copies the
                   whole list; this press takes the single line beside it,
@@ -3093,7 +3094,7 @@ export default memo(function PdfViewer({
               {it.doc && (
                 <button
                   className="cite-open"
-                  title={it.doc.title ?? ''}
+                  title={boundedSkipSampleName(it.doc.title)}
                   onClick={() => {
                     const id = it.doc?.id
                     closeCite()

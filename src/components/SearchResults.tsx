@@ -11,6 +11,7 @@ import { isActivationKey } from '../lib/keyboardScope'
 import { createSelectionFollower } from '../lib/virtualSelection'
 import type { Translator } from '../lib/i18n'
 import { dragIdsForRow, resultCardStyle, selectionClassNames, virtualTotalCssPx } from '../lib/listRowFacts'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 
 /** One screenful holds a couple of dozen cards. A bounded least-recently-used
  *  window keeps a long scroll from turning the per-card match cache into a
@@ -96,6 +97,13 @@ const ResultCard = memo(function ResultCard({
   d, m, index, size, start, setSize, selected, picked, near, multi, t,
   onSelect, onContextMenu
 }: CardProps) {
+  // The Runs children and the source span keep the whole answer; only the
+  // three hover strings read the one-line room. A matched title, an author
+  // join and a field snippet all come from local library fields. [推断]
+  const shownTitle = boundedSkipSampleName(partsToPlainText(m.title))
+  const shownAuthors = boundedSkipSampleName(
+    partsToPlainText(m.authors) + (m.source ? ` · ${m.source}` : '')
+  )
   return (
     <div
       // which paper a card is cannot be read from where it sits:
@@ -162,7 +170,7 @@ const ResultCard = memo(function ResultCard({
       style={resultCardStyle(size, start)}
     >
       <div className="res-head">
-        <span className="res-title" title={partsToPlainText(m.title)}>
+        <span className="res-title" title={shownTitle}>
           <Runs parts={m.title} />
         </span>
         {near ? (
@@ -175,9 +183,7 @@ const ResultCard = memo(function ResultCard({
       {m.authors.length ? (
         <div
           className="res-authors"
-          title={
-            partsToPlainText(m.authors) + (m.source ? ` · ${m.source}` : '')
-          }
+          title={shownAuthors}
         >
           <Runs parts={m.authors} />
           {m.source ? <span className="res-src"> · {m.source}</span> : null}
@@ -190,7 +196,7 @@ const ResultCard = memo(function ResultCard({
         <div
           className="res-field"
           key={f.label}
-          title={`${f.label} ${partsToPlainText(f.parts)}`}
+          title={`${f.label} ${boundedSkipSampleName(partsToPlainText(f.parts))}`}
         >
           <span className="res-label">{f.label}</span>
           <Runs parts={f.parts} />

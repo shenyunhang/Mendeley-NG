@@ -36,6 +36,7 @@ import {
   PROJECT_URL
 } from '../shared/types'
 import { clampFullTextPages, formatFullTextPageBudget } from '../shared/fullTextPages'
+import { boundedSkipSampleName } from '../shared/skipSample'
 import {
   isImportPdfSizeAllowed,
   isImportPdfTooLargeError,
@@ -5240,7 +5241,7 @@ export default function App() {
               {translator('← 回到列表')}
             </button>
             <span className="grow" />
-            <span className="badge" title={selected.title ?? ''}>
+            <span className="badge" title={boundedSkipSampleName(selected.title)}>
               {clampText(selected.title ?? translator('无标题'), 60)}
             </span>
             {/* In the whole-window reader the table is gone, so this clipped
@@ -5537,7 +5538,7 @@ export default function App() {
                 <button
                   onClick={batchUnfolder}
                   title={translator('把选中的文献从「{name}」里去掉，文献本身保留', {
-                    name: currentFolder.name
+                    name: boundedSkipSampleName(currentFolder.name)
                   })}
                 >
                   {translator('移出「{name}」', { name: currentFolder.name })}
@@ -5854,7 +5855,7 @@ export default function App() {
                 >
                   <button
                     className="paper-tab-label"
-                    title={p.doc.title ?? ''}
+                    title={boundedSkipSampleName(p.doc.title)}
                     // The active tab was a colour block and the preview tab
                     // an italic font: both were style-only states. Each label
                     // is a normal tab stop, so `aria-current` plus an
@@ -5908,7 +5909,7 @@ export default function App() {
             <span className="grow" />
             {selected?.citation_key && (
               <>
-                <span className="badge" title={selected.citation_key}>
+                <span className="badge" title={boundedSkipSampleName(selected.citation_key)}>
                   {clampText(selected.citation_key, 60)}
                 </span>
                 {/* A BibTeX key is the value a reader pastes into LaTeX. The

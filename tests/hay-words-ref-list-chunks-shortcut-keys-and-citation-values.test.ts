@@ -259,7 +259,7 @@ describe('wiring, ceilings, dictionary and conventions', () => {
     expect(viewer).toContain('value={citeCardCopyText([it])}')
     expect(viewer).toContain('label="复制这条引文"')
     expect(viewer).toContain('failure="复制失败"')
-    expect(viewer).toContain('<span className="cite-tx" title={it.text}>')
+    expect(viewer).toContain('<span className="cite-tx" title={boundedSkipSampleName(it.text)}>')
     expect(viewer).toContain('import CopyValueButton from')
     expect(read('src/styles/first-run.css')).toContain('.cite-row .copy-value {')
     expect(read('src/lib/i18n.ts')).toContain("'复制这条引文': 'Copy this citation'")

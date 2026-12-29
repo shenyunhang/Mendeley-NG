@@ -79,8 +79,24 @@ if (env.PACKAGE_INSTALLER_DRY_RUN === '1') {
 }
 const child = spawn(process.execPath, args, { cwd: root, env, stdio: 'inherit' })
 forwardSignals(child)
+/** A notarytool queue, a keychain prompt or a stalled download can leave
+ *  electron-builder alive without output for hours: `close` never fires, so
+ *  neither the local `npm run dist` nor the release job's package step has
+ *  an answer. The launchers for demo and the update-schedule smoke already
+ *  own a timer of this shape; the workflow's timeout-minutes is the second
+ *  door. 45 minutes is far above a normal single-platform package job. [推断] */
+const PACKAGE_TIMEOUT_MS = 45 * 60 * 1000
+const watchdog = setTimeout(() => {
+  console.error(`packaging timed out after ${PACKAGE_TIMEOUT_MS / 60000} minutes`)
+  child.kill()
+}, PACKAGE_TIMEOUT_MS)
+watchdog.unref?.()
 child.on('error', (e) => {
   console.error('could not launch electron-builder: ' + String(e))
+  clearTimeout(watchdog)
   process.exit(1)
 })
-child.on('close', (code, signal) => process.exit(signal ? 1 : (code ?? 1)))
+child.on('close', (code, signal) => {
+  clearTimeout(watchdog)
+  process.exit(signal ? 1 : (code ?? 1))
+})

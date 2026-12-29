@@ -28,9 +28,9 @@ const codeOnly = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
 describe('every clipped string still has a way to be read', () => {
   const sites: [string, string][] = [
-    ['src/components/SearchResults.tsx', 'className="res-title" title={partsToPlainText(m.title)}'],
+    ['src/components/SearchResults.tsx', 'className="res-title" title={shownTitle}'],
     ['src/components/SearchResults.tsx', 'partsToPlainText(m.authors)'],
-    ['src/components/SearchResults.tsx', 'title={`${f.label} ${partsToPlainText(f.parts)}`}'],
+    ['src/components/SearchResults.tsx', 'title={`${f.label} ${boundedSkipSampleName(partsToPlainText(f.parts))}`}'],
     ['src/components/FullTextView.tsx', 'className="ft-snip" title={h.snippet}'],
     ['src/components/FullTextView.tsx', 'className="pane-head-stat" title={indexStat}'],
     ['src/components/RefsView.tsx', 'className="ft-snip" title={h.snippet}'],

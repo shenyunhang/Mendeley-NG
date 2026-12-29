@@ -161,9 +161,9 @@ describe('each windowed list has one memoised row', () => {
 
   it('the result card keeps its truncation tooltips and listbox contract', () => {
     const src = results()
-    expect(src).toContain('className="res-title" title={partsToPlainText(m.title)}')
+    expect(src).toContain('className="res-title" title={shownTitle}')
     expect(src).toContain('partsToPlainText(m.authors)')
-    expect(src).toContain('title={`${f.label} ${partsToPlainText(f.parts)}`}')
+    expect(src).toContain('title={`${f.label} ${boundedSkipSampleName(partsToPlainText(f.parts))}`}')
     expect(src).toContain('aria-selected={selected || picked}')
     expect(src).toContain('aria-posinset={index + 1}')
     expect(src).toContain('aria-setsize={setSize}')

@@ -202,7 +202,9 @@ describe('the release gate reads each fact once and walks a bounded stack', () =
 
   it('verify-release-assets stats once and lists the directory once', () => {
     const src = read('scripts/verify-release-assets.mjs')
-    expect(src).toContain('const stat = fs.existsSync(file) ? fs.statSync(file) : null')
+    expect(src).toContain('const stat = statOf(name)')
+    expect(src).toContain('const statCache = new Map()')
+    expect(src).toContain('statOf(name)?.isFile()')
     expect(src).toContain('if (!stat || !stat.isFile() || stat.size <= 0)')
     expect(src).toContain('const dirNames = fs.readdirSync(directory)')
     expect(src).toContain('for (const name of dirNames) {')

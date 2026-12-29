@@ -28,6 +28,7 @@ import {
   virtualTotalCssPx
 } from '../lib/listRowFacts'
 import { shouldSyncHorizontalScroll } from '../lib/librarySnapshot'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 
 interface Props {
   docs: Doc[]
@@ -193,6 +194,11 @@ const DocRow = memo(function DocRow({
     >
       {defs.map((c, ci) => {
         const text = c.text(d, t, citationCounts)
+        // The cell's visible text keeps the whole field; only the hover and
+        // accessible names read the same one-line room the header labels,
+        // row labels and detail tooltips already use. A hand-edited library
+        // can carry a 256 KiB title or a 1024-item tag join. [推断]
+        const shownText = boundedSkipSampleName(text)
         const cellRole = { role: 'gridcell' as const, 'aria-colindex': ci + 1 }
         if (c.kind === 'star') {
           // One label for the visible tooltip and the accessible
@@ -232,8 +238,8 @@ const DocRow = memo(function DocRow({
                   'pdf-dot' + (d.localPdf ? '' : d.file_attached ? ' cloud' : ' no-pdf')
                 }
                 role="img"
-                aria-label={text}
-                title={text}
+                aria-label={shownText}
+                title={shownText}
               />
             </div>
           )
@@ -252,7 +258,7 @@ const DocRow = memo(function DocRow({
                 c.key === 'title' && d.read === false ? 600 : undefined,
               color: c.key === 'citation_key' ? 'var(--fg-dim)' : undefined
             }}
-            title={text}
+            title={shownText}
           >
             {text}
           </div>

@@ -88,6 +88,10 @@ jobs:
             os: ubuntu-latest
             manifest: latest-linux.yml
     runs-on: ${{ matrix.os }}
+    # Second door behind the installer's own watchdog: a stalled notarize or
+    # signing step must not hold a three-platform matrix runner for the
+    # workflow's six-hour default.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v6

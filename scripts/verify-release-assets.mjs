@@ -33,11 +33,23 @@ const fail = (msg) => {
   process.exit(1)
 }
 
+/** One stat answer per name. exists() checks every manifest, installer and
+ *  blockmap, and the stray-installer pass below asks about the very same
+ *  installer names; caching also replaces the existsSync pre-probe, so a
+ *  missing file costs one syscall instead of two. */
+const statCache = new Map()
+const statOf = (name) => {
+  if (statCache.has(name)) return statCache.get(name)
+  let stat = null
+  try { stat = fs.statSync(path.join(directory, name)) } catch { stat = null }
+  statCache.set(name, stat)
+  return stat
+}
+
 const exists = (name) => {
-  const file = path.join(directory, name)
-  const stat = fs.existsSync(file) ? fs.statSync(file) : null
+  const stat = statOf(name)
   if (!stat || !stat.isFile() || stat.size <= 0) {
-    fail('missing or empty ' + file)
+    fail('missing or empty ' + path.join(directory, name))
   }
 }
 
@@ -114,7 +126,7 @@ for (const item of wanted) {
 // One directory answer for both the installer pass and the blockmap pass.
 const dirNames = fs.readdirSync(directory)
 for (const name of dirNames) {
-  if (installerExtensions.test(name) && fs.statSync(path.join(directory, name)).isFile() &&
+  if (installerExtensions.test(name) && statOf(name)?.isFile() &&
       !expectedInstallers.has(name)) {
     fail('unexpected installer ' + name)
   }

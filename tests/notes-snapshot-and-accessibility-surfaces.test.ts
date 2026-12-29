@@ -181,7 +181,8 @@ describe('the catalogue is a table to a screen reader', () => {
     expect(table).toContain('role="rowgroup"')
     expect(table).toContain("role: 'gridcell' as const")
     expect(table).toContain("'aria-colindex': ci + 1")
-    expect(table).toContain('aria-label={text}')
+    expect(table).toContain('aria-label={shownText}')
+    expect(table).toContain('const shownText = boundedSkipSampleName(text)')
     expect(read('src/styles/table.css')).toContain('.doc-grid {')
   })
 
