@@ -100,7 +100,7 @@ describe('the saved search tooltip starts with the name the reader chose', () =>
   it('the sidebar still reads the shared table from its own inputs', () => {
     const tree = read('src/components/FolderTree.tsx')
     expect(tree).toContain("title={savedTips.get(s.id) ?? ''}")
-    expect(tree).toContain('savedSearchTips(visibleSaved, t), [visibleSaved, t]')
+    expect(tree).toContain('savedSearchTips(shownSaved, t), [shownSaved, t]')
     expect(read('src/styles/tree.css')).toContain('text-overflow: ellipsis')
   })
 })

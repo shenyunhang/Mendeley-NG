@@ -344,7 +344,7 @@ describe('a narrow window can still reach every control', () => {
     const panel = read('src/components/FolderTree.tsx')
     expect(panel).toContain('title={rowLabels.dropHint}')
     expect(panel).toContain('title={savedTips.get(s.id) ?? \'\'}')
-    expect(panel).toContain('savedSearchTips(visibleSaved, t)')
+    expect(panel).toContain('savedSearchTips(shownSaved, t)')
   })
 })
 

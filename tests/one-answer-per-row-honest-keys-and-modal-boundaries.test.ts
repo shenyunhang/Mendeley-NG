@@ -96,7 +96,7 @@ describe('one tooltip per saved search, not one per paint', () => {
   it('the column reads the shared table from its own inputs', () => {
     const tree = read('src/components/FolderTree.tsx')
     expect(tree).toContain("import { savedSearchTips } from '../lib/savedSearchTip'")
-    expect(tree).toContain('savedSearchTips(visibleSaved, t), [visibleSaved, t]')
+    expect(tree).toContain('savedSearchTips(shownSaved, t), [shownSaved, t]')
     expect(tree).toContain("title={savedTips.get(s.id) ?? ''}")
     expect(tree).not.toContain('function searchTip(')
   })

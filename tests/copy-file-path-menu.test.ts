@@ -36,7 +36,9 @@ describe('copy file path is one menu item for one paper or a whole selection', (
     // Build the escaped newline outside toContain: the CRLF guard forbids a
     // literal \n inside a source-string assertion's argument.
     const joinLine = "localPdfs.join('" + '\\n' + "')"
-    expect(app).toContain("title: localPdfs.length ? " + joinLine + " : translator('这些没有本地 PDF')")
+    expect(app).toContain("title: localPdfs.length ? formatFileNames(localPdfs) : translator('这些没有本地 PDF')")
+    // The clipboard still gets every path, one line each; only the tooltip
+    // became a bounded diagnostic sample.
     expect(app).toContain('() => window.api.copyText(' + joinLine + ')')
   })
 

@@ -3868,8 +3868,11 @@ export default function App() {
       {
         label: translator('复制 DOI'),
         disabled: !dois.length,
+        // The clipboard keeps the whole selection; the tooltip is a bounded
+        // diagnostic sample, so Ctrl+A cannot put thousands of identifiers
+        // (or one runaway path) into a DOM title on every menu render.
         title: dois.length
-          ? dois.map((x) => x.id).join('\n')
+          ? formatFileNames(dois.map((x) => x.id))
           : rowMenuDisabledHint(translator, 'doi', many, dois.length, false),
         run: () => void copyReceiptAfter(
           runBoundAcknowledgedAction(
@@ -3889,7 +3892,7 @@ export default function App() {
           ? translator('复制文件路径（{n} 条）', { n: localPdfs.length })
           : translator('复制文件路径'),
         disabled: !localPdfs.length,
-        title: localPdfs.length ? localPdfs.join('\n') : translator('这些没有本地 PDF'),
+        title: localPdfs.length ? formatFileNames(localPdfs) : translator('这些没有本地 PDF'),
         run: () => void copyReceiptAfter(
           runBoundAcknowledgedAction(
             () => window.api.copyText(localPdfs.join('\n')),

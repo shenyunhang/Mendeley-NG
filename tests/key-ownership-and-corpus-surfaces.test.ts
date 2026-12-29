@@ -186,7 +186,8 @@ describe('a bounded diagnostic sample keeps its honest count', () => {
     const view = read('src/components/FullTextView.tsx')
     expect(view).toContain('shownSkipCount(status?.skippedTotal, status?.skipped.length ?? 0)')
     expect(view).toContain("{ n: skipTotal }")
-    expect(view).toContain("{ n: skipTotal - 6 }")
+    expect(view).toContain("{ n: skipTotal - SKIP_CHIPS_SHOWN }")
+    expect(view).toContain('const SKIP_CHIPS_SHOWN = 6')
   })
 })
 

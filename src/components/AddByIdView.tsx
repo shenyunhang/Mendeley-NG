@@ -146,6 +146,9 @@ const FoundGroup = memo(function FoundGroup({
           <button
             className="mini-btn"
             disabled={busy || retrying !== null}
+            // A disabled control leaves the tab order: without a busy state
+            // on this button, 「重试中…」 was invisible to a screen reader.
+            aria-busy={retrying === qi || undefined}
             title={t('只重新查这一个标识符，其它结果和勾选都会保留')}
             onClick={() => void retryOne(qi)}
           >

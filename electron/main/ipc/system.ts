@@ -655,6 +655,9 @@ export function registerSystemIpc(demoMode = false) {
         properties: ['showOverwriteConfirmation']
       })
       if (r.canceled || !r.filePath) return { canceled: true }
+      // Same path domain as the three pickers: only the suggested name was
+      // bounded here, while the chosen path went straight into writeFile.
+      if (!isWithinLength(r.filePath, MAX_EXPORT_PATH_LENGTH)) return { error: CLOUD_INPUT_REFUSED }
       try {
         // A whole-library BibTeX can be several megabytes; a synchronous
         // write here froze the main process right after the dialog closed.

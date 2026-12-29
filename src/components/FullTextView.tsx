@@ -27,6 +27,10 @@ import {
   type ResultPage
 } from '../lib/resultPaging'
 
+/** How many of the bounded skip sample become chips. The tooltip keeps the
+ *  whole sample, but the count on the last chip must name this same prefix. */
+const SKIP_CHIPS_SHOWN = 6
+
 interface Props {
   query: string
   hits: FtHit[]
@@ -316,21 +320,23 @@ export default memo(function FullTextView({
       <span>
         {t('{n} 篇没能进索引，搜不到的词可能就在其中：', { n: skipTotal })}
       </span>
-      {status.skipped.slice(0, 6).map((s) => {
+      {status.skipped.slice(0, SKIP_CHIPS_SHOWN).map((s, i) => {
         // The reason is a fixed phrase written by the indexer, not reader
         // data: interface words belong in the dictionary, the file name does
         // not. Without this the one row that explains why a paper is missing
         // stayed Chinese in an English interface. The tooltip and the text
         // are one string, answered once per chip by the shared rule.
         const line = skipReasonLine(s, t)
-        return <span key={s.name} className="ft-skip" title={line}>{line}</span>
+        // Two skipped papers can share a basename; position keeps the key
+        // unique even when the quoted names are equal or clipped.
+        return <span key={`${i}-${s.name}`} className="ft-skip" title={line}>{line}</span>
       })}
-      {skipTotal > 6 ? (
+      {skipTotal > SKIP_CHIPS_SHOWN ? (
         <span
           className="ft-skip"
           title={skipTitle}
         >
-          {t('等 {n} 篇', { n: skipTotal - 6 })}
+          {t('等 {n} 篇', { n: skipTotal - SKIP_CHIPS_SHOWN })}
         </span>
       ) : null}
     </div>

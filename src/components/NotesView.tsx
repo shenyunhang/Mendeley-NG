@@ -249,7 +249,13 @@ function NotesView({
       if (g) g.rows.push(r)
       else m.set(key, { doc: r.doc, rows: [r] })
     }
-    return [...m.values()].sort((a, b) => b.rows.length - a.rows.length)
+    // Carry the grouping key out with the group. The render used to name a
+    // group without a document from its position in this length-sorted
+    // window, so adding one highlight could shift every index:
+    // the fold state and the React key then belonged to a different paper.
+    return [...m.entries()]
+      .map(([id, g]) => ({ id, ...g }))
+      .sort((a, b) => b.rows.length - a.rows.length)
   }, [rows])
 
   /** One answer feeds the ellipsising status line and its tooltip, so the
@@ -432,8 +438,8 @@ function NotesView({
             ) : null}
           </div>
         ) : (
-          groups.slice(0, limit).map((g, i) => {
-            const groupId = g.doc?.id ?? `missing-${i}`
+          groups.slice(0, limit).map((g) => {
+            const groupId = g.id
             const open = rowIds.has(groupId)
             const shownRows = open ? g.rows.length : Math.min(RESULT_PAGE_SIZE, g.rows.length)
             return (

@@ -167,16 +167,23 @@ export default memo(function FolderTree({
    *  focus back on that row instead of <body>, while a blur onto another
    *  control keeps the focus the press already chose. */
   const renameReturnId = useRef<string | null>(null)
+  const treeRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (editing !== null) return
     const id = renameReturnId.current
     renameReturnId.current = null
     if (!id || !shouldHandoffFocus(document.activeElement)) return
+    let handed = false
     for (const row of document.querySelectorAll<HTMLElement>('.folder-row[data-folder-id]')) {
       if (row.dataset.folderId !== id) continue
       row.focus()
+      handed = true
       break
     }
+    // A filter, fold or page change can take that row out of the drawn
+    // window while the rename box is open. The tree itself is a programmatic
+    // tab stop, so focus still lands inside the widget instead of <body>.
+    if (!handed) treeRef.current?.focus()
   }, [editing])
   // F2 editing has its own ceiling, the one the naming dialogs already use.
   // A separate name keeps this hint from being confused with the filter's.
@@ -232,11 +239,6 @@ export default memo(function FolderTree({
     return (saved ?? []).filter((s) => !q || queryMatches(normaliseQuery(s.name), q, true))
   }, [saved, deferredFilter])
 
-  // A saved search's tooltip names its restored filters in the interface
-  // language. That answer changes when a saved search or the language does,
-  // not when the window repaints, so the visible rows only look theirs up.
-  const savedTips = useMemo(() => savedSearchTips(visibleSaved, t), [visibleSaved, t])
-
   // Both windows reset during render when their answer changes, the same
   // rule the other catalogue-sized panes use: an effect would draw the old
   // full-sized window once before clearing it.
@@ -247,7 +249,12 @@ export default memo(function FolderTree({
   const savedKey = pagingKey(deferredFilter, visibleSaved.length)
   const savedLimit = shownLimit(savedPage, savedKey, visibleSaved.length)
   const savedMore = nextPage(savedPage, savedKey, visibleSaved.length)
-  const shownSaved = visibleSaved.slice(0, savedLimit)
+  const shownSaved = useMemo(() => visibleSaved.slice(0, savedLimit), [visibleSaved, savedLimit])
+  // Only the drawn rows own a tooltip. The table used to translate the whole
+  // filtered saved list on every language or library change while the column
+  // could show at most `savedLimit` of them. A stable window keeps the memo
+  // from rebuilding on unrelated renders too.
+  const savedTips = useMemo(() => savedSearchTips(shownSaved, t), [shownSaved, t])
   // `.folders .ft-more-pager .ft-empty-action` clips these two labels when
   // the column is dragged narrow. The full sentence belongs on the button as
   // well as in it, and computing it once keeps the tooltip and the text from
@@ -404,6 +411,8 @@ export default memo(function FolderTree({
           padding-left only draws. Without them a reader hears one long list
           of equal rows and cannot tell a parent from its child. */}
       <div
+        ref={treeRef}
+        tabIndex={-1}
         className="folders"
         role="tree"
         aria-label={t('文件夹与保存的搜索')}
