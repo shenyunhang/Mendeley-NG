@@ -367,6 +367,7 @@ export default memo(function FullTextView({
         <button
           className="danger pane-head-btn"
           disabled={building || !status}
+          aria-busy={building || undefined}
           title={!status ? t('还没读到索引状态，先点「重试读取状态」') : t('清空并从头重建（已删文献留下的空洞只有重建能回收）')}
           onClick={() => onBuild(true)}
         >
@@ -375,6 +376,7 @@ export default memo(function FullTextView({
         <button
           className="danger pane-head-btn"
           disabled={building || !status}
+          aria-busy={building || undefined}
           title={!status ? t('还没读到索引状态，先点「重试读取状态」') : t('删除索引')}
           onClick={() => onClear()}
         >

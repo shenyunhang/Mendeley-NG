@@ -1,4 +1,6 @@
 import type { SavedView } from '../../shared/types'
+import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import { columnFallbackName } from './columnFallbackName'
 import { COL_BY_KEY, type ColKey } from './columns'
 import type { Translator } from './i18n'
@@ -38,7 +40,14 @@ export function savedViewColumnLabel(key: string, t: Translator): string {
 /** `${v.name} · 标题 · 作者 · …`, the same string for `title` and for tests.
  *  The name is the reader's own data and is never translated. */
 export function savedViewTitle(v: SavedView, t: Translator): string {
-  return `${v.name} · ${v.cols.map((k) => savedViewColumnLabel(k, t)).join(' · ')}`
+  // The name and the column keys come from a config the reader may have
+  // edited by hand. A saved view can only name the visible columns, so both
+  // prefixes are above every real view while keeping one tooltip bounded.
+  // [推断] A hand-built view with a megabyte-long name or thousands of keys
+  // needs a hand-built config file to reach this rule.
+  const name = boundedSkipSampleName(v.name)
+  const cols = Array.isArray(v.cols) ? v.cols.slice(0, MAX_CLOUD_BODY_ARRAY) : []
+  return `${name} · ${cols.map((k) => savedViewColumnLabel(k, t)).join(' · ')}`
 }
 
 /** One tooltip per view id, so the render body does no string work at all.

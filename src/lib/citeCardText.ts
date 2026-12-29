@@ -18,16 +18,35 @@ export interface CiteCardCopyItem {
   text: string
 }
 
+/** A citation marker names a handful of entries; a damaged pdf.js text layer
+ *  can answer one marker with the whole page. The clipboard channel refuses
+ *  an over-long string only *after* the renderer has built it, so the same
+ *  copy press would fail visibly instead of copying a bounded answer. Cap
+ *  the producer on three axes, all far above a real reference list. [推断] */
+const MAX_CITE_CARD_ITEMS = 64
+const MAX_CITE_CARD_ITEM_TEXT = 2_000
+/** A citation number is a small integer in a reference list; a finite
+ *  1e308 still passes `Number.isFinite` and would paste as `[1e308]`. */
+const MAX_CITE_CARD_NUMBER = 1_000_000
+const MAX_CITE_CARD_TEXT = 64 * 1024
+
 export function citeCardCopyText(items: readonly CiteCardCopyItem[] | null | undefined): string {
   if (!Array.isArray(items)) return ''
   const lines: string[] = []
-  for (const item of items) {
+  let total = 0
+  for (const item of items.slice(0, MAX_CITE_CARD_ITEMS)) {
     if (!item) continue
     const n = Number(item.n)
-    if (!Number.isFinite(n) || n <= 0 || typeof item.text !== 'string') continue
-    const text = item.text.replace(/\s+/g, ' ').trim()
+    if (!Number.isFinite(n) || n <= 0 || n > MAX_CITE_CARD_NUMBER || typeof item.text !== 'string') continue
+    const text = item.text.slice(0, MAX_CITE_CARD_ITEM_TEXT).replace(/\s+/g, ' ').trim()
     if (!text) continue
-    lines.push(`[${Math.floor(n)}] ${text}`)
+    const line = `[${Math.floor(n)}] ${text}`
+    // Count the separator too, so `join('\n')` cannot put the answer over
+    // the ceiling after every individual line already passed it.
+    const next = total + line.length + (lines.length ? 1 : 0)
+    if (next > MAX_CITE_CARD_TEXT) break
+    lines.push(line)
+    total = next
   }
   return lines.join('\n')
 }

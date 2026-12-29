@@ -1,4 +1,5 @@
 import { RESULT_MAX_SHOWN, capShownLimit } from './resultCap'
+import { MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 
 /**
  * A window over a long result list, as a pure rule.
@@ -42,8 +43,21 @@ export function firstPage(key: string, size = RESULT_PAGE_SIZE): ResultPage {
  *  window open over a brand-new answer, which is both a stale first paint
  *  and the very stall the window exists to avoid. A separator the user can
  *  never type keeps two filters from composing into the same key. */
+/** Ten panes build a key from at most five controls. The cap is only an
+ *  allocation bound for a caller that spreads a whole answer into `parts`;
+ *  no real call site comes near it. [推断] */
+const MAX_PAGING_KEY_PARTS = 16
+
 export function pagingKey(...parts: (string | number | boolean)[]): string {
-  return parts.join('\u0000')
+  // `query`/`deferredFilter` are reader input, and `doc.id` is an answer
+  // from the local table. Both already have their own domain upstream; this
+  // keeps the identity string itself bounded and free of an injected
+  // `NaN`/`Infinity` that would make two different answers compare equal.
+  return parts.slice(0, MAX_PAGING_KEY_PARTS).map((p) => {
+    if (typeof p === 'string') return p.slice(0, MAX_SEARCH_QUERY)
+    if (typeof p === 'number') return Number.isFinite(p) ? String(p) : '?'
+    return String(p)
+  }).join('\u0000')
 }
 
 /** How many rows belong on screen, clamped to the answer and to the

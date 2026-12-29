@@ -227,7 +227,11 @@ export default function SetupGuide({
             )}
             {err && <p className="setup-err" role="alert">{err}</p>}
             <div className="setup-actions">
-              <button disabled={busy || running} onClick={onImportToken}>
+              <button
+                disabled={busy || running}
+                aria-busy={running || busy || undefined}
+                onClick={onImportToken}
+              >
                 {t('选择已有的授权文件')}
               </button>
               <button onClick={onDismiss}>{t('先离线使用（可以导入 PDF）')}</button>
@@ -256,7 +260,7 @@ export default function SetupGuide({
               {t('授权文件已经有了。同步一次，把云端的文献拉到本地缓存——之后每次启动只要几秒，只有第一次要把整个库搬过来。')}
             </p>
             <div className="setup-actions">
-              <button className="primary" disabled={busy} onClick={onSync}>
+              <button className="primary" disabled={busy} aria-busy={busy || undefined} onClick={onSync}>
                 {busy ? t('同步中…') : t('同步云端')}
               </button>
               <button onClick={onDismiss}>{t('以后再说')}</button>
