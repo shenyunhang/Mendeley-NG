@@ -6,6 +6,7 @@ import { READ_ON_DOUBLE_CLICK_PROPS } from '../lib/doubleClickRead'
 import {
   firstPage,
   nextPage,
+  pagingKey,
   remainingCount,
   shownLimit,
   type ResultPage
@@ -218,26 +219,28 @@ export default memo(function RefsView({
   // with four snippet rows. Drawing all of them in one commit is the stall the
   // full-text panel already answers with a window; reuse the same rule so the
   // two panels that share their CSS also share their cost. The window resets
-  // during render when the query changes, so no stale full-size list is
-  // painted once before an effect can clear it.
-  const [page, setPage] = useState<ResultPage>(() => firstPage(query))
-  const limit = shownLimit(page, query, groups.length)
-  const more = nextPage(page, query, groups.length)
+  // during render when the answer changes, so no stale full-size list is
+  // painted once before an effect can clear it. `hits` and `docById` also
+  // rebuild `groups` at a constant query, so the identity has to name them.
+  const key = pagingKey(query, hits.length, docById.size)
+  const [page, setPage] = useState<ResultPage>(() => firstPage(key))
+  const limit = shownLimit(page, key, groups.length)
+  const more = nextPage(page, key, groups.length)
   const [expanded, setExpanded] = useState<{ key: string; ids: Set<string> }>(() => ({
-    key: query, ids: new Set()
+    key, ids: new Set()
   }))
-  const openIds = expanded.key === query ? expanded.ids : NO_IDS
+  const openIds = expanded.key === key ? expanded.ids : NO_IDS
   // Same stable delegate as the full-text pane; the row boundary is worth
   // nothing if an inline arrow in the map hands out a new function on every
   // progress push.
   const onExpand = useCallback((id: string) => {
     setExpanded((prev) => {
-      const ids = new Set(prev.key === query ? prev.ids : [])
+      const ids = new Set(prev.key === key ? prev.ids : [])
       if (ids.has(id)) ids.delete(id)
       else ids.add(id)
-      return { key: query, ids }
+      return { key, ids }
     })
-  }, [query])
+  }, [key])
 
   const pct = hitPercent(progress?.done, progress?.total)
   const bar = hitProgressCounts(progress?.done, progress?.total)
@@ -469,7 +472,7 @@ export default memo(function RefsView({
               {more && (
                 <div className="ft-more-pager">
                   <button className="ft-empty-action" onClick={() => setPage(more)}>
-                    {labels.morePapers(remainingCount(page, query, groups.length))}
+                    {labels.morePapers(remainingCount(page, key, groups.length))}
                   </button>
                 </div>
               )}

@@ -76,7 +76,7 @@ describe('the annotation, trash, duplicate and import panes draw a window', () =
 
   it('the trash window resets on the filter', () => {
     expect(trash()).toContain('const deferredQuery = useDeferredValue(q)')
-    expect(trash()).toContain('shownLimit(page, deferredQuery, rows.length)')
+    expect(trash()).toContain('shownLimit(page, key, rows.length)')
     expect(trash()).toContain('[docs, deferredQuery, hay]')
   })
 

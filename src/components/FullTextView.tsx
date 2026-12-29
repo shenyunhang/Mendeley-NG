@@ -21,6 +21,7 @@ import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import {
   firstPage,
   nextPage,
+  pagingKey,
   remainingCount,
   shownLimit,
   type ResultPage
@@ -255,30 +256,35 @@ export default memo(function FullTextView({
 
   // A broad word can match thousands of papers, each with four snippet rows.
   // Drawing all of them in one commit stalled the main thread; the catalogue
-  // is virtualised for exactly this reason. The window resets as soon as the
-  // query changes, during render, so no stale full-size list is ever painted.
-  const [page, setPage] = useState<ResultPage>(() => firstPage(query))
-  const limit = shownLimit(page, query, groups.length)
-  const more = nextPage(page, query, groups.length)
+  // is virtualised for exactly this reason. The window resets during render
+  // as soon as the answer changes, so no stale full-size list is ever painted.
+  // The sort control is part of that answer too: it reorders `groups` without
+  // touching `query`, and an expanded window over a newly sorted answer both
+  // promises the wrong remainder and paints up to RESULT_MAX_SHOWN groups.
+  const key = pagingKey(query, sort.key, sort.dir, hits.length, docById.size)
+  const [page, setPage] = useState<ResultPage>(() => firstPage(key))
+  const limit = shownLimit(page, key, groups.length)
+  const more = nextPage(page, key, groups.length)
 
   // Four hits per paper keep the first paint cheap, but the rest used to be
-  // announced as a dead-end line of text. The ids are tied to the query in
-  // the same render-phase way as the page, so a new word starts folded.
+  // announced as a dead-end line of text. The ids are tied to the same answer
+  // identity as the page, in the same render-phase way, so a new word or a
+  // new answer starts folded.
   const [expanded, setExpanded] = useState<{ key: string; ids: Set<string> }>(() => ({
-    key: query, ids: new Set()
+    key, ids: new Set()
   }))
-  const openIds = expanded.key === query ? expanded.ids : NO_IDS
+  const openIds = expanded.key === key ? expanded.ids : NO_IDS
   // One stable delegate for the whole window. An inline arrow in the map
   // would hand every row a new function on every status push and undo the
-  // row boundary; the query is the only thing the updater needs to know.
+  // row boundary; the answer identity is the only thing it needs to know.
   const onExpand = useCallback((id: string) => {
     setExpanded((prev) => {
-      const ids = new Set(prev.key === query ? prev.ids : [])
+      const ids = new Set(prev.key === key ? prev.ids : [])
       if (ids.has(id)) ids.delete(id)
       else ids.add(id)
-      return { key: query, ids }
+      return { key, ids }
     })
-  }, [query])
+  }, [key])
 
   const building = status?.building
   const pct = hitPercent(status?.done, status?.total)
@@ -620,7 +626,7 @@ export default memo(function FullTextView({
               {more && (
                 <div className="ft-more-pager">
                   <button className="ft-empty-action" onClick={() => setPage(more)}>
-                    {labels.morePapers(remainingCount(page, query, groups.length))}
+                    {labels.morePapers(remainingCount(page, key, groups.length))}
                   </button>
                 </div>
               )}

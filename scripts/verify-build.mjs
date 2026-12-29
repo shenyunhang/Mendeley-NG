@@ -245,6 +245,13 @@ const invokes = collectChannels(preloadSrc, /invoke\(\s*['"]([^'"]+)['"]/g)
 const handles = collectChannels(mainSrc, /ipcMain\.handle\(\s*['"]([^'"]+)['"]/g)
 const listens = collectChannels(preloadSrc, /ipcRenderer\.on\(\s*['"]([^'"]+)['"]/g)
 const sends = collectChannels(mainSrc, /webContents\.send\(\s*['"]([^'"]+)['"]/g)
+// The renderer also sends one-way channels that main answers with ipcMain.on
+// and event.reply. Without this third pair a renamed `updater:subscribed`
+// passes the gate: ipcRenderer.send to a missing listener is silent, and the
+// settings panel then waits for a state replay that never arrives. `on?.`
+// is the demo branch of initUpdater and has to count as a registration.
+const sendsToMain = collectChannels(preloadSrc, /ipcRenderer\.send\(\s*['"]([^'"]+)['"]/g)
+const ons = collectChannels(mainSrc, /ipcMain\.on(?:\?\.)?\(\s*['"]([^'"]+)['"]/g)
 
 for (const channel of invokes) {
   if (!handles.has(channel)) fail(`preload invokes ${channel} but no ipcMain.handle registers it`)
@@ -252,6 +259,9 @@ for (const channel of invokes) {
 for (const channel of listens) {
   if (!sends.has(channel)) fail(`preload listens for ${channel} but no webContents.send emits it`)
 }
-console.log(`ipc contract OK  ${invokes.size} invokes, ${listens.size} subscriptions`)
+for (const channel of sendsToMain) {
+  if (!ons.has(channel)) fail(`preload sends ${channel} but no ipcMain.on registers it`)
+}
+console.log(`ipc contract OK  ${invokes.size} invokes, ${listens.size} subscriptions, ${sendsToMain.size} sends`)
 
 console.log('build artifacts OK')

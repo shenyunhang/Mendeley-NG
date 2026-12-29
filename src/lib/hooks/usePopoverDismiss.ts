@@ -15,7 +15,9 @@ import { createPopoverDismiss, type PopoverDismissRules } from '../popoverDismis
  * `onClose` from the toolbar is an inline arrow and changes on every render;
  * the live ref keeps this listener installed once for the card's lifetime
  * instead of removing and re-adding it on each keystroke in the search box.
- * Returns the `onMouseLeave` handler for the card's root element.
+ * `focusout` on the card covers the one departure a pointer cannot see: Tab
+ * walking out of a non-modal dialog. Returns the `onMouseLeave` handler for
+ * the card's root element.
  */
 export function usePopoverDismiss(
   anchor: RefObject<HTMLElement>,
@@ -39,11 +41,21 @@ export function usePopoverDismiss(
     const onOver = (e: PointerEvent) => {
       if (e.pointerType === 'mouse') rules.current.pointer('mouse')
     }
+    // `focusout` bubbles from every control in the card. The cards stay in
+    // the overlay stack until they close, so a card left by Tab would still
+    // own the next Escape and eat a press meant for the control now focused.
+    const onFocusOut = (e: FocusEvent) => {
+      const next = e.relatedTarget as Node | null
+      const insideCard = !!next && !!card.current && card.current.contains(next)
+      if (rules.current.focus(insideCard)) closeLive.current()
+    }
     window.addEventListener('pointerdown', onDown, true)
     window.addEventListener('pointerover', onOver, true)
+    card.current?.addEventListener('focusout', onFocusOut)
     return () => {
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('pointerover', onOver, true)
+      card.current?.removeEventListener('focusout', onFocusOut)
     }
   }, [anchor, card])
   return useCallback(() => {

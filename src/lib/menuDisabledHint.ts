@@ -29,6 +29,7 @@ export type MenuDisabledWhy =
   | 'noUndo'
   | 'undoBusy'
   | 'updateBusy'
+  | 'syncBusy'
   | 'noDocsToExport'
   | 'noSelectionToCopy'
 
@@ -40,6 +41,10 @@ export const MENU_DISABLED_HINT: Record<MenuDisabledWhy, string> = {
   noUndo: '还没有可以撤销的批量操作。',
   undoBusy: '上一次撤销还在进行，等它结束再来。',
   updateBusy: '更新正在后台进行，等它结束再来。',
+  // The same sentence the annotation channel already answers with when a
+  // sync is still finishing, so a disabled 「重新全量同步」 and a refused
+  // highlight press cannot disagree about what the reader should wait for.
+  syncBusy: '上一次同步还在收尾，请稍后再试。',
   noDocsToExport: '库里还没有文献，先导入或同步后再导出。',
   noSelectionToCopy: '先选中一条文献，才能复制它的引文。'
 }

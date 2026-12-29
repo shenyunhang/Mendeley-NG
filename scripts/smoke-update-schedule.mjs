@@ -24,7 +24,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { packagedExecutable } from './_shared.mjs'
+import { packagedExecutable, forwardSignals } from './_shared.mjs'
 
 const { values, positionals } = parseArgs({
   options: { executable: { type: 'string' }, out: { type: 'string' } },
@@ -74,6 +74,7 @@ const args = [
 ]
 console.log('[update-smoke] launching', exe)
 const child = spawn(exe, args, { stdio: 'inherit', env, cwd: scratch })
+forwardSignals(child)
 const timer = setTimeout(() => {
   console.error('[update-smoke] timed out after 180s')
   child.kill()

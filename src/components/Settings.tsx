@@ -389,10 +389,19 @@ export default function Settings({
             data-full-resync
             disabled={syncBusy}
             aria-busy={syncBusy || undefined}
-            title={t('忽略上次同步时间，重新拉全库；每次同步都会对账云端回收站')}
+            title={menuItemTitle(
+              t('忽略上次同步时间，重新拉全库；每次同步都会对账云端回收站'),
+              menuDisabledHint(t, 'syncBusy'),
+              syncBusy
+            )}
             onClick={() => { commit(); onFullResync() }}
           >
             {syncBusy ? t('同步中…') : t('重新全量同步')}
+            {/* A disabled button is not a focus stop, so its title never
+                reaches the accessibility tree; the reason joins its name. */}
+            <span className="sr-only">
+              {syncBusy ? menuDisabledHint(t, 'syncBusy') : ''}
+            </span>
           </button>
           <span className="set-note">{t('忽略上次同步时间，重新拉全库')}</span>
         </div>

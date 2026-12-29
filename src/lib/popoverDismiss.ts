@@ -36,6 +36,16 @@ export function popoverLeaveCloses(kind: PopoverPointer): boolean {
   return kind === 'mouse'
 }
 
+/** The cards are non-modal by design: Tab is not trapped, and `usePopoverFocus`
+ *  starts on the card's root. A keyboard reader who Tabs past the last control
+ *  has left the card even though no pointer was pressed and no mouse left it.
+ *  Only focus that stays inside the card is a card-internal move. The anchor
+ *  is outside the card's boundary here: its own press toggles the card, but
+ *  focus reaching it by keyboard is a departure, not a dismissal press. */
+export function popoverFocusCloses(insideCard: boolean): boolean {
+  return !insideCard
+}
+
 export interface PopoverDismissRules {
   /** A pointer was seen: remember what kind of device owns the next leave. */
   pointer: (pointerType: string | undefined | null) => void
@@ -43,6 +53,8 @@ export interface PopoverDismissRules {
   press: (pointerType: string | undefined | null, insideCard: boolean, insideAnchor: boolean) => boolean
   /** React's `onMouseLeave` fired. True means the caller should close. */
   leave: () => boolean
+  /** Focus left a descendant of the card. True means the caller should close. */
+  focus: (insideCard: boolean) => boolean
 }
 
 export function createPopoverDismiss(): PopoverDismissRules {
@@ -55,6 +67,7 @@ export function createPopoverDismiss(): PopoverDismissRules {
       kind = popoverPointer(type)
       return popoverPressCloses(insideCard, insideAnchor)
     },
-    leave: () => popoverLeaveCloses(kind)
+    leave: () => popoverLeaveCloses(kind),
+    focus: (insideCard) => popoverFocusCloses(insideCard)
   }
 }

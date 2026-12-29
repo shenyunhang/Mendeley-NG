@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../lib/i18nContext'
 import { runBoundAcknowledgedAction } from '../lib/localAckAnswer'
+import { createClipboardGate } from '../lib/clipboardGate'
 import { ignoreFailure, FAILURE } from '../../shared/failures'
 
 /**
@@ -39,6 +40,10 @@ export default function CopyValueButton({ value, failure, label, onErr, text }: 
   const [busy, setBusy] = useState(false)
   const alive = useRef(true)
   const receipt = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // `busy` is React state: two presses in the same tick both read false.
+  // The notes pane and the reader already close that gap with this ref-level
+  // claim; this was the only copy surface still guarded by state alone.
+  const gate = useRef(createClipboardGate())
 
   // StrictMode's cleanup-only mount must not leave a dead button behind, and
   // an unmounted pane must not get a state write from a late receipt timer.
@@ -53,6 +58,7 @@ export default function CopyValueButton({ value, failure, label, onErr, text }: 
 
   const press = () => {
     if (busy) return
+    if (!gate.current.claim()) return
     setBusy(true)
     if (receipt.current !== null) clearTimeout(receipt.current)
     receipt.current = null
@@ -76,6 +82,9 @@ export default function CopyValueButton({ value, failure, label, onErr, text }: 
       // left `aria-busy` and the busy dot on a button the reader could no
       // longer press. `finally` runs on every exit of the original chain.
       if (alive.current) setBusy(false)
+      // The claim is release-once for every exit, including an unmounted
+      // pane; only the state write needs the alive guard.
+      gate.current.release()
     }).catch((e: unknown) => {
       // `.finally` answers with a derived promise of its own. Without a tail
       // it becomes the unhandled rejection that raises the app error banner.

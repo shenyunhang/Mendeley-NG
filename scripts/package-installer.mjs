@@ -19,7 +19,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { root, cleanEnv } from './_shared.mjs'
+import { root, cleanEnv, forwardSignals } from './_shared.mjs'
 
 const flags = { windows: '--win', macos: '--mac', linux: '--linux' }
 const [platform, ...extra] = process.argv.slice(2)
@@ -78,6 +78,7 @@ if (env.PACKAGE_INSTALLER_DRY_RUN === '1') {
   process.exit(0)
 }
 const child = spawn(process.execPath, args, { cwd: root, env, stdio: 'inherit' })
+forwardSignals(child)
 child.on('error', (e) => {
   console.error('could not launch electron-builder: ' + String(e))
   process.exit(1)

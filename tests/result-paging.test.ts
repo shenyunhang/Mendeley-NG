@@ -71,10 +71,10 @@ describe('the full-text panel draws only that window', () => {
   it('slices the groups and offers the next page', () => {
     const view = read('src/components/FullTextView.tsx')
     expect(view).toContain('groups.slice(0, limit)')
-    expect(view).toContain('nextPage(page, query, groups.length)')
+    expect(view).toContain('nextPage(page, key, groups.length)')
     expect(view).toContain('setPage(more)')
-    expect(view).toContain('labels.morePapers(remainingCount(page, query, groups.length))')
-    expect(view).toContain('shownLimit(page, query, groups.length)')
+    expect(view).toContain('labels.morePapers(remainingCount(page, key, groups.length))')
+    expect(view).toContain('shownLimit(page, key, groups.length)')
   })
 
   it('replaced the copied inline styles with one rule', () => {

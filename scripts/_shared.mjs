@@ -116,10 +116,24 @@ export function cleanEnv() {
   return env
 }
 
+/** A signal that reaches the launcher is not guaranteed to reach its child:
+ *  an IDE terminal, a CI runner or an npm wrapper may signal only the process
+ *  they started. An Electron left behind keeps the single-instance lock, its
+ *  GPU processes and the library directory open while the command looks
+ *  stopped. `demo.mjs` answers this with its own `stop`; the other launchers
+ *  share the same two lines here. The `close` handler already counts a killed
+ *  child as a failure, so no interrupted flag is needed. */
+export function forwardSignals(child) {
+  const stop = () => child.kill()
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+}
+
 /** Let the child's exit code be the script's exit code. A signal, a crash or
  *  a spawn failure leaves `code` null; treating that as 0 would make a dead
  *  Electron look like a passing `npm start` / smoke / demo run. */
 export function propagateExit(child) {
+  forwardSignals(child)
   child.on('error', (e) => {
     console.error(String(e))
     process.exit(1)

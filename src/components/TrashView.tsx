@@ -16,6 +16,7 @@ import { SHORTCUT_ACCESSIBLE_KEYS } from '../lib/shortcutHelp'
 import {
   firstPage,
   nextPage,
+  pagingKey,
   remainingCount,
   shownLimit,
   type ResultPage
@@ -179,11 +180,13 @@ export default memo(function TrashView({
   )
 
   // One press for the next window, shared with the annotation, full-text and
-  // references panes. The filter is the answer's identity, so widening the
-  // window can never survive a new search.
-  const [page, setPage] = useState<ResultPage>(() => firstPage(deferredQuery))
-  const limit = shownLimit(page, deferredQuery, rows.length)
-  const more = nextPage(page, deferredQuery, rows.length)
+  // references panes. The filter is part of the answer's identity, but a
+  // restore or a purge changes `docs` at a constant filter: an expanded
+  // window must not be carried onto that new answer.
+  const key = pagingKey(deferredQuery, docs.length)
+  const [page, setPage] = useState<ResultPage>(() => firstPage(key))
+  const limit = shownLimit(page, key, rows.length)
+  const more = nextPage(page, key, rows.length)
 
   // This is the longest sentence in the pane head and the first to be cut in
   // a narrow right column; the tooltip keeps its two instructions readable.
@@ -285,7 +288,7 @@ export default memo(function TrashView({
         {more && (
           <div className="ft-more-pager">
             <button className="ft-empty-action" onClick={() => setPage(more)}>
-              {t('再显示 {n} 篇…', { n: remainingCount(page, deferredQuery, rows.length) })}
+              {t('再显示 {n} 篇…', { n: remainingCount(page, key, rows.length) })}
             </button>
           </div>
         )}
