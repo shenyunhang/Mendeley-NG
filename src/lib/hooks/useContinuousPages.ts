@@ -21,7 +21,7 @@ import {
   type PageTops
 } from '../continuousGeometry'
 import { pageWindowFor, type PageWindow } from '../pageWindow'
-import { bitmapPixelSize, devicePixelRatioOrOne } from '../bitmapPixelSize'
+import { bitmapPixelSize, devicePixelRatioOrOne, viewportDrawingAllowed } from '../bitmapPixelSize'
 import {
   createContinuousGenerations,
   type PendingContinuousJump
@@ -226,6 +226,10 @@ export function useContinuousPages(o: {
         const pg = await boundedPdfPageRead(() => pdf.getPage(n))
         if (!current()) return
         const viewport = pg.getViewport({ scale: s })
+        // The paint claim is released by the `finally` below, so refusing a
+        // viewport outside the drawing domain here is an ordinary no-op
+        // paint, not a leaked slot in `contBusy`.
+        if (!viewportDrawingAllowed(viewport)) return
         const pixels = bitmapPixelSize(viewport, dpr)
         canvas.width = pixels.width
         canvas.height = pixels.height

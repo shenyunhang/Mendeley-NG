@@ -35,3 +35,23 @@ export function bitmapPixelSize(viewport: CssSize, dpr: number): PixelSize {
     height: Math.floor(viewport.height * dpr)
   }
 }
+
+/** The size table's own domain is 20,000 PDF points (`continuousPageFacts`);
+ *  the reader's scale multiplier is capped at six. A scaled viewport above
+ *  120,000 CSS px cannot come from a printable MediaBox, and would otherwise
+ *  be written straight into `canvas.width`, inline `px` and `setTransform`
+ *  by every chain that calls `getViewport({ scale })` itself. [推断] */
+export const MAX_DRAW_VIEWPORT_CSS_PX = 120_000
+
+/** One answer for all five drawing consumers of the pdf.js viewport. The
+ *  measured-size rule guards only the `getViewport({ scale: 1 })` table, and
+ *  `bitmapPixelSize` deliberately propagates a bad value rather than invent a
+ *  size, so the refusal has to sit before any canvas dimension is written. */
+export function viewportDrawingAllowed(viewport: CssSize | undefined | null): boolean {
+  if (!viewport) return false
+  const { width, height } = viewport
+  return (
+    Number.isFinite(width) && width > 0 && width <= MAX_DRAW_VIEWPORT_CSS_PX &&
+    Number.isFinite(height) && height > 0 && height <= MAX_DRAW_VIEWPORT_CSS_PX
+  )
+}

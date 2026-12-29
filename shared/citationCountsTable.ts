@@ -18,6 +18,12 @@ import { sameCitationCountEntry } from './citationCountsRow'
  * chosen-source rule are unchanged; this only decides whether the window has
  * something new to draw.
  */
+/** `acceptedRows` in the main process reads at most 32 entries per paper;
+ *  the renderer is on the other side of an IPC channel and cannot import
+ *  that main-process constant. A malformed or older sender must not turn
+ *  one push into an unbounded walk plus one whole-table spread per row. [推断] */
+export const MAX_CITATION_ENTRIES_PER_ROW = 32
+
 export function mergeCitationCountTable(
   table: CitationCountsTable,
   docId: string,
@@ -26,7 +32,9 @@ export function mergeCitationCountTable(
   if (entries.length === 0) return table
   const row = { ...(table[docId] ?? {}) }
   let changed = false
-  for (const entry of entries) {
+  const shown = Math.min(entries.length, MAX_CITATION_ENTRIES_PER_ROW)
+  for (let i = 0; i < shown; i++) {
+    const entry = entries[i]
     if (sameCitationCountEntry(row[entry.source], entry)) continue
     row[entry.source] = entry
     changed = true

@@ -18,6 +18,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { Annotation, Doc } from '../../shared/types'
 import {
   DEFAULT_HIGHLIGHT_COLOR,
+  annotationDotColor,
   FIT_PAD,
   PALETTE,
   PGAP,
@@ -39,7 +40,7 @@ import { shouldCommitOnEnter } from '../lib/compositionKey'
 import { isComposingKey } from '../lib/compositionKey'
 import { isSingleEscapePress } from '../lib/compositionKey'
 import { noteForSelection, pendingNoteFlush, type NoteDraft } from '../lib/annotationNote'
-import { bitmapPixelSize, devicePixelRatioOrOne } from '../lib/bitmapPixelSize'
+import { bitmapPixelSize, devicePixelRatioOrOne, viewportDrawingAllowed } from '../lib/bitmapPixelSize'
 import { COLUMN_FIT_GRACE_MS, IPC_PDF_DOWNLOAD_TIMEOUT_MS, IPC_STATUS_TIMEOUT_MS, READING_POSITION_PERSIST_DEBOUNCE_MS } from '../lib/timing'
 import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
 import { userDialogAnswer } from '../lib/dialogAnswer'
@@ -1248,6 +1249,11 @@ export default memo(function PdfViewer({
       boundedPdfPageRead(async () => {
         const pg = await pdf!.getPage(n)
         const viewport = pg.getViewport({ scale: s })
+        // `measurePage` bounds its own scale-1 answer, but this offscreen
+        // chain calls getViewport again. Refusing it here keeps the warm's
+        // existing named-ignore failure path instead of caching an unsized
+        // canvas or sizing one with an astronomical MediaBox.
+        if (!viewportDrawingAllowed(viewport)) throw new Error('pdf viewport outside the drawing domain')
         const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
         const pixels = bitmapPixelSize(viewport, dpr)
         canvas.width = pixels.width
@@ -1314,6 +1320,10 @@ export default memo(function PdfViewer({
     const pg = await boundedPdfPageRead(() => pdf.getPage(page))
     if (!still()) return
     const viewport = pg.getViewport({ scale })
+    // An out-of-domain viewport is not a render cancellation: leave the
+    // canvas and the generation alone rather than write `NaN%`, a huge
+    // backing store, or the "PDF 打开失败" page the render effect would show.
+    if (!viewportDrawingAllowed(viewport)) return
     // a bitmap only helps if it is already the right size; anything else
     // means the scale or the device pixel ratio moved on
     const pixels = bitmapPixelSize(viewport, dpr)
@@ -2892,7 +2902,7 @@ export default memo(function PdfViewer({
                   >
                     <span
                       className="ann-dot"
-                      style={{ background: a.color }}
+                      style={{ background: annotationDotColor(a.color) }}
                     />
                     <span className="pg">
                       {Number.isInteger(a.page) && a.page >= 1 ? `p${a.page}` : ''}

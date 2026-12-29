@@ -3190,9 +3190,12 @@ export default function App() {
       const gone = new Set(tree.subtree.get(fid) ?? [fid])
       setFolders((fs) => fs.filter((x) => !gone.has(x.id)))
       setLib((l) => (l ? { ...l, folders: l.folders.filter((x) => !gone.has(x.id)) } : l))
-      if (folderId && gone.has(folderId)) setFolderId(null)
+      // The delete answer can be a minute late. Ask the updater which folder
+      // the reader is looking at *now*: a click in the tree during that wait
+      // must not be undone by a closure captured before the dialog closed.
+      setFolderId((cur) => (cur && gone.has(cur) ? null : cur))
     })
-  }, [folders, tree, askConfirm, folderId])
+  }, [folders, tree, askConfirm])
 
   const moveFolder = useCallback((fid: string, parentId: string | null) =>
     void actionGuard.run('移动文件夹', async () => {

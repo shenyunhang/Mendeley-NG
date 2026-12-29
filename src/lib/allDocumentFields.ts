@@ -1,5 +1,5 @@
 import type { Doc } from '../../shared/types'
-import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
+import { MAX_CLOUD_BODY_ARRAY, MAX_CLOUD_BODY_KEYS, MAX_CLOUD_BODY_STRING } from '../../shared/ipcInputCaps'
 
 /**
  * Every field the cached record carries for one paper.
@@ -22,6 +22,12 @@ interface DocumentField {
 
 const EMPTY = '—'
 
+/** The panel draws one `<AllFieldsRow>` per row without a window, so the
+ *  expansion needs a whole-answer ceiling on top of the per-array one. Two
+ *  arrays' worth of rows is well above a real catalogue record and keeps the
+ *  keystroke-time `documentFieldIndex` walk bounded too. [推断] */
+const MAX_EXPANDED_FIELD_ROWS = 2 * MAX_CLOUD_BODY_ARRAY
+
 /** Fields owned by the form above, by a dedicated control, or by the cloud.
  *  Editing them here would either fight the other control or send an id, a
  *  local PDF path or a server-owned flag back to the API. */
@@ -39,9 +45,12 @@ function isEditableField(name: string): boolean {
 
 function text(value: unknown): string {
   if (value === null || value === undefined || value === '') return EMPTY
-  if (typeof value === 'string') return value
+  // A cached row is only checked for its `docs`/`folders` shape on the way
+  // in, and `maxLength` on an input does not truncate a programmatic value.
+  // Bound the string the read-only span and its `title` actually render.
+  if (typeof value === 'string') return value.slice(0, MAX_CLOUD_BODY_STRING)
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value)
+  return (JSON.stringify(value) ?? EMPTY).slice(0, MAX_CLOUD_BODY_STRING)
 }
 
 /** Authors and editors are objects; the row keeps every member in order. */
@@ -66,7 +75,12 @@ export function allDocumentFields(doc: Doc): DocumentField[] {
   const out: DocumentField[] = []
   const raw = doc as unknown as Record<string, unknown>
 
-  for (const [name, value] of Object.entries(raw)) {
+  // The two branches below already answer in the PATCH body's array domain;
+  // the root key walk and the total row count had no ceiling of their own,
+  // so one 64 MB cache row could still expand into an unbounded row list.
+  const rootEntries = Object.entries(raw).slice(0, MAX_CLOUD_BODY_KEYS)
+  for (const [name, value] of rootEntries) {
+    if (out.length >= MAX_EXPANDED_FIELD_ROWS) break
     if (Array.isArray(value)) {
       // documentFieldsToPatch already refuses an indexed edit beyond this
       // ceiling. The expansion side must answer with the same domain, or the
@@ -76,7 +90,7 @@ export function allDocumentFields(doc: Doc): DocumentField[] {
       if (!value.length) {
         out.push({ name, value: '[]', raw: value, editable: false })
       } else if (value.every((v) => v === null || typeof v !== 'object')) {
-        for (let i = 0; i < shown; i++) {
+        for (let i = 0; i < shown && out.length < MAX_EXPANDED_FIELD_ROWS; i++) {
           const v = value[i]
           const key = `${name}[${i}]`
           out.push({ name: key, value: text(v), raw: v, editable: isEditableField(key) })
@@ -84,7 +98,7 @@ export function allDocumentFields(doc: Doc): DocumentField[] {
       } else {
         out.push({
           name,
-          value: value.slice(0, shown).map(personText).join('; '),
+          value: value.slice(0, shown).map(personText).join('; ').slice(0, MAX_CLOUD_BODY_STRING),
           raw: value,
           editable: false
         })
@@ -96,6 +110,7 @@ export function allDocumentFields(doc: Doc): DocumentField[] {
       if (!entries.length) out.push({ name, value: '{}', raw: value, editable: false })
       else {
         for (const [key, v] of entries) {
+          if (out.length >= MAX_EXPANDED_FIELD_ROWS) break
           const path = `${name}.${key}`
           out.push({ name: path, value: text(v), raw: v, editable: isEditableField(path) })
         }
@@ -162,7 +177,11 @@ export function documentFieldsToPatch(
   let identifiersTouched = false
   const arrays = new Map<string, Map<number, string>>()
 
+  let editsSeen = 0
   for (const [name, next] of Object.entries(edits)) {
+    // The panel can only produce as many edits as it drew rows; a replayed
+    // or hand-built edit record gets the same ceiling on the way back out.
+    if (++editsSeen > MAX_EXPANDED_FIELD_ROWS) break
     const indexed = /^(.+)\[(\d+)\]$/.exec(name)
     if (indexed) {
       const [, base, at] = indexed

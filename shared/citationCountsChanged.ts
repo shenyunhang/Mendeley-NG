@@ -27,11 +27,22 @@ import { mergeCitationCountTable } from './citationCountsTable'
  * the chosen-source rule, the arrival order and the disk answer did not.
  */
 
+/** The main process publishes one message per accepted drain of at most
+ *  `MAX_CITATION_COUNTS_BATCH` rows; the renderer cannot import that
+ *  main-process constant, so the same ceiling is answered here at the
+ *  boundary. Taking a prefix keeps the arrival order that later answers
+ *  rely on. [推断] */
+const MAX_CITATION_CHANGES_PER_MESSAGE = 1024
+
 /** Normalise either shape to the changes to apply, in arrival order. */
 export function citationCountChanges(
   payload: CitationCountsChanged
 ): readonly CitationCountChange[] {
-  if ('changes' in payload) return payload.changes
+  if ('changes' in payload) {
+    return Array.isArray(payload.changes)
+      ? payload.changes.slice(0, MAX_CITATION_CHANGES_PER_MESSAGE)
+      : []
+  }
   return [payload]
 }
 

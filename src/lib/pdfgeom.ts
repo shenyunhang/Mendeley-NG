@@ -53,18 +53,26 @@ export const PALETTE = ['#8ed6f5', '#5fd6c8', '#74c0fc', '#a99bf5', '#d0bfff']
  *  merge fallback from drifting apart. */
 export const DEFAULT_HIGHLIGHT_COLOR = PALETTE[0]
 
+/** `Annotation.color` is an external string from the cloud or a hand-edited
+ *  table. Only a plain six-digit hex is safe to hand to CSS, whether it goes
+ *  inside `color-mix()` or straight into `background`. The annotation overlay
+ *  used this rule through `highlightWash`; the outline's colour dot did not. */
+export function annotationDotColor(color: string | undefined): string {
+  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)
+    ? color
+    : DEFAULT_HIGHLIGHT_COLOR
+}
+
 /** The wash of a highlight belongs in its background colour, not in the
  *  element's `opacity`. An element-level opacity composites the focus
  *  outline and the selected ring with the page underneath: at 0.32 the
  *  focus indicator measured 1.80:1 on the dark head and 1.64:1 on the
  *  light one, so a control that said `role="button"` had no visible focus.
- *  Cloud annotations can carry any string in `color`; only a plain six-digit
- *  hex is safe to put inside a CSS function, and anything else falls back to
- *  the same default the drag box and the merge use. */
+ *  Cloud annotations can carry any string in `color`; `annotationDotColor`
+ *  is the shared door, so anything else falls back to the same default the
+ *  drag box and the merge use. */
 export function highlightWash(color: string | undefined, alpha = 32): string {
-  const c = typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)
-    ? color
-    : DEFAULT_HIGHLIGHT_COLOR
+  const c = annotationDotColor(color)
   // `alpha` goes into the same CSS function as the colour, so it needs the
   // same kind of answer: a non-finite or out-of-range percentage makes the
   // whole `color-mix()` invalid and takes the highlight's wash (and the
