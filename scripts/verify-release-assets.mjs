@@ -148,5 +148,12 @@ if (platform === 'all') {
 }
 
 // Nothing but paths on stdout in --list mode: release.yml feeds these lines
-// straight into `gh release create` and `sha256sum`.
-if (listMode) console.log(expectedFiles.map(rel).join('\n'))
+// straight into `gh release create` and `sha256sum`. An empty list or a name
+// with a line break would make `mapfile` invent an empty element and truncate
+// SHA256SUMS.txt after every asset check had already passed.
+if (listMode) {
+  if (!expectedFiles.length) fail('empty asset list')
+  const lines = expectedFiles.map(rel)
+  if (lines.some((line) => /[\r\n]/.test(line))) fail('asset path contains a line break')
+  console.log(lines.join('\n'))
+}

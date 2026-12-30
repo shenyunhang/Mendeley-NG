@@ -680,7 +680,7 @@ export function registerSystemIpc(demoMode = false) {
 
   ipcMain.handle('dialog:openFiles', async (_e, labels?: DialogFilterLabels) => {
     const referenceFormats = ['bib', 'bibtex', 'ris', 'xml', 'enw', 'txt']
-    const r = await dialog.showOpenDialog({
+    const options: Electron.OpenDialogOptions = {
       properties: ['openFile', 'multiSelections'],
       filters: [
         // One dialog for both kinds: a reader often has a .bib and the PDFs
@@ -692,7 +692,14 @@ export function registerSystemIpc(demoMode = false) {
         { name: dialogLabel(labels?.pdf, 'PDF'), extensions: ['pdf'] },
         { name: dialogLabel(labels?.references, '参考文献'), extensions: referenceFormats }
       ]
-    })
+    }
+    // The other four OS dialogs pass the main window as their parent. An
+    // unparented picker can hide behind the window or outlive it; bind this
+    // one too, and keep the no-window shape for launchers that have no win.
+    const parent = getWin()
+    const r = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
     if (r.canceled || !r.filePaths.length) return { files: [], skipped: [], overflow: 0 }
     // A whole folder can be selected at once. The bound is a payload bound as
     // much as a time bound: the bytes of every accepted file cross IPC before

@@ -75,14 +75,17 @@ const args = [
 console.log('[update-smoke] launching', exe)
 const child = spawn(exe, args, { stdio: 'inherit', env, cwd: scratch })
 forwardSignals(child)
+let timedOut = false
+// The clock is the only thing that can claim a timeout: 'error' already has
+// its own resolve(1) arm, and a killed child can still report code 0 on some
+// platforms. With the flag wired to 'error' instead, a packaged app that
+// wrote ok:true and then hung for 180s would pass the offline acceptance.
+const stop = () => { timedOut = true; child.kill() }
 const timer = setTimeout(() => {
   console.error('[update-smoke] timed out after 180s')
-  child.kill()
+  stop()
 }, 180000)
-let timedOut = false
 timer.unref()
-const onTimeout = () => { timedOut = true }
-child.on('error', onTimeout)
 const code = await new Promise((resolve) => {
   child.on('error', (e) => { console.error(String(e)); resolve(1) })
   child.on('close', (c, signal) => resolve(signal || timedOut ? 1 : (c ?? 1)))

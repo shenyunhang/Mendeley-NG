@@ -371,6 +371,10 @@ jobs:
           # come from the same verified list instead.
           file_list=$(node scripts/verify-release-assets.mjs all --list)
           mapfile -t files <<< "$file_list"
+          if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]}" ]; then
+            echo "empty release asset list"
+            exit 1
+          fi
           printf '%s\n' "${files[@]}"
           blockmaps=()
           for file in "${files[@]}"; do

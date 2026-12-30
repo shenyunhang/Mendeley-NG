@@ -24,15 +24,17 @@ export function markSnippet(
   matchOffset?: number,
   matchLength?: number
 ): Part[] {
-  if (
-    typeof matchOffset === 'number' && matchOffset >= 0 &&
-    typeof matchLength === 'number' && matchLength > 0
-  ) {
-    const end = Math.min(text.length, matchOffset + matchLength)
-    if (end > matchOffset) {
+  // Cached hits may carry a non-finite or fractional offset. `typeof number`
+  // lets Infinity through, where `slice(Infinity, len)` silently drops the
+  // mark instead of reaching the honest indexOf fallback below.
+  const offset = Number.isSafeInteger(matchOffset) ? matchOffset : undefined
+  const length = Number.isSafeInteger(matchLength) ? matchLength : undefined
+  if (offset !== undefined && offset >= 0 && length !== undefined && length > 0) {
+    const end = Math.min(text.length, offset + length)
+    if (end > offset) {
       const pieces: Part[] = []
-      if (matchOffset > 0) pieces.push({ t: text.slice(0, matchOffset), hit: false })
-      pieces.push({ t: text.slice(matchOffset, end), hit: true })
+      if (offset > 0) pieces.push({ t: text.slice(0, offset), hit: false })
+      pieces.push({ t: text.slice(offset, end), hit: true })
       if (end < text.length) pieces.push({ t: text.slice(end), hit: false })
       return pieces
     }

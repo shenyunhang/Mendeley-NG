@@ -72,7 +72,10 @@ export function savedBounds(): Electron.Rectangle | null {
   const w = { x: b.x, y: b.y, width: b.width, height: b.height }
   const enough = 64
   return screen.getAllDisplays().some((d) => {
-    const a = d.bounds
+    // The work area, not the whole display: the app draws its own title bar,
+    // so a rectangle that is only visible behind the taskbar or the dock has
+    // no draggable pixels left even though `bounds` says it overlaps.
+    const a = d.workArea ?? d.bounds
     return (
       Math.min(w.x + w.width, a.x + a.width) - Math.max(w.x, a.x) >= enough &&
       Math.min(w.y + w.height, a.y + a.height) - Math.max(w.y, a.y) >= enough

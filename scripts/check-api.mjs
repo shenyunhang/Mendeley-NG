@@ -69,13 +69,30 @@ async function get(pathname, params, token) {
   return { status: r.status, json: await r.json() }
 }
 
+function usableToken(value) {
+  return typeof value === 'string' && value.length > 0
+}
+
 async function main() {
   let token = tok.access_token
+  if (!usableToken(token)) {
+    console.error('check-api 失败: token 文件里没有可用的 access_token')
+    process.exitCode = 1
+    return
+  }
   let r = await get('/documents', { limit: '3', view: 'all' }, token)
   console.log('1) 直接用现有 access_token ->', r.status)
   if (r.status === 401) {
     console.log('   过期，尝试 refresh…')
     const fresh = await refresh()
+    // A 200 with an error body (invalid_grant) has no access_token. Without
+    // this door the next request goes out as "Bearer undefined" and the
+    // script reports a TypeError instead of an expired credential.
+    if (!usableToken(fresh?.access_token)) {
+      console.error('check-api 失败: refresh 没有返回可用的 access_token')
+      process.exitCode = 1
+      return
+    }
     token = fresh.access_token
     console.log('   refresh OK, 新 token 长度', token.length)
     r = await get('/documents', { limit: '3', view: 'all' }, token)

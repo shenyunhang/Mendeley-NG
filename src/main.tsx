@@ -28,7 +28,11 @@ function installPreviewFallback() {
     pdfUrl: () => ''
   }
   w.api = new Proxy(named, {
-    get(target, key: string) {
+    get(target, key: string | symbol) {
+      // DevTools and inspection probes pass symbols (Symbol.toStringTag,
+      // util.inspect.custom). RegExp.test coerces its argument and throws on
+      // a symbol, so the read-only stand-in answers those with undefined.
+      if (typeof key !== 'string') return undefined
       if (key in target) return target[key]
       if (/^on[A-Z]/.test(key)) return () => () => {}
       return () => Promise.resolve(null)

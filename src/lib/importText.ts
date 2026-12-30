@@ -1,6 +1,6 @@
 import { parsePersonNames, splitPersonName } from './splitPersonName'
 import { splitList } from './listText'
-import { MAX_IMPORT_TEXT_ENTRIES } from '../../shared/importFileRules'
+import { MAX_IMPORT_RECORD_CHARS, MAX_IMPORT_TEXT_ENTRIES } from '../../shared/importFileRules'
 import { MAX_CLOUD_BODY_ARRAY } from '../../shared/ipcInputCaps'
 
 /** What a BibTeX / RIS / EndNote record gives us, before it becomes a Doc. */
@@ -96,16 +96,6 @@ function untex(s: string): string {
     .trim()
 }
 
-/** A brace is escaped only when an odd number of backslashes precede it.
- *  Checking just the previous character is wrong for a value ending in a
- *  literal backslash: `\\}` looks escaped, the closing brace is never
- *  counted, and the whole record swallows everything after it. */
-function isEscaped(s: string, at: number): boolean {
-  let n = 0
-  for (let i = at - 1; i >= 0 && s[i] === '\\'; i--) n++
-  return n % 2 === 1
-}
-
 /** "Doe, Jane and Smith, Alan" -> authors.  BibTeX also allows the
  *  "Jane Doe" order, so a single word means it was written surname-last. */
 function bibAuthors(s: string): Entry['authors'] {
@@ -157,12 +147,26 @@ export function parseBibtex(text: string): Entry[] {
     let i = re.lastIndex
     let depth = 1
     const start = i
-    while (i < text.length && depth > 0) {
+    // A brace is escaped only when an odd number of backslashes precede it;
+    // `bibFields` uses the same incremental parity. Walking backwards for
+    // every character turned a run of backslashes into a quadratic scan.
+    // The record ceiling also stops an unclosed `@entry{` from swallowing
+    // the rest of a 16 MiB file once per header.
+    let slashes = 0
+    const bodyEnd = Math.min(text.length, start + MAX_IMPORT_RECORD_CHARS)
+    while (i < bodyEnd && depth > 0) {
       const ch = text[i]!
-      const escaped = isEscaped(text, i)
+      const escaped = slashes % 2 === 1
       if (ch === '{' && !escaped) depth++
       else if (ch === '}' && !escaped) depth--
+      slashes = ch === '\\' ? slashes + 1 : 0
       i++
+    }
+    if (depth > 0) {
+      // No closing brace inside the room: skip the broken record instead of
+      // parsing a truncated prefix, and resume the header search after it.
+      re.lastIndex = i
+      continue
     }
     const body = text.slice(start, i - 1)
     const comma = body.indexOf(',')

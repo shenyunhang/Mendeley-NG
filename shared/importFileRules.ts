@@ -83,6 +83,12 @@ export const MAX_PICKED_TOTAL_BYTES = 512 * 1024 * 1024
  *  ceiling for the three of them, far above a real reference export. [推断] */
 export const MAX_IMPORT_TEXT_ENTRIES = 20_000
 
+/** One BibTeX record with unbalanced braces used to walk to the end of the
+ *  file, so 20,000 such headers could each re-scan a 16 MiB text. The body
+ *  ceiling keeps a broken record local: a real exported entry is a few KB,
+ *  and the reader is synchronous in the renderer. [推断] */
+export const MAX_IMPORT_RECORD_CHARS = 256 * 1024
+
 export function pickedFileByteCap(name: string): number {
   return isPdfImportFileName(name) ? MAX_PICKED_PDF_BYTES : MAX_PICKED_TEXT_BYTES
 }
