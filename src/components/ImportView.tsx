@@ -305,6 +305,8 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         <button
           className="mini-btn"
           disabled={busy || !picked.length}
+          aria-busy={busy || undefined}
+          title={busy ? t('导入中…') : undefined}
           onClick={selectNone}
         >
           {t('取消选择')}

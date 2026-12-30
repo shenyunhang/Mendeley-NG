@@ -102,6 +102,7 @@ import { paneAccessibleKeys, panePageForKey } from '../lib/readerKeyNavigation'
 import { classifyActionFailure, describeActionFailure, failureDetail, friendlyError } from '../lib/actionFailure'
 import { localAckAnswer, runBoundAcknowledgedAction } from '../lib/localAckAnswer'
 import { createClipboardGate } from '../lib/clipboardGate'
+import { createPressClaim } from '../lib/pressClaim'
 import { useI18n } from '../lib/i18nContext'
 import { atInputCap, clipInputText, inputCapMessage } from '../lib/inputCeiling'
 import { MAX_NOTE_TEXT, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
@@ -2276,8 +2277,14 @@ export default memo(function PdfViewer({
    * way to try again. One boundary covers both, and the reason decides which
    * of the two buttons below comes back.
    */
+  // The epoch below is read, not incremented: two presses in the same frame
+  // take the same `at` and both pass `current()`. A ref claim is the only
+  // synchronous gate for the two no-PDF actions, as it is for the copy card.
+  const downloadClaim = useRef(createPressClaim())
+  const tokenClaim = useRef(createPressClaim())
   const download = async () => {
     if (busy) return
+    if (!downloadClaim.current.claim()) return
     const id = doc.id
     const at = downloadScope.current.epoch()
     /** A download is a cloud round trip for this paper. The reader does not
@@ -2312,6 +2319,7 @@ export default memo(function PdfViewer({
       setDownloadNeedsToken(classifyActionFailure(e) === 'auth')
       setMsg(friendlyError(e, t('下载失败'), t))
     } finally {
+      downloadClaim.current.release()
       if (current()) setBusy(false)
     }
   }
@@ -2370,6 +2378,7 @@ export default memo(function PdfViewer({
             disabled={importingToken}
             aria-busy={importingToken}
             onClick={async () => {
+              if (!tokenClaim.current.claim()) return
               const id = doc.id
               const at = downloadScope.current.epoch()
               const current = () => downloadScope.current.isCurrent(id, at)
@@ -2398,6 +2407,7 @@ export default memo(function PdfViewer({
                 if (!current()) return
                 setMsg(friendlyError(e, t('导入授权文件失败'), t))
               } finally {
+                tokenClaim.current.release()
                 if (current()) setImportingToken(false)
               }
             }}

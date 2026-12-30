@@ -5,6 +5,7 @@ import CopyValueButton from './CopyValueButton'
 import type { Doc } from '../../shared/types'
 import { pickKeeper, type DupeGroup } from '../lib/dupes'
 import { describeActionFailure, failureDetail } from '../lib/actionFailure'
+import { createPressClaim } from '../lib/pressClaim'
 import { useI18n } from '../lib/i18nContext'
 import { ignoredGroupKey, ignoredGroupKeys } from '../lib/ignoredGroups'
 import {
@@ -124,8 +125,13 @@ export default memo(function DupesView({
    *  A fault line above the groups used to offer only 「忽略」: the group it
    *  belonged to was often scrolled out of the window by then, so the only
    *  way to try again was to find it and press 合并 a second time. */
+  const mergeClaim = useRef(createPressClaim())
   const attemptMerge = async (g: DupeGroup, keeper: Doc) => {
     if (busy !== null) return
+    // The group button and the fault banner's retry share this one path.
+    // `busy` is committed after the press, so two presses in the same frame
+    // would both read the old null and start two cloud batches.
+    if (!mergeClaim.current.claim()) return
     setBusy(g.key)
     setMergeError(null)
     try {
@@ -139,6 +145,8 @@ export default memo(function DupesView({
         retry: () => { void attemptMerge(g, keeper).catch((err) => ignoreFailure(FAILURE.mergeAnswerTail, err)) }
       })
     } finally {
+      // The claim is a ref, so it comes back even when the pane unmounted.
+      mergeClaim.current.release()
       if (alive.current) setBusy(null)
     }
   }
@@ -204,7 +212,12 @@ export default memo(function DupesView({
             onErr={onErr}
           />
           {mergeError.retry && (
-            <button className="mini-btn" onClick={mergeError.retry}>
+            <button
+              className="mini-btn"
+              disabled={busy !== null}
+              aria-busy={busy !== null || undefined}
+              onClick={mergeError.retry}
+            >
               {t('重试')}
             </button>
           )}

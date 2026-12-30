@@ -61,14 +61,16 @@ if (!references.some((ref) => ref.endsWith('.js'))) fail('renderer index.html re
 for (const ref of references) {
   const file = path.join(rendererDir, ref)
   if (!fs.existsSync(file)) fail('renderer index.html references missing ' + file)
-  const size = fs.statSync(file).size
+  // A JS bundle is read once for both its size and the syntax check.
+  const bytes = ref.endsWith('.js') ? fs.readFileSync(file) : null
+  const size = bytes ? bytes.length : fs.statSync(file).size
   if (!(size > 0)) fail(file + ' is empty')
   if (ref.endsWith('.js')) {
     try {
       // Vite bundles are ESM; feed them through stdin with --input-type=module
       // so a broken bundle is a syntax error rather than a CJS import error.
       execFileSync(process.execPath, ['--input-type=module', '--check'],
-        { input: fs.readFileSync(file), stdio: 'pipe', timeout: 30000 })
+        { input: bytes, stdio: 'pipe', timeout: 30000 })
     } catch (e) {
       fail('renderer ESM --check failed for ' + file + '\n' + String(e.stderr || e.message))
     }

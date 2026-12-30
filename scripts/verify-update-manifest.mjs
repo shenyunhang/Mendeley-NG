@@ -157,16 +157,19 @@ for (const entry of data.files) {
     continue
   }
   const mapName = entry.url + '.blockmap'
-  let mapStat
+  // One read answers both the size and the bytes that are parsed: stat first
+  // would leave a window in which the file under the check is not the file
+  // being verified.
+  let mapBytes
   try {
-    mapStat = await lstat(path.join(directory, mapName))
+    mapBytes = await readFile(path.join(directory, mapName))
   } catch {
     throw new Error(`Missing blockmap: ${mapName}`)
   }
-  if (!mapStat.isFile() || mapStat.size <= 0) throw new Error(`Empty blockmap: ${mapName}`)
+  if (mapBytes.length <= 0) throw new Error(`Empty blockmap: ${mapName}`)
   let blockmap
   try {
-    blockmap = parseBlockmap(await readFile(path.join(directory, mapName)))
+    blockmap = parseBlockmap(mapBytes)
   } catch (e) {
     throw new Error(`Invalid blockmap: ${mapName}: ${e.message}`)
   }
@@ -185,7 +188,7 @@ for (const entry of data.files) {
   }
   const label = `Blockmap ${mapName}`
   const verified = validateBlockDigests(blockMapBlocks(blockmap, label, stat.size))
-  console.log(`Verified ${mapName} (${mapStat.size} bytes, ${covered} bytes covered, ${verified} block digests)`)
+  console.log(`Verified ${mapName} (${mapBytes.length} bytes, ${covered} bytes covered, ${verified} block digests)`)
 }
 
 if (blockmaps.length) console.log(`${manifest}: ${blockmaps.length} companion blockmap(s) expected and present`)
