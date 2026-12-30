@@ -5570,13 +5570,16 @@ export default function App() {
               </button>
               <button
                 disabled={!needPdfCount || !!dlRun}
+                aria-busy={!!dlRun || undefined}
                 onClick={() => void batchDownload(selectedDocs).catch((e) =>
                   setErr(friendlyError(e, translator('下载 PDF'), translator))
                 )}
                 title={
-                  needPdfCount
-                    ? translator('把选中的 {n} 篇里本地还没有的 PDF 从云端下载下来', { n: needPdfCount })
-                    : translator('选中的这些本地都已经有 PDF 了')
+                  dlRun
+                    ? translator('正在从云端下载…')
+                    : needPdfCount
+                      ? translator('把选中的 {n} 篇里本地还没有的 PDF 从云端下载下来', { n: needPdfCount })
+                      : translator('选中的这些本地都已经有 PDF 了')
                 }
               >
                 {translator('下载 PDF')}{needPdfCount ? translator('（{n}）', { n: needPdfCount }) : ''}

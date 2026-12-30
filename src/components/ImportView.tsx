@@ -297,7 +297,8 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         <button
           className="mini-btn"
           disabled={busy}
-          title={t('全选不会勾选已判为重复的条目')}
+          aria-busy={busy || undefined}
+          title={busy ? t('导入中…') : t('全选不会勾选已判为重复的条目')}
           onClick={selectAll}
         >
           {t('全选')}
@@ -326,6 +327,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
           className="primary pane-head-btn"
           disabled={busy || !picked.length}
           aria-busy={busy || undefined}
+          title={busy ? t('导入中…') : undefined}
           onClick={run}
         >
           {busy ? t('导入中 {done}/{total}…', { done: progress, total: picked.length }) : t('导入选中项')}

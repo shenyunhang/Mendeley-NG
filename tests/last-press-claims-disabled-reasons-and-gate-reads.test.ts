@@ -162,7 +162,7 @@ describe('the two no-PDF actions claim before they await', () => {
 describe('the last silent disabled bulk button', () => {
   it('取消选择 announces the busy state and gives the same reason', () => {
     const src = imp()
-    const button = between(src, "title={t('全选不会勾选已判为重复的条目')}", "{t('取消选择')}")
+    const button = between(src, "title={busy ? t('导入中…') : t('全选不会勾选已判为重复的条目')}", "{t('取消选择')}")
     expect(button).toContain('onClick={selectNone}')
     expect(button).toContain('aria-busy={busy || undefined}')
     expect(button).toContain("title={busy ? t('导入中…') : undefined}")
@@ -181,7 +181,7 @@ describe('the last silent disabled bulk button', () => {
     expect(i18n).toContain('Importing')
     const src = imp()
     expect(src).toContain('const selectNone = useCallback(')
-    expect(src).toContain("title={t('全选不会勾选已判为重复的条目')}")
+    expect(src).toContain("title={busy ? t('导入中…') : t('全选不会勾选已判为重复的条目')}")
   })
 })
 

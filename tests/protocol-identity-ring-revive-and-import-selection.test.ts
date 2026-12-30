@@ -210,7 +210,7 @@ describe('product flow, accessible names, focus and conventions', () => {
     expect(src).toContain('onClick={selectNone}')
     expect(src).toContain("{t('全选')}")
     expect(src).toContain("{t('取消选择')}")
-    expect(src).toContain("title={t('全选不会勾选已判为重复的条目')}")
+    expect(src).toContain("title={busy ? t('导入中…') : t('全选不会勾选已判为重复的条目')}")
     expect(src).toContain('className="mini-btn"')
   })
 

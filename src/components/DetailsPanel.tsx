@@ -53,6 +53,7 @@ import {
   metadataFieldsAtCap
 } from '../lib/metadataFieldCap'
 import { pressRefusal } from '../lib/busyRefusal'
+import { createPressClaim } from '../lib/pressClaim'
 import { shouldCommitOnEnter } from '../lib/compositionKey'
 
 /** Service names, not translatable interface words. */
@@ -239,6 +240,17 @@ export default memo(function DetailsPanel({
   tagsRef.current = tags
   const formOwner = useRef<{ id: string; form: FormValues; tags: string } | null>(null)
 
+  // Four cloud/network entrances in this pane read a `busy` state that React
+  // commits after the press. Two presses in one frame therefore share the
+  // same `false` and send two PATCHes (or two lookups) with the first
+  // `finally` unlocking the button while the second is still out. A claim is
+  // a ref, so it is won synchronously; `finally` releases the instance it
+  // claimed, not the one currently in the ref.
+  const saveClaim = useRef(createPressClaim())
+  const flagsClaim = useRef(createPressClaim())
+  const folderClaim = useRef(createPressClaim())
+  const metaClaim = useRef(createPressClaim())
+
   useEffect(() => {
     const next = formFromDoc(doc)
     const nextTags = (doc.tags ?? []).join(', ')
@@ -271,6 +283,14 @@ export default memo(function DetailsPanel({
     // here, for every later paper too.
     setFolderBusy(false)
     setFlagsBusy(false)
+    // The same reset has to retire the claims of the paper being left. Each
+    // in-flight answer releases the instance it claimed, so a fresh instance
+    // lets the new paper press immediately without that late release opening
+    // a second press on the new paper's own run.
+    saveClaim.current = createPressClaim()
+    flagsClaim.current = createPressClaim()
+    folderClaim.current = createPressClaim()
+    metaClaim.current = createPressClaim()
     setTags(nextTags)
   }, [doc])
 
@@ -316,6 +336,8 @@ export default memo(function DetailsPanel({
   )
 
   const save = async () => {
+    const claim = saveClaim.current
+    if (!claim.claim()) return
     const id = doc.id
     setSaving(true)
     setMsg(null)
@@ -364,6 +386,7 @@ export default memo(function DetailsPanel({
       console.warn('[mendeley-ng] save details:', failureDetail(e))
       setMsg({ text: friendlyError(e, t('保存失败'), t), kind: 'err' })
     } finally {
+      claim.release()
       if (scope.current.isCurrent(id, at)) setSaving(false)
     }
   }
@@ -378,6 +401,8 @@ export default memo(function DetailsPanel({
     const refusal = pressRefusal(flagsBusy, msg?.text ?? null, t('上一次改动还在保存，稍后再试'))
     if (refusal) setMsg(refusal)
     if (flagsBusy) return
+    const claim = flagsClaim.current
+    if (!claim.claim()) return
     const id = doc.id
     setMsg(null)
     setFlagsBusy(true)
@@ -396,6 +421,7 @@ export default memo(function DetailsPanel({
       // The document scope can change while the cloud PATCH is out. Letting
       // the old answer clear the gate of the document now on screen would
       // allow two star/tag patches to race for the same row.
+      claim.release()
       if (scope.current.isCurrent(id, at)) setFlagsBusy(false)
     }
   }
@@ -435,6 +461,8 @@ export default memo(function DetailsPanel({
     const refusal = pressRefusal(folderBusy, msg?.text ?? null, t('上一次文件夹修改还在进行，稍后再试'))
     if (refusal) setMsg(refusal)
     if (folderBusy) return
+    const claim = folderClaim.current
+    if (!claim.claim()) return
     const id = doc.id
     const at = scope.current.epoch()
     setFolderBusy(true)
@@ -450,6 +478,7 @@ export default memo(function DetailsPanel({
         setMsg({ text: friendlyError(e, t('修改文件夹归属失败'), t), kind: 'err' })
       }
     } finally {
+      claim.release()
       if (scope.current.isCurrent(id, at)) setFolderBusy(false)
     }
   }
@@ -509,6 +538,7 @@ export default memo(function DetailsPanel({
           key={f.id}
           className="primary mini-btn"
           disabled={folderBusy}
+          aria-busy={folderBusy || undefined}
           onClick={() => toggleFolder(f.id, true)}
           title={t('点击移出')}
         >
@@ -527,6 +557,8 @@ export default memo(function DetailsPanel({
     [folderChoices]
   )
   const findMeta = async () => {
+    const claim = metaClaim.current
+    if (!claim.claim()) return
     const id = doc.id
     setLooking(true)
     setMsg(null)
@@ -544,6 +576,7 @@ export default memo(function DetailsPanel({
       console.warn('[mendeley-ng] lookup metadata:', failureDetail(e))
       setMsg({ text: friendlyError(e, t('查询失败'), t), kind: 'err' })
     } finally {
+      claim.release()
       if (scope.current.isCurrent(id, at)) setLooking(false)
     }
   }
@@ -554,6 +587,8 @@ export default memo(function DetailsPanel({
     // either row.  The main save button shares this gate, which is the point:
     // a typed edit and a candidate write must not race for the same fields.
     if (saving || !scope.current.isCurrent(ownerId, at)) return
+    const claim = saveClaim.current
+    if (!claim.claim()) return
     setSaving(true)
     try {
       const updated = await raceWithTimeout(
@@ -569,6 +604,7 @@ export default memo(function DetailsPanel({
         setMsg({ text: friendlyError(e, t('写入失败'), t), kind: 'err' })
       }
     } finally {
+      claim.release()
       if (scope.current.isCurrent(ownerId, at)) setSaving(false)
     }
   }
