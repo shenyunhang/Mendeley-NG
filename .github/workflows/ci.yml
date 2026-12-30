@@ -35,6 +35,10 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # Second door behind every step: a stalled Chromium in the browser
+    # interaction tests or a hung electron-vite build must not hold all three
+    # matrix runners (fail-fast: false) for the six-hour workflow default.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v6

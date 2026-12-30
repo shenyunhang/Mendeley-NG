@@ -26,6 +26,7 @@ import { inputCapMessage } from '../lib/inputCeiling'
 import { queryMatches } from '../lib/searchMatch'
 import { rovingTreeId } from '../lib/treeRoving'
 import { shouldHandoffFocus } from '../lib/focusTrap'
+import { shouldAnswerRenameRequest } from '../lib/renameRequestOnce'
 import { shouldCommitOnEnter } from '../lib/compositionKey'
 import { isSingleEscapePress } from '../lib/compositionKey'
 import { useI18n } from '../lib/i18nContext'
@@ -168,6 +169,9 @@ export default memo(function FolderTree({
    *  focus back on that row instead of <body>, while a blur onto another
    *  control keeps the focus the press already chose. */
   const renameReturnId = useRef<string | null>(null)
+  /** The last F2 counter that actually opened a box. `renameRequest` is
+   *  never cleared by App, so this ref is the only record of consumption. */
+  const answeredRename = useRef(0)
   const treeRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (editing !== null) return
@@ -280,9 +284,13 @@ export default memo(function FolderTree({
   // to put the box, and a box that opens somewhere else is worse than none.
   useEffect(() => {
     if (!renameRequest) return
+    if (!shouldAnswerRenameRequest(answeredRename.current, renameRequest)) return
     const f = folders.find((x) => x.id === renameRequest.id)
     if (!f) return
     if (!shownRows.some((r) => r.folder.id === f.id)) return
+    // Claim the counter only on the successful arm: a press made before the
+    // list arrived, or on a row outside the drawn window, stays pending.
+    answeredRename.current = renameRequest.n
     setDraft(f.name)
     renameReturnId.current = f.id
     setEditing(f.id)
@@ -290,6 +298,8 @@ export default memo(function FolderTree({
     // re-running this because the column changed would reopen the box over a
     // reader who had just closed it. `folders` is a real dependency: an F2
     // pressed before the folder list arrived must not be dropped forever.
+    // The answered counter above is what stops a later folder answer from
+    // replaying an already consumed request through that real dependency.
   }, [renameRequest, folders])
 
   // One tab stop for the whole tree: the selected row owns it.  Arrow keys

@@ -41,6 +41,10 @@ for (const name of directories) {
     }
   }
   fs.cpSync(source, target, { recursive: true, force: true })
-  const count = fs.readdirSync(target).length
+  // The loop above removed every target entry outside `wanted` and cpSync
+  // mirrored the whole source, so the drawn set is exactly `wanted`. Asking
+  // the directory again only to count it is a third synchronous read of a
+  // predev/prebuild path that runs on every build.
+  const count = wanted.size
   console.log(`copied ${name} (${count} files) -> ${path.relative(root, target)}`)
 }

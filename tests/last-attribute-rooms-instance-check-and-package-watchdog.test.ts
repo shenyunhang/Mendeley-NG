@@ -151,12 +151,17 @@ describe('the packaging launcher has an answer for a stalled build', () => {
     expect(src.indexOf('const watchdog = setTimeout')).toBeLessThan(src.indexOf('child.on(\'close\''))
   })
 
-  it('the release workflow has a second door on the package job only', () => {
+  it('every release job and the CI matrix have a second door', () => {
     const src = release()
+    const gate = src.slice(src.indexOf('\n  gate:'), src.indexOf('\n  package:'))
     const job = src.slice(src.indexOf('\n  package:'), src.indexOf('\n  publish:'))
+    const publish = src.slice(src.indexOf('\n  publish:'))
+    expect(gate).toContain('timeout-minutes: 30')
     expect(job).toContain('timeout-minutes: 60')
+    expect(publish).toContain('timeout-minutes: 30')
     expect(job).toContain('node scripts/package-installer.mjs ${{ matrix.platform }}')
-    expect(src.match(/timeout-minutes:/g)).toHaveLength(1)
+    expect(src.match(/timeout-minutes:/g)).toHaveLength(3)
+    expect(read('.github/workflows/ci.yml')).toContain('timeout-minutes: 45')
     // The workflow door must outlast the script door, or it would cut a
     // packaging run that is still inside its declared budget.
     expect(60).toBeGreaterThan(45)

@@ -207,7 +207,17 @@ console.log('Linux runtime acceptance wiring OK')
 // The packaged-app update schedule is wired in the main entry point, not in
 // the build config. Guard that exact callback so a refactor cannot silently
 // stop checking for updates on launch / on a new day in installed builds.
-const mainIndex = fs.readFileSync(path.join(root, 'electron', 'main', 'index.ts'), 'utf8')
+// One read answer per absolute path. The packaged-app wiring check below
+// reads electron/main/index.ts, and the bounded walk over electron/main reads
+// every .ts in that same directory again for the three-way IPC contract.
+const sourceCache = new Map()
+const readSource = (full) => {
+  if (sourceCache.has(full)) return sourceCache.get(full)
+  const src = fs.readFileSync(full, 'utf8')
+  sourceCache.set(full, src)
+  return src
+}
+const mainIndex = readSource(path.join(root, 'electron', 'main', 'index.ts'))
 if (!/if \(app\.isPackaged\) \{[\s\S]{0,400}?installUpdateSchedule\(\(\) => checkForUpdate\(true\)\)/.test(mainIndex)) {
   fail('electron/main/index.ts no longer wires installUpdateSchedule(() => checkForUpdate(true)) under app.isPackaged')
 }
@@ -247,7 +257,7 @@ const walkMain = (dir) => {
       if (entry.isDirectory()) pending.push(full)
       else if (entry.name.endsWith('.ts')) {
         if (mainSources.length >= MAX_VERIFY_BUILD_SOURCES) fail('too many main source files')
-        mainSources.push(fs.readFileSync(full, 'utf8'))
+        mainSources.push(readSource(full))
       }
     }
   }

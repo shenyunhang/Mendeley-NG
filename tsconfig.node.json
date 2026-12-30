@@ -201,6 +201,7 @@
     "src/lib/pdfgeom.ts",
     "src/lib/rectLines.ts",
     "src/lib/reattachAnswer.ts",
+    "src/lib/renameRequestOnce.ts",
     "src/lib/progressWatch.ts",
     "src/lib/pressClaim.ts",
     "src/lib/queryBatches.ts",
