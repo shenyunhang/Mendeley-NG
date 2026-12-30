@@ -5,6 +5,18 @@ import path from 'node:path'
 import { root, UA } from './_shared.mjs'
 
 const BASE = 'https://api.mendeley.com'
+/** AbortSignal.timeout bounds the clock, not the body. A 200 answer can still
+ *  be a multi-megabyte HTML error page or a huge JSON document; this gate only
+ *  needs three documents and five folders, so a whole-body read is already a
+ *  bug in the check. Measured in UTF-16 units (`String.length`), which is a
+ *  conservative upper bound on the decoded bytes. [推断] */
+const MAX_CHECK_API_BODY = 1024 * 1024
+
+async function boundedBody(res) {
+  const text = await res.text()
+  if (text.length > MAX_CHECK_API_BODY) throw new Error('响应体超过 1 MiB，拒绝解析')
+  return text
+}
 
 // token location: first argument, else MENDELEY_TOKEN_PATH, else repo-root
 // token.json (the same file scripts/get-token.mjs writes).
@@ -55,8 +67,8 @@ async function refresh() {
       refresh_token: tok.refresh_token
     }).toString()
   })
-  if (!res.ok) throw new Error('refresh ' + res.status + ' ' + (await res.text()).slice(0, 200))
-  return res.json()
+  if (!res.ok) throw new Error('refresh ' + res.status + ' ' + (await boundedBody(res)).slice(0, 200))
+  return JSON.parse(await boundedBody(res))
 }
 
 async function get(pathname, params, token) {
@@ -65,8 +77,8 @@ async function get(pathname, params, token) {
     signal: AbortSignal.timeout(15000),
     headers: { Authorization: 'Bearer ' + token, 'User-Agent': UA, Accept: '*/*' }
   })
-  if (!r.ok) return { status: r.status, body: (await r.text()).slice(0, 200) }
-  return { status: r.status, json: await r.json() }
+  if (!r.ok) return { status: r.status, body: (await boundedBody(r)).slice(0, 200) }
+  return { status: r.status, json: JSON.parse(await boundedBody(r)) }
 }
 
 function usableToken(value) {

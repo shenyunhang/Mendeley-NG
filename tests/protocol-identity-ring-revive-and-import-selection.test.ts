@@ -180,7 +180,8 @@ describe('main-process wiring keeps the trust boundary unchanged', () => {
     expect(src).toContain('records.push({ channel, syncMs: round(syncMs), totalMs: round(totalMs), settled })')
     expect(src).toContain('return records.toArray()')
     expect(src).toContain('records.clear()')
-    expect(src).toContain('list: readonly IpcTimingRecord[] = getIpcTimings()')
+    expect(src).toContain('injected: readonly IpcTimingRecord[] = getIpcTimings()')
+    expect(src).toContain('const list = injected.length > MAX_RECORDS ? injected.slice(0, MAX_RECORDS) : injected')
     expect(src).toContain('export function slowestIpc(')
   })
 

@@ -13,7 +13,18 @@ const [platform, directory = path.join(root, 'dist')] = process.argv.slice(2)
 const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
 const { manifest, installers, blockmaps, embeddedBlockMap } = expectedAssets(platform, version)
 const expected = new Set(installers)
-const data = yaml.load(await readFile(path.join(directory, manifest), 'utf8'))
+
+/** These are bytes on the publish runner, before the only `contents: write`
+ *  job uploads them. `yaml.load` and `JSON.parse` parse whatever they are
+ *  handed, and both zlib calls inflate synchronously: a stale or hostile
+ *  manifest/blockmap could otherwise turn the gate into an OOM instead of a
+ *  named refusal. A real latest.yml is a few KB and a real block map is tens
+ *  of KB, so these rooms leave three orders of magnitude. [推断] */
+const MAX_MANIFEST_BYTES = 1024 * 1024
+const MAX_BLOCKMAP_BYTES = 8 * 1024 * 1024
+const manifestBytes = await readFile(path.join(directory, manifest))
+if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error(`${manifest}: manifest is too large`)
+const data = yaml.load(manifestBytes.toString('utf8'))
 if (data?.version !== version || !Array.isArray(data.files) || data.files.length !== expected.size) {
   throw new Error(`${manifest}: unexpected version or file count`)
 }
@@ -23,7 +34,12 @@ if (data?.version !== version || !Array.isArray(data.files) || data.files.length
  *  to download only the changed blocks; a truncated or stale one silently
  *  falls back to a full download, which is exactly what this check guards. */
 const parseBlockmap = (bytes) => {
-  const json = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes
+  if (bytes.length > MAX_BLOCKMAP_BYTES) throw new Error('blockmap exceeds the byte room')
+  // gzip is a compression format, not a size contract: maxOutputLength stops a
+  // small bomb before JSON.parse sees the inflated string.
+  const json = bytes[0] === 0x1f && bytes[1] === 0x8b
+    ? gunzipSync(bytes, { maxOutputLength: MAX_BLOCKMAP_BYTES })
+    : bytes
   const parsed = JSON.parse(json.toString('utf8'))
   if (!Array.isArray(parsed.files) || parsed.files.length === 0) throw new Error('no file entries')
   return parsed
@@ -113,7 +129,7 @@ for (const entry of data.files) {
     // not just the number in the manifest, or a stale/forged size passes and
     // every differential update silently falls back to a full download.
     if (!Number.isInteger(entry.blockMapSize) || entry.blockMapSize <= 0 ||
-        entry.blockMapSize >= stat.size - 4) {
+        entry.blockMapSize >= stat.size - 4 || entry.blockMapSize > MAX_BLOCKMAP_BYTES) {
       throw new Error(`${entry.url}: missing or invalid embedded blockMapSize`)
     }
     const mapSize = entry.blockMapSize
@@ -129,7 +145,7 @@ for (const entry of data.files) {
       await fd.read(deflated, 0, mapSize, stat.size - 4 - mapSize)
       let blockmap
       try {
-        blockmap = JSON.parse(inflateRawSync(deflated).toString('utf8'))
+        blockmap = JSON.parse(inflateRawSync(deflated, { maxOutputLength: MAX_BLOCKMAP_BYTES }).toString('utf8'))
       } catch (e) {
         throw new Error(`${entry.url}: invalid embedded block map: ${e.message}`)
       }

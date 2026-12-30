@@ -434,6 +434,11 @@ function svgFor(name, sky, paletteName) {
 
 const assets = path.join(root, 'assets')
 const check = process.argv.includes('--check')
+/** `--check` is the CI/drift gate and deliberately does not create assets/:
+ *  a missing file or a path replaced by a directory should be reported as the
+ *  named "generated content differs" failure, not as a raw ENOENT/EISDIR
+ *  stack. The generated SVGs are a few hundred KB. [推断] */
+const MAX_STARFIELD_TEXT_CHARS = 4 * 1024 * 1024
 if (!check) fs.mkdirSync(assets, { recursive: true })
 for (const variant of SKIES) {
   const sky = variant.build(makeRandom(variant.seed))
@@ -445,7 +450,13 @@ for (const variant of SKIES) {
     const text = svgFor(variant.name, sky, paletteName)
     if (check) {
       // Git 在 Windows 检出时可能把 LF 换成 CRLF；生成器本身总是写 LF。
-      if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text) {
+      let current
+      try {
+        current = fs.readFileSync(file, 'utf8')
+      } catch (e) {
+        throw new Error(`生成内容与 ${file} 不一致：${String(e)}`)
+      }
+      if (current.length > MAX_STARFIELD_TEXT_CHARS || current.replace(/\r\n/g, '\n') !== text) {
         throw new Error(`生成内容与 ${file} 不一致`)
       }
     } else {

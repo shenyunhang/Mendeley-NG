@@ -28,8 +28,15 @@ const mainDir = path.join(outDir, 'main')
 
 if (!fs.existsSync(mainDir)) fail('missing directory ' + mainDir)
 const entries = fs.readdirSync(mainDir)
+/** Each child gets its own 30s clock, but the chain had no clock of its own:
+ *  a stale --outDir holding many smoke chunks could add up to one job timeout
+ *  per file while every individual `node --check` still "passed". Both the
+ *  number of children and the wall time of the whole chain are bounded. [推断] */
+const MAX_VERIFY_BUILD_CHUNKS = 64
+const CHECK_CHAIN_BUDGET_MS = 120_000
 const smokeChunks = entries.filter((name) => /^smoke-.*\.js$/.test(name))
 if (smokeChunks.length === 0) fail('no out/main/smoke-*.js chunk was produced')
+if (smokeChunks.length > MAX_VERIFY_BUILD_CHUNKS) fail('too many out/main/smoke-*.js chunks; clean --outDir')
 
 // preload is an entry point too: a truncated or syntactically broken bundle
 // would otherwise pass the existsSync-only check and fail at contextBridge
@@ -37,7 +44,9 @@ if (smokeChunks.length === 0) fail('no out/main/smoke-*.js chunk was produced')
 const preload = path.join(outDir, 'preload', 'index.js')
 const toCheck = [path.join(mainDir, 'index.js'), preload]
 for (const name of smokeChunks) toCheck.push(path.join(mainDir, name))
+const chainDeadline = Date.now() + CHECK_CHAIN_BUDGET_MS
 for (const file of toCheck) {
+  if (Date.now() >= chainDeadline) fail('node --check chain timed out')
   if (!fs.existsSync(file)) fail('missing ' + file)
   try {
     execFileSync(process.execPath, ['--check', file], { stdio: 'pipe', timeout: 30000 })

@@ -27,6 +27,12 @@ const directory = directoryArg || path.join(root, 'dist')
 const displayDir = (directoryArg || 'dist').replace(/[\\/]+$/, '')
 const rel = (name) => `${displayDir}/${name}`
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
+/** exists() answers from one cached stat, but the manifest's *contents* are a
+ *  second read: matchAll and manifestEntries parse whatever is there at that
+ *  moment. A replaced or inflated latest*.yml would otherwise be parsed in
+ *  full by the publish gate. One buffered read answers both the size door and
+ *  the text, so no third stat is added. [推断] */
+const MAX_ASSET_MANIFEST_BYTES = 1024 * 1024
 const wanted = platform === 'all' ? platforms : [platform]
 const fail = (msg) => {
   console.error('release asset check FAILED: ' + msg)
@@ -74,7 +80,9 @@ for (const item of wanted) {
   const assets = expectedAssets(item, version)
   exists(assets.manifest)
   expectedFiles.push(assets.manifest)
-  const text = fs.readFileSync(path.join(directory, assets.manifest), 'utf8')
+  const manifestBytes = fs.readFileSync(path.join(directory, assets.manifest))
+  if (manifestBytes.length > MAX_ASSET_MANIFEST_BYTES) fail(`${assets.manifest} is too large`)
+  const text = manifestBytes.toString('utf8')
   const entries = manifestEntries(text)
   const urls = entries.map((entry) => entry.url)
   if (urls.length !== assets.installers.length) {

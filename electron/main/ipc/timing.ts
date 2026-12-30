@@ -146,6 +146,14 @@ function boundedTimingSyncMs(value: number): number {
   return Number.isFinite(value) && value >= 0 && value <= MAX_TIMING_SYNC_MS ? value : 0
 }
 
+/** Registered channels are short identifiers (73 of them). An injected row
+ *  with a non-string or oversized channel should not become an unbounded key
+ *  in a diagnostic answer sent over IPC. [推断] */
+const MAX_TIMING_CHANNEL_CHARS = 120
+function boundedTimingChannel(value: string): string {
+  return typeof value === 'string' && value.length <= MAX_TIMING_CHANNEL_CHARS ? value : ''
+}
+
 /** The eight-row sample is ordered after its values are normalised. This is
  *  a comparator for at most eight rows, not a copy-and-sort of the ring. */
 function byDescendingSyncMs(
@@ -155,7 +163,12 @@ function byDescendingSyncMs(
   return b.syncMs - a.syncMs
 }
 
-export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTimings()): IpcTimingSummary {
+export function summariseIpcTimings(injected: readonly IpcTimingRecord[] = getIpcTimings()): IpcTimingSummary {
+  // The ring itself is bounded to MAX_RECORDS, but this exported rule answers
+  // any injected list and the summary goes over IPC as a diagnostic answer.
+  // One bounded slice feeds all five exits (counters, channel table, the
+  // eight-row sample), so `calls` stays the number of records actually read.
+  const list = injected.length > MAX_RECORDS ? injected.slice(0, MAX_RECORDS) : injected
   const byChannel: IpcTimingSummary['byChannel'] = Object.create(null)
   const channels: string[] = []
   let blockedMs = 0
@@ -171,14 +184,15 @@ export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTim
       : 0
     blockedMs += ms
     if (ms > worstBlockMs) worstBlockMs = ms
-    const b = byChannel[r.channel]
+    const channel = boundedTimingChannel(r.channel)
+    const b = byChannel[channel]
     if (b) {
       b.calls++
       b.blockedMs += ms
       if (ms > b.worstBlockMs) b.worstBlockMs = ms
     } else if (channels.length < MAX_TIMING_CHANNELS) {
-      channels.push(r.channel)
-      byChannel[r.channel] = { calls: 1, blockedMs: ms, worstBlockMs: ms }
+      channels.push(channel)
+      byChannel[channel] = { calls: 1, blockedMs: ms, worstBlockMs: ms }
     }
   }
   for (const channel of channels) {
@@ -194,7 +208,7 @@ export function summariseIpcTimings(list: readonly IpcTimingRecord[] = getIpcTim
   // domain, then restore the descending order the field promises; ties keep
   // call order because Array#sort is stable.
   const boundedSlowest = slowest
-    .map((r) => ({ ...r, syncMs: boundedTimingSyncMs(r.syncMs) }))
+    .map((r) => ({ ...r, syncMs: boundedTimingSyncMs(r.syncMs), channel: boundedTimingChannel(r.channel) }))
     .sort(byDescendingSyncMs)
   return {
     calls: list.length,

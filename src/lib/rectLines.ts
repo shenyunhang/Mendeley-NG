@@ -26,13 +26,25 @@ interface LineRect {
 
 type SameLine = (line: LineRect, next: LineRect) => boolean
 
+/** Both callers hand in y-sorted fragments and both predicates compare only
+ *  the *anchor* y, which never changes when a line is widened. A fragment
+ *  therefore belongs to one of the most recent lines. `lines.find` scanned
+ *  every earlier line for every fragment, so a dense text layer paid
+ *  O(fragments × lines) calls into the injected predicate on the rendering
+ *  thread. 32 lines is well above a screenful and above either tolerance
+ *  (3 CSS px / 0.006 of the viewport height) can reach. [推断] */
+const MAX_MERGE_LINE_LOOKBACK = 32
+
 export function mergeRectsIntoLines(
   rects: LineRect[],
   sameLine: SameLine
 ): LineRect[] {
   const lines: LineRect[] = []
   for (const r of rects) {
-    const line = lines.find((l) => sameLine(l, r))
+    let line: LineRect | undefined
+    for (let i = Math.max(0, lines.length - MAX_MERGE_LINE_LOOKBACK); i < lines.length; i++) {
+      if (sameLine(lines[i]!, r)) { line = lines[i]!; break }
+    }
     if (line) {
       const right = Math.max(line.x + line.w, r.x + r.w)
       line.x = Math.min(line.x, r.x)

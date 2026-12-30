@@ -35,6 +35,13 @@ const expectSecrets = process.env.EXPECT_SIGNING_SECRETS === '1'
 // Gatekeeper service or a damaged zip must fail the job instead of blocking
 // it forever; the sibling release-tag gate uses the same clock on `gh api`.
 const OS_CALL_TIMEOUT_MS = 120_000
+/** One PowerShell process answers the whole directory, so the generated
+ *  `-Command` string is one argv entry: Windows caps a command line near 32k
+ *  characters and `execFileSync` would report EINVAL/E2BIG instead of a
+ *  signature verdict. A dist/ with old installers is the documented case for
+ *  this script, so name both rooms instead of silently dropping files. [推断] */
+const MAX_SIGNCHECK_INSTALLERS = 16
+const MAX_SIGNCHECK_SCRIPT_CHARS = 24_000
 
 // A build with no certificate is expected to skip signing; one that opted in
 // is not. Check the configuration before looking at artifacts so the failure
@@ -87,6 +94,10 @@ const finish = (bad, total, hint, label = 'are not signed') => {
  *  parseable even when a certificate field is empty. */
 function checkWindows(names) {
   const installers = needArtifacts(names, '.exe', 'dist:windows')
+  if (installers.length > MAX_SIGNCHECK_INSTALLERS) {
+    console.error(`too many .exe installers in dist/ (${installers.length}); keep only this build's`)
+    process.exit(1)
+  }
   const script = installers
     .map((name) => {
       const full = path.join(dist, name).replace(/'/g, "''")
@@ -99,6 +110,10 @@ function checkWindows(names) {
       )
     })
     .join('\n')
+  if (script.length > MAX_SIGNCHECK_SCRIPT_CHARS) {
+    console.error('Authenticode command exceeds the Windows command-line room')
+    process.exit(1)
+  }
   const lines = execFileSync(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', script],
