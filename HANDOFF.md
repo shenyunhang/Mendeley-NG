@@ -397,7 +397,7 @@ scripts/
   ...                   启动器、token、假库与截图、图标与星图、worker 拷贝、签名自查、钩子
 docs/screenshots/        README 的四张图，由 npm run demo 生成
 analysis/                三份分析报告（架构实现 / 演化 / 第一性原理与巧思，各含 md + 自包含 html）；
-                         端到端诊断与代码级重构：一份总报告 + 76 份分轮报告（仅 md）
+                         端到端诊断与代码级重构：一份总报告 + 77 份分轮报告（仅 md）
 .github/workflows/       ci.yml（三 runner 的类型 / 单测 / 构建 / 产物）、
                          release.yml（gate + 三平台打包 + 合并发布）
 vitest.config.ts         test 只收 tests/**/*.test.ts，环境为 node

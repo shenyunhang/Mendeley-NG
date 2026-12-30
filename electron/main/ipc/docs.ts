@@ -397,6 +397,11 @@ export function registerDocsIpc() {
       // so a rejected upload cannot leave an unhandled rejection behind.
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR
+      // The other consumers of pdfDir ask this domain before any fs or path
+      // call. Here the upload creates a cloud record first, and the held mkdir
+      // is only unwrapped much later: an out-of-domain folder would leave an
+      // orphan record behind and the reader would retry into a second one.
+      if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) throw new Error('pdf folder path exceeded its ceiling')
       const dirReady = settledWork(fsp.mkdir(dir, { recursive: true }))
       const created = acceptCloudAnswer(await c.createDocumentFromFile(name, buf))
       // The server reads metadata out of the PDF itself — title, authors, year

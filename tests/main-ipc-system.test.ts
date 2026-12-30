@@ -7,6 +7,7 @@ import {
   MAX_PICKED_TEXT_BYTES,
   type PickedImportFiles
 } from '../shared/importFileRules'
+import { setWin } from '../electron/main/window'
 
 /**
  * Behaviour cover for the main-process IPC boundary.
@@ -43,6 +44,10 @@ const stub = vi.hoisted(() => {
    *  sent, not main's Chinese defaults. */
   const openDialogOptions: { value: Record<string, unknown> } = { value: {} }
   const saveDialogOptions: { value: Record<string, unknown> } = { value: {} }
+  const saveDialogResult: { value: { canceled: boolean; filePath?: string } } = {
+    value: { canceled: true, filePath: undefined }
+  }
+  const saveConfigThrows: { value: boolean } = { value: false }
   // The store is stubbed so export source validation can be driven from the
   // test: a normal export supplies doc.localPdf paths, so `knownPdfs` is the
   // set of registered attachments. pdfDir is deliberately empty so acceptance
@@ -53,7 +58,7 @@ const stub = vi.hoisted(() => {
   }
   return {
     handlers, clipboardText, calls, openExternalImpl, revealImpl,
-    openDialogResult, openDialogOptions, saveDialogOptions, store
+    openDialogResult, openDialogOptions, saveDialogOptions, saveDialogResult, saveConfigThrows, store
   }
 })
 
@@ -96,7 +101,7 @@ vi.mock('electron', () => ({
     },
     showSaveDialog: async (opts: Record<string, unknown>) => {
       stub.saveDialogOptions.value = opts
-      return { canceled: true, filePath: undefined }
+      return stub.saveDialogResult.value
     }
   },
   BrowserWindow: class {},
@@ -120,7 +125,10 @@ vi.mock('../electron/main/store', () => ({
     docs: stub.store.knownPdfs.map((p, i) => ({ id: 'd' + i, localPdf: p })),
     folders: []
   }),
-  saveConfig: () => {},
+  configFallback: () => ({}),
+  saveConfig: () => {
+    if (stub.saveConfigThrows.value) throw new Error('disk full')
+  },
   saveLibrary: () => {},
   saveLibraryFromSync: () => {},
   loadAnnotations: () => [],
@@ -183,6 +191,8 @@ beforeEach(() => {
   stub.store.knownPdfs = []
   stub.store.pdfDir = ''
   stub.revealImpl.fn = () => {}
+  stub.saveDialogResult.value = { canceled: true, filePath: undefined }
+  stub.saveConfigThrows.value = false
 })
 
 describe('the harness', () => {
@@ -775,6 +785,44 @@ describe('dialog:openFiles', () => {
       const answer = (await invoke('dialog:openFiles')) as PickedImportFiles
       expect(answer.files).toEqual([{ name: 'refs.bib', text: '@article{a}' }])
       expect(answer.skipped).toEqual(['gone.bib'])
+    })
+  })
+})
+
+describe('a successful text export keeps its success when remembering the folder fails', () => {
+  it('answers the path the dialog chose even when saveConfig throws', async () => {
+    await withTmpDir(async (dir) => {
+      const dest = path.join(dir, 'library.bib')
+      stub.saveDialogResult.value = { canceled: false, filePath: dest }
+      stub.saveConfigThrows.value = true
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setWin({} as never)
+      try {
+        const answer = await invoke('dialog:saveText', 'library.bib', '@article{a}', 'BibTeX', 'bib')
+        expect(answer).toEqual({ path: dest })
+        expect(fs.readFileSync(dest, 'utf8')).toBe('@article{a}')
+        expect(warned.mock.calls[0]?.[0]).toContain('could not remember the export folder')
+      } finally {
+        warned.mockRestore()
+        setWin(null)
+      }
+    })
+  })
+
+  it('still answers the path on the ordinary arm', async () => {
+    await withTmpDir(async (dir) => {
+      const dest = path.join(dir, 'library.bib')
+      stub.saveDialogResult.value = { canceled: false, filePath: dest }
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      setWin({} as never)
+      try {
+        expect(await invoke('dialog:saveText', 'library.bib', '@article{b}', 'BibTeX', 'bib'))
+          .toEqual({ path: dest })
+        expect(warned).not.toHaveBeenCalled()
+      } finally {
+        warned.mockRestore()
+        setWin(null)
+      }
     })
   })
 })

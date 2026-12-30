@@ -96,9 +96,16 @@ if (code !== 0) {
   process.exit(code)
 }
 
+/** The 180s clock and the child are gone by the time this read runs, so an
+ *  inflated --out file is no longer covered by any deadline. A real result is
+ *  five small fields; bound the text before JSON.parse like the other gates.
+ *  [推断] */
+const MAX_UPDATE_RESULT_BYTES = 1024 * 1024
 let result
 try {
-  result = JSON.parse(fs.readFileSync(resultFile, 'utf8'))
+  const bytes = fs.readFileSync(resultFile)
+  if (bytes.length > MAX_UPDATE_RESULT_BYTES) throw new Error('result JSON exceeds the byte room')
+  result = JSON.parse(bytes.toString('utf8'))
 } catch (e) {
   console.error('[update-smoke] missing or invalid result JSON ' + resultFile + ': ' + e.message)
   process.exit(1)

@@ -667,9 +667,17 @@ export function registerSystemIpc(demoMode = false) {
         // `config:set` bounds the very same field. Skip only the remembered
         // directory here; the file the OS dialog chose has already been
         // written, and refusing to return it would hide a successful export.
-        const exportDirFromDialog = path.dirname(r.filePath)
-        if (isWithinLength(exportDirFromDialog, MAX_EXPORT_PATH_LENGTH)) {
-          saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), exportDir: exportDirFromDialog })
+        try {
+          const exportDirFromDialog = path.dirname(r.filePath)
+          if (isWithinLength(exportDirFromDialog, MAX_EXPORT_PATH_LENGTH)) {
+            saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), exportDir: exportDirFromDialog })
+          }
+        } catch (e) {
+          // Remembering the folder is a side effect. saveConfig can fail on a
+          // full disk or an unreadable config, and the file the dialog chose is
+          // already on disk: answering { error } would show a failure banner
+          // for a successful export and invite the reader to export again.
+          console.warn('[mendeley-ng] could not remember the export folder:', e)
         }
         return { path: r.filePath }
       } catch (e) {

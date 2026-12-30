@@ -1601,6 +1601,11 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
       const e = m.entries[id]!
       const end = e.start + e.len
       for (let at = body.indexOf(t, e.start); at !== -1 && at < end; at = body.indexOf(t, at + 1)) {
+        // The other three indexOf walks count probes and yield every chunk;
+        // this inner one only yielded at document boundaries. A short word
+        // repeated across a large paper could keep one generator step on the
+        // main process until the whole document had been scanned.
+        if (++wordProbes % CHUNK_OFFSETS === 0) yield
         if (!wordBoundaryMatch(body, at, t)) continue
         occurrences.push({ docId: id, word, at })
         break

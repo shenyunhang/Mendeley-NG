@@ -4,10 +4,25 @@
  *  numeric answer when it compares the pushed tag with the online latest
  *  release. Prerelease identifiers follow the semver precedence rules.
  */
+/** `Number` folds anything above 2^53 into the same double and turns a long
+ *  enough segment into Infinity. The gate uses `compareSemver(next, current)
+ *  <= 0` as its only "did the version advance" verdict, so two tags that fold
+ *  to the same number can be reported as equal while a prerelease comparison
+ *  of two folded identifiers silently inverts. Refuse out-of-domain tags
+ *  instead of letting them reach the monotonicity answer. [推断] */
+const MAX_PRERELEASE_IDENTIFIERS = 8
+const MAX_PRERELEASE_IDENTIFIER_CHARS = 40
+
 export function parseSemver(text) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(text).trim())
   if (!m) return null
-  return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split('.') : [] }
+  const core = [Number(m[1]), Number(m[2]), Number(m[3])]
+  if (!core.every(Number.isSafeInteger)) return null
+  const pre = m[4] ? m[4].split('.') : []
+  if (pre.length > MAX_PRERELEASE_IDENTIFIERS ||
+      pre.some((id) => id.length > MAX_PRERELEASE_IDENTIFIER_CHARS ||
+        (/^\d+$/.test(id) && !Number.isSafeInteger(Number(id))))) return null
+  return { core, pre }
 }
 
 export function compareSemver(a, b) {

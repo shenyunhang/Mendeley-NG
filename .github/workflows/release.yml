@@ -27,6 +27,15 @@ on:
     tags: ['v*', 'build-*']
   workflow_dispatch:
 
+# Two v* pushes close together would both read the same online latest release,
+# both pass the monotonicity gate and both run the only `contents: write` job.
+# `gh release create` builds a draft and uploads assets one by one, so the
+# second run can leave a half-populated release or let an older tag win latest.
+# Queue runs instead of cancelling an upload already in progress.
+concurrency:
+  group: ${{ github.workflow }}-release
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

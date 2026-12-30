@@ -355,6 +355,7 @@ export function registerFilesIpc() {
       if (!doc) return { ok: false, error: '本地库里没有这篇文献，请先同步' }
       const cfg = loadConfig()
       const dir = cfg.pdfDir || DEFAULT_PDF_DIR
+      if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) return { ok: false, error: CLOUD_INPUT_REFUSED }
       // Creating the folder is independent of the two cloud calls. Start it
       // with them, but hold the answer as a value: an early return must not
       // abandon a rejecting promise in the middle of a weak-network walk.

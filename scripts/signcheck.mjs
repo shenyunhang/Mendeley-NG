@@ -75,6 +75,14 @@ const needArtifacts = (names, ext, script) => {
     console.error(`no ${ext} in dist/; run \`npm run ${script}\` first`)
     process.exit(1)
   }
+  // Windows answers the whole directory in one clocked PowerShell call, but
+  // macOS loops once per .dmg and once per .zip with several clocked OS calls
+  // each. Keeping the count gate only in checkWindows left those loops able to
+  // spend N × 120s on a dist/ that still holds older builds. [推断]
+  if (found.length > MAX_SIGNCHECK_INSTALLERS) {
+    console.error(`too many ${ext} installers in dist/ (${found.length}); keep only this build's`)
+    process.exit(1)
+  }
   return found
 }
 
