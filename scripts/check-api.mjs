@@ -11,6 +11,11 @@ const BASE = 'https://api.mendeley.com'
  *  bug in the check. Measured in UTF-16 units (`String.length`), which is a
  *  conservative upper bound on the decoded bytes. [推断] */
 const MAX_CHECK_API_BODY = 1024 * 1024
+/** The token path is caller-supplied (argv / MENDELEY_TOKEN_PATH), so the
+ *  same room has to sit in front of the local read as well. A token is a few
+ *  hundred bytes; a log file pointed at here must be refused before it is
+ *  decoded and parsed. [推断] */
+const MAX_CHECK_API_TOKEN_BYTES = 1024 * 1024
 
 async function boundedBody(res) {
   const text = await res.text()
@@ -26,15 +31,30 @@ const TOKEN_PATH =
 function readToken() {
   let text
   try {
+    const size = fs.statSync(TOKEN_PATH).size
+    if (!Number.isSafeInteger(size) || size > MAX_CHECK_API_TOKEN_BYTES) {
+      throw new Error('token 文件超过 1 MiB，拒绝读取')
+    }
     text = fs.readFileSync(TOKEN_PATH, 'utf-8')
+    // stat -> read is a window in which the file can grow; keep the read-side
+    // room as well, as the HTTP body gate does.
+    if (text.length > MAX_CHECK_API_TOKEN_BYTES) throw new Error('token 文件超过 1 MiB，拒绝解析')
   } catch (e) {
     throw new Error(`读不到 ${TOKEN_PATH}：${String(e)}。先跑 scripts/get-token.mjs 或指定路径。`)
   }
+  let value
   try {
-    return JSON.parse(text)
+    value = JSON.parse(text)
   } catch (e) {
     throw new Error(`${TOKEN_PATH} 不是合法 JSON：${String(e)}`)
   }
+  // `null`, `[]` and a bare string are all legal JSON. Without this door the
+  // first `tok.access_token` in main() answered with a raw TypeError instead
+  // of the named "token 文件里没有可用的 access_token" line.
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${TOKEN_PATH} 不是 token 对象`)
+  }
+  return value
 }
 
 let tok
@@ -85,6 +105,15 @@ function usableToken(value) {
   return typeof value === 'string' && value.length > 0
 }
 
+/** One sample is enough to say the data layer is answering documents. The
+ *  field list below is printed, so a 200 with `[null]` used to throw a raw
+ *  TypeError (`k in d`) and `[{}]` printed six "✗ 缺失" lines yet still
+ *  exited 0: the final gate only asked `Array.isArray(r.json)`. */
+function isDocumentSample(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    typeof value.id === 'string'
+}
+
 async function main() {
   let token = tok.access_token
   if (!usableToken(token)) {
@@ -110,6 +139,11 @@ async function main() {
     r = await get('/documents', { limit: '3', view: 'all' }, token)
     console.log('2) 用新 token ->', r.status)
   }
+  if (Array.isArray(r.json) && r.json.length > 0 && !isDocumentSample(r.json[0])) {
+    console.error('check-api 失败: /documents 首条样例不是带 id 的对象')
+    process.exitCode = 1
+    return
+  }
   if (Array.isArray(r.json) && r.json.length > 0) {
     const d = r.json[0]
     console.log('3) 拿到', r.json.length, '条样例，字段检查:')
@@ -127,7 +161,9 @@ async function main() {
 
   // This script is a gate for the data layer: an HTTP error or a non-JSON
   // answer must not exit 0 just because nothing threw.
-  if (!(r.status === 200 && Array.isArray(r.json) && f.status === 200 && Array.isArray(f.json))) {
+  if (!(r.status === 200 && Array.isArray(r.json) &&
+        (r.json.length === 0 || isDocumentSample(r.json[0])) &&
+        f.status === 200 && Array.isArray(f.json))) {
     console.error('check-api 失败: /documents 或 /folders 没有返回可用的 JSON')
     process.exitCode = 1
   }

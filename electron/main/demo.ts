@@ -40,10 +40,21 @@ export async function runDemo() {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   await w.loadFile(path.join(__dirname, '../renderer/index.html'))
 
-  const run = (body: string) => w.webContents.executeJavaScript(`(() => {
+  /** `waitFor` bounds its own polling probes, but ~14 other `await run(...)`
+   *  arms (theme swap, screenshot setup, progress subscription, key presses,
+   *  note typing, diagnostics) called `executeJavaScript` with no clock at
+   *  all. One of them settling never made `runDemo()` reach `app.quit()` or
+   *  its failure path; only `scripts/demo.mjs`'s outer 180s kill ended it,
+   *  with no step name in the log. One clock covers every script. [推断] */
+  const DEMO_SCRIPT_TIMEOUT_MS = 10_000
+  const run = (body: string) => raceWithTimeout(
+    w.webContents.executeJavaScript(`(() => {
     const $ = selector => document.querySelector(selector);
     ${body}
-  })()`)
+  })()`),
+    DEMO_SCRIPT_TIMEOUT_MS,
+    () => new Error('演示脚本应答超时')
+  )
   const waitFor = async (step: string, body: string, timeout = 15_000) => {
     const end = Date.now() + timeout
     // `end` only bounds the *polling* loop. `executeJavaScript` has no clock of
@@ -146,7 +157,12 @@ export async function runDemo() {
     const counts = $('.pane-mid .pane-head')?.textContent.match(/已索引\s*(\d+)\s*\/\s*(\d+)/);
     return counts && Number(counts[2]) > 0 && counts[1] === counts[2] && !$('.pane-mid .batch-bar');
   `, 60_000).finally(async () => {
-    const evidence = await raceWithTimeout(run(`window.stopDemoIndex();
+    // Unsubscribe before reading the evidence. The old probe called
+    // stopDemoIndex() inside its own script, so a renderer that never
+    // answered (or lost the 3s race) kept the onFtProgress subscription and
+    // the demoIndex accumulator alive while the diagnostics came back null.
+    await raceWithTimeout(run('window.stopDemoIndex?.()'), 3000).catch(() => undefined)
+    const evidence = await raceWithTimeout(run(`
       return window.api.ftStatus().then(({ indexed, total, building, done, skippedTotal }) => ({
         status: { indexed, total, building, done, skippedTotal }, progress: window.demoIndex
       }));`), 3000).catch(() => null)

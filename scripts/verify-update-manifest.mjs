@@ -22,7 +22,23 @@ const expected = new Set(installers)
  *  of KB, so these rooms leave three orders of magnitude. [推断] */
 const MAX_MANIFEST_BYTES = 1024 * 1024
 const MAX_BLOCKMAP_BYTES = 8 * 1024 * 1024
-const manifestBytes = await readFile(path.join(directory, manifest))
+/** A hung network-mounted dist/ or an installer still being written leaves
+ *  the streaming hash, the file reads and the fd reads without any clock of
+ *  their own; only the workflow's timeout-minutes used to end the job. [推断] */
+const MAX_MANIFEST_CHAIN_MS = 10 * 60_000
+const chainDeadline = Date.now() + MAX_MANIFEST_CHAIN_MS
+const withinChainClock = () => {
+  if (Date.now() >= chainDeadline) throw new Error('manifest verification chain timed out')
+}
+const manifestPath = path.join(directory, manifest)
+// Refuse before buffering: a stale or inflated latest.yml used to be read in
+// full and only then hit the same named limit. The read-side check stays, so
+// a file that grows between stat and read is still refused.
+const manifestStat = await lstat(manifestPath)
+if (!manifestStat.isFile() || manifestStat.size > MAX_MANIFEST_BYTES) {
+  throw new Error(`${manifest}: manifest is too large`)
+}
+const manifestBytes = await readFile(manifestPath)
 if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error(`${manifest}: manifest is too large`)
 const data = yaml.load(manifestBytes.toString('utf8'))
 if (data?.version !== version || !Array.isArray(data.files) || data.files.length !== expected.size) {
@@ -138,6 +154,7 @@ const validateBlockDigests = (blocks) => {
 }
 
 for (const entry of data.files) {
+  withinChainClock()
   if (!expected.delete(entry?.url)) throw new Error(`${manifest}: unexpected or duplicate filename`)
   const file = path.join(directory, entry.url)
   const stat = await lstat(file)
@@ -194,6 +211,7 @@ for (const entry of data.files) {
   // One read answers both the size and the bytes that are parsed: stat first
   // would leave a window in which the file under the check is not the file
   // being verified.
+  withinChainClock()
   let mapBytes
   try {
     mapBytes = await readFile(path.join(directory, mapName))

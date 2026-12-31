@@ -349,6 +349,13 @@ summary:focus-visible {
     outline-offset: 1px;
     box-shadow: none;
   }
+  /* The star's inset ring is calibrated for the normal palette. Its
+     selector is more specific than :focus-visible, so without this the
+     forced-colours outline stayed 2px inside the glyph instead of using
+     the same outer 1px the system gives every other control. */
+  button.star:focus-visible {
+    outline-offset: 1px;
+  }
   /* Selection and state marks are all inset box-shadows plus a translucent
      background in the normal themes, and forced colours paints over both.
      A selected row that is not the focused row used to have no visible

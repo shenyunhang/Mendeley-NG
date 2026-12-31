@@ -2557,7 +2557,13 @@ export default memo(function PdfViewer({
           aria-live="polite"
           title={t('按住 Ctrl 滚动滚轮即可缩放')}
         >
-          {Math.round(scale * 100)}%
+          {/* Ctrl + 滚轮把上百个 wheel 事件合成每帧一次 scale 写
+              （zoomWheelSchedule.ts）。整段数值挂在这个 polite 区域里时，
+              一次捏合会排进几十句「131% 132%…」，盖掉其它状态播报。
+              数字留在可见文本里供读屏定位，但自己的子树不参与自动播报；
+              区内另留一句稳定文本，区域本身仍是 role=status。 */}
+          <span aria-live="off">{Math.round(scale * 100)}%</span>
+          <span className="sr-only">{t('按住 Ctrl 滚动滚轮即可缩放')}</span>
         </span>
         <button
           title={t('放大（Ctrl + 滚轮也行）')} aria-label={t('放大')}

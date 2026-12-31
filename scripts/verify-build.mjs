@@ -39,6 +39,14 @@ const CHECK_CHAIN_BUDGET_MS = 120_000
  *  30s `node --check`. A real Vite build names exactly two. [推断] */
 const MAX_VERIFY_BUILD_REFERENCES = 64
 const MAX_VERIFY_BUILD_HTML_CHARS = 4 * 1024 * 1024
+/** A stale --outDir can name an arbitrarily large JS bundle, and the main
+ *  source walk joins every .ts into one string for six regex scans. Both
+ *  reads need a room before the bytes (or characters) are in memory. Real
+ *  values: one ~1.9 MB bundle and ~2 MB of main sources. [推断] */
+const MAX_VERIFY_BUILD_BUNDLE_BYTES = 32 * 1024 * 1024
+const MAX_VERIFY_BUILD_SOURCE_CHARS = 8 * 1024 * 1024
+const MAX_VERIFY_BUILD_SOURCE_TOTAL_CHARS = 64 * 1024 * 1024
+const MAX_VERIFY_BUILD_CHANNELS = 4096
 const smokeChunks = entries.filter((name) => /^smoke-.*\.js$/.test(name))
 if (smokeChunks.length === 0) fail('no out/main/smoke-*.js chunk was produced')
 if (smokeChunks.length > MAX_VERIFY_BUILD_CHUNKS) fail('too many out/main/smoke-*.js chunks; clean --outDir')
@@ -78,10 +86,14 @@ for (const ref of references) {
   if (Date.now() >= chainDeadline) fail('node --check chain timed out')
   const file = path.join(rendererDir, ref)
   if (!fs.existsSync(file)) fail('renderer index.html references missing ' + file)
-  // A JS bundle is read once for both its size and the syntax check.
+  // A JS bundle is read once for both its size and the syntax check; the
+  // stat is only a pre-read refusal, so the buffered bytes stay authoritative.
+  const declared = fs.statSync(file).size
+  if (declared > MAX_VERIFY_BUILD_BUNDLE_BYTES) fail(file + ' is too large to verify')
   const bytes = ref.endsWith('.js') ? fs.readFileSync(file) : null
-  const size = bytes ? bytes.length : fs.statSync(file).size
+  const size = bytes ? bytes.length : declared
   if (!(size > 0)) fail(file + ' is empty')
+  if (size > MAX_VERIFY_BUILD_BUNDLE_BYTES) fail(file + ' is too large to verify')
   if (ref.endsWith('.js')) {
     try {
       // Vite bundles are ESM; feed them through stdin with --input-type=module
@@ -230,9 +242,18 @@ console.log('Linux runtime acceptance wiring OK')
 // reads electron/main/index.ts, and the bounded walk over electron/main reads
 // every .ts in that same directory again for the three-way IPC contract.
 const sourceCache = new Map()
+let sourceChars = 0
 const readSource = (full) => {
   if (sourceCache.has(full)) return sourceCache.get(full)
+  if (fs.statSync(full).size > MAX_VERIFY_BUILD_SOURCE_CHARS * 2) {
+    fail(full + ' is too large to verify')
+  }
   const src = fs.readFileSync(full, 'utf8')
+  sourceChars += src.length
+  if (src.length > MAX_VERIFY_BUILD_SOURCE_CHARS ||
+      sourceChars > MAX_VERIFY_BUILD_SOURCE_TOTAL_CHARS) {
+    fail('main source tree is too large to verify')
+  }
   sourceCache.set(full, src)
   return src
 }
@@ -284,7 +305,14 @@ const walkMain = (dir) => {
 walkMain(path.join(root, 'electron/main'))
 const mainSrc = mainSources.join('\n')
 
-const collectChannels = (src, re) => new Set([...src.matchAll(re)].map((m) => m[1]))
+const collectChannels = (src, re) => {
+  const found = new Set()
+  for (const m of src.matchAll(re)) {
+    if (found.size >= MAX_VERIFY_BUILD_CHANNELS) fail('too many IPC channels to verify')
+    found.add(m[1])
+  }
+  return found
+}
 const invokes = collectChannels(preloadSrc, /invoke\(\s*['"]([^'"]+)['"]/g)
 const handles = collectChannels(mainSrc, /ipcMain\.handle\(\s*['"]([^'"]+)['"]/g)
 const listens = collectChannels(preloadSrc, /ipcRenderer\.on\(\s*['"]([^'"]+)['"]/g)

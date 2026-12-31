@@ -7,6 +7,7 @@ import {
 
 import { getIpcTimings, resetIpcTimings, summariseIpcTimings } from './ipc/timing'
 import { setWin } from './window'
+import { raceWithTimeout } from '../../src/lib/ipcTimeout'
 
 /** A long perf run should not grow two sample arrays without a ceiling: the
  *  harness calls `app.exit(0)` when it is done, so neither the observer nor
@@ -20,6 +21,17 @@ const MAX_PERF_SAMPLES = 4096
  *  would stall the whole harness with no summary and no exit. */
 const MAX_PERF_MEMORY_SAMPLE_MS = 8_000
 const PERF_MEMORY_TIMED_OUT = Symbol('perf-memory-timeout')
+
+/** The four memory samples are not the only `executeJavaScript` calls: the
+ *  harness issues ~60 more probes, some of which await a renderer-side IPC
+ *  answer. A renderer whose main thread is blocked leaves *any* of those
+ *  promises unsettled, so the run never reached `summary` or `app.exit(0)`.
+ *  One clock per probe turns that into a named crash (`index.ts` exits 1),
+ *  and one wall-clock deadline stops a chain of individually-fast probes from
+ *  adding up to a job timeout. Both are diagnostic budgets, not thresholds
+ *  that fail a measurement. [推断] */
+const MAX_PERF_PROBE_MS = 60_000
+const MAX_PERF_CHAIN_MS = 15 * 60_000
 
 /** Sample between experiments, never inside the IPC timer or the frame loop.
  * Electron reports working sets in KiB, Node reports bytes. Shared pages can
@@ -105,7 +117,20 @@ export async function runPerf() {
   w.showInactive()
   await wait(3000)
 
-  const js = (s: string) => w.webContents.executeJavaScript(s)
+  const chainDeadline = Date.now() + MAX_PERF_CHAIN_MS
+  const js = (s: string) => {
+    if (Date.now() >= chainDeadline) {
+      return Promise.reject(new Error('[perf] probe chain timed out'))
+    }
+    // `Promise.race` keeps a handler on the losing executeJavaScript, so a
+    // late renderer answer is not an unhandled rejection. `samplePerfMemory`
+    // adds its own shorter 8s clock on top of this one.
+    return raceWithTimeout(
+      w.webContents.executeJavaScript(s),
+      MAX_PERF_PROBE_MS,
+      () => new Error(`[perf] renderer probe timed out after ${MAX_PERF_PROBE_MS} ms`)
+    )
+  }
 
   // Every channel is timed on the main side. The observer installed below
   // lives in the renderer and cannot see a handler that occupies this process.

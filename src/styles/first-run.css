@@ -426,6 +426,10 @@
 .pdf-bar::-webkit-scrollbar-thumb,
 .ann-box::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb);
+  /* The shorthand resets background-clip to border-box; the global thumb's
+     2px transparent border still applies, so these three 6px bars were
+     painted solid while the 10px vertical thumb stayed a 6px inner strip. */
+  background-clip: padding-box;
   border-radius: var(--radius-sm);
 }
 :is(.toolbar, .pdf-bar, .ann-box)::-webkit-scrollbar-thumb:hover {

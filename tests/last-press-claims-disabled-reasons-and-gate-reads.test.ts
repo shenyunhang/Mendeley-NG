@@ -189,7 +189,8 @@ describe('the two release gates read each answer once', () => {
   it('verify-build feeds the same bytes to the size check and the ESM check', () => {
     const src = verifyBuild()
     expect(src).toContain("const bytes = ref.endsWith('.js') ? fs.readFileSync(file) : null")
-    expect(src).toContain('const size = bytes ? bytes.length : fs.statSync(file).size')
+    expect(src).toContain('const size = bytes ? bytes.length : declared')
+    expect(src).toContain('if (declared > MAX_VERIFY_BUILD_BUNDLE_BYTES) fail(')
     expect(src).toContain('{ input: bytes, stdio: \'pipe\', timeout: 30000 }')
     expect((src.match(/fs\.readFileSync\(file\)/g) ?? [])).toHaveLength(1)
     expect((src.match(/timeout: 30000/g) ?? [])).toHaveLength(2)

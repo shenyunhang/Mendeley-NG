@@ -741,6 +741,13 @@ export function saveToken(tok: Token): string {
 export function importTokenFrom(src: string): { path: string; tok: Token } {
   if (fs.statSync(src).size > MAX_TOKEN_BYTES) throw new Error('token file is too large')
   const tok = JSON.parse(fs.readFileSync(src, 'utf-8')) as Token
+  // `null`, `[]` and `"oops"` are all legal JSON but not a token. The IPC
+  // handler wraps this in a friendly error answer, so asking for the field
+  // first turned a hand-edited file into "Cannot read properties of null"
+  // instead of the named 'token file has no access_token'.
+  if (!tok || typeof tok !== 'object' || Array.isArray(tok)) {
+    throw new Error('token file has no access_token')
+  }
   if (!tok.access_token) throw new Error('token file has no access_token')
   if (!tokenFieldsAllowed(tok)) throw new Error('token file has an invalid credential field')
   const dest = tokenDest()
