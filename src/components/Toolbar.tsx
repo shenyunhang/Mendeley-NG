@@ -37,6 +37,7 @@ import { LIBRARY, type View } from '../lib/view'
 import { useI18n } from '../lib/i18nContext'
 import { failureDetail, friendlyError } from '../lib/actionFailure'
 import { raceWithTimeout, unresponsiveIpcError } from '../lib/ipcTimeout'
+import { createPressClaim } from '../lib/pressClaim'
 import { userDialogAnswer } from '../lib/dialogAnswer'
 import { createTokenAnswerScope, tokenAnswerIntent, type TokenAnswerIntent } from '../lib/tokenAnswer'
 import { IPC_STATUS_TIMEOUT_MS } from '../lib/timing'
@@ -229,6 +230,11 @@ export default memo(function Toolbar(p: Props) {
   /** A toggle back and forth is a new context even though the kind on screen
    *  has come back to the same word. */
   const toggleGeneration = useRef(0)
+  /** `statusPending` is committed after the press. Two presses in the same
+   *  frame otherwise both start a status read, switch the view twice and
+   *  advance the generation/epoch doors once too often. Only the arm that
+   *  enters full text has an async body, so only that arm claims. */
+  const toggleClaim = useRef(createPressClaim())
 
   /** The answer of the status read belongs to the view that asked, but the
    *  busy lock belongs to this bar for as long as it is mounted. Leaving the
@@ -240,6 +246,10 @@ export default memo(function Toolbar(p: Props) {
    *  generation, which keeps the older read's `finally` out of its lock. */
   useEffect(() => {
     if (p.view.kind !== 'fulltext') setStatusPending(false)
+    // Leaving the pane retires the in-flight read's claim too. Swap the
+    // instance rather than releasing it: the old finally carries its own
+    // local claim, so it cannot unlock a press the reader made afterwards.
+    if (p.view.kind !== 'fulltext') toggleClaim.current = createPressClaim()
   }, [p.view.kind])
 
   const searching = p.view.kind === 'fulltext' ? p.ftQuery : p.query
@@ -821,6 +831,8 @@ export default memo(function Toolbar(p: Props) {
           const belongsHere = () => viewKind.current === 'fulltext' && toggleGeneration.current === mine
           p.onView(next ? { kind: 'fulltext' } : LIBRARY)
           if (next) {
+            if (!toggleClaim.current.claim()) return
+            const claim = toggleClaim.current
             // Carry the query over before the IPC: a failed ftStatus must not
             // leave the reader in body search with an empty query, nor surface
             // as an unhandled rejection from this async handler.
@@ -851,6 +863,7 @@ export default memo(function Toolbar(p: Props) {
               console.warn('[ft] status unavailable', failureDetail(e))
               if (belongsHere()) p.onErr(friendlyError(e, t('索引状态读取失败'), t))
             } finally {
+              claim.release()
               // The try and catch arms already ask `belongsHere()`. Without
               // the same gate here, a late first read clears the pending flag
               // of the second read: the button unlocks and `aria-busy` drops

@@ -42,6 +42,11 @@ const OS_CALL_TIMEOUT_MS = 120_000
  *  this script, so name both rooms instead of silently dropping files. [推断] */
 const MAX_SIGNCHECK_INSTALLERS = 16
 const MAX_SIGNCHECK_SCRIPT_CHARS = 24_000
+/** Each OS call has its own 120s clock, but the macOS chain can still spend
+ *  16 dmg + 16 zip + 16 x 8 spctl calls back to back. A per-call timeout is
+ *  not a chain timeout: verify-build.mjs already bounds its `node --check`
+ *  chain this way. [推断] */
+const SIGNCHECK_CHAIN_BUDGET_MS = 20 * 60_000
 
 // A build with no certificate is expected to skip signing; one that opted in
 // is not. Check the configuration before looking at artifacts so the failure
@@ -228,9 +233,14 @@ const findApps = (dir) => {
 }
 
 function checkMacos(names) {
+  const chainDeadline = Date.now() + SIGNCHECK_CHAIN_BUDGET_MS
+  const withinChainClock = () => {
+    if (Date.now() > chainDeadline) throw new Error('signcheck chain clock expired')
+  }
   const installers = needArtifacts(names, '.dmg', 'dist:macos')
   let unsigned = 0
   for (const name of installers) {
+    withinChainClock()
     const status = gatekeeperVerdict(path.join(dist, name))
     if (status !== 'accepted') unsigned++
     console.log(`${name}\n  gatekeeper ${status}`)
@@ -251,6 +261,7 @@ function checkMacos(names) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mendeley-ng-signcheck-'))
   try {
     for (const zip of needArtifacts(names, '.zip', 'dist:macos')) {
+      withinChainClock()
       const dest = path.join(tmp, zip)
       fs.mkdirSync(dest)
       execFileSync('unzip', ['-q', path.join(dist, zip), '-d', dest], {
@@ -259,6 +270,7 @@ function checkMacos(names) {
       const apps = findApps(dest)
       if (!apps.length) throw new Error(`no .app bundle in ${zip}`)
       for (const app of apps) {
+        withinChainClock()
         total++
         const status = gatekeeperVerdict(app)
         if (status !== 'accepted') rejected++

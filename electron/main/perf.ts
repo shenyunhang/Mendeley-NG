@@ -14,6 +14,13 @@ import { setWin } from './window'
  *  start of every experiment; this caps the gap between two resets. */
 const MAX_PERF_SAMPLES = 4096
 
+/** `executeJavaScript` has no deadline: a renderer whose main thread is
+ *  blocked neither resolves nor rejects. Four memory samples sit between the
+ *  idle report and the `app.exit(0)` at the end of the run, so one hung sample
+ *  would stall the whole harness with no summary and no exit. */
+const MAX_PERF_MEMORY_SAMPLE_MS = 8_000
+const PERF_MEMORY_TIMED_OUT = Symbol('perf-memory-timeout')
+
 /** Sample between experiments, never inside the IPC timer or the frame loop.
  * Electron reports working sets in KiB, Node reports bytes. Shared pages can
  * appear in several processes, so do not sum them or call them JS heap. */
@@ -21,6 +28,7 @@ export async function samplePerfMemory(js: (script: string) => Promise<unknown>)
   const mainBytes = process.memoryUsage()
   let processes: { pid: number; type: string; workingSetBytes: number }[] | null = null
   let renderer: unknown = null
+  let clock: ReturnType<typeof setTimeout> | undefined
   try {
     processes = app.getAppMetrics().map(({ pid, type, memory }) => ({
       pid, type, workingSetBytes: memory.workingSetSize * 1024
@@ -29,14 +37,28 @@ export async function samplePerfMemory(js: (script: string) => Promise<unknown>)
     console.warn('[perf] process memory unavailable', error)
   }
   try {
-    renderer = await js(`({
-      estimatedHeapBytes: performance.memory?.usedJSHeapSize ?? null,
-      textSpans: document.querySelectorAll('.tx-layer span').length,
-      pageWrappers: document.querySelectorAll('.pg-wrap, .pdf-scroll:not(.pdf-cont) > div').length,
-      canvases: document.querySelectorAll('.pdf-scroll canvas').length
-    })`)
+    renderer = await Promise.race([
+      js(`({
+        estimatedHeapBytes: performance.memory?.usedJSHeapSize ?? null,
+        textSpans: document.querySelectorAll('.tx-layer span').length,
+        pageWrappers: document.querySelectorAll('.pg-wrap, .pdf-scroll:not(.pdf-cont) > div').length,
+        canvases: document.querySelectorAll('.pdf-scroll canvas').length
+      })`),
+      new Promise<typeof PERF_MEMORY_TIMED_OUT>((resolve) => {
+        clock = setTimeout(() => resolve(PERF_MEMORY_TIMED_OUT), MAX_PERF_MEMORY_SAMPLE_MS)
+      })
+    ])
+    // A null sample is a named answer, not a silent hole: the summary still
+    // carries mainBytes and the process working sets for that checkpoint.
+    if (renderer === PERF_MEMORY_TIMED_OUT) {
+      renderer = null
+      console.warn('[perf] renderer sample timed out')
+    }
   } catch (error) {
     console.warn('[perf] renderer sample unavailable', error)
+  } finally {
+    // The race always settles, so the timer is cleared on both arms.
+    if (clock !== undefined) clearTimeout(clock)
   }
   return { mainBytes, processes, renderer }
 }

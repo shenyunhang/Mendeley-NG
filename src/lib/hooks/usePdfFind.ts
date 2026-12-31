@@ -133,6 +133,10 @@ export function usePdfFind(o: {
     // box itself owned it, exactly as `closeFind` does.
     const returning = !!paneRef.current && findInput.current === document.activeElement
     setFindRecent((prev) => rememberRecentSearch(prev, findTerm.current))
+    // 词 ref 必须与 setFindQ 同一轮推进：被动 effect 的清理发生在提交之后，
+    // 防抖计时器可能在这之前到期。只让手动改词更新它，关框和换论文这两条
+    // 原始 setter 路径就会用旧词重新起一次扫描并把刚关掉的框弹回来。
+    findTerm.current = ''
     setFindQ('')
     setFindAt(0)
     setFindOpen(false)
@@ -178,6 +182,10 @@ export function usePdfFind(o: {
     // note box that happens to be focused, must not be moved.
     const returning = !!paneRef.current && findInput.current === document.activeElement
     setFindRecent((prev) => rememberRecentSearch(prev, findTerm.current))
+    // 词 ref 必须与 setFindQ 同一轮推进：被动 effect 的清理发生在提交之后，
+    // 防抖计时器可能在这之前到期。只让手动改词更新它，关框和换论文这两条
+    // 原始 setter 路径就会用旧词重新起一次扫描并把刚关掉的框弹回来。
+    findTerm.current = ''
     setFindQ('')
     setFindAt(0)
     setFindOpen(false)
@@ -208,7 +216,10 @@ export function usePdfFind(o: {
     }
     queryDriven.current = true
     // The box shows what the reader searched for; the scan compares the
-    // normalised form, which is what `key` and `needle` agree on.
+    // normalised form, which is what `key` and `needle` agree on. Move the
+    // term ref in the same turn so a debounce timer belonging to the old
+    // word cannot start its walk before this effect's cleanup runs.
+    findTerm.current = raw
     setFindQ(raw)
   }, [hitQuery, o.docKey, closeFind])
 

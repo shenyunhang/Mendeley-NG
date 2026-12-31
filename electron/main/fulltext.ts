@@ -180,6 +180,14 @@ const MAX_HITS = 300
  *  The exact phrase answer above is untouched by either ceiling. */
 const MAX_COVERAGE_WORDS = MAX_NEAR_WORDS
 const MAX_COVERAGE_OCCURRENCES = 20_000
+/** The short-word pass copies one candidate paper's hay before scanning it.
+ *  `MAX_CORPUS_BYTES` bounds the whole corpus, not one slice, and an absent
+ *  short word never enters the inner loop that yields on `wordProbes`: with
+ *  only the `candidatesSeen` beat, one generator step could copy and scan
+ *  twenty-four whole papers (up to the corpus ceiling) before yielding.
+ *  Bound the UTF-16 units a step may slice and yield *before* the slice that
+ *  would cross the room, so a step cannot start one unbounded copy. [推断] */
+const MAX_SEARCH_SLICE_UNITS_PER_STEP = 1 << 20
 
 
 let dir: string = ''
@@ -1606,11 +1614,21 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
     const t = shortWords[s]!
     const word = longWords.length + s
     let candidatesSeen = 0
+    let sliceUnits = 0
     for (const [id] of candidates) {
       if (occurrences.length >= MAX_COVERAGE_OCCURRENCES) break
       if (++candidatesSeen % CHUNK_DOCS === 0) yield
       const e = m.entries[id]!
       const end = e.start + e.len
+      // `want` is an upper bound on the slice: the last entry cannot take the
+      // tail past the end of the corpus. Ask for a turn before the copy, not
+      // after it, so the long synchronous block is never the copy itself.
+      const want = e.len + t.length - 1
+      if (sliceUnits + want > MAX_SEARCH_SLICE_UNITS_PER_STEP) {
+        sliceUnits = 0
+        yield
+      }
+      sliceUnits += want
       // An absent token must not rescan the rest of the corpus once per
       // candidate. Keep the old start < end rule, including the tiny tail
       // needed for a match starting at the last code unit of this entry.

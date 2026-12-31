@@ -160,6 +160,25 @@ describe('queued library writes', () => {
     expect(rename).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['not-a-date', ''])('把不可解析的水位 %j 修成合法时间戳，且只写一次', async (stamp) => {
+    const rows = readFile()
+    fs.writeFileSync(file, JSON.stringify({ ...rows, syncedAt: stamp }))
+    const write = vi.spyOn(fsp, 'writeFile')
+    const rename = vi.spyOn(fsp, 'rename')
+    const pull = (syncedAt: string) => mod.saveLibraryFromSync((current) => ({
+      docs: [...current.docs], folders: [...current.folders], trashedIds: [], syncedAt
+    }))
+    const repaired = '2026-01-01T00:00:00.000Z'
+    await pull(repaired)
+    expect(readFile().syncedAt).toBe(repaired)
+    expect(mod.loadLibrarySnapshot()?.syncedAt).toBe(repaired)
+    // A normal forward move on the next quiet pull must not pay a second write.
+    await pull('2026-01-01T00:10:00.000Z')
+    expect(readFile().syncedAt).toBe(repaired)
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(rename).toHaveBeenCalledTimes(1)
+  })
+
   it('a pull reconcile sees the local edit that landed while it waited in the queue', async () => {
     const first = mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('local')] })
     let seen: string[] = []

@@ -756,8 +756,13 @@ export async function saveLibraryFromSync(
     // that case keeps a quiet launch from paying a twelve-megabyte
     // stringify, rename, cache refill and IPC answer for no change at all.
     if (!syncAnswerChanged(current, answer)) {
-      // 正常前进的水位可以不写，但未来水位必须回退落盘，否则空库也会反复全量拉取。
-      const repairsWatermark = Date.parse(answer.syncedAt) < Date.parse(current.syncedAt)
+      // 正常前进的水位可以不写，但异常水位必须回退落盘：未来水位会让每次
+      // 同步退化成全量，不可解析或缺失的水位同样让 since 永远算不出来。
+      // `librarySnapshotFromRaw` 只要求 syncedAt 是字符串（或干脆缺席），
+      // 所以手改过的文件能带进 NaN；`n < NaN` 恒为 false，裸比较修不了它。
+      const previousMs = Date.parse(current.syncedAt)
+      const repairsWatermark = !Number.isFinite(previousMs) ||
+        Date.parse(answer.syncedAt) < previousMs
       if (!repairsWatermark) {
         return { docs: current.docs, folders: current.folders, trashedIds: answer.trashedIds }
       }
