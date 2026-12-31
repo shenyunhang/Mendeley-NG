@@ -93,18 +93,23 @@ describe('a bounded cloud follow-up', () => {
 describe('the three call sites', () => {
   it('the reader drops the local highlight first and bounds the cloud delete', () => {
     const src = read('src/lib/hooks/usePdfAnnotations.ts')
-    expect(src).toContain('afterLocalWrite(')
-    expect(src).toContain('boundedCloudFollowUp(')
+    // The queue resolves null on failure. Mere settlement is not a receipt.
+    expect(src).toContain('const remoteId = answer?.removed?.remoteId')
+    expect(src).toContain('await boundedCloudFollowUp(')
     expect(src).toContain('timeoutMs: IPC_CLOUD_ACTION_TIMEOUT_MS')
     expect(src).toContain('onFailure: (e) => reportFailure(FAILURE.cloudHighlightRemoval, e)')
     expect(src).not.toContain('/* the cloud copy may already be gone')
     expect(src).not.toContain('deleteRemoteAnnotation(gone.remoteId).catch(')
-    const remove = src.indexOf('await afterLocalWrite(')
-    expect(remove).toBeGreaterThan(-1)
-    expect(src.indexOf('enqueueWrite((all) => all.filter((a) => a.id !== id), o.docId)', remove))
-      .toBeLessThan(src.indexOf('remoteId ? () => window.api.deleteRemoteAnnotation(remoteId)', remove))
-    expect(src.indexOf('if (alive.current && docIdRef.current === o.docId) setSel(null)', remove))
-      .toBeLessThan(remove)
+    // Check the actual scoped write, not the retired whole-table enqueueWrite
+    // expression: indexOf returning -1 used to pass both ordering checks.
+    const remove = src.slice(src.indexOf('const remove = async'), src.indexOf('const recolor = async'))
+    const local = remove.indexOf("const answer = await enqueueEdit({ kind: 'remove'")
+    const clear = remove.indexOf('if (alive.current && docIdRef.current === o.docId) setSel(null)')
+    expect(clear).toBeGreaterThan(-1)
+    expect(local).toBeGreaterThan(clear)
+    expect(remove.indexOf('await removeCloudCopy(answer)')).toBeGreaterThan(local)
+    expect(src.match(/await removeCloudCopy\(answer\)/g)).toHaveLength(2)
+    expect(src.match(/window\.api\.deleteRemoteAnnotation\(remoteId\)/g)).toHaveLength(1)
   })
 
   it('the notes view and the undo of a merge use the same ceiling', () => {

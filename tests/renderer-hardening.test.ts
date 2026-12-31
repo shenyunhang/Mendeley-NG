@@ -49,7 +49,7 @@ describe('both hit lists draw a window, and the expander is a real press', () =>
     for (const file of ['src/components/RefsView.tsx', 'src/components/FullTextView.tsx']) {
       const src = read(file)
       expect(src, file).toContain('className="ft-more"')
-      expect(src, file).toContain('aria-expanded={openIds.has(id)}')
+      expect(src, file).toContain('aria-expanded={isOpen}')
       expect(src, file).not.toMatch(/<div className="ft-more">/)
     }
     expect(read('src/styles/overlays.css')).toContain('.ft-more:hover:not(:disabled)')

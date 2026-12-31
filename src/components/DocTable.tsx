@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Doc } from '../../shared/types'
 import {
@@ -205,7 +205,7 @@ const DocRow = memo(function DocRow({
           // name, so the two can never describe different actions.
           const label = t(d.starred ? '取消星标' : '加星标')
           return (
-            <div key={c.key} {...cellRole} style={{ paddingLeft: 8 }}>
+            <div key={c.key} {...cellRole} className="star-cell" style={{ paddingLeft: 8 }}>
               <button
                 type="button"
                 className="star"
@@ -282,7 +282,7 @@ export default memo(function DocTable({
   fontSize,
   cols,
   citationCounts,
-  colWidths,
+  colWidths: savedWidths,
   onColWidth,
   onColMove,
   empty
@@ -294,16 +294,26 @@ export default memo(function DocTable({
   // the whole library, so a linear includes() here is quadratic in the list.
   const multiSet = useMemo(() => new Set(multi), [multi])
 
-  // --row-h is expressed in rem, so ask the layout engine for the real height
-  // instead of hard-coding 30 and drifting out of sync when the user rescales
-  const rowH = useMemo(() => {
+  // 根字号在父组件的 effect 中更新；监听实际尺寸也能捕获指针模式切换。
+  const [{ rowH, starMin }, setMetrics] = useState({ rowH: fontSize * 2, starMin: 0 })
+  useLayoutEffect(() => {
     const probe = document.createElement('div')
-    probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--row-h)'
+    probe.style.cssText = 'position:fixed;visibility:hidden;height:var(--row-h);width:var(--star-col-min, 0px)'
     document.body.appendChild(probe)
-    const h = probe.offsetHeight
-    probe.remove()
-    return h || 30
-  }, [fontSize])
+    const measure = () => {
+      const rowH = probe.offsetHeight
+      if (!rowH) return
+      const starMin = probe.offsetWidth
+      setMetrics(prev => prev.rowH === rowH && prev.starMin === starMin ? prev : { rowH, starMin })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(probe)
+    return () => {
+      observer.disconnect()
+      probe.remove()
+    }
+  }, [])
 
   const v = useVirtualizer({
     count: docs.length,
@@ -312,7 +322,7 @@ export default memo(function DocTable({
     overscan: 24
   })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     v.measure()
   }, [rowH, v])
 
@@ -329,9 +339,16 @@ export default memo(function DocTable({
     () =>
       cols
         .map((k) => COL_BY_KEY.get(k))
-        .filter((c): c is NonNullable<typeof c> => Boolean(c)),
-    [cols]
+        .filter((c): c is NonNullable<typeof c> => Boolean(c))
+        .map(c => starMin && c.kind === 'star' ? { ...c, min: starMin } : c),
+    [cols, starMin]
   )
+  // 仅调整显示宽度，列头、行和分隔条共享同一值，不改写鼠标布局。
+  const colWidths = useMemo<Props['colWidths']>(() => {
+    const star = starMin && defs.find(c => c.kind === 'star')
+    if (!star) return savedWidths
+    return { ...savedWidths, star: clampColWidth(star, savedWidths?.star ?? starMin) }
+  }, [defs, savedWidths, starMin])
   const COLS = useMemo(() => gridTemplate(cols, colWidths), [cols, colWidths])
   // The header's four sentences depend on the column definitions and the
   // interface language, not on the rows or the App-level progress ticks.
@@ -340,13 +357,12 @@ export default memo(function DocTable({
   // What a width drag starts from.  A column's default is a fraction, not a
   // number of pixels, so the width has to be measured off the header rather
   // than read out of the definition — otherwise the first move jumps.
-  const dragFrom = useRef<{ key: ColKey; x0: number; w0: number } | null>(null)
+  const dragFrom = useRef<{ column: ColumnDef; x0: number; w0: number } | null>(null)
   const [dragKey, setDragKey] = useState<ColKey | null>(null)
   const { on: dragging, start } = useDragX((x) => {
     const d = dragFrom.current
     if (!d) return
-    const def = COL_BY_KEY.get(d.key)
-    if (def) onColWidth?.(d.key, clampColWidth(def, d.w0 + (x - d.x0)))
+    onColWidth?.(d.column.key, clampColWidth(d.column, d.w0 + (x - d.x0)))
   })
   useEffect(() => {
     if (!dragging) setDragKey(null)
@@ -355,7 +371,7 @@ export default memo(function DocTable({
   const startColDrag = (e: React.PointerEvent, c: ColumnDef) => {
     const cell = (e.currentTarget as HTMLElement).parentElement
     dragFrom.current = {
-      key: c.key,
+      column: c,
       x0: e.clientX,
       w0: cell?.getBoundingClientRect().width ?? 100
     }
@@ -436,6 +452,7 @@ export default memo(function DocTable({
     <div
       className="doc-grid"
       role="grid"
+      aria-multiselectable="true"
       aria-label={t('文献列表')}
       aria-colcount={defs.length}
       aria-rowcount={docs.length + 1}
@@ -520,8 +537,6 @@ export default memo(function DocTable({
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return
-                const def = COL_BY_KEY.get(c.key)
-                if (!def) return
                 // The separator's key rule was written for both handles but
                 // only the splitter used it. On the grip, Enter confirming an
                 // IME candidate reset the width, and a held Home repeated the
@@ -539,7 +554,7 @@ export default memo(function DocTable({
                 const now = colWidths?.[c.key] ?? cell?.getBoundingClientRect().width ?? 100
                 const step = e.shiftKey ? 48 : 16
                 onColWidth?.(c.key, clampColWidth(
-                  def, now + (action === 'nudge-right' ? step : -step)
+                  c, now + (action === 'nudge-right' ? step : -step)
                 ))
               }}
               onPointerDown={(e) => {

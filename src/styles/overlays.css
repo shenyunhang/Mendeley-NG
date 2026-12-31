@@ -642,6 +642,11 @@ button.star:active:not(:disabled) {
   background: var(--btn-active);
   border-color: transparent;
 }
+/* 内描边不受悬浮阴影重置或单元格边界影响，强制色仍由系统接管。 */
+button.star:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 /* WCAG 1.4.11: --star-off is calibrated on the resting --surface-2, but a
    hover or a press lifts the well under the glyph to --hover / --btn-active.
    The hollow star fell to 2.79:1 (dark hover), 2.31:1 (dark press) and

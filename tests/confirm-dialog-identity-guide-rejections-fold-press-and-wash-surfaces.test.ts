@@ -162,8 +162,9 @@ describe('the two hit catalogues keep the fold press on screen', () => {
   it('both panels answer the fold sentence and toggle the same id', () => {
     for (const file of ['src/components/FullTextView.tsx', 'src/components/RefsView.tsx']) {
       const src = read(file)
-      expect(src, file).toContain('aria-expanded={openIds.has(id)}')
-      expect(src, file).toContain('openIds.has(id) ? labels.foldHits : labels.moreHits(')
+      expect(src, file).toContain('const isOpen = shownHits > HITS_PER_PAPER')
+      expect(src, file).toContain('aria-expanded={isOpen}')
+      expect(src, file).toContain('isOpen ? labels.foldHits : labels.moreHits(')
       expect(src, file).toContain('onClick={() => onExpand(id)}')
       expect(src, file).toContain('const onExpand = useCallback(')
       expect(src, file).toContain('if (ids.has(id)) ids.delete(id)')

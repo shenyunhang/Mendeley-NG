@@ -36,6 +36,33 @@ describe('文献笔记的读取、失焦和切换', () => {
     expect(setNote).toHaveBeenCalledWith('a', '')
   })
 
+  it.each(['原文', ''])('上次保存未返回时改回「%s」，以最后一次失焦为准', async (original) => {
+    const first = deferred<{ ok: boolean }>()
+    const setNote = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ ok: true })
+    const report = vi.fn()
+    const initial: Record<string, string> = original ? { a: original } : {}
+    const notes = new DocumentNotes({ loadNotes: async () => initial, setNote }, report)
+    await notes.load()
+    notes.edit('a', '中间稿')
+    const saving = notes.save('a')
+    await Promise.resolve()
+    notes.edit('a', original)
+    const reverted = notes.save('a')
+    expect(notes.save('a')).toBe(reverted)
+    expect(setNote.mock.calls).toEqual([['a', '中间稿']])
+    const earlyReports = report.mock.calls.length
+    first.resolve({ ok: true })
+    await Promise.all([saving, reverted])
+    expect(setNote.mock.calls).toEqual([['a', '中间稿'], ['a', original]])
+    expect(earlyReports).toBe(0)
+    expect(report.mock.calls).toEqual([['a', true]])
+    expect(notes.savedNotes()).toEqual(initial)
+    expect(notes.text('a')).toBe(original)
+    notes.edit('a', original)
+    await notes.save('a')
+    expect(setNote).toHaveBeenCalledTimes(2)
+  })
+
   it('A→B→A：旧回执不丢新草稿，跨文献乱序确认也不覆盖搜索快照', async () => {
     const a1 = deferred<{ ok: boolean }>()
     const a2 = deferred<{ ok: boolean }>()

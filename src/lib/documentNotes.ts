@@ -132,12 +132,9 @@ export class DocumentNotes {
     const previous = this.writes.get(id) ?? Promise.resolve()
     if (!draft || draft.pending) return previous
     const text = draft.text.trim()
-    // A keystroke that was undone leaves a draft equal to the saved snapshot.
-    // There is nothing to write, no timer to start and no notes file to load
-    // in the main process; clearing the draft also clears any stale failure
-    // line. A previously failed draft still goes through so its retry button
-    // can ask the disk again.
-    if (noteSaveIsNoChange(this.saved[id] ?? '', text, draft.failed === true)) {
+    // 有同篇写入在途时，已确认的快照不是队尾值。即使改回原文或清空，
+    // 也要让这次失焦排在中间稿之后；失败重试同样不能当成无变化。
+    if (!this.writes.has(id) && noteSaveIsNoChange(this.saved[id] ?? '', text, draft.failed === true)) {
       this.drafts.delete(id)
       this.onSaveResult(id, true)
       this.notify()

@@ -63,11 +63,8 @@ export default function Splitter({
         if (e.target !== e.currentTarget) return
         const action = resetKeyEventAction(e)
         if (!action) return
-        // `role="separator"` is not one of the roles `isClaimedFocus` knows,
-        // so the window's library shortcuts answer the same key a second
-        // time: Home both reset this edge and jumped to the first paper, and
-        // Enter both reset it and opened a paper. The column grips already
-        // stop the press here; ownership has to match on both handles.
+        // 和列宽手柄一样，已处理的按键不冒泡；其余列表快捷键（如 Delete）
+        // 由 isClaimedFocus 识别可聚焦的分隔条，避免误操作选中的文献。
         e.stopPropagation()
         if (action === 'reset') {
           e.preventDefault()

@@ -49,7 +49,9 @@ export function isTreeRowFocus(target: unknown): boolean {
 const CLAIMING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A']
 const CLAIMING_ROLES =
   '[role="button"], [role="columnheader"], [role="menuitem"], [role="option"], ' +
-  '[role="tab"], [role="dialog"]'
+  // A resize handle owns list navigation and Delete, not just its own arrows.
+  // Menu dividers have the same role but no tab stop.
+  '[role="tab"], [role="dialog"], [role="separator"][tabindex]'
 
 export function isClaimedFocus(target: unknown): boolean {
   const element = target as FocusElement | null

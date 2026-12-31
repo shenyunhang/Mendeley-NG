@@ -70,7 +70,8 @@ interface RefsRowProps {
   near: boolean
   query: string
   labels: HitRowLabels
-  openIds: ReadonlySet<string>
+  /** Keep the other memoised rows stable when a paper is expanded. */
+  shownHits: number
   onOpen: (d: Doc, page: number) => void
   onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
   onBuild: () => void
@@ -82,9 +83,9 @@ interface RefsRowProps {
  *  and their snippets are on screen; the two hit panels deliberately share
  *  their CSS and their paging rule, so they share this cost rule too. */
 const RefsRow = memo(function RefsRow({
-  id, hs, d, near, query, labels, openIds, onOpen, onContextMenu, onBuild, onExpand
+  id, hs, d, near, query, labels, shownHits, onOpen, onContextMenu, onBuild, onExpand
 }: RefsRowProps) {
-  const shownHits = shownHitCount(openIds, id, hs)
+  const isOpen = shownHits > HITS_PER_PAPER
   return (
     // Double clicking a hit reads the paper it belongs to, at the
     // page the single click already opened.
@@ -167,10 +168,10 @@ const RefsRow = memo(function RefsRow({
         // the list, and aria-expanded can finally answer true.
         <button
           className="ft-more"
-          aria-expanded={openIds.has(id)}
+          aria-expanded={isOpen}
           onClick={() => onExpand(id)}
         >
-          {openIds.has(id) ? labels.foldHits : labels.moreHits(hs.length - shownHits)}
+          {isOpen ? labels.foldHits : labels.moreHits(hs.length - shownHits)}
         </button>
       )}
     </div>
@@ -462,7 +463,7 @@ export default memo(function RefsView({
                   near={near}
                   query={query}
                   labels={labels}
-                  openIds={openIds}
+                  shownHits={shownHitCount(openIds, id, hs)}
                   onOpen={onOpen}
                   onContextMenu={onContextMenu}
                   onBuild={onBuild}

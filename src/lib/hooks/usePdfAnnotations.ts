@@ -3,7 +3,7 @@ import { progressEveryCeil, shouldPublishIntermediateProgress } from '../../../s
 import { settledWork, takeSettled } from '../../../shared/settledWork'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ANNOTATION_SYNC_TIMEOUT_MS, HIGHLIGHT_UNDO_WINDOW_MS, IPC_CLOUD_ACTION_TIMEOUT_MS } from '../timing'
-import { afterLocalWrite, boundedCloudFollowUp } from '../cloudFollowUp'
+import { boundedCloudFollowUp } from '../cloudFollowUp'
 import { createActionDeadline } from '../actionDeadline'
 import type { Annotation, PdfPos } from '../../../shared/types'
 import { DEFAULT_HIGHLIGHT_COLOR, posToRect, rectToPos, type Rect, type Size } from '../pdfgeom'
@@ -359,10 +359,12 @@ export function usePdfAnnotations(o: {
       setSel(null)
       setJustMade(null)
     }
-    // after the local copy is safely written, so a failure here leaves a stray
-    // cloud highlight rather than a lost local one. The row comes from the
-    // fresh read at the chain head, not from the list painted on screen: a
-    // start-up merge may have attached the cloud id since then.
+    await removeCloudCopy(answer)
+  }
+
+  // 失败时队列返回 null，重复删除可能没有 removed。同步也可能在确认期间
+  // 补上云端 ID，因此删除和撤销都只能使用本地实际移除的那一条。
+  const removeCloudCopy = async (answer: AnnotationEditAnswer | null) => {
     const remoteId = answer?.removed?.remoteId
     if (remoteId) {
       await boundedCloudFollowUp(
@@ -572,16 +574,9 @@ export function usePdfAnnotations(o: {
     // The local table loses the mark first. Awaiting the cloud delete before
     // the local write used to leave the row on screen forever when that
     // invoke never answered, with no busy state and no line to retry from.
-    const remoteId = target.remoteId
     if (alive.current && docIdRef.current === o.docId) setSel(null)
-    await afterLocalWrite(
-      enqueueEdit({ kind: 'remove', docId: o.docId, id }, o.docId),
-      remoteId ? () => window.api.deleteRemoteAnnotation(remoteId) : null,
-      {
-        timeoutMs: IPC_CLOUD_ACTION_TIMEOUT_MS,
-        onFailure: (e) => reportFailure(FAILURE.cloudHighlightRemoval, e)
-      }
-    )
+    const answer = await enqueueEdit({ kind: 'remove', docId: o.docId, id }, o.docId)
+    await removeCloudCopy(answer)
   }
 
   const recolor = async (id: string, color: string) => {

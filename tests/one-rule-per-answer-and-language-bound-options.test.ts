@@ -234,9 +234,9 @@ describe('both hit lists fold a paper with the same rule', () => {
 
   it('both panes call the shared rule with their own list', () => {
     expect(read('src/components/FullTextView.tsx'))
-      .toContain('const shownHits = shownHitCount(openIds, id, list)')
+      .toContain('shownHits={shownHitCount(openIds, id, list)}')
     expect(read('src/components/RefsView.tsx'))
-      .toContain('const shownHits = shownHitCount(openIds, id, hs)')
+      .toContain('shownHits={shownHitCount(openIds, id, hs)}')
     expect(read('src/components/FullTextView.tsx')).toContain('list.slice(0, shownHits)')
   })
 })

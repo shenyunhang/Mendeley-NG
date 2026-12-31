@@ -49,6 +49,11 @@ const ratio = (a: string, b: string): number => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (hi! + 0.05) / (lo! + 0.05)
 }
+const composite = (ink: string, bg: string, alpha: number): string =>
+  '#' + [1, 3, 5].map(i => {
+    const channel = (hex: string) => parseInt(hex.slice(i, i + 2), 16)
+    return Math.round(channel(ink) * alpha + channel(bg) * (1 - alpha)).toString(16).padStart(2, '0')
+  }).join('')
 const token = (css: string, name: string): string => {
   const m = css.match(new RegExp('--' + name + ':\\s*(#[0-9a-fA-F]{6})'))
   if (!m) throw new Error('missing ' + name)
@@ -172,7 +177,7 @@ describe('the last unbounded stop button and late answers', () => {
 describe('the catalogue is a table to a screen reader', () => {
   it('carries a grid, rowgroups, row indices, selection and cells', () => {
     const table = read('src/components/DocTable.tsx')
-    expect(table).toContain('role="grid"')
+    expect(table).toMatch(/<div\s+className="doc-grid"[^>]*role="grid"[^>]*aria-multiselectable="true"/)
     expect(table).toContain('aria-colcount={defs.length}')
     expect(table).toContain('aria-rowcount={docs.length + 1}')
     expect(table).toContain('aria-rowindex={1}')
@@ -200,12 +205,40 @@ describe('the catalogue is a table to a screen reader', () => {
     const split = css.indexOf(":root[data-theme='light']")
     for (const theme of [css.slice(0, split), css.slice(split)]) {
       const ring = token(theme, 'focus-ring')
-      for (const surface of ['bg', 'bg-2', 'bg-3', 'surface', 'surface-2', 'panel', 'panel-head']) {
-        expect(ratio(ring, token(theme, surface))).toBeGreaterThanOrEqual(3)
+      for (const surface of ['bg', 'bg-2', 'bg-3', 'surface', 'surface-2', 'panel', 'panel-head', 'hover', 'btn-hover', 'btn-active']) {
+        expect(ratio(ring, token(theme, surface)), surface).toBeGreaterThanOrEqual(3)
+      }
+      for (const [wash, bg] of [['accent-soft', 'surface-2'], ['multi', 'surface']]) {
+        const alpha = Number(theme.split(`--${wash}:`)[1].match(/(\d+)%/)![1]) / 100
+        expect(ratio(ring, composite(token(theme, 'accent'), token(theme, bg), alpha)), wash).toBeGreaterThanOrEqual(3)
       }
     }
     expect(css).toContain('@media (forced-colors: active)')
     expect(css).toContain('outline: 2px solid Highlight !important')
+  })
+
+  it('普通和紧凑滚动条的常态、悬浮色与实际底色合成后均达到 3:1', () => {
+    const css = read('src/styles/base.css')
+    const bars = read('src/styles/first-run.css')
+    expect(css).toMatch(/::-webkit-scrollbar-thumb \{\s*background: var\(--scroll-thumb\);/)
+    expect(css).toMatch(/::-webkit-scrollbar-thumb:hover \{\s*background-color: var\(--scroll-thumb-hover\);/)
+    expect(bars).toMatch(/\.toolbar::-webkit-scrollbar-thumb,\s*\.pdf-bar::-webkit-scrollbar-thumb,\s*\.ann-box::-webkit-scrollbar-thumb \{\s*background: var\(--scroll-thumb\);/)
+    expect(bars).toMatch(/:is\(\.toolbar, \.pdf-bar, \.ann-box\)::-webkit-scrollbar-thumb:hover \{\s*background-color: var\(--scroll-thumb-hover\);/)
+    const forced = css.slice(css.indexOf('@media (forced-colors: active)'))
+    expect(forced).toContain('--scroll-thumb: CanvasText;')
+    expect(forced).toContain('--scroll-thumb-hover: Highlight;')
+    const surfaces = ['bg', 'bg-2', 'bg-3', 'surface', 'surface-2', 'panel', 'panel-head', 'pdf-bg', 'hover', 'btn-hover', 'btn-active']
+    for (const state of ['scroll-thumb', 'scroll-thumb-hover']) {
+      const mix = css.split(`--${state}:`)[1].match(/color-mix\(in srgb, var\(--([\w-]+)\) (\d+)%, transparent\)/)!
+      for (const theme of css.split(":root[data-theme='light']")) {
+        const ink = token(theme, mix[1])
+        for (const surface of surfaces) {
+          const bg = token(theme, surface)
+          const pixel = composite(ink, bg, Number(mix[2]) / 100)
+          expect(ratio(pixel, bg), `${state} / ${surface} ${bg}`).toBeGreaterThanOrEqual(3)
+        }
+      }
+    }
   })
 
   it('labels, the copy receipt and the preview tab are announced', () => {

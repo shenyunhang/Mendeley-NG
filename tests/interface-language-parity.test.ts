@@ -276,10 +276,10 @@ describe('keyboard and pointer agree on what a control does', () => {
 
   it('the remaining hits in a paper are a real press', () => {
     const src = results()
-    expect(src).toContain('const shownHits = shownHitCount(openIds, id, list)')
+    expect(src).toContain('shownHits={shownHitCount(openIds, id, list)}')
     expect(src).toContain('list.slice(0, shownHits)')
     expect(src).toContain('className="ft-more"')
-    expect(src).toContain('aria-expanded={openIds.has(id)}')
+    expect(src).toContain('aria-expanded={isOpen}')
     const css = read('src/styles/overlays.css')
     expect(css.slice(css.indexOf('.ft-more {')).slice(0, 400)).toContain('min-height: 26px')
     expect(css.slice(css.indexOf('.ft-title {')).slice(0, 320)).toContain('display: flex')

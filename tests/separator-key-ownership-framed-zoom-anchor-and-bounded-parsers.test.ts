@@ -20,7 +20,7 @@ import {
 } from '../shared/ipcInputCaps'
 import { MAX_CANONICAL_DEPTH, mergeDocFields } from '../shared/libraryReconcile'
 import { isComposingKey } from '../src/lib/compositionKey'
-import { isActivationKey } from '../src/lib/keyboardScope'
+import { isActivationKey, isClaimedFocus, isTypingFocus } from '../src/lib/keyboardScope'
 import { resetKeyEventAction } from '../src/lib/resetPress'
 import { STARTUP_UPDATE_CHECK_DELAY_MS } from '../src/lib/timing'
 import { MAX_ARXIV_ENTRIES } from '../shared/readBudget'
@@ -30,10 +30,14 @@ const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
 describe('a focused separator owns the key it already answered', () => {
-  it('the window claim list still has no separator role', () => {
-    const scope = read('src/lib/keyboardScope.ts')
-    expect(scope).toContain('const CLAIMING_ROLES =')
-    expect(scope).not.toContain('[role="separator"]')
+  it('调宽手柄也保留未处理的列表按键，静态菜单分隔线不接管', () => {
+    const handle = { closest: (s: string) => s.includes('[role="separator"][tabindex]') }
+    expect(isClaimedFocus(handle)).toBe(true)
+    expect(isTypingFocus(handle)).toBe(false)
+    expect(isClaimedFocus({ closest: (s: string) => s.split(', ').includes('[role="separator"]') })).toBe(false)
+    const app = read('src/App.tsx')
+    expect(app).toContain('const claimed = isClaimedFocus(e.target)')
+    expect(app).toContain('libraryKeysActive(view.kind) && !claimed && !inTreeRow')
   })
 
   it('Splitter stops the press before the window sees it', () => {

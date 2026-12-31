@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { HITS_PER_PAPER, shownHitCount } from '../src/lib/hitGroups'
 
 import {
   dragIdsForRow,
@@ -116,18 +117,25 @@ describe('a row boundary can actually skip the untouched rows', () => {
     expect(newChanged.map((d) => d.id)).toEqual([before, after])
   })
 
-  it('an index status push leaves every full-text row prop alone', () => {
-    const groups = docs.map((d) => ({ id: d.id, list: [d], d, near: false }))
-    const labels = { moreHits: (n: number) => `${n}` }
-    const openIds = new Set<string>()
-    const onOpen = () => {}
-    const onBuild = () => {}
-    const onExpand = () => {}
-    const props = groups.map((g) => ({
-      ...g, query: 'word', labels, openIds, onOpen, onBuild, onExpand
+  it('进度推送不改变行属性；展开或折叠只改变目标行', () => {
+    const groups = docs.map(d => ({ id: d.id, list: Array(6).fill(d), d, near: false }))
+    const shared = { query: 'word', labels: {}, onOpen: () => {}, onBuild: () => {}, onExpand: () => {} }
+    const props = (openIds: Set<string>, old: boolean) => groups.map(g => ({
+      ...g, ...shared, ...(old ? { openIds } : { shownHits: shownHitCount(openIds, g.id, g.list) })
     }))
-    const afterStatus = props.map((p) => ({ ...p }))
-    expect(props.every((p, i) => sameProps(p, afterStatus[i]))).toBe(true)
+    const changed = (a: Set<string>, b: Set<string>, old = false) => {
+      const after = props(b, old)
+      return props(a, old).filter((p, i) => !sameProps(p, after[i])).map(p => p.id)
+    }
+    const before = new Set(['d2'])
+    const after = new Set(['d2', 'd7'])
+    expect(changed(before, before)).toEqual([])
+    expect(changed(before, after, true)).toHaveLength(groups.length)
+    expect(changed(before, after)).toEqual(['d7'])
+    expect(changed(after, before)).toEqual(['d7'])
+    for (const group of groups) {
+      expect(shownHitCount(after, group.id, group.list) > HITS_PER_PAPER).toBe(after.has(group.id))
+    }
   })
 })
 
@@ -192,10 +200,10 @@ describe('each windowed list has one memoised row', () => {
     expect(src).toContain('onClick={() => onExpand(id)}')
     expect(src).toContain('<FullTextRow')
     expect(src).toContain('onExpand={onExpand}')
-    expect(src).toContain('openIds={openIds}')
+    expect(src).not.toContain('openIds={openIds}')
     expect(src).toContain('labels={labels}')
     expect((src.match(/setExpanded\(\(prev\)/g) ?? [])).toHaveLength(1)
-    expect(src).toContain('const shownHits = shownHitCount(openIds, id, list)')
+    expect(src).toContain('shownHits={shownHitCount(openIds, id, list)}')
     expect(src).toContain('list.slice(0, shownHits)')
     expect(src).toContain('groups.slice(0, limit)')
     expect(src).toContain("className={'ft-title' + (d ? '' : ' is-gone')}")
@@ -212,7 +220,8 @@ describe('each windowed list has one memoised row', () => {
     expect(src).toContain('<RefsRow')
     expect(src).toContain('onExpand={onExpand}')
     expect((src.match(/setExpanded\(\(prev\)/g) ?? [])).toHaveLength(1)
-    expect(src).toContain('const shownHits = shownHitCount(openIds, id, hs)')
+    expect(src).not.toContain('openIds={openIds}')
+    expect(src).toContain('shownHits={shownHitCount(openIds, id, hs)}')
     expect(src).toContain('hs.slice(0, shownHits)')
     expect(src).toContain('groups.slice(0, limit)')
     expect(src).toContain('{...READ_ON_DOUBLE_CLICK_PROPS}')
@@ -224,24 +233,47 @@ describe('each windowed list has one memoised row', () => {
 /* ------------------------------------------- a touch row fits its own star */
 
 describe('the coarse-pointer row is tall enough for the 44px controls', () => {
-  it('the row token grows only inside the coarse block', () => {
-    const block = coarse()
-    expect(block).toContain(':root {')
-    expect(block).toContain('--row-h: 2.94rem')
-    expect(read('src/styles/base.css')).toContain('--row-h: 2rem')
-    expect(block.indexOf('--row-h: 2.94rem')).toBeLessThan(block.indexOf('  .pdf-bar button,'))
+  it('触控探针取整后，全字号行高都容得下星标和底边', async () => {
+    const { MIN_FONT_SIZE, MAX_FONT_SIZE } = await import('../shared/fontSize')
+    const root = coarse().match(/:root\s*\{([^}]*)\}/)![1]
+    const [, floor, scale] = root.match(/--row-h: max\((\d+)px, ([\d.]+)rem\);/)!
+    const border = read('src/styles/overlays.css').match(/\.row \{\s*border-bottom: (\d+)px/)![1]
+    expect(read('src/styles/base.css')).toContain('--row-h: 2rem;')
+    for (let fs = MIN_FONT_SIZE; fs <= MAX_FONT_SIZE; fs++) {
+      const height = Math.round(Math.max(Number(floor), Number(scale) * fs))
+      expect(height - Number(border), `${fs}px`).toBeGreaterThanOrEqual(44)
+      expect(height).toBe(Math.max(45, Math.round(2.94 * fs)))
+    }
+    const src = table()
+    expect(src).toContain('height:var(--row-h)')
+    expect(src).toContain('const rowH = probe.offsetHeight')
+    expect(src).toContain('observer.observe(probe)')
+    expect(src).toContain('observer.disconnect()')
+    expect(src).toContain('estimateSize: () => rowH')
+    expect(src).toMatch(/v\.measure\(\)\s*\}, \[rowH, v\]\)/)
   })
 
-  it('2.94rem is at least 44px at the default UI font size', () => {
-    const css = read('src/styles/base.css')
-    const ui = css.match(/font-size: var\(--ui-fs, (\d+)px\)/)
-    expect(ui).not.toBeNull()
-    const defaultFs = Number(ui![1])
-    const touchRow = 2.94 * defaultFs
-    const mouseRow = 2 * defaultFs
-    expect(defaultFs).toBe(15)
-    expect(touchRow).toBeGreaterThanOrEqual(44)
-    expect(mouseRow).toBeLessThan(44)
+  it('触控星标列预留左内边距，重排和自定宽度沿用表头模板', async () => {
+    const { COL_BY_KEY, clampColWidth, gridTemplate } = await import('../src/lib/columns')
+    const src = table()
+    const min = Number(coarse().match(/--star-col-min: (\d+)px;/)![1])
+    const padding = Number(src.match(/className="star-cell" style=\{\{ paddingLeft: (\d+)/)![1])
+    expect(min - padding).toBeGreaterThanOrEqual(44)
+    expect(coarse()).toMatch(/\.doc-row \.star-cell \{\s*display: flex;/)
+    expect(src).toContain('width:var(--star-col-min, 0px)')
+    expect(src).toContain('const starMin = probe.offsetWidth')
+    expect(src).toContain("starMin && c.kind === 'star' ? { ...c, min: starMin } : c")
+    expect(src).toContain('if (!star) return savedWidths')
+    expect(src).toContain('star: clampColWidth(star, savedWidths?.star ?? starMin)')
+    expect(src).toContain('gridTemplate(cols, colWidths)')
+    expect(src.match(/gridTemplateColumns: COLS/g)).toHaveLength(2)
+    expect(src).toContain('COLS={COLS}')
+    const star = { ...COL_BY_KEY.get('star')!, min }
+    for (const saved of [undefined, 24, 40, 52, 96]) {
+      const width = clampColWidth(star, saved ?? min)
+      expect(gridTemplate(['pdf', 'star'], { star: width })).toBe(`26px ${Math.max(52, saved ?? 0)}px 1fr`)
+      expect(gridTemplate(['pdf', 'star'], saved == null ? {} : { star: saved })).toBe(`26px ${saved ?? 24}px 1fr`)
+    }
   })
 
   it('the star that forced the change is still in the 44px group', () => {

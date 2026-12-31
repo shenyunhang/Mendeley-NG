@@ -347,10 +347,6 @@ html[lang='en'] {
 .toolbar::-webkit-scrollbar {
   height: 6px;
 }
-.toolbar::-webkit-scrollbar-thumb {
-  background: var(--sep);
-  border-radius: var(--radius-sm);
-}
 /* The global button hover used to wash the accent off the primary command
    and the 详情/PDF switch.  Keep their identity under the pointer. */
 .toolbar .reading-button:hover:not(:disabled),

@@ -87,10 +87,8 @@ interface FullTextRowProps {
   near: boolean
   query: string
   labels: HitRowLabels
-  /** The set of papers whose extra snippets are unfolded. Its identity is
-   *  stable until one is actually unfolded, so a status push does not reach
-   *  a row through this prop. */
-  openIds: ReadonlySet<string>
+  /** Pass the count, not the whole set: expanding one paper changes only its row. */
+  shownHits: number
   onOpen: (d: Doc, page: number) => void
   onContextMenu?: (d: Doc, e: RowMenuAnchor) => void
   onBuild: (rebuild: boolean) => void
@@ -110,9 +108,9 @@ interface FullTextRowProps {
  * the head and the batch bar.
  */
 const FullTextRow = memo(function FullTextRow({
-  id, list, d, near, query, labels, openIds, onOpen, onContextMenu, onBuild, onExpand
+  id, list, d, near, query, labels, shownHits, onOpen, onContextMenu, onBuild, onExpand
 }: FullTextRowProps) {
-  const shownHits = shownHitCount(openIds, id, list)
+  const isOpen = shownHits > HITS_PER_PAPER
   return (
     <div
       data-id={id}
@@ -191,10 +189,10 @@ const FullTextRow = memo(function FullTextRow({
       {list.length > HITS_PER_PAPER && (
         <button
           className="ft-more"
-          aria-expanded={openIds.has(id)}
+          aria-expanded={isOpen}
           onClick={() => onExpand(id)}
         >
-          {openIds.has(id) ? labels.foldHits : labels.moreHits(list.length - shownHits)}
+          {isOpen ? labels.foldHits : labels.moreHits(list.length - shownHits)}
         </button>
       )}
     </div>
@@ -624,7 +622,7 @@ export default memo(function FullTextView({
                   near={near}
                   query={query}
                   labels={labels}
-                  openIds={openIds}
+                  shownHits={shownHitCount(openIds, id, list)}
                   onOpen={onOpen}
                   onContextMenu={onContextMenu}
                   onBuild={onBuild}

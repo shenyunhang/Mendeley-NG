@@ -131,10 +131,12 @@ const refHay = createRefHay(normaliseQuery)
  *  clock: a build replacing thousands of values no longer re-sorts the keys
  *  before every keystroke. See shared/refsIndexVersion.ts. */
 let entriesVersion = 0
+let savedEntriesVersion = 0
 let entrySetVersion = 0
 function adoptCache(c: RefsCache): RefsCache {
   cache = c
   entriesVersion++
+  savedEntriesVersion = entriesVersion
   entrySetVersion++
   return c
 }
@@ -633,8 +635,11 @@ export async function buildRefsIndex(
    *  leaves the old table.  The queue also keeps two checkpoints from fighting
    *  over the same `.tmp` file. */
   const save = async () => {
+    // 只确认入队前的版本；写入期间其他并发任务仍可能更新条目。
+    const version = entriesVersion
     try {
       await queueJsonWrite(cacheFile(), c)
+      savedEntriesVersion = version
     } catch (e) {
       // A full disk must not throw away the whole build; the in-memory table
       // still answers searches for this session and the next run retries.
@@ -658,7 +663,8 @@ export async function buildRefsIndex(
   const advance = async () => {
     done++
     const now = Date.now()
-    const writing = progressAllowed(lastSave, now, CHECKPOINT_MIN_MS)
+    const writing = entriesVersion !== savedEntriesVersion &&
+      progressAllowed(lastSave, now, CHECKPOINT_MIN_MS)
     if (writing) lastSave = now
     step()
     if (writing) await save()

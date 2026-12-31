@@ -1508,9 +1508,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   缩放的 rAF 只读一次容器高度，不再对每个 `[data-page]` 调
   `getBoundingClientRect()`；`continuousScroll.ts` 的 `continuousPageTop()` 保留为
   线性参照，测试逐点对照（`tests/continuous-geometry-surfaces.test.ts`）。
-- **云端补刀不能挡住本地答案**：`src/lib/cloudFollowUp.ts` 的
-  `afterLocalWrite()` / `boundedCloudFollowUp()` 把云端删除放在本地写之后，并统一
-  用 `IPC_CLOUD_ACTION_TIMEOUT_MS` 兜底、把失败交给 `reportFailure`。
+- **本地确认删除后才能删除云端副本**：`usePdfAnnotations.ts` 的删除和撤销共用
+  `removeCloudCopy()`，只认本地回执 `answer?.removed?.remoteId`，不认界面快照；
+  本地失败时队列正常返回 `null`，不能把 Promise 完成视为成功。云端调用走
+  `src/lib/cloudFollowUp.ts` 的 `boundedCloudFollowUp()`，统一用
+  `IPC_CLOUD_ACTION_TIMEOUT_MS` 兜底、把失败交给 `reportFailure`。
   阅读器与 App 的删除标注、撤销高亮都走它，合并撤销的逐字段 `patchDoc` 也各有钟
   （`tests/local-first-cloud-follow-up.test.ts`）。别退回「先 await 云端、再写本地」
   或空 catch：前者会让丢失的 invoke 永久占住写队列，后者把超时与「云端记录已不存在」
@@ -2688,17 +2690,16 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   每行重跑 `c.text`、`partsToPlainText`、若干 tooltip 与一整棵元素树。现在父层
   只回答每行的 `selected` / `picked` 两个布尔值与虚拟器的三个原始数，style 对象
   在边界内构造，结果卡片的匹配从跨渲染存活的 `matchAt` 缓存里取；全文行拿到
-  自己的 group 数组、`labels`、`openIds` 与只依赖 `query` 的 `useCallback` 展开委托。
-  四份行 JSX 仍留原文件，源码串护栏只改了四处由 prop 改名引起的旧形状。
+  自己的 group 数组、`labels`、`shownHits` 与依赖分页键的 `useCallback` 展开委托。
+  全文与参考文献只在父层读取 `openIds`，展开一篇不会把新集合传给其余行。
 - **一行的类名与拖拽载荷只有一条规则**：`src/lib/listRowFacts.ts` 的
   `selectionClassNames`、`dragIdsForRow`、`resultCardStyle` 收掉表格与结果卡各自
   逐字相同的内联表达式。拖拽携带的是整个多选数组本身而不是副本，选中一篇不算
   多选；两处答案漂移会先表现为「拖进文件夹的论文少了几篇」，很难定位。
 - **触屏的目录行装得下自己的 44px 星标**：`first-run.css` 的 coarse 块把
-  `--row-h` 从 `2rem` 提到 `2.94rem`（默认 `--ui-fs: 15px` 下约 44px，且仍随
-  字号快捷键缩放）。DOM 行高与虚拟器的探针读的是同一个令牌，所以加高令牌即同时
-  加高两者；此前 44px 的 `button.star` 被固定 30px 的网格行裁掉。鼠标指针下
-  窗口矩形不变。
+  `--row-h` 设为 `max(45px, 2.94rem)`，给底边留 1px；星标列显示宽度至少
+  52px，含左内边距 8px。`DocTable` 通过 `ResizeObserver` 监听探针，字号或指针
+  模式变化时同步表头、虚拟行和列宽手柄；不自动改写已保存的桌面列宽。
 
 - **最后三个窗口也各自有一道边界**：`AddByIdView`、`ImportView`、`TrashView`
   以前既没被 `memo` 包住，又从 App 拿一堆内联箭头，所以每次索引进度推送、
@@ -3033,7 +3034,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - `references` 走 `electron/main/refsindex.ts`：只读每篇 PDF **末尾最多 20 页**，
   用 `src/lib/refly.ts` 的 `isRefHead` 找 References 标题，把之后的文本存进
   `<userData>/library/references.json`（`{version:1, entries:{[docId]:{mtime,size,text,page}}}`）。
-  按 `mtime+size` 增量，单篇失败记 `skipped` 继续；`refs:build` 推 `refs:progress`，
+  按 `mtime+size` 增量，单篇失败记 `skipped` 继续。周期检查点仅在内容版本与已保存
+  版本不同时写入，成功只确认入队前的版本，失败可重试；退出仍无条件写一次。
+  `refs:build` 推 `refs:progress`，
   `refs:search` / `refs:status` 都走异步通道（`refs:status` 用
   `refsStatusAsync()`）。**正文索引默认读完整篇，参考文献也在
   其中，但两套索引仍不要合并**，也不要去改 `fulltext.ts` 的格式：参考文献索引按
@@ -4052,7 +4055,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   错误横幅与重试按钮。第二个规则管的是「要不要再发一次」：一次读还在
   飞时，又一次聚焦重读只会多一次 IPC 往返并把第一次的答案作废，
   `readInFlight` 让它直接返回。`sameNotes` 仍是同形状去重的唯一判据，
-  `save()` 的同篇串行写、`fetchSaved` 的中性上限与草稿保护逐字不变。
+  `save()` 只在同篇没有在途写入时才与已确认快照比较并跳写。改回原文或清空也要
+  排在已提交的中间稿后，其他文献不必等待。
 - **第十九批 coarse 触控**：设置页与批量修改框里的按钮、下拉框和输入
   仍是通用 29px 基准，而同一张设置卡里的两个开关与底部按钮早已是
   44px。主题、星空、语言、字号、PDF 目录、命名模板、引文样式、重新同步

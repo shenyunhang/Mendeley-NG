@@ -422,10 +422,14 @@
 .ann-box::-webkit-scrollbar {
   height: 6px;
 }
+.toolbar::-webkit-scrollbar-thumb,
 .pdf-bar::-webkit-scrollbar-thumb,
 .ann-box::-webkit-scrollbar-thumb {
-  background: var(--sep);
+  background: var(--scroll-thumb);
   border-radius: var(--radius-sm);
+}
+:is(.toolbar, .pdf-bar, .ann-box)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
 }
 .pdf-bar::-webkit-scrollbar-track,
 .ann-box::-webkit-scrollbar-track {
@@ -631,13 +635,13 @@
    screen those were still asking for 26px precision from a fingertip for
    exactly the actions a reader reaches for most often. */
 @media (pointer: coarse) {
-  /* The 44px star button cannot fit inside a 30px catalogue row. Both the
-     DOM row and the virtualiser's measured height come from --row-h, so the
-     token has to grow with the touch targets rather than the button being
-     clipped by a fixed-height grid cell. 2.94rem is 44px at the default
-     --ui-fs of 15px and still scales with the font-size shortcut. */
+  /* 探针同时量取行底边（1px）和星标单元格左内边距（8px）所需的空间。 */
   :root {
-    --row-h: 2.94rem;
+    --row-h: max(45px, 2.94rem);
+    --star-col-min: 52px;
+  }
+  .doc-row .star-cell {
+    display: flex;
   }
   .pdf-bar button,
   .pdf-bar input,

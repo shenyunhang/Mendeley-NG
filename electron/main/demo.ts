@@ -59,7 +59,7 @@ export async function runDemo() {
       if (await probe(body)) return
       await new Promise((resolve) => setTimeout(resolve, 100))
     } while (Date.now() < end)
-    const state = await probe(`return ['.pane-right .err', '.ft-err', '.ft-skipped', '.pane-mid .pane-head', '.pane-mid .empty']
+    const state = await probe(`return ['.err-text', '.pane-right .err', '.refs-error', '.ft-skipped', '.pane-mid .pane-head', '.pane-mid .empty']
       .map(s => $(s)?.innerText?.trim()).filter(Boolean).join(' · ').slice(0, 400)`).catch(() => '')
     throw new Error(`${step}：等待超时${state ? `；当前界面：${state}` : ''}`)
   }
@@ -136,11 +136,22 @@ export async function runDemo() {
     if (!scope?.querySelector('option[value="body"]')) return false;
     scope.value = 'body'; scope.dispatchEvent(new Event('change', { bubbles: true })); return true;
   `)
+  // 区分主进程没有完成、进度没有送达、界面没有更新。诊断不参与验收判定。
+  await run(`window.demoIndex = { beats: 0 };
+    window.stopDemoIndex = window.api.onFtProgress(({ indexed, total, building, done }) => {
+      window.demoIndex = { beats: window.demoIndex.beats + 1, indexed, total, building, done };
+    });`)
   await click('03-fulltext-dark：找不到建索引按钮', '.pane-mid .pane-head button', '建索引')
   await waitFor('03-fulltext-dark：本地 PDF 未全部完成索引', String.raw`
     const counts = $('.pane-mid .pane-head')?.textContent.match(/已索引\s*(\d+)\s*\/\s*(\d+)/);
     return counts && Number(counts[2]) > 0 && counts[1] === counts[2] && !$('.pane-mid .batch-bar');
-  `, 60_000)
+  `, 60_000).finally(async () => {
+    const evidence = await raceWithTimeout(run(`window.stopDemoIndex();
+      return window.api.ftStatus().then(({ indexed, total, building, done, skippedTotal }) => ({
+        status: { indexed, total, building, done, skippedTotal }, progress: window.demoIndex
+      }));`), 3000).catch(() => null)
+    log('index status and last progress', JSON.stringify(evidence))
+  })
   await run(`const input = $('.search-wrap input.search');
     if (!input) throw new Error('03-fulltext-dark：找不到查询框');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'retrieval');
@@ -160,6 +171,20 @@ export async function runDemo() {
   // 只切换截图窗口的外观，不写回配置，也不用全局 animation:none 掩盖星空回归。
   await run(`document.documentElement.dataset.theme = 'light';`)
   await shot('04-library-light')
+
+  // 只在虚构库、截图完成后发送按键。被文献列表消费的按键会 preventDefault，
+  // 即使确认框尚未挂载，也能识别 Delete 是否穿透。
+  await run(`const grip = $('.splitter[role="separator"][tabindex="0"]');
+    if (!grip || !$('.doc-grid[aria-multiselectable="true"]')) throw new Error('列表或分隔条语义缺失');
+    grip.focus();
+    if (document.activeElement !== grip) throw new Error('无法聚焦列表分隔条');
+    for (const key of ['ArrowDown', 'ArrowUp', 'End', 'Delete']) {
+      const press = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      if (!grip.dispatchEvent(press)) throw new Error('分隔条按键触发了列表操作：' + key);
+    }`)
+  await waitFor('分隔条按键改变了文献选择', `return !!$('.doc-row[data-id="demo-002"][aria-selected="true"]')
+    && !$('[role="dialog"][aria-modal="true"]');`)
+  log('verified separator key ownership and multi-select grid')
 
   // Switch immediately after typing, before any save acknowledgement. Read
   // back through IPC so an in-memory draft alone cannot make this check pass.

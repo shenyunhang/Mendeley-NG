@@ -58,6 +58,15 @@ describe('a narrow window keeps every action reachable', () => {
     expect(css.slice(css.indexOf('button.star {')).slice(0, 500)).toContain('min-height: 26px')
     expect(css).toContain('button.star:hover:not(:disabled)')
   })
+
+  it('星标使用内描边，悬浮或按下时清除阴影不会抹掉键盘焦点', () => {
+    const css = read('src/styles/overlays.css')
+    const focus = css.match(/button\.star:focus-visible\s*\{([^}]*)\}/)?.[1]
+    expect(focus).toContain('outline: 2px solid var(--focus-ring);')
+    expect(focus).toContain('outline-offset: -2px;')
+    expect(focus).not.toContain('!important')
+    expect(css).not.toMatch(/button\.star:(?:hover|active)[^{]*\{[^}]*outline:\s*none/)
+  })
 })
 
 describe('the details form is usable without a mouse or a screen', () => {

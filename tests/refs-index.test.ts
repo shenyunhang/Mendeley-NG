@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -472,6 +473,81 @@ describe('buildRefsIndex', () => {
     expect(src).toContain('if (cancelled) return null')
     expect(src).toContain('const got = await extract(file, () => cancelled)')
     expect(src).toContain('if (shouldStop()) return empty')
+  })
+
+  describe('周期检查点', () => {
+    afterEach(() => { vi.restoreAllMocks() })
+
+    // 按进度回调序号记录写入尝试，第 7 次是强制终态，区分最后一篇和 finally。
+    it.each([
+      { scenario: '全缓存命中', changed: 0, failFirst: false, writes: [7] },
+      { scenario: '替换已有条目', changed: 1, failFirst: false, writes: [1, 7] },
+      { scenario: '首次失败后按期重试', changed: 1, failFirst: true, writes: [1, 3, 7] },
+      { scenario: '写入期间又替换一条', changed: 2, failFirst: false, writes: [1, 3, 7] }
+    ])('$scenario', async ({ changed, failFirst, writes }) => {
+      const docs = ['a', 'b', 'c', 'd', 'e', 'f'].map(doc)
+      const entries = Object.fromEntries(docs.map(({ id, localPdf }, i) => {
+        fs.writeFileSync(localPdf, 'x')
+        const { mtimeMs, size } = fs.statSync(localPdf)
+        if (i < changed) fs.appendFileSync(localPdf, 'y')
+        return [id, { mtime: Math.floor(mtimeMs), size, text: 'seed', page: 1 }]
+      }))
+      fs.writeFileSync(cachePath, JSON.stringify({ version: 1, entries }))
+      m.loadLibrary.mockReturnValue({ docs, folders: [], syncedAt: '' })
+      let now = 10_000
+      vi.spyOn(Date, 'now').mockImplementation(() => now)
+      expect(mod.refsStatus()).toEqual({ total: 6, indexed: 6 })
+
+      // 预热候选列表后，只控制构建时的 stat。让两路等到第 4 篇，避免磁盘快慢影响计数。
+      let resume!: () => void
+      const parked = new Promise<void>((resolve) => { resume = resolve })
+      const overlap = changed === 2
+      const waiting = docs.slice(overlap ? 2 : 1, overlap ? 4 : 3)
+      let startSecond!: () => void
+      const writing = new Promise<void>((resolve) => { startSecond = resolve })
+      let finishFirst!: () => void
+      const replaced = new Promise<void>((resolve) => { finishFirst = resolve })
+      const stat = fsp.stat
+      vi.spyOn(fsp, 'stat').mockImplementation(async (file) => {
+        if (waiting.some((d) => d.localPdf === file)) await parked
+        if (overlap && file === docs[1].localPdf) await writing
+        return stat(file)
+      })
+
+      const progress: number[] = []
+      const attempts: number[] = []
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const writeFile = fsp.writeFile
+      vi.spyOn(fsp, 'writeFile').mockImplementation(async (file, data, options) => {
+        if (file === cachePath + '.tmp') {
+          attempts.push(progress.length)
+          if (attempts.length === 1) {
+            if (failFirst) throw new Error('disk full')
+            if (overlap) {
+              // 首份 JSON 已序列化，等另一条更新后才允许这次写入完成。
+              startSecond()
+              await replaced
+            }
+          }
+        }
+        return writeFile(file, data, options)
+      })
+      const result = await mod.buildRefsIndex(({ done }) => {
+        progress.push(done)
+        now += done === 1 ? 200 : done === 2 ? 1800 : 2000
+        if (done === 2) finishFirst()
+        if (done === 4) resume()
+      })
+      expect(result.indexed).toBe(6)
+      expect(m.getDocument).toHaveBeenCalledTimes(changed)
+      expect(progress).toEqual([1, 2, 3, 4, 5, 6, 6])
+      expect(error).toHaveBeenCalledTimes(failFirst ? 1 : 0)
+      expect(attempts).toEqual(writes)
+      const saved = JSON.parse(fs.readFileSync(cachePath, 'utf8'))
+      for (const [i, { id }] of docs.entries()) {
+        expect(saved.entries[id].text).toContain(i < changed ? 'Deep Learning' : 'seed')
+      }
+    })
   })
 
   it('stats and checkpoints off the main thread', () => {
