@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { CommandIcon, type CommandName } from './CommandIcon'
 import { isCaptureEscapePress } from '../lib/compositionKey'
 import { usePopSpot } from '../lib/popspot'
 import { MENU_ACCESSIBLE_KEYS, menuKeyAction, nextMenuIndex } from '../lib/menuNav'
@@ -30,6 +31,7 @@ export interface MenuItem {
 }
 
 interface Props {
+  icon?: CommandName
   label: string
   title?: string
   /** Why the opener itself is off. A `title` answers "what would this do";
@@ -79,7 +81,7 @@ interface Props {
  * render; what changes is that four closed menus no longer re-run their
  * layout effects and allocation of items is decided by the toolbar's memos.
  */
-export default memo(function MenuButton({ label, title, disabledHint, disabled, primary, busy, items }: Props) {
+export default memo(function MenuButton({ label, title, disabledHint, disabled, primary, busy, items, icon }: Props) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const btn = useRef<HTMLButtonElement>(null)
@@ -207,7 +209,7 @@ export default memo(function MenuButton({ label, title, disabledHint, disabled, 
           }
         }}
       >
-        {label} ▾
+        {icon ? <><CommandIcon name={icon} /><span className="command-label">{label} ▾</span></> : <>{label} ▾</>}
         {disabled && disabledHint && disabledHint !== label && (
           <span className="sr-only"> · {disabledHint}</span>
         )}

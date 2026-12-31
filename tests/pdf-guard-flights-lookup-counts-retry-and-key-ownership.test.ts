@@ -10,6 +10,7 @@
  * the asserts are about work starts, answers and key ownership rather than a
  * line existing in a file. The rest are source-level wiring guards.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -140,7 +141,7 @@ describe('a control answers only the keys it really owns', () => {
     expect(modalOwnsKeys({ querySelector: () => null })).toBe(false)
     expect(modalOwnsKeys(null)).toBe(false)
     expect(read('src/lib/hooks/usePdfFind.ts')).toContain('if (modalOwnsKeys(document)) return')
-    expect(read('src/App.tsx')).toContain('if (isTypingFocus(e.target)) return')
+    expect(read('src/lib/hooks/useWindowShortcuts.ts')).toContain('if (isTypingFocus(e.target)) return')
   })
 
   it('the continuous column stops announcing arrows it lets the browser scroll', () => {
@@ -155,7 +156,7 @@ describe('a control answers only the keys it really owns', () => {
     expect(SHORTCUTS.map(([key]) => key)).toContain('Ctrl / ⌘ + = / -')
     expect(SHORTCUTS.map(([key]) => key).join(' ')).not.toContain('−')
     expect(read('src/components/Toolbar.tsx')).not.toContain('aria-keyshortcuts="Escape"')
-    expect(read('src/App.tsx'))
+    expect(readAppSource(read))
       .toContain('className="pane-head-btn" aria-keyshortcuts="Escape"')
   })
 })

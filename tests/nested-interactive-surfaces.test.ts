@@ -63,7 +63,7 @@ describe('the three rows that still hid their own buttons', () => {
     expect(isClaimedFocus({ tagName: 'BUTTON', closest: () => null })).toBe(true)
     expect(isClaimedFocus({ tagName: 'BUTTON' })).toBe(true)
     expect(isClaimedFocus({ tagName: 'SPAN', closest: () => null })).toBe(false)
-    expect(read('src/App.tsx')).toContain('const claimed = isClaimedFocus(e.target)')
+    expect(read('src/lib/hooks/useWindowShortcuts.ts')).toContain('const claimed = isClaimedFocus(e.target)')
   })
 
   it('no row container is still an ARIA button host with nested buttons', () => {

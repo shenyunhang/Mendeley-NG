@@ -7,6 +7,7 @@
  * split and the action gate. The React wiring is checked as source guards
  * because the UI driving lives in the smoke run.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -31,7 +32,7 @@ const ROOT = repoRoot()
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const toolbar = () => read('src/components/Toolbar.tsx')
 const fulltext = () => read('src/components/FullTextView.tsx')
 const refs = () => read('src/components/RefsView.tsx')
@@ -107,7 +108,7 @@ describe('a local read that never answers becomes a retryable failure', () => {
     const hook = read('src/lib/hooks/useLibrary.ts')
     expect(hook).toContain('raceWithTimeout(window.api.loadLibrary(), IPC_STATUS_TIMEOUT_MS)')
     expect(hook).toContain('IPC_STATUS_TIMEOUT_MS, STARTUP_SYNC_TIMEOUT_MS')
-    expect(read('src/App.tsx')).toContain('重新读取本地库')
+    expect(read('src/lib/hooks/useCatalog.tsx')).toContain('重新读取本地库')
   })
 })
 
@@ -116,7 +117,7 @@ describe('every full-text status entry shares one bounded reader', () => {
     const source = app()
     expect(source).toContain('const readFtStatus = useCallback(')
     expect(source).toContain('window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,')
-    expect(source.slice(source.indexOf('const readFtStatus'), source.indexOf('const buildRefs')))
+    expect(source.slice(source.indexOf('const readFtStatus'), source.indexOf('const leaveView = useCallback(')))
       .toContain('() => unresponsiveIpcError(IPC_STATUS_TIMEOUT_MS)')
     // The scope picker, the empty state's "search PDFs" action and restoring
     // a saved search that was made in the body scope all use the one reader.

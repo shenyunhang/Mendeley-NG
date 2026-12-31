@@ -43,7 +43,7 @@ describe('the shortcut list is findable and honest', () => {
       .toBe('聚焦搜索框；阅读时在 PDF 里查找')
     expect(read('src/lib/compositionKey.ts')).toContain("e.key === 'F3'")
     expect(read('src/lib/hooks/usePdfFind.ts')).toContain('findWalkDelta({')
-    expect(read('src/App.tsx')).toContain("e.key === 'Delete'")
+    expect(read('src/lib/hooks/useWindowShortcuts.ts')).toContain("e.key === 'Delete'")
   })
 
   it('translates the gesture row but leaves hardware notation alone', () => {
@@ -100,7 +100,7 @@ describe('a broken config cannot paint an unreadable window', () => {
 
 describe('the shortest first action and cold-start work', () => {
   it('offers add-by-identifier on the empty library', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useCatalog.tsx')
     expect(app).toContain("onClick={() => setView({ kind: 'add' })}")
     expect(app).toContain("translator('按标识符添加…')")
     expect(keys.has('没有 PDF 也能先建阅读清单：贴一个 DOI 或 arXiv id 就行。')).toBe(true)

@@ -169,7 +169,7 @@ describe('the last unbounded stop button and late answers', () => {
   })
 
   it('unmount refuses outstanding confirmations', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowSession.ts')
     expect(app).toContain('useEffect(() => () => confirmQueue.current.clear(), [])')
   })
 })
@@ -257,7 +257,7 @@ describe('the catalogue is a table to a screen reader', () => {
       .toContain("aria-label={t('{name} 字段', { name: f.name })}")
     expect(read('src/components/SetupGuide.tsx'))
       .toContain('<span className="sr-only" role="status">')
-    expect(read('src/App.tsx')).toContain("aria-current={selId === p.id ? 'true' : undefined}")
+    expect(read('src/components/ReadingPane.tsx')).toContain("aria-current={selId === p.id ? 'true' : undefined}")
     expect(read('src/components/MenuButton.tsx')).toContain('className="menu-sep" role="separator"')
   })
 })

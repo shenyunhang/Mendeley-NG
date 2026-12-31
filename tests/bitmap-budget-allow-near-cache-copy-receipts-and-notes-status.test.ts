@@ -8,6 +8,7 @@
  * wiring point; these cases hold the rules value for value and keep the wiring
  * from drifting back.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -241,9 +242,9 @@ describe('the short clipboard presses answer with one sentence', () => {
   })
 
   it('all five presses are wired and the receipt lands on a live line', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const panel = read('src/components/DetailsPanel.tsx')
-    expect(app).toContain("import { copyReceiptAfter } from './lib/copyReceipt'")
+    expect(app).toContain("import { copyReceiptAfter } from '../copyReceipt'")
     expect((app.match(/copyReceiptAfter\(/g) ?? [])).toHaveLength(3)
     expect(app).toContain("'titles', list.length, translator")
     expect(app).toContain("'dois', dois.length, translator")

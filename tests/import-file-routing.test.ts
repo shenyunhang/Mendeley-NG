@@ -3,6 +3,7 @@
  * bibliography preview, untouched bytes for a PDF that has to reach the
  * server. These cases hold that split and the wiring behind it.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -105,7 +106,7 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
     const toolbar = read('src/components/Toolbar.tsx')
     expect(toolbar).toContain('run: () => p.onImportFiles()')
     expect(toolbar).toContain('导入 BibTeX / RIS / EndNote XML / PDF')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('splitPickedImportFiles(files)')
     expect(app).toContain('if (pdfs.length) await importPickedPdfs(pdfs)')
     expect(app).toContain('if (!bibliographies.length) return')
@@ -129,12 +130,12 @@ describe('the wiring keeps one dialog, one rule and one import path', () => {
     expect(system).toContain("if ('skipped' in item) skipped.push(boundedSkipSampleName(item.skipped))")
     expect(system).toContain('boundedSkipSampleName, makeSkipSample, recordSkipSample')
     expect(system).toContain('return { files, skipped, overflow }')
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryImport.ts')
     expect(app).toContain('const { files, skipped, overflow } = await userDialogAnswer(window.api.openRefFiles({')
     // The picker itself has no clock; a lost channel used to leave the
     // import button waiting with no failure line and no refusal of a second
     // press. The long neutral ceiling answers through the existing catch.
-    expect(app).toContain("import { userDialogAnswer } from './lib/dialogAnswer'")
+    expect(app).toContain("import { userDialogAnswer } from '../dialogAnswer'")
     expect(app).toContain("all: translator('参考文献与 PDF')")
     expect(app).toContain("translator('有 {n} 个文件没能读取，已跳过：{names}。请确认文件还在原处、可以读取后重新选择。'")
     expect(translatedKeys()).toContain(

@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -98,7 +99,7 @@ describe('a destructive pass needs a listing verdict, not a best-effort list', (
     expect(read('electron/main/pdfindex.ts')).toContain('return pdfNameFlights.read(pdfDir)')
     expect(read('src/global.d.ts')).toContain('reattachPdfs: () => Promise<ReattachAnswerRow[] | { error: string }>')
     expect(read('electron/preload/index.ts')).toContain('as Promise<ReattachAnswerRow[] | { error: string }>')
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryPreferences.ts')
     expect(app).toContain("if ('error' in reattached)")
     expect(app).toContain('window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS')
     expect(read('src/lib/i18n.ts')).toContain(
@@ -230,7 +231,7 @@ describe('index builds keep their cached order and counts', () => {
 
 describe('late answers stay in the view they were started from', () => {
   it('the deferred empty state, scope guards and stable delegate are wired', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const emptyFolderName = useMemo(')
     expect(app).toMatch(/deferredQuery, folderId,\s+emptyFolderName, filters/)
     // The view gate moved into the pure publish rule: the answer still

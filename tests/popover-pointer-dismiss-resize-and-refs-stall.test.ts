@@ -173,7 +173,7 @@ describe('the wiring, the dictionary and the compiler agree', () => {
   })
 
   it('a stall cancels the main run, and late beats cannot drive the window', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useReferenceSearch.ts')
     expect(app).toContain('if (watch.stalled()) {')
     expect(app).toContain('void runBoundCancel(() => window.api.cancelRefsIndex(),')
     expect(app).toContain('refsProgressIsCurrent(refsBuildRef.current, scopeRef.current)')

@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,7 +26,7 @@ const read = (p: string): string =>
 
 describe('status prose has a row of its own', () => {
   it('the app renders the row and retires only the idle answer', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // The row also carries the deferred restart action, so it is no longer a
     // one-line self-closing element.
     expect(app).toContain('<StatusBar')

@@ -6,6 +6,7 @@
  * run; the window rule itself is checked in tests/result-paging.test.ts and
  * the failure wording in tests/i18n.test.ts.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -16,13 +17,13 @@ import { FOLDER_PAGE_SIZE, firstPage, nextPage, pagingKey, remainingCount, RESUL
 const read = (p: string): string =>
   fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
 
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 /** The merge body is a live delegate now, so it ends where the pane-delegate
  *  block starts. A fixed character budget went stale every time the trash
  *  batch grew a line. */
 const mergeBlock = (src: string): string => {
   const start = src.indexOf('mergeDupesLive.current = async (g, keeper) => {')
-  const end = src.indexOf('  /**\n   * The same answer for the two hit panes.', start)
+  const end = src.indexOf('  return { mergeDupesLive }', start)
   return end > start ? src.slice(start, end) : src.slice(start, start + 7000)
 }
 const tree = () => read('src/components/FolderTree.tsx')

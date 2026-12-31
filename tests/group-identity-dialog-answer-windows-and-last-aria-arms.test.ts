@@ -4,6 +4,7 @@
  * bounded menu titles. Pure rules and source guards: no browser, no Electron
  * window, no real library file, no real network.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -31,7 +32,7 @@ const notes = () => read('src/components/NotesView.tsx')
 const byId = () => read('src/components/AddByIdView.tsx')
 const tree = () => read('src/components/FolderTree.tsx')
 const fullText = () => read('src/components/FullTextView.tsx')
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const system = () => read('electron/main/ipc/system.ts')
 
 const saved = (id: string, name = id): SavedSearch =>

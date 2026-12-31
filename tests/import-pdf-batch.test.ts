@@ -5,6 +5,7 @@
  * The rules for the replacement are pure, so the batch shape, the progress
  * ceiling and the names in the banner can be checked without a window.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -147,7 +148,7 @@ describe('the failure sentence and its wiring', () => {
   })
 
   it('the dropped-file path uses the pool, the flush and the shared name rule', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const run = app.slice(
       app.indexOf('const importPdfFiles = async ('),
       app.indexOf('const onDrop = async')

@@ -5,6 +5,7 @@
  * driving lives in the smoke run; the pure translator behaviour is checked
  * in tests/i18n.test.ts.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -27,7 +28,7 @@ const ROOT = repoRoot()
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const viewer = () => read('src/components/PdfViewer.tsx')
 const dupes = () => read('src/components/DupesView.tsx')
 const settings = () => read('src/components/Settings.tsx')

@@ -6,6 +6,7 @@
  * anchors the rest of the suite relies on. No Electron, no DOM, no clock
  * beyond the injected ones.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -108,7 +109,7 @@ describe('one owner per indexed file, including a document that opens late', () 
 
 describe('the references retry owns one answer and one visit', () => {
   it('claims synchronously, reads the surface, and releases from finally', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const retry = app.slice(app.indexOf('const retryRefs ='), app.indexOf('useEffect(() => window.api.onRefsProgress'))
     expect(retry).toContain('if (!refsRetryClaim.current.claim()) return')
     expect(retry).toContain('const from = refsAnswerScope.current.read()')
@@ -121,8 +122,8 @@ describe('the references retry owns one answer and one visit', () => {
   })
 
   it('all four claims are declared exactly once', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createPressClaim } from './lib/pressClaim'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createPressClaim } from '../pressClaim'")
     for (const name of ['refsStopClaim', 'refsRetryClaim', 'renameStopClaim', 'citationStopClaim']) {
       expect((app.match(new RegExp(`const ${name} = useRef\\(createPressClaim\\(\\)\\)`, 'g')) ?? []))
         .toHaveLength(1)

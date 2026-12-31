@@ -14,6 +14,7 @@
  * The rules are pure; the rest are source-level guards for the wiring, the
  * compiler whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -237,7 +238,7 @@ describe('the last fault line is dismissible and the update error has a command'
   })
 
   it('one stable guarded callback serves the status row and the settings sheet', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const retryUpdate = useCallback(')
     expect(app).toContain('onCheckUpdate={retryUpdate}')
     expect(app).toContain("onRetryUpdate={upd?.phase === 'error' ? retryUpdate : undefined}")
@@ -321,7 +322,7 @@ describe('derived answers keep their identity when the values did not change', (
   })
 
   it('both call sites, the whitelist and the handoff name the rules', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useCatalog.tsx')
     expect(app).toContain('hayCache.build(docs, scope, (id) => noteMap[id])')
     expect(app).toContain('savedCounter.counts({')
     expect(read('src/lib/haystacks.ts')).toContain('export function sameHayDerived(')

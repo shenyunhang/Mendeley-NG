@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -177,7 +178,7 @@ describe('source-string guards for the optimisation pass', () => {
   })
 
   it('refs query and status rejections reach the one friendly reporter', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain("reportRefsFailure(e, '参考文献查询失败')")
     expect(app).toContain("reportRefsFailure(e, '参考文献索引状态读取失败')")
     expect(app).toContain('setRefsError(describeLookupFailure(e, tr(whatKey), tr))')
@@ -279,7 +280,7 @@ describe('source-string guards for the optimisation pass', () => {
 
 describe('the trash has a one-press empty action', () => {
   it('asks with the count and keeps what the cloud refused to purge', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const view = read('src/components/TrashView.tsx')
     expect(app).toContain('const purgeAllTrashed = async () => {')
     // The count is a placeholder now, so English can put it in its own word

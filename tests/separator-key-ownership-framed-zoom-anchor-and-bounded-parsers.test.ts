@@ -35,7 +35,7 @@ describe('a focused separator owns the key it already answered', () => {
     expect(isClaimedFocus(handle)).toBe(true)
     expect(isTypingFocus(handle)).toBe(false)
     expect(isClaimedFocus({ closest: (s: string) => s.split(', ').includes('[role="separator"]') })).toBe(false)
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
     expect(app).toContain('const claimed = isClaimedFocus(e.target)')
     expect(app).toContain('libraryKeysActive(view.kind) && !claimed && !inTreeRow')
   })

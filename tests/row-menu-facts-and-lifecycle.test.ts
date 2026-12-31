@@ -6,6 +6,7 @@
  * that could land after unmount and brings the last copied literals into the
  * shared design tokens.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -110,7 +111,7 @@ describe('one pass answers everything the row menu describes', () => {
   })
 
   it('the App holds the list and its facts on stable identities', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const menuList = useMemo(')
     expect(app).toContain('[menu, multi.length, multiSet, docsById, selectedDocs]')
     expect(app).toContain('rowMenuFacts(menuList, currentFolder?.id, documentDoi)')

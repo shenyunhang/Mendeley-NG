@@ -12,6 +12,7 @@
  * The cache and the failure reasons are pure. The rest are source-level
  * guards for wiring, the whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -209,8 +210,8 @@ describe('three optional failures are named but stay invisible', () => {
 
 describe('the wiring keeps every surface together', () => {
   it('App asks the cache and keeps the version door unchanged', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createRefIndexCache } from './lib/refIndexCache'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createRefIndexCache } from '../refIndexCache'")
     expect(app).toContain('useMemo(() => createRefIndexCache(), [])')
     expect(app).toContain('refIndexCache.index(docs)')
     expect(app).toContain('idIndexVersion(refIx)')

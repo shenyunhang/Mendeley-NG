@@ -9,6 +9,7 @@
  * the yield reaches a queued macrotask, and `pdf-zoom-mode.test.ts` checks
  * the measurement batches themselves.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -159,7 +160,7 @@ describe('the template rename has a stop that keeps the library honest', () => {
   })
 
   it('the bar is outside the action gate, bounded and translated as whole sentences', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const [renameRun, setRenameRun] = useState<RenameProgress | null>(null)')
     expect(app).toContain('window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS,')
     // A local stop flag must not be reported as a network failure.

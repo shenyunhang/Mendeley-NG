@@ -209,7 +209,11 @@ describe('the ceilings are wired into the real readers', () => {
     // The synchronous table reader takes an optional cap so saveConfig can
     // read config.json through MAX_CONFIG_BYTES; the libuv twin keeps the
     // generic 64 MiB ceiling. Both decode bounded UTF-8 with fatal errors.
-    expect((store.match(/boundedUtf8\(bytes, (?:cap|MAX_LOCAL_TABLE_BYTES), true\)/g) ?? [])).toHaveLength(2)
+    // 两个读口的严格解码迁入同一函数，分别核对调用处传入的上限。
+    expect(store.match(/boundedUtf8\(bytes, cap, true\)/g)).toHaveLength(1)
+    expect(store).toContain('function decodeTable(bytes: Buffer, cap: number): unknown {')
+    expect(store).toContain('return decodeTable(bytes, cap)')
+    expect(store).toContain('return decodeTable(bytes, MAX_LOCAL_TABLE_BYTES)')
     expect(store).toContain('function readTableJson(file: string, cap = MAX_LOCAL_TABLE_BYTES): unknown {')
     const refs = read('electron/main/refsindex.ts')
     const parse = refs.slice(refs.indexOf('function parseCache('), refs.indexOf('function loadCache('))

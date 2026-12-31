@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -291,11 +292,15 @@ describe('the write chain reuses one private parse across a quiet start-up pass'
     expect(src).toContain('const stamp = await fileStampAsync(annFile())')
     expect(src).toContain('const raw = await readTableJsonAsync(annFile())')
     expect(src).toContain('} else assertAnnotationRaw(cached.raw)')
-    expect(src).toContain('const { rows: current, index } = await annotationChainHead()')
-    expect(src).toContain('const { raw } = await annotationChainHead()')
-    expect((src.match(/annHeadCache = null/g) ?? [])).toHaveLength(3)
+    // 两个异步入口在同一提交函数内取链头、清缓存并回填；同步入口只清缓存。
+    expect(src).toContain('await queueAnnotationWrite(async ({ rows: current, index }) => {')
+    expect(src).toContain('await queueAnnotationWrite(({ raw }) => {')
+    expect(src).toContain('const answer = await decide(await annotationChainHead())')
+    expect(src.match(/annHeadCache = null/g)).toHaveLength(1)
+    expect(src.match(/^  invalidateAnnotations\(\)$/gm)).toHaveLength(2)
     expect(src).toContain('async function rememberAnnotationChainWrite(')
-    expect((src.match(/await rememberAnnotationChainWrite\(/g) ?? [])).toHaveLength(2)
+    expect(src).toContain('invalidateAnnotations()\n  await rememberAnnotationChainWrite(written)')
+    expect(src.match(/await rememberAnnotationChainWrite\(/g)).toHaveLength(1)
     expect(src).toContain('const stamp = await fileStampAsync(annFile())')
     expect(src.indexOf('async function annotationChainHead()'))
       .toBeLessThan(src.indexOf('export async function queueAnnotationsTransform('))
@@ -350,7 +355,7 @@ describe('a narrow window can still reach every control', () => {
 
 describe('the notes pane joins the stable delegates', () => {
   it('App hands it four named callbacks instead of four inline arrows', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const notes = read('src/components/NotesView.tsx')
     const start = app.indexOf('<NotesView')
     const block = app.slice(start, app.indexOf('/>', start) + 2)
@@ -368,7 +373,7 @@ describe('the notes pane joins the stable delegates', () => {
   })
 
   it('the live object carries the only callback that App rebuilds each render', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const live = app.slice(app.indexOf('const paneLive = useRef({'), app.indexOf('const paneDelegates'))
     expect((live.match(/deleteAnnotation/g) ?? [])).toHaveLength(2)
     expect(app.indexOf('paneLive.current = {')).toBeLessThan(app.indexOf('const paneDelegates'))

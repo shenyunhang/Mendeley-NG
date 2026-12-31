@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -67,7 +68,7 @@ describe('the call sites use the names', () => {
   })
 
   it('App.tsx and batch.ts no longer carry the bare numbers', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const batch = read('src/lib/batch.ts')
     // The quiet launch pull uses one lane, a manual one three; both come
     // from the named budgets rather than literals in the loop.
@@ -84,7 +85,7 @@ describe('the call sites use the names', () => {
   })
 
   it('a launch download nobody asked for says so and offers the switch', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('quiet: boolean')
     expect(app).toContain('setDlRun({ done: 0, total: need.length, quiet })')
     expect(app).toContain('setDlRun({ done, total: need.length, quiet })')

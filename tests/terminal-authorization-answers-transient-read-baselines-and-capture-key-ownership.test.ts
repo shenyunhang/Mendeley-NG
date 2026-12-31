@@ -84,7 +84,7 @@ describe('one Escape answers one capture listener, once', () => {
   })
 
   it('F2, Ctrl+A and Ctrl+F answer one autorepeat', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
     const f2 = app.slice(app.indexOf("if (e.key === 'F2') {"))
     expect(f2.slice(0, 320)).toContain('if (e.repeat) return')
     expect(f2.slice(0, 500)).toContain('setRenameReq((r) => ({ id: folderId, n: (r?.n ?? 0) + 1 }))')

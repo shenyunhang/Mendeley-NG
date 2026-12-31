@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -233,7 +234,7 @@ describe('derived values do not depend on the values that change every key', () 
 
 describe('the wiring, whitelist and accessible names are in place', () => {
   it('the empty state depends on a boolean and lists stop rebuilding a Set', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const ftIndexEmpty = !!ftStat && ftStat.indexed === 0')
     expect(app).toContain('hint: ftIndexEmpty ?')
     expect(app).toContain('emptyFolderName, filters, view.kind, ftIndexEmpty, clearFilters, scope]')
@@ -252,9 +253,9 @@ describe('the wiring, whitelist and accessible names are in place', () => {
   })
 
   it('the scoped delete sends an intent and the answer carries the fresh cloud id', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { editAnnotations } from './lib/editAnnotations'")
-    expect(app).toContain("import { replaceScopedRows } from './lib/scopedAnnotationAnswer'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { editAnnotations } from '../editAnnotations'")
+    expect(app).toContain("import { replaceScopedRows } from '../scopedAnnotationAnswer'")
     expect(app).toContain('const deleteAnnotation = async (mark: Annotation) => {')
     expect(app).toContain("await editAnnotations({ kind: 'remove', docId: mark.docId, id: mark.id })")
     expect(app).toContain('const remoteId = answer.removed?.remoteId')
@@ -272,6 +273,6 @@ describe('the wiring, whitelist and accessible names are in place', () => {
 
   it('the two selects carry an accessible name, not only a tooltip', () => {
     expect(read('src/components/Toolbar.tsx')).toContain("aria-label={t('引文样式')}")
-    expect(read('src/App.tsx')).toContain("aria-label={translator('把选中的文献加入文件夹')}")
+    expect(readAppSource(read)).toContain("aria-label={translator('把选中的文献加入文件夹')}")
   })
 })

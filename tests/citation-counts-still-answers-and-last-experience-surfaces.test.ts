@@ -6,6 +6,7 @@
  * Value-for-value answers first, then source-string guards at each wiring
  * point. No browser, no Electron window.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -156,7 +157,7 @@ describe('a live push outlives the one-shot start-up read', () => {
 
 describe('every new rule is wired where it belongs', () => {
   it('the start-up effect owns one ceiling, one answer gate and one merge', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('void boundedLocalRead<CitationCountsTable>(')
     expect(app).toContain('createThemeAnswer<CitationCountsTable>()')
     expect(app).toContain('countsAnswer.observe()')
@@ -172,7 +173,7 @@ describe('every new rule is wired where it belongs', () => {
   })
 
   it('the reading pane leaves when there is no paper and no tab left', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('rightPaneVisible(!!selected, openPapers.length)')
     expect(app).toContain('{showRightPane && (')
     expect(app).toContain('{!selected ? null :')
@@ -184,7 +185,7 @@ describe('every new rule is wired where it belongs', () => {
   })
 
   it('the PDF folder failure offers one press instead of a four-step path', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const [reattachErrLine, setReattachErrLine] = useState<string | null>(null)')
     expect(app).toContain('setReattachErrLine(line)')
     expect(app).toContain("typeof err === 'string' && err === reattachErrLine")

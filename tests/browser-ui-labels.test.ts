@@ -27,6 +27,7 @@ function sources(): string {
   }
   walk(path.join(root, 'src', 'components'))
   out.push(fs.readFileSync(path.join(root, 'src', 'App.tsx'), 'utf8'))
+  out.push(fs.readFileSync(path.join(root, 'src', 'lib', 'hooks', 'useCatalog.tsx'), 'utf8'))
   return out.join('\n')
 }
 

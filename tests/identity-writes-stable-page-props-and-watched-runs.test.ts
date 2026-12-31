@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -378,7 +379,7 @@ describe('a quiet references build gets a visible failure, not a frozen bar', ()
   })
 
   it('the run wires the heartbeat, the retry and a determinate progress bar', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('createProgressWatch(REFS_BUILD_STALL_MS)')
     expect(app).toContain('refsBeatRef.current = watch.beat')
     expect(app).toContain('Promise.race([window.api.buildRefsIndex(), watch.expired])')

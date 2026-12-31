@@ -1,4 +1,5 @@
 import { FAILURE, ignoreFailure, reportFailure, setFailureSink, failureCounts, resetFailureCounts } from '../../shared/failures'
+import { appFiles } from '../../tests/appSource'
 import { clampToRange } from '../../shared/clamp'
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { execSync } from 'node:child_process'
@@ -586,11 +587,25 @@ export async function runSmoke() {
   // presses nothing outside, so a menu this helper opens stays open until an
   // item is clicked or the button is pressed again; callers that need it shut
   // say so explicitly (itemsOf below does exactly that).
+  // 只匹配顶层命令。窄窗口的标签仍在 DOM 中，不能依赖 innerText 或按钮顺序。
+  const toolbarCommand = `(label) => {
+    const buttons = document.querySelectorAll('.toolbar > button, .toolbar > .menu-btn > button, .toolbar > .cite-box > button');
+    const matches = [...buttons].filter(b => {
+      const name = b.querySelector(':scope > .command-label') || b;
+      const text = name.textContent.trim();
+      return b.getAttribute('aria-haspopup') === 'menu' ? text === label + ' ▾' : text === label;
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }`
+  const toolbarBtn = (label: string) =>
+    w.webContents.executeJavaScript(
+      `(()=>{const b=(${toolbarCommand})(${JSON.stringify(label)});`
+      + `if(!b||b.disabled||!b.getClientRects().length)return 0;b.click();return 1})()`
+    )
   const openMenu = (label: string) =>
     w.webContents.executeJavaScript(
-      `(()=>{const b=[...document.querySelectorAll(".toolbar button")]`
-      + `.find(x=>x.textContent.trim().startsWith(${JSON.stringify(label)}));`
-      + `if(!b)return 0;b.click();return 1})()`
+      `(()=>{const b=(${toolbarCommand})(${JSON.stringify(label)});`
+      + `if(!b||b.disabled||!b.matches('[aria-haspopup=menu]')||!b.getClientRects().length)return 0;b.click();return 1})()`
     )
   const clickMenu = (item: string) =>
     w.webContents.executeJavaScript(
@@ -699,10 +714,11 @@ export async function runSmoke() {
       + 'const rows=new Set(bs.map(b=>{const r=b.getBoundingClientRect();'
       + 'return Math.round(r.top+r.height/2)}));'
       + 'const two=[];'
-      + 'for(const b of bs){const r=document.createRange();r.selectNodeContents(b);'
-      // a label is two text nodes once it carries an arrow, and each node is
-      // its own rectangle on the same line: what counts is how many lines
-      + 'const lines=new Set([...r.getClientRects()].map(x=>Math.round(x.top)));'
+      // 只量文字行框，不把 SVG、忙碌圆点或无障碍补充说明算作另一行。
+      + 'for(const b of bs){const lines=new Set(),r=document.createRange();'
+      + 'const walk=document.createTreeWalker(b,NodeFilter.SHOW_TEXT);let n;'
+      + 'while(n=walk.nextNode()){if(!n.textContent.trim()||n.parentElement.closest("svg,.sr-only,.busy-dot"))continue;'
+      + 'r.selectNodeContents(n);for(const x of r.getClientRects())if(x.width&&x.height)lines.add(Math.round(x.top))}'
       + 'if(lines.size>1)two.push(b.textContent.trim())}'
       + 'const wide=[...bar.children].map(c=>({t:(c.textContent||"").trim().slice(0,10),'
       + 'w:Math.round(c.getBoundingClientRect().width)}));'
@@ -730,8 +746,7 @@ export async function runSmoke() {
   const popInfo = JSON.parse(
     await w.webContents.executeJavaScript(
       '(async()=>{const sleep=(m)=>new Promise(r=>setTimeout(r,m));'
-      + 'const press=(t)=>{const b=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim().startsWith(t));if(b){b.click();return 1}return 0};'
+      + `const press=(t)=>{const b=(${toolbarCommand})(t);if(b&&!b.disabled){b.click();return 1}return 0};`
       + 'const look=(sel)=>{const c=document.querySelector(sel);if(!c)return {open:0};'
       + 'const bar=document.querySelector(".toolbar").getBoundingClientRect();'
       + 'const r=c.getBoundingClientRect();'
@@ -829,8 +844,7 @@ export async function runSmoke() {
   await new Promise((r) => setTimeout(r, 250))
   const menuAfterLeave = Number(
     await w.webContents.executeJavaScript(
-      `(()=>{const b=[...document.querySelectorAll('.toolbar button')]`
-      + `.find(x=>x.textContent.trim().startsWith('更多'));`
+      `(()=>{const b=(${toolbarCommand})('更多');`
       + `const wrap=b&&b.parentElement;`
       + `if(!wrap)return -1;`
       + `wrap.dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:document.body}));`
@@ -948,8 +962,7 @@ export async function runSmoke() {
     )
   const allBefore = await shown()
   await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-    + '.find(x=>x.textContent.trim().startsWith("筛选"));if(!b)return "no filter button";'
+    `(()=>{const b=(${toolbarCommand})('筛选');if(!b||b.disabled)return "no filter button";`
     + 'b.click();return "ok"})()'
   )
   await new Promise((r) => setTimeout(r, 400))
@@ -1874,8 +1887,7 @@ export async function runSmoke() {
   // close it again so the rest of the run starts from the same state.
   const undoBtn = JSON.parse(
     await w.webContents.executeJavaScript(
-      '(async()=>{const more=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim().startsWith("更多"));'
+      `(async()=>{const more=(${toolbarCommand})('更多');`
       + 'if(!more)return JSON.stringify({found:false});'
       + 'more.click();await new Promise(r=>setTimeout(r,200));'
       + 'const b=[...document.querySelectorAll(".menu-pop button")]'
@@ -1914,13 +1926,7 @@ export async function runSmoke() {
     )
   const colsBefore = JSON.parse(await headCols())
   log('columns before', colsBefore)
-  log(
-    'click 列',
-    await w.webContents.executeJavaScript(
-      '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim()==="列");if(!b)return "missing";b.click();return "ok"})()'
-    )
-  )
+  log('click 列', await toolbarBtn('列'))
   await new Promise((r) => setTimeout(r, 400))
   const pickerOpen = await w.webContents.executeJavaScript(
     'document.querySelectorAll(".col-picker").length'
@@ -1932,10 +1938,7 @@ export async function runSmoke() {
   // reader is about to tick a box. Tapping outside is the way out instead.
   // Reopen the card with a plain click each time, like the rest of this run.
   const openCols = () =>
-    w.webContents.executeJavaScript(
-      '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim()==="列");if(!b)return "missing";b.click();return "ok"})()'
-    )
+    toolbarBtn('列')
   const colsCardCount = () =>
     w.webContents.executeJavaScript('document.querySelectorAll(".col-picker").length')
   await w.webContents.executeJavaScript(
@@ -1994,7 +1997,7 @@ export async function runSmoke() {
   )
   await new Promise((r) => setTimeout(r, 500))
   const viewRows = await w.webContents.executeJavaScript(
-    'JSON.stringify([...document.querySelectorAll(".col-views .ol-row .name")].map(n=>n.textContent))'
+    'JSON.stringify([...document.querySelectorAll(".col-views .ol-row > button.ol-row-open .name")].map(n=>n.textContent))'
   )
   log('saved views', viewRows)
   expect('a saved view is listed', /smoke view/.test(viewRows), viewRows)
@@ -2007,8 +2010,9 @@ export async function runSmoke() {
   expect('resetting restores the default columns', !colsDefault.includes('tags'), colsDefault)
   // apply the saved view again, which is the point of having saved it
   await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".col-views .ol-row")]'
-    + '.find(x=>x.textContent.includes("smoke view"));if(!b)return 0;b.click();return 1})()'
+    '(()=>{const b=[...document.querySelectorAll(".col-views .ol-row > button.ol-row-open")]'
+    + '.find(x=>x.getAttribute("aria-label")==="smoke view"&&x.textContent.trim()==="smoke view");'
+    + 'if(!b||b.disabled||!b.getClientRects().length)return 0;b.click();return 1})()'
   )
   await new Promise((r) => setTimeout(r, 400))
   const colsFromView = JSON.parse(await headCols())
@@ -2488,12 +2492,7 @@ export async function runSmoke() {
   // arrow.  That gap is the whole reason the card exists.  What is checked is
   // not that the card opens but that pressing it moves the papers — a menu
   // that writes a config nobody reads would pass every check except this one.
-  const toolbarBtn = (label: string) =>
-    w.webContents.executeJavaScript(
-      `(()=>{const b=[...document.querySelectorAll(".toolbar button")]`
-      + `.find(x=>x.textContent.trim()===${JSON.stringify(label)});`
-      + `if(!b)return 0;b.click();return 1})()`
-    )
+  // 排序和列选择共用顶部命令定位规则。
   const pickSort = (key: string) =>
     w.webContents.executeJavaScript(
       `(()=>{const b=document.querySelector('.sort-pick[data-sort="${key}"]');`
@@ -4958,7 +4957,10 @@ export async function runSmoke() {
     )
 
     const folderRoot = path.join(__dirname, '../..')
-    const appText = fs.readFileSync(path.join(folderRoot, 'src/App.tsx'), 'utf8')
+    const read = (file: string) => fs.readFileSync(path.join(folderRoot, file), 'utf8')
+    const tabs = read('src/lib/hooks/usePaperTabs.ts')
+    const sidebar = read('src/components/LibrarySidebar.tsx')
+    const appText = appFiles.map(read).join('\n')
     const treeText = fs.readFileSync(path.join(folderRoot, 'src/components/FolderTree.tsx'), 'utf8')
     const locateCalls = (t: string) => (t.match(/folderForOpenedDoc\(/g) ?? []).length
     const oldOpen = "onOpenDoc={(id) => {setSelId(id);setRightTab('pdf')}}"
@@ -4975,19 +4977,21 @@ export async function runSmoke() {
     )
     // The handler is a stable callback now (the reader is memoised), so the
     // block lives beside the other reader props rather than in the JSX prop.
-    const openBlock = (appText.match(
+    const openBlock = (tabs.match(
       /const readerOpenDoc = useCallback\(\(id: string\) => \{[\s\S]*?\n  \}, \[openPaper\]\)/
     ) ?? [])[0] ?? ''
     expect(
       'the citation-open handler itself moves the folder and clears a saved search',
-      openBlock.includes('folderForOpenedDoc(') &&
-        openBlock.includes('setFolderId(') &&
+      read('src/App.tsx').includes('onOpenDoc={readerOpenDoc}') &&
+        openBlock.includes('setFolderId(folderForOpenedDoc(d, current, treeNow))') &&
         openBlock.includes('setActiveSearch(null)'),
       { block: openBlock.slice(0, 180) }
     )
     expect(
       'the tree highlight and the list filter are still the same state',
       (appText.match(/selected=\{folderId\}/g) ?? []).length === 1 &&
+        sidebar.includes('selected={folderId}') &&
+        read('src/lib/hooks/useCatalog.tsx').includes('tree.subtree.get(folderId)') &&
         treeText.includes('selected === f.id'),
       { tree: treeText.includes('selected === f.id') }
     )
@@ -5158,14 +5162,22 @@ export async function runSmoke() {
         libSrc.includes('return { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash }'),
       { reconcile: (libSrc.match(/reconcileSyncWrite\(/g) ?? []).length }
     )
+    const syncWrite = storeSrc.match(/export async function saveLibraryFromSync\([\s\S]*?\n\}/)?.[0] ?? ''
+    const atomicWrite = storeSrc.match(/async function atomicWriteLibraryAsync\([\s\S]*?\n\}/)?.[0] ?? ''
     expect(
       'local writes keep the watermark and only a real sync advances it',
       /prev\?\.syncedAt \?\? new Date\(0\)\.toISOString\(\)/.test(storeSrc) &&
         (storeSrc.match(/export async function saveLibraryFromSync/g) ?? []).length === 1 &&
-        storeSrc.includes('const answer = reconcile(current)') &&
-        storeSrc.includes('if (!syncAnswerChanged(current, answer))') &&
-        storeSrc.includes('await atomicWriteLibraryAsync(lib)') &&
-        storeSrc.includes('fsp.writeFile(tmp, text'),
+        syncWrite.includes('return enqueueLibraryWrite(async () => {') &&
+        syncWrite.includes('const current = libraryForWrite()') &&
+        syncWrite.includes('const answer = reconcile(current)') &&
+        syncWrite.includes('if (!syncAnswerChanged(current, answer))') &&
+        syncWrite.includes('!Number.isFinite(previousMs) || Date.parse(answer.syncedAt) < previousMs') &&
+        /if \(!repairsWatermark\) \{\s*return \{ docs: current.docs, folders: current.folders, trashedIds: answer.trashedIds \}/.test(syncWrite) &&
+        syncWrite.includes('const { docs, folders, syncedAt, trashedIds } = answer') &&
+        syncWrite.includes('await atomicWriteLibraryAsync({ docs, folders, syncedAt })') &&
+        storeSrc.includes('if (changed) await atomicWriteLibraryAsync(lib)') &&
+        atomicWrite.includes('await fsp.writeFile(tmp, text') && atomicWrite.includes('await fsp.rename(tmp,'),
       { bytes: storeSrc.length }
     )
   }
@@ -5246,7 +5258,16 @@ export async function runSmoke() {
       path.join(filesRoot, 'electron/main/mendeley.ts'),
       'utf8'
     )
-    const appSrc = fs.readFileSync(path.join(filesRoot, 'src/App.tsx'), 'utf8')
+    const read = (file: string) => fs.readFileSync(path.join(filesRoot, file), 'utf8')
+    const downloads = read('src/lib/hooks/usePdfDownloads.ts')
+    const appSrc = read('src/lib/hooks/useDocumentActions.ts')
+    const updates = read('src/lib/hooks/useAppUpdates.ts')
+    const merge = read('src/lib/hooks/useDuplicateMerge.ts')
+    const trash = read('src/lib/hooks/useLibraryTrash.ts')
+    const header = read('src/components/AppHeader.tsx')
+    const overlays = read('src/components/AppOverlays.tsx')
+    const route = read('src/components/WorkspaceRoute.tsx')
+    const allAppSrc = appFiles.map(read).join('\n')
     const settingsSrc = fs.readFileSync(
       path.join(filesRoot, 'src/components/Settings.tsx'),
       'utf8'
@@ -5275,18 +5296,17 @@ export async function runSmoke() {
     )
     expect(
       'a sync, manual or quiet, brings down the PDFs the disk is missing',
-      /const syncAndFetchPdfs = async \(full = false\)/.test(appSrc) &&
-        appSrc.includes('onSync={chrome.onSync}') &&
-        appSrc.includes('onSync: (full: boolean) => void chromeLive.current.syncAndFetchPdfs(full)') &&
-        appSrc.includes('await batchDownload(need, quiet)') &&
-        appSrc.includes('needsPdf(docs)') &&
-        appSrc.includes("'error' in r)") &&
-        // The launch pull goes through useLibrary, not syncAndFetchPdfs.
-        // It must reach the same switch and the same quiet download path.
+      /const syncAndFetchPdfs = async \(full = false\)/.test(downloads) &&
+        header.includes('onSync={chrome.onSync}') &&
+        read('src/lib/hooks/useToolbarActions.ts').includes('onSync: (full: boolean) => void chromeLive.current.syncAndFetchPdfs(full)') &&
+        downloads.includes('await batchDownload(need, quiet)') &&
+        downloads.includes('needsPdf(docs)') &&
+        downloads.includes("if (!r || 'error' in r) return") &&
+        downloads.includes('await fetchMissingPdfsAfterSync(false, r.docs)') &&
         startupLibSrc.includes('startupPullCallback.current?.(r.docs)') &&
-        appSrc.includes('fetchMissingPdfsAfterSync(true, docs)') &&
-        appSrc.includes('STARTUP_DOWNLOAD_LANES') &&
-        appSrc.includes('if (!syncPdfsOnSync) return'),
+        read('src/App.tsx').includes('downloads.fetchMissingPdfsAfterSync(true, docs)') &&
+        downloads.includes('quiet ? STARTUP_DOWNLOAD_LANES : DOWNLOAD_LANES') &&
+        downloads.includes('if (!syncPdfsOnSync) return'),
       {}
     )
     const exportHookSrc = fs.readFileSync(
@@ -5297,14 +5317,14 @@ export async function runSmoke() {
     )
     expect(
       'the last bare whole-library read behind a sync has a named ceiling',
-      appSrc.includes('readMissingPdfLibrary(window.api.loadLibrary())') &&
-        appSrc.includes('shouldReportMissingPdfReadFailure(quiet)') &&
-        appSrc.includes('missingPdfNeedsSnapshot(syncedDocs)'),
+      downloads.includes('readMissingPdfLibrary(window.api.loadLibrary())') &&
+        downloads.includes('shouldReportMissingPdfReadFailure(quiet)') &&
+        downloads.includes('missingPdfNeedsSnapshot(syncedDocs)'),
       {}
     )
     expect(
       'both throttled bars cap state writes at the receiving end and citations grow a touch answer area',
-      appSrc.includes('if (renameProgress.current.shouldPublish(p)) setRenameRun(p)') &&
+      read('src/lib/hooks/usePdfRename.ts').includes('if (renameProgress.current.shouldPublish(p)) setRenameRun(p)') &&
         exportHookSrc.includes('leaveProgress.current.shouldPublish(p)') &&
         coarseSrc.includes('.cite-hot::after {'),
       {}
@@ -5317,17 +5337,17 @@ export async function runSmoke() {
     )
     expect(
       'a reattach answer owns only its own field, the fifth status read claims an epoch, and text fields grow on touch',
-      appSrc.includes('const docs = applyReattachAnswer(l.docs, reattached)') &&
+      read('src/lib/hooks/useLibraryPreferences.ts').includes('const docs = applyReattachAnswer(l.docs, reattached)') &&
         appSrc.includes('const docs = applyDetailsAnswer(l.docs, updated)') &&
-        appSrc.includes('statusReadEpoch={statusReadEpoch}') &&
+        header.includes('statusReadEpoch={statusReadEpoch}') &&
         toolbarSrc.includes('if (!p.statusReadEpoch.isCurrent(statusClaim)) return') &&
         coarseSrc.includes('.folder-row input.rename {'),
       {}
     )
     expect(
       'update presses have named ceilings, an available phase says what it is doing, and link destinations share lanes',
-      appSrc.includes('updateCheckAnswer(window.api.checkUpdate())') &&
-        appSrc.includes('updateDownloadAnswer(window.api.downloadUpdate())') &&
+      updates.includes('updateCheckAnswer(window.api.checkUpdate())') &&
+        overlays.includes('updateDownloadAnswer(window.api.downloadUpdate())') &&
         settingsSrc.includes('t(updAction.labelKey, updAction.labelVars)') &&
         linkSrc.includes('parallelInOrder(dests, LINK_DEST_LANES,') &&
         linkSrc.includes('out.push({ ...box, page })') &&
@@ -5343,6 +5363,7 @@ export async function runSmoke() {
       appSrc.includes('const docs = applyDetailsAnswer(l.docs, d)') &&
         appSrc.includes('folderPressEpoch.current.claim(id, fid)') &&
         appSrc.includes('if (!folderPressEpoch.current.isCurrent(id, fid, press)) return') &&
+        read('src/components/ReadingPane.tsx').includes('onSaved={detailsSaved}') &&
         (detailsPaneSrc.match(/onSaved\(updated\)/g) ?? []).length === 3 &&
         !detailsPaneSrc.includes('onSaved({ ...doc, ...updated })'),
       {}
@@ -5369,8 +5390,8 @@ export async function runSmoke() {
     )
     expect(
       'a merge answer folds into the current row and empty-state actions grow on touch',
-      appSrc.includes('const docs = applyMergeDupesAnswer(l.docs, gone, answer)') &&
-        appSrc.includes('let answer: Doc | null = null') &&
+      merge.includes('const docs = applyMergeDupesAnswer(l.docs, gone, answer)') &&
+        merge.includes('let answer: Doc | null = null') &&
         mergeAnswerSrc.includes('patchedRow(row, answer)') &&
         coarseSrc.includes('.ft-empty-action,') &&
         coarseSrc.includes('.all-fields-input {'),
@@ -5378,7 +5399,8 @@ export async function runSmoke() {
     )
     expect(
       'install presses and the two short verdict channels have named ceilings',
-      (appSrc.match(/updateInstallAnswer\(window\.api\.installUpdate\(\)\)/g) ?? []).length === 3 &&
+      [updates, header, overlays].every((source) => source.includes('updateInstallAnswer(window.api.installUpdate())')) &&
+        (allAppSrc.match(/updateInstallAnswer\(window\.api\.installUpdate\(\)\)/g) ?? []).length === 3 &&
         toolbarSrc.includes('runBoundAcknowledgedAction(') &&
         guideSrc.includes('window.api.copyText(OAUTH_REDIRECT)') &&
         guideSrc.includes("'复制失败', t,"),
@@ -5389,8 +5411,8 @@ export async function runSmoke() {
       // The row-menu "copy file path" press added a ninth bounded local
       // acknowledgement; keeping the census at eight made this whole guard
       // fail on every run regardless of the presses' real behaviour.
-      (appSrc.match(/runBoundAcknowledgedAction\(/g) ?? []).length === 9 &&
-        appSrc.includes('const refsProgressPublisher = useRef(createRefsProgressPublisher())') &&
+      (allAppSrc.match(/runBoundAcknowledgedAction\(/g) ?? []).length === 9 &&
+        read('src/lib/hooks/useReferenceSearch.ts').includes('const refsProgressPublisher = useRef(createRefsProgressPublisher())') &&
         positionSrc.includes('void localAckAnswer(window.api.setReading(id, at))') &&
         ftViewSrc.includes('readerFailureLine(status?.reader)') &&
         ftViewSrc.includes('{t(readerLine.key)}') &&
@@ -5403,7 +5425,7 @@ export async function runSmoke() {
       typesSrc.includes('syncPdfsOnSync?: boolean') &&
         (configSrc.match(/syncPdfsOnSync/g) ?? []).length >= 3 &&
         /checked=\{syncPdfsOnSync\}/.test(settingsSrc) &&
-        /onSyncPdfsOnSync=\{/.test(appSrc),
+        /onSyncPdfsOnSync=\{/.test(overlays),
       {}
     )
     const findSrc = fs.readFileSync(
@@ -5416,10 +5438,10 @@ export async function runSmoke() {
     )
     expect(
       'the authorization window has a ceiling and a restore answer folds into the current row',
-      appSrc.includes('await userDialogAnswer(window.api.authorize(clientId, clientSecret))') &&
-        appSrc.includes('authorizeShouldSync(decision, mayReport)') &&
-        appSrc.includes('const docs = applyRestoreAnswer(l.docs, back)') &&
-        appSrc.includes('if (!trashAnswerScope.current.mayReport(from)) return') &&
+      route.includes('await userDialogAnswer(window.api.authorize(clientId, clientSecret))') &&
+        route.includes('authorizeShouldSync(decision, mayReport)') &&
+        trash.includes('const docs = applyRestoreAnswer(l.docs, back)') &&
+        trash.includes('if (!trashAnswerScope.current.mayReport(from)) return') &&
         coarseSrc.includes('.empty button,'),
       {}
     )
@@ -5449,7 +5471,7 @@ export async function runSmoke() {
         lanesSrc.includes('laterPages.push(chunk)') &&
         !lanesSrc.includes('later.unshift(') &&
         findSrc.includes('rememberRecentSearch(prev, findTerm.current)') &&
-        appSrc.includes('localAckAnswer(window.api.copyText('),
+        read('src/lib/hooks/usePaneActions.ts').includes('localAckAnswer(window.api.copyText('),
       {}
     )
     const idleSrc = fs.readFileSync(
@@ -5520,7 +5542,8 @@ export async function runSmoke() {
         importPaneSrc.includes('allImportable(entries.length, skip, importedSet)') &&
         ftViewSrc.includes('onClick={onFocusSearch}') &&
         refsViewSrc.includes('onClick={onFocusSearch}') &&
-        appSrc.includes('onFocusSearch={panes.onFocusSearch}') &&
+        route.includes('onFocusSearch={panes.onFocusSearch}') &&
+        read('src/components/CatalogResults.tsx').includes('onFocusSearch={panes.onFocusSearch}') &&
         menuSrc.includes('aria-label={label}') &&
         docTableSrc.includes('col-sorted'),
       {}
@@ -6152,7 +6175,7 @@ export async function runSmoke() {
   // with fixed inputs and then checks that the product actually calls them.
   {
     const filesRoot = path.join(__dirname, '../..')
-    const appSrc = fs.readFileSync(path.join(filesRoot, 'src/App.tsx'), 'utf8')
+    const downloads = fs.readFileSync(path.join(filesRoot, 'src/lib/hooks/usePdfDownloads.ts'), 'utf8')
     const fallback = { pdfDir: '/papers', fontSize: 15 }
     const bad = restoreConfigAnswer({
       pdfDir: 123,
@@ -6185,9 +6208,9 @@ export async function runSmoke() {
         !importDoneAllowsBackToList({ n: 4, failed: 1, stopped: false }) &&
         !importDoneAllowsBackToList({ n: 4, failed: 0, stopped: true }) &&
         importDoneAllowsBackToList({ n: 4, failed: 0, stopped: false }) &&
-        appSrc.includes('createActionDeadline(') &&
-        appSrc.includes('downloadRunBudgetMs(need.length, lanes, IPC_PDF_DOWNLOAD_TIMEOUT_MS)') &&
-        appSrc.includes('await deadline.race(pool)') &&
+        downloads.includes('createActionDeadline(') &&
+        downloads.includes('downloadRunBudgetMs(need.length, lanes, IPC_PDF_DOWNLOAD_TIMEOUT_MS)') &&
+        downloads.includes('await deadline.race(pool)') &&
         fs.readFileSync(path.join(filesRoot, 'electron/main/ipc/library.ts'), 'utf8')
           .includes("ipcMain.handle('config:get', () => restoreConfigAnswer(") &&
         fs.readFileSync(path.join(filesRoot, 'src/components/ImportView.tsx'), 'utf8')
@@ -6209,6 +6232,8 @@ export async function runSmoke() {
     const ipcSrc = fs.readFileSync(path.join(filesRoot, 'electron/main/ipc/library.ts'), 'utf8')
     const settingsSrc = fs.readFileSync(path.join(filesRoot, 'src/components/Settings.tsx'), 'utf8')
     const byIdSrc = fs.readFileSync(path.join(filesRoot, 'src/components/AddByIdView.tsx'), 'utf8')
+    const panel = fs.readFileSync(path.join(filesRoot, 'src/components/DetailsPanel.tsx'), 'utf8')
+    const install = fs.readFileSync(path.join(filesRoot, 'electron/main/ipc/index.ts'), 'utf8')
     expect(
       'a cold library read is async, pushes cannot change an answer, and clipped values have names',
       librarySnapshotFromRaw(lib)?.docs[0]?.id === 'a' &&
@@ -6221,14 +6246,16 @@ export async function runSmoke() {
         storeSrc.includes('if (snapshotStampStillCurrent(stamp, after))') &&
         ipcSrc.includes('return await readLibraryForUpdateAsync()') &&
         entrySrc.includes('knownSet: await knownLocalPdfsAsync()') &&
-        entrySrc.includes("safeSend(() => getWin()?.webContents.send('updater:state', s))") &&
+        entrySrc.includes("installAppIpc(launch, (s) => safeSend(() => getWin()?.webContents.send('updater:state', s)))") &&
+        install.includes('initUpdater(emitUpdate, demoMode)') &&
         fs.readFileSync(path.join(filesRoot, 'electron/main/ipc/refs.ts'), 'utf8')
           .includes("safeSend(() => getWin()?.webContents.send('refs:progress', p))") &&
         settingsSrc.includes('aria-keyshortcuts="Escape"') &&
         byIdSrc.includes('value={f.query}') &&
-        byIdSrc.includes('title={`${c.title} · ${meta}`}') &&
-        fs.readFileSync(path.join(filesRoot, 'src/components/DetailsPanel.tsx'), 'utf8')
-          .includes('<span className="sr-only" id={metaId}>{whole}</span>'),
+        byIdSrc.includes('title={`${candidateTitleText(c)} · ${meta}`}') &&
+        panel.includes('const whole = `${candidateTitleText(c)} · ${meta}`') &&
+        panel.includes('aria-describedby={metaId}') && panel.includes('title={whole}') &&
+        panel.includes('<span className="sr-only" id={metaId}>{whole}</span>'),
       {}
     )
   }
@@ -6377,7 +6404,7 @@ export async function runSmoke() {
         filterDocumentAnswer(docs, (x) => x.id === 'z') === docs &&
         quietSlots.length === 0 && newSlots.length === 1 &&
         newSlots[0]?.count === 8 && row.crossref?.count === 8 &&
-        src('src/App.tsx').includes('libraryDocsAnswer(l, (docs) =>') &&
+        src('src/lib/hooks/usePaperTabs.ts').includes('libraryDocsAnswer(l, (docs) =>') &&
         src('electron/main/citationCounts.ts').includes('const news = changedCitationSlots(row, slots)') &&
         src('src/components/Toolbar.tsx').includes('shouldClearSearchBox(e, searching.length > 0)') &&
         src('src/components/Toolbar.tsx').includes('title={scopeHint}') &&
@@ -6456,7 +6483,7 @@ export async function runSmoke() {
     const refusedDownloads: string[] = []
     await smallLimiter.run(async () => 'overflow')
       .catch((e: Error) => { refusedDownloads.push(e.message) })
-    const appSrc = src('src/App.tsx')
+    const catalog = src('src/lib/hooks/useCatalog.tsx')
     const statusSrc = src('src/components/StatusBar.tsx')
     expect(
       'both queues refuse at one ceiling, cold reads go async, and offline is a visible state',
@@ -6470,8 +6497,8 @@ export async function runSmoke() {
         src('electron/main/ipc/system.ts').includes('const lib = await loadLibrarySnapshotAsync()') &&
         src('electron/main/ipc/files.ts').includes('(await loadLibrarySnapshotAsync())?.docs ?? []') &&
         src('electron/main/mendeley.ts').includes('function wholeRequestCeiling(timeoutMs: number): number') &&
-        appSrc.includes('<span className="busy-dot" />{translator(\'正在读取本地文献库…\')}') &&
-        appSrc.includes('<button className="primary" onClick={() => setView({ kind: \'add\' })}>') &&
+        catalog.includes('<span className="busy-dot" />{translator(\'正在读取本地文献库…\')}') &&
+        catalog.includes('<button className="primary" onClick={() => setView({ kind: \'add\' })}>') &&
         statusSrc.includes('if (!updateText && !syncText && online) return null') &&
         statusSrc.includes('window.removeEventListener(\'online\', onChange)') &&
         src('src/styles/results.css').includes('.err-close:active:not(:disabled) {'),
@@ -6490,7 +6517,7 @@ export async function runSmoke() {
     const src = (p: string) => fs.readFileSync(path.join(thisFilesRoot, p), 'utf8')
     const ftopsSrc = src('electron/main/ftops.ts')
     const filesSrc = src('electron/main/ipc/files.ts')
-    const appSrc = src('src/App.tsx')
+    const header = src('src/components/AppHeader.tsx')
     const toolbarSrc = src('src/components/Toolbar.tsx')
     const statusFlights = createIdentityAnswerFlights<string>()
     let statusBuilds = 0
@@ -6512,10 +6539,10 @@ export async function runSmoke() {
         failureCopyValue({ reason: 'ETIMEDOUT', full: false }, '检查网络后重试') === '检查网络后重试' &&
         failureCopyValue({ reason: 'ETIMEDOUT', full: false }) === 'ETIMEDOUT' &&
         src('shared/pathPolicy.ts').includes('if (v.scope !== undefined && !isSavedSearchScope(v.scope)) return false') &&
-        appSrc.includes('const restoredScope = savedSearchScopeOr(s.scope)') &&
-        appSrc.includes('const failureCopyLine = failureCopyValue(err, syncFailure?.text)') &&
-        appSrc.includes('value={failureCopyLine}') &&
-        appSrc.includes('className="pane-head-btn" aria-keyshortcuts="Escape"') &&
+        src('src/lib/hooks/useSavedPresets.ts').includes('const restoredScope = savedSearchScopeOr(s.scope)') &&
+        header.includes('const failureCopyLine = failureCopyValue(err, syncFailure?.text)') &&
+        header.includes('value={failureCopyLine}') &&
+        src('src/App.tsx').includes('className="pane-head-btn" aria-keyshortcuts="Escape"') &&
         toolbarSrc.includes('{toggleView.busy ? t(FULL_TEXT_TOGGLE_KEYS.reading) : \'\'}') &&
         toolbarSrc.includes('<span className="sr-only">{t(\'当前筛选结果 / 库内总数\')}</span>') &&
         ftopsSrc.includes('const ftStatusFlights = createIdentityAnswerFlights<FtStatus>()') &&
@@ -6543,7 +6570,7 @@ export async function runSmoke() {
     identifierFlights.answer(resolveAnswerKey('10.1/b', false), identifierWork('b'))
     identifierFlights.answer(resolveAnswerKey('10.1/c', false), identifierWork('c'))
     const thisFilesRoot = path.join(__dirname, '../..')
-    const appSrc = fs.readFileSync(path.join(thisFilesRoot, 'src/App.tsx'), 'utf8')
+    const shortcuts = fs.readFileSync(path.join(thisFilesRoot, 'src/lib/hooks/useWindowShortcuts.ts'), 'utf8')
     const docsSrc = fs.readFileSync(path.join(thisFilesRoot, 'electron/main/ipc/docs.ts'), 'utf8')
     expect(
       'the identifier door coalesces one paste, the lookup key names the year, and the dialog owns its keys',
@@ -6555,9 +6582,9 @@ export async function runSmoke() {
           lookupAnswerKey('a', '10.1/a', 'Paper A', 2025) &&
         docsSrc.includes('const key = lookupAnswerKey(docId, documentDoi(doc)?.id, doc.title, doc.year)') &&
         docsSrc.includes('return resolveFlights.answer(key, () => resolveIdentifier(value, bearer))') &&
-        (appSrc.match(/if \(modalOwnsKeys\(document\)\) return/g) ?? []).length === 2 &&
-        appSrc.indexOf('if (modalOwnsKeys(document)) return') <
-          appSrc.indexOf('const claimed = isClaimedFocus(e.target)'),
+        (shortcuts.match(/if \(modalOwnsKeys\(document\)\) return/g) ?? []).length === 2 &&
+        shortcuts.indexOf('if (modalOwnsKeys(document)) return') <
+          shortcuts.indexOf('const claimed = isClaimedFocus(e.target)'),
       { starts: identifierStarts, waiting: identifierFlights.waiting(), size: identifierFlights.size() }
     )
     for (const gate of identifierGates) gate.resolve('done')
@@ -6707,7 +6734,7 @@ export async function runSmoke() {
     // bundle is readable; a missing checkout must fail loudly, not skip.
     const sites: { file: string; names: string[]; old: string[] }[] = [
       {
-        file: 'src/App.tsx',
+        file: 'src/lib/hooks/useSavedPresets.ts',
         names: ['COLUMN_WIDTH_PERSIST_DEBOUNCE_MS'],
         old: ['}, 400)', 'installUpdate(), 700)']
       },
@@ -6775,6 +6802,10 @@ export async function runSmoke() {
         .filter((o) => (r.text ?? '').includes(o))
         .map((o) => sites[i].file + ': ' + o)
     )
+    for (const file of appFiles) {
+      const text = fs.readFileSync(path.join(root, file), 'utf8')
+      for (const old of sites[0].old) if (text.includes(old)) leftovers.push(`${file}: ${old}`)
+    }
     expect(
       'no bare delay literal is left at any call site',
       leftovers.length === 0,
@@ -6871,25 +6902,21 @@ export async function runSmoke() {
     )
 
     // 逐文件检查导入与使用位置，避免常量值正确但仍由旧进程调度。
+    const clean = 'BATCH_CLEAN_MESSAGE_VISIBLE_MS'
+    const failed = 'BATCH_FAILED_MESSAGE_VISIBLE_MS'
+    const owners: Record<string, string[]> = {
+      'src/lib/hooks/useBatchFeedback.ts': [clean, failed, 'CITATION_COPIED_MESSAGE_VISIBLE_MS'],
+      'src/lib/hooks/useRestoreActions.ts': [clean, failed],
+      'src/lib/hooks/useCitationRefresh.ts': [clean, failed],
+      'src/lib/hooks/usePdfRename.ts': [clean, 'RENAME_RESULT_MESSAGE_VISIBLE_MS'],
+      'src/lib/hooks/useFolderActions.ts': ['FOLDER_NOOP_MESSAGE_VISIBLE_MS'],
+      'src/lib/hooks/useSavedPresets.ts': [failed],
+      'src/lib/hooks/usePdfDownloads.ts': [failed, 'ALL_HAVE_PDF_MESSAGE_VISIBLE_MS', 'DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS'],
+      'src/lib/hooks/useLibraryImport.ts': ['IMPORT_FINISHED_MESSAGE_VISIBLE_MS']
+    }
+    const appNames = new Set(Object.values(owners).flat())
     const sites = [
-      {
-        file: 'src/App.tsx',
-        timingImport: './lib/timing',
-        names: [
-          'BATCH_CLEAN_MESSAGE_VISIBLE_MS',
-          'BATCH_FAILED_MESSAGE_VISIBLE_MS',
-          'RENAME_RESULT_MESSAGE_VISIBLE_MS',
-          'FOLDER_NOOP_MESSAGE_VISIBLE_MS',
-          'ALL_HAVE_PDF_MESSAGE_VISIBLE_MS',
-          'DOWNLOAD_STOPPED_MESSAGE_VISIBLE_MS',
-          // BATCH_ACTION_MESSAGE_VISIBLE_MS named the flash of the old
-          // hand-rolled setFlagsFor loop. That loop now goes through
-          // runBatch/reportBatch, so it has no call site; the value stays in
-          // the legacy table purely as an old-literal control (199+).
-          'CITATION_COPIED_MESSAGE_VISIBLE_MS',
-          'IMPORT_FINISHED_MESSAGE_VISIBLE_MS'
-        ]
-      },
+      ...appFiles.map((file) => ({ file, timingImport: '../timing', names: owners[file] ?? [] })),
       {
         file: 'src/lib/hooks/useExport.ts',
         timingImport: '../timing',
@@ -6911,26 +6938,20 @@ export async function runSmoke() {
       const f = path.join(root, s.file)
       return { file: s.file, text: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null }
     })
+    const appReads = reads.slice(0, appFiles.length)
     expect(
-      'all three product files can be read from this checkout',
-      reads.every((r) => r.text !== null),
+      '所有时长调用所在的模块都可读取',
+      reads.every((r) => r.text !== null) && Object.keys(owners).every((file) => appFiles.includes(file)),
       { missing: reads.filter((r) => r.text === null).map((r) => r.file) }
     )
 
-    // Names with several call sites are listed here: the import gate and the
-    // finished flash share the import duration, and the undo batch adds one
-    // clean and one partial answer to the two batch durations. Every other
-    // name is imported once and used once.
-    const REPEATS: Record<string, number> = {
+    // 原单文件基线含一次导入；按模块验导入后，另核对各时长的实际使用总数。
+    const repeats: Record<string, number> = {
       IMPORT_FINISHED_MESSAGE_VISIBLE_MS: 3,
-      // The undo batch reports its clean and partial answers through the
-      // same two durations as every other batch, adding one call site each.
-      // The rename preview's stopped answer is the fourth clean flash, and
-      // the citation-count refresh's result line is the fifth of each; the
-      // download pool's whole-run clock adds a sixth failed answer.
       BATCH_CLEAN_MESSAGE_VISIBLE_MS: 5,
       BATCH_FAILED_MESSAGE_VISIBLE_MS: 6
     }
+    const uses = new Map<string, number>()
     const notWired = reads.flatMap((r, i) => {
       const t = r.text ?? ''
       const site = sites[i]!
@@ -6938,36 +6959,34 @@ export async function runSmoke() {
       const imported = [...t.matchAll(/^import\s*\{([^{}]*)\}\s*from\s*['"]([^'"]+)['"]/gm)]
         .filter((m) => m[2] === site.timingImport)
         .flatMap((m) => m[1].split(',').map((name) => name.trim()))
-      for (const name of site.names) {
-        if (!imported.includes(name)) bad.push(`${r.file}: ${name} not imported from ${site.timingImport}`)
+      for (const name of i < appFiles.length ? appNames : site.names) {
+        const owned = site.names.includes(name)
+        const imports = imported.filter((n) => n === name).length
+        if (imports !== Number(owned)) bad.push(`${r.file}: ${name} 从 ${site.timingImport} 导入 ${imports} 次`)
         const hits = (t.match(new RegExp('\\b' + name + '\\b', 'g')) ?? []).length
-        const wanted = REPEATS[name] ?? 2
-        if (hits !== wanted) bad.push(`${r.file}: ${name} appears ${hits} times, expected ${wanted}`)
+        uses.set(name, (uses.get(name) ?? 0) + hits - imports)
+        const wanted = !owned ? 0 : name === 'IMPORT_FINISHED_MESSAGE_VISIBLE_MS' ? 3 : 2
+        if (hits !== wanted) bad.push(`${r.file}: ${name} 出现 ${hits} 次，预期 ${wanted}`)
       }
       return bad
     })
+    const exportNames = sites[appFiles.length].names.length
+    const scheduleNames = sites[appFiles.length + 1].names.length
     expect(
-      'all thirteen live call sites use their named duration exactly once',
-      notWired.length === 0 &&
-        sites[0]!.names.length === 8 &&
-        sites[1]!.names.length === 4 &&
-        sites[2]!.names.length === 1,
-      {
-        notWired,
-        appNames: sites[0]!.names.length,
-        exportNames: sites[1]!.names.length,
-        scheduleNames: sites[2]!.names.length
-      }
+      '13 个具名时长均在对应模块按指定次数使用',
+      notWired.length === 0 && appNames.size === 8 && exportNames === 4 && scheduleNames === 1 &&
+        uses.size === 13 && [...uses].every(([name, count]) => count === (repeats[name] ?? 2) - 1),
+      { notWired, appNames: appNames.size, exportNames, scheduleNames, uses: Object.fromEntries(uses) }
     )
     expect(
       'App no longer owns the startup update check delay',
-      !reads[0]!.text?.includes('STARTUP_UPDATE_CHECK_DELAY_MS'),
-      { file: reads[0]!.file }
+      appReads.every(({ text }) => text !== null && !text.includes('STARTUP_UPDATE_CHECK_DELAY_MS')),
+      { files: appFiles }
     )
     expect(
       'the retired batch-action duration really has no call site left',
-      !reads[0]!.text!.includes('BATCH_ACTION_MESSAGE_VISIBLE_MS') &&
-        reads[0]!.text!.includes('reportBatch(label, n, failed)'),
+      appReads.every(({ text }) => text !== null && !text.includes('BATCH_ACTION_MESSAGE_VISIBLE_MS')) &&
+        appReads.some(({ file, text }) => file === 'src/lib/hooks/useBatchEditing.ts' && text?.includes('reportBatch(label, n, failed)')),
       {}
     )
 
@@ -6981,7 +7000,7 @@ export async function runSmoke() {
       bareNumbers(r.text ?? '').map((n) => r.file + ': ' + n)
     )
     expect(
-      'no bare duration is left in any of the three product files',
+      '所有相关模块均无裸时长',
       leftovers.length === 0,
       { leftovers }
     )
@@ -7204,26 +7223,18 @@ export async function runSmoke() {
   // rewrite -- cleanup and optional startup reads are expected to fail, while
   // a side effect of something the reader did deserves a visible line.
   {
-    const reasons = Object.values(FAILURE)
+    const allReasons = Object.values(FAILURE)
     expect(
       'the failure reasons are a fixed named set with no invented ones',
-      // Seven more named doors joined the sixteen: the optional reading
-      // position read, the optional reference list walk, the warmed bitmap
-      // chain, the PDF outline, the imported-PDF identifier scan, the
-      // optional start-up read of the local citation-count table and the
-      // citation-count refresh's post-ceiling stop. Each replaces a catch
-      // that used to say nothing about why it was safe. A note write that
-      // did not land names the same kind of door in its own module, so the
-      // reader's banner and the tally can still be told apart.
-      reasons.length === 25 &&
-        new Set(reasons).size === reasons.length &&
-        reasons.every((r) => typeof r === 'string' && r.length > 0),
-      { count: reasons.length, reasons }
+      allReasons.length === 43 &&
+        new Set(allReasons).size === allReasons.length &&
+        allReasons.every((r) => typeof r === 'string' && r.length > 0),
+      { count: allReasons.length, reasons: allReasons }
     )
     expect(
       'no failure reason can be mistaken for a renderer error',
-      reasons.every((r) => !/error/i.test(r)),
-      { matching: reasons.filter((r) => /error/i.test(r)) }
+      allReasons.every((r) => !/error/i.test(r)),
+      { matching: allReasons.filter((r) => /error/i.test(r)) }
     )
 
     const seen: { reason: string; kind: string }[] = []
@@ -7296,7 +7307,19 @@ export async function runSmoke() {
     // separately. The newer modules are here for the same reason as the
     // original five: every reason must be reachable from a real call site.
     const failureFiles = [
-      'src/App.tsx',
+      ...appFiles,
+      'src/components/CopyValueButton.tsx',
+      'src/components/SetupGuide.tsx',
+      'src/components/AddByIdView.tsx',
+      'src/components/DupesView.tsx',
+      'src/lib/configWrite.ts',
+      'src/lib/hooks/useUndo.ts',
+      'src/lib/hooks/useLazyPdfPages.ts',
+      'electron/main/pdfIndexTask.ts',
+      'electron/main/index.ts',
+      'electron/main/ipc/docs.ts',
+      'electron/main/citationRefresh.ts',
+      'electron/main/updateSchedule.ts',
       'src/components/PdfViewer.tsx',
       'src/lib/hooks/useLibrary.ts',
       'src/lib/hooks/usePdfAnnotations.ts',
@@ -7313,42 +7336,15 @@ export async function runSmoke() {
       texts[f] = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null
     }
     expect(
-      'the nine product files can be read from this checkout',
-      failureFiles.every((f) => texts[f] !== null),
+      'App 入口、34 个拆分模块及其他失败处理模块都可读取',
+      appFiles.length === 35 && new Set(failureFiles).size === failureFiles.length &&
+        failureFiles.every((f) => !!texts[f]),
       { missing: failureFiles.filter((f) => texts[f] === null) }
     )
 
     const body = failureFiles.map((f) => texts[f] ?? '').join('\n')
     const swallowed = body.match(/catch\(\(\) => \{\}\)/g) ?? []
-    const ignores = [...body.matchAll(/ignoreFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
-    const reports = [...body.matchAll(/reportFailure\(FAILURE\.([A-Za-z]+)/g)].map((m) => m[1])
-    expect(
-      'all product catches go through a named door',
-      // The reader's delete path reports a lost cloud delete as well as the
-      // undo path's one. Reading the continuous-mode flag moved into the
-      // startup config hydrate, whose failure is a best-effort read handled
-      // by useConfig, so the reader no longer owns a named report for it.
-      // A timed-out local annotation edit re-reads the table on its failure
-      // path; that optional read is the twelfth named ignore. The three
-      // best-effort index status reads (scope, empty state, panel retry)
-      // have a named catch of their own. Building and clearing the index
-      // answer a confirmation first, so their two async chains need the same
-      // named best-effort catch: the count was seventeen. The reader's
-      // optional outline, remembered-position and warmed-bitmap reads each
-      // got their own named door, and the two hook/library modules that own
-      // the last two optional reads joined the corpus. The start-up read of
-      // the local citation-count table has its own named ignore as well.
-      // The citation-count refresh's post-ceiling stop got its own named
-      // best-effort door. A local note save that did not land is named in
-      // `documentNotes.ts` rather than hidden in an empty catch, so the
-      // count is now twenty-seven ignores, seven reports: restoring a
-      // body-scoped saved search takes the same best-effort status door,
-      // and the debounced in-paper find scan names its own optional failure.
-      swallowed.length === 0 && ignores.length === 27 && reports.length === 7,
-      { swallowed: swallowed.length, ignores, reports }
-    )
-
-    const IGNORE_KEYS = [
+    const coreIgnores = [
       'citationCountsOptional',
       'notesOptional',
       'annotationCacheOptional',
@@ -7370,6 +7366,27 @@ export async function runSmoke() {
       'noteSaveFailed',
       'findScanOptional'
     ]
+    const IGNORE_KEYS = [
+      ...coreIgnores,
+      'queuedPdfDownload',
+      'pageWalkOptional',
+      'optionalReadTail',
+      'clipboardAnswerTail',
+      'copyReceiptTail',
+      'redirectCopyTail',
+      'annotationSyncTail',
+      'settledAnswerTail',
+      'catalogueBearerOptional',
+      'citationRefreshTail',
+      'updateCheckOptional',
+      'configWriteTail',
+      'refListReadTail',
+      'undoTail',
+      'identifierAnswerTail',
+      'mergeAnswerTail',
+      'annotationEditTail',
+      'pdfServeReaderRelease'
+    ]
     const REPORT_KEYS = [
       'undoFolderRemove',
       'undoFolderAdd',
@@ -7377,18 +7394,52 @@ export async function runSmoke() {
       'continuousPreference',
       'readingPosition'
     ]
+    const reasons = [...coreIgnores, ...REPORT_KEYS]
+    const ignored = (source: string) => [...source.matchAll(/ignoreFailure\(\s*FAILURE\.(\w+)/g)].map((m) => m[1])
+    const reported = (source: string) => [...source.matchAll(/reportFailure\(\s*FAILURE\.(\w+)/g)].map((m) => m[1])
+    const allIgnores = ignored(body)
+    const directReports = reported(body)
+    // 原有原因按进程分开核对，新增尾链不能替代渲染端的可选读取或主进程的两处清理。
+    const ignores = failureFiles.filter((f) => f.startsWith('src/'))
+      .flatMap((f) => ignored(texts[f] ?? '')).filter((key) => coreIgnores.includes(key))
+    const cleanup = ignored(texts['electron/main/pdfIndexTask.ts'] ?? '')
+    const annotations = texts['src/lib/hooks/usePdfAnnotations.ts'] ?? ''
+    const session = texts['src/lib/hooks/useWindowSession.ts'] ?? ''
+    // 按触发操作统计：阅读器的撤销和删除走同一上报函数，连续阅读偏好走配置写入器。
+    const cloudDeletes = annotations.match(/await removeCloudCopy\(answer\)/g) ?? []
+    const preferenceWrites = texts['src/lib/hooks/usePaperTabs.ts']?.match(/void writeConfig\(\{ pdfContinuous: next \}\)/g) ?? []
+    const reports = [
+      ...reported(texts['src/lib/hooks/useFolderActions.ts'] ?? ''),
+      ...reported(texts['src/lib/hooks/useLibraryNotes.ts'] ?? ''),
+      ...reported(texts['src/components/PdfViewer.tsx'] ?? ''),
+      ...cloudDeletes, ...preferenceWrites
+    ]
     expect(
-      'the ignore/report split follows the agreed strategy',
-      ignores.every((k) => IGNORE_KEYS.includes(k)) &&
-        reports.every((k) => REPORT_KEYS.includes(k)),
-      { ignores, reports }
+      'all product catches go through a named door',
+      swallowed.length === 0 && reasons.length === 25 && ignores.length === 27 && reports.length === 7 &&
+        allIgnores.length === 55 && directReports.length === 5 &&
+        cleanup.length === 2 && cleanup.includes('workerCleanupTimedOut') && cleanup.includes('workerCleanup') &&
+        cloudDeletes.length === 2 && preferenceWrites.length === 1 &&
+        annotations.includes('onFailure: (e) => reportFailure(FAILURE.cloudHighlightRemoval, e)') &&
+        texts['src/lib/hooks/useLibraryNotes.ts']?.includes('reportFailure(FAILURE.cloudHighlightRemoval, e)') === true &&
+        texts['src/lib/configWrite.ts']?.includes('reporter?.(e)') === true &&
+        session.includes('setConfigWriteReporter((e) => {') &&
+        session.includes("setErr(friendlyError(e, tr('设置未能保存'), tr))"),
+      { swallowed: swallowed.length, ignores, reports, allIgnores, directReports }
     )
-
     const thisFile = fs.readFileSync(path.join(root, 'electron/main/smoke.ts'), 'utf8')
     const allText = body + '\n' + thisFile
     expect(
+      'the ignore/report split follows the agreed strategy',
+      allIgnores.every((k) => IGNORE_KEYS.includes(k)) &&
+        directReports.every((k) => REPORT_KEYS.includes(k)) &&
+        IGNORE_KEYS.every((k) => k === 'testPdfCleanup' ? ignored(thisFile).includes(k) : allIgnores.includes(k)) &&
+        REPORT_KEYS.every((k) => k === 'continuousPreference' ? reported(thisFile).includes(k) : directReports.includes(k)),
+      { ignores: allIgnores, reports }
+    )
+    expect(
       'every named reason is used and the test cleanup is wired',
-      reasons.every((r) => {
+      allReasons.every((r) => {
         const key = Object.keys(FAILURE).find(
           (k) => FAILURE[k as keyof typeof FAILURE] === r
         )
@@ -7576,12 +7627,9 @@ export async function runSmoke() {
       // not replay the same setting write. The clamp itself is unchanged.
       'shared/fontStep.ts'
     ]
-    const joined = clampFiles
-      .map((f) => {
-        const full = path.join(root, f)
-        return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : ''
-      })
-      .join('\n')
+    const sources = clampFiles.map((f) => fs.readFileSync(path.join(root, f), 'utf8'))
+    const joined = sources.join('\n')
+    const viewer = sources[1]
     const uses = (joined.match(/clampToRange\(/g) ?? []).length
     const leftoverBare = [
       /Math\.min\(filtered\.length - 1, Math\.max\(0, from \+ delta\)\)/,
@@ -7592,8 +7640,15 @@ export async function runSmoke() {
       /Math\.max\(1, Math\.min\(4, \(os\.cpus\(\)\?\.length \?\? 4\) - 1\)\)/
     ].filter((r) => r.test(joined)).length
     expect(
-      'all six call sites use the shared clamp with their old bounds',
-      uses === 6 && leftoverBare === 0 && joined.length > 0,
+      '原六处边界及阅读器的跳转、目录定位均使用共享范围规则',
+      uses === 8 && leftoverBare === 0 && sources.every((text) => text.length > 0) &&
+        sources[0].includes('clampToRange(from + delta, 0, length - 1)') &&
+        viewer.includes('clampToRange(want, 1, numPages)') &&
+        (viewer.match(/clampToRange\(n, 1, numPages \|\| 1\)/g) ?? []).length === 2 &&
+        viewer.includes('clampToRange(at, 1, numPages || 1)') &&
+        sources[2].includes('clampToRange(w, min, MAX_PX)') &&
+        sources[4].includes('clampToRange((os.cpus()?.length ?? 4) - 1, MIN_INDEX_LANES, MAX_INDEX_LANES)') &&
+        sources[5].includes('clampToRange(restoredFontSize(current) + delta, MIN_FONT_SIZE, MAX_FONT_SIZE)'),
       { uses, leftoverBare }
     )
 
@@ -7784,7 +7839,7 @@ export async function runSmoke() {
   const pageNow = async () =>
     Number(
       await w.webContents.executeJavaScript(
-        '(()=>{const i=document.querySelector(".pdf-bar input");return i?i.value:null})()'
+        '(()=>{const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");return i?i.value:null})()'
       )
     )
   const selText = () =>
@@ -7806,7 +7861,7 @@ export async function runSmoke() {
   expect('the reader can hold focus for the keys', paneFocusable === 0, paneFocusable)
   const numPages = Number(
     await w.webContents.executeJavaScript(
-      '(()=>{const s=(document.querySelector(".pdf-bar span")||{}).textContent||"";'
+      '(()=>{const s=(document.querySelector(".pdf-bar .pdf-navigation #pdf-total-pages")||{}).textContent||"";'
       + 'const m=s.match(/(\\d+)/);return m?m[1]:0})()'
     )
   )
@@ -8032,7 +8087,7 @@ export async function runSmoke() {
       const pageFrom = await pageNow()
       const pressed = Number(
         await w.webContents.executeJavaScript(
-          '(()=>{const cur=Number((document.querySelector(".pdf-bar input")||{}).value||0);'
+          '(()=>{const cur=Number((document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input")||{}).value||0);'
           + 'const a=[...document.querySelectorAll("a.pdf-link")]'
           + '.filter(x=>!x.classList.contains("ext"))'
           + '.find(x=>{const m=(x.getAttribute("href")||"").match(/^#page-(\\d+)$/);'
@@ -8061,7 +8116,7 @@ export async function runSmoke() {
       try {
         if (wantLinks.extPage !== null) {
           await w.webContents.executeJavaScript(
-            `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
+            `(()=>{const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");if(!i)return 0;`
             + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
             + `set.call(i,${JSON.stringify(String(wantLinks.extPage))});`
             + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
@@ -8336,7 +8391,7 @@ export async function runSmoke() {
             }
           } else {
             await w.webContents.executeJavaScript(
-              `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
+              `(()=>{const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");if(!i)return 0;`
                 + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
                 + `set.call(i,${JSON.stringify(String(cand.page))});`
                 + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
@@ -8539,7 +8594,7 @@ export async function runSmoke() {
     // document — and a reader left on page eight reads page eight of the new
     // paper too, which on a reference list is a page with no markers on it.
     await w.webContents.executeJavaScript(
-      `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
+      `(()=>{const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");if(!i)return 0;`
         + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
         + `set.call(i,${JSON.stringify(String(wantCites.on))});`
         + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
@@ -8555,7 +8610,7 @@ export async function runSmoke() {
     // can be.  A rectangle in the wrong coordinate space fails the first, a
     // rectangle covering a whole run instead of `[3]` fails the second.
     const HOT =
-      '(()=>{const cur=Number((document.querySelector(".pdf-bar input")||{}).value||0);'
+      '(()=>{const cur=Number((document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input")||{}).value||0);'
       + 'const host=document.querySelector(\'[data-page="\'+cur+\'"]\')||document.querySelector(".pdf-scroll");'
       + 'if(!host)return JSON.stringify({page:cur,n:0,pe:null});'
       + 'const box=host.querySelector(".pg-box")||host.firstElementChild||host;'
@@ -8596,7 +8651,7 @@ export async function runSmoke() {
     // Hovering one.  React hears `mouseover` at the root and works out the
     // enter from it, so that is the event to send.
     const HOVER =
-      '(()=>{const cur=Number((document.querySelector(".pdf-bar input")||{}).value||0);'
+      '(()=>{const cur=Number((document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input")||{}).value||0);'
       + 'const host=document.querySelector(\'[data-page="\'+cur+\'"]\')||document.querySelector(".pdf-scroll");'
       + 'const h=host?[...host.querySelectorAll(".cite-hot")]:[];if(!h.length)return 0;'
       + 'const e=h[arguments0]||h[0];'
@@ -8662,7 +8717,7 @@ export async function runSmoke() {
     // commit on its own turn the way a real tap does; reading the DOM inside
     // the same JavaScript task would only see the card from the hover above.
     const TOUCH_CITE =
-      '(()=>{const cur=Number((document.querySelector(".pdf-bar input")||{}).value||0);'
+      '(()=>{const cur=Number((document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input")||{}).value||0);'
       + 'const host=document.querySelector(\'[data-page="\'+cur+\'"]\')||document.querySelector(".pdf-scroll");'
       + 'const h=host?[...host.querySelectorAll(".cite-hot")]:[];if(!h.length)return JSON.stringify({n:0});'
       + 'h[0].dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,cancelable:true,pointerType:"touch",pointerId:7}));'
@@ -8672,7 +8727,7 @@ export async function runSmoke() {
       '(()=>{const p=document.querySelector(".cite-pop");if(!p)return JSON.stringify({open:false});'
       + 'return JSON.stringify({open:true,close:!!p.querySelector(".cite-close"),'
       + 'copy:!!p.querySelector(".cite-copy"),'
-      + 'page:Number((document.querySelector(".pdf-bar input")||{}).value||0)})})()'
+      + 'page:Number((document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input")||{}).value||0)})})()'
     const touchStart = JSON.parse(await w.webContents.executeJavaScript(TOUCH_CITE))
     let touchCite: { open: boolean; close?: boolean; copy?: boolean; page?: number } = { open: false }
     for (let i = 0; i < 12; i++) {
@@ -8685,7 +8740,7 @@ export async function runSmoke() {
     // the page after it, so a jump that only landed in a passive effect is
     // still caught.
     await w.webContents.executeJavaScript(
-      '(()=>{const cur=Number((document.querySelector(".pdf-bar input")||{}).value||0);'
+      '(()=>{const cur=Number((document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input")||{}).value||0);'
       + 'const host=document.querySelector(\'[data-page="\'+cur+\'"]\')||document.querySelector(".pdf-scroll");'
       + 'const h=host?[...host.querySelectorAll(".cite-hot")]:[];if(h.length)h[0].click();return 1})()'
     )
@@ -8737,7 +8792,7 @@ export async function runSmoke() {
     // every number looks like a citation.
     if (wantCites.refPage !== hot.page) {
       await w.webContents.executeJavaScript(
-        `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
+        `(()=>{const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");if(!i)return 0;`
           + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
           + `set.call(i,${JSON.stringify(String(wantCites.refPage))});`
           + `i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
@@ -8761,13 +8816,7 @@ export async function runSmoke() {
   // wants and the one this program grew into, and nothing else in the suite
   // would notice if it went back to being that.
   const readerInfo = await (async () => {
-    const pressed = Number(
-      await w.webContents.executeJavaScript(
-        '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-        + '.find(x=>x.textContent.trim()==="阅读");if(!b||b.disabled)return 0;'
-        + 'b.click();return 1})()'
-      )
-    )
+    const pressed = Number(await toolbarBtn('阅读'))
     await new Promise((r) => setTimeout(r, 2500))
     const inReader = JSON.parse(
       await w.webContents.executeJavaScript(
@@ -8812,13 +8861,13 @@ export async function runSmoke() {
       '(async()=>{'
       // A cloud-only dot opens the details pane, not the reader. With the
       // /files paging fixed there are thousands of those rows, and picking
-      // one made ".pdf-bar input" null and crashed the whole run. Only rows
+      // one made ".pdf-bar .pdf-navigation input.pdf-page-input" null and crashed the whole run. Only rows
       // with a PDF on this disk can answer a question about reading position.
       + 'const rows=[...document.querySelectorAll("div.row")]'
       + '.filter(e=>e.querySelector(".pdf-dot:not(.no-pdf):not(.cloud):not(.cloud)"));'
       + 'if(rows.length<2)return JSON.stringify({error:"need two rows with a local pdf"});'
       + 'const wait=(ms)=>new Promise(r=>setTimeout(r,ms));'
-      + 'const barEl=()=>document.querySelector(".pdf-bar input");'
+      + 'const barEl=()=>document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");'
       + 'const setP=(n)=>{const i=barEl();if(!i)return;'
       + 'const s=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;'
       + 's.call(i,String(n));i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));};'
@@ -8850,11 +8899,7 @@ export async function runSmoke() {
   const styleBefore = await w.webContents.executeJavaScript(
     '(document.querySelector(".cite-box select")||{}).value||"author-year"'
   )
-  const clickCite = () =>
-    w.webContents.executeJavaScript(
-      '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim()==="复制引文");if(!b||b.disabled)return 0;b.click();return 1})()'
-    )
+  const clickCite = () => toolbarBtn('复制引文')
   const setStyle = (v: string) =>
     w.webContents.executeJavaScript(
       '(()=>{const s=document.querySelector(".cite-box select");if(!s)return 0;'
@@ -9231,7 +9276,7 @@ export async function runSmoke() {
       '(()=>{const sc=document.querySelector(".pdf-scroll"),c=document.querySelector("canvas");'
       + 'if(!sc||!c)return JSON.stringify({error:"no pdf on screen"});'
       + 'const b=sc.getBoundingClientRect(),r=c.getBoundingClientRect();'
-      + 'const pct=document.querySelector(".pdf-bar span[style*=\'min-width\']");'
+      + 'const pct=document.querySelector(".pdf-bar .pdf-scale .pdf-zoom-val > span[aria-live=off]");'
       + 'return JSON.stringify({pane:Math.round(b.width)+"x"+Math.round(b.height),'
       + 'page:Math.round(r.width)+"x"+Math.round(r.height),zoom:pct?pct.textContent:"?"})})()'
     )
@@ -9254,21 +9299,21 @@ export async function runSmoke() {
   log('click 目录', await clickBar('目录'))
   await new Promise((r) => setTimeout(r, 400))
   const olInfo = await w.webContents.executeJavaScript(
-    'JSON.stringify({rows:[...document.querySelectorAll(".ol-row")].length,'
-    + 'first:(document.querySelector(".ol-row")||{}).textContent||null})'
+    'JSON.stringify({rows:[...document.querySelectorAll(".pdf-outline > button.ol-row")].length,'
+    + 'first:(document.querySelector(".pdf-outline > button.ol-row")||{}).textContent||null})'
   )
   log('outline', olInfo)
   const jumped = await w.webContents.executeJavaScript(
-    '(()=>{const rows=[...document.querySelectorAll(".ol-row")];'
+    '(()=>{const rows=[...document.querySelectorAll(".pdf-outline > button.ol-row")];'
     + 'if(rows.length<2)return "too few rows";'
     // several sections of a short paper land on page 1, so aim at the last
     // one, which is the only entry guaranteed to be further in
-    + 'const i=document.querySelector(".pdf-bar input");const before=i.value;'
+    + 'const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");const before=i.value;'
     + 'rows[rows.length-1].click();return before})()'
   )
   await new Promise((r) => setTimeout(r, 1200))
   const nowPage = await w.webContents.executeJavaScript(
-    'document.querySelector(".pdf-bar input").value'
+    'document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input").value'
   )
   log('outline jump', 'from', jumped, '->', nowPage)
 
@@ -9283,13 +9328,15 @@ export async function runSmoke() {
       + 'size:document.documentElement.dataset.pfSize,'
       + 'keys:document.documentElement.dataset.pfKeys,'
       + 'warm:document.documentElement.dataset.pfWarm,'
-      + 'page:document.querySelector(".pdf-bar input").value})'
+      + 'page:document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input").value})'
     )
-  const turn = async (label: string) => {
-    await w.webContents.executeJavaScript(
-      `(()=>{const b=[...document.querySelectorAll(".pdf-bar button")]`
-      + `.find(x=>x.textContent.trim()==="${label}");if(b&&!b.disabled)b.click();return 1})()`
+  const turn = async (label: '→' | '←') => {
+    const name = label === '→' ? '下一页' : '上一页'
+    const pressed = await w.webContents.executeJavaScript(
+      `(()=>{const b=document.querySelector('.pdf-bar .pdf-navigation button[aria-label="${name}"]');`
+      + `if(!b||b.disabled||b.textContent.trim()!=="${label}")return false;b.click();return true})()`
     )
+    expect('通过阅读器翻页按钮切换页面', pressed === true, name)
     // a warmed neighbour is rendered off the main path and never blocks the
     // visible page, so allow real time for it before asking what was served
     await new Promise((r) => setTimeout(r, 1500))
@@ -9303,7 +9350,7 @@ export async function runSmoke() {
   // Page one is typed into the box the way a reader would type it.
   const gotoPage = (n: number) =>
     w.webContents.executeJavaScript(
-      `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
+      `(()=>{const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");if(!i)return 0;`
       + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
       + `set.call(i,"${n}");i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
     )
@@ -9316,7 +9363,7 @@ export async function runSmoke() {
   await until(
     '(()=>{const warm=document.documentElement.dataset.pfWarm||"";'
     + 'const keys=document.documentElement.dataset.pfKeys||"";'
-    + 'const page=(document.querySelector(".pdf-bar input")||{}).value||"";'
+    + 'const page=(document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input")||{}).value||"";'
     // A warmed neighbour is still being painted while `pfWarm` is non-empty.
     // A key for the current page can already be there from an earlier zoom,
     // which is not the bitmap the step back is about to ask for.
@@ -9328,19 +9375,20 @@ export async function runSmoke() {
   log('render src (current page)', await src())
   // forward onto a fresh page, then back onto the one that was just left:
   // the step back has a bitmap waiting for it, and must not re-render
-  await turn('→')
+  const forwardOne = JSON.parse(await turn('→'))
+  expect('从第一页翻到第二页', forwardOne.page === '2', forwardOne)
   const backOne = JSON.parse(await turn('←'))
-  expect('prefetch serves a step back', backOne.src === 'cache', backOne)
+  expect('prefetch serves a step back', backOne.page === '1' && backOne.src === 'cache', backOne)
   // and forward again onto the page that was just left behind
   const fwdAgain = JSON.parse(await turn('→'))
-  expect('prefetch serves a step forward', fwdAgain.src === 'cache', fwdAgain)
+  expect('prefetch serves a step forward', fwdAgain.page === '2' && fwdAgain.src === 'cache', fwdAgain)
 
   // Ctrl + wheel is the zoom gesture, and it is the one thing a reader tries
   // before looking for the buttons.  A plain wheel over the page must leave
   // the zoom alone, or every scroll past a paper would resize it.
   const zoomPct = () =>
     w.webContents.executeJavaScript(
-      '(()=>{const s=[...document.querySelectorAll(".pdf-bar span")]'
+      '(()=>{const s=[...document.querySelectorAll(".pdf-bar .pdf-scale .pdf-zoom-val > span[aria-live=off]")]'
       + '.map(x=>(x.textContent||"").trim()).find(t=>/^\\d+%$/.test(t));return s||null})()'
     )
   const wheel = (ctrl: boolean, dy: number) =>
@@ -9373,11 +9421,7 @@ export async function runSmoke() {
   // different bitmap scale and blamed the cache for a timing change.
   const toggleInfo = await (async () => {
     const press = () =>
-      w.webContents.executeJavaScript(
-        '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-        + '.find(x=>x.textContent.trim()==="阅读");if(!b||b.disabled)return 0;'
-        + 'b.click();return 1})()'
-      )
+      toolbarBtn('阅读')
     const state = async () =>
       JSON.parse(
         await w.webContents.executeJavaScript(
@@ -9419,7 +9463,7 @@ export async function runSmoke() {
       '(()=>{const e=document.querySelector(".pdf-cont");'
       + 'return JSON.stringify({pages:document.querySelectorAll(".pg-wrap").length,'
       + 'painted:[...document.querySelectorAll(".pg-wrap canvas")].filter(c=>c.width>0).length,'
-      + 'page:document.querySelector(".pdf-bar input").value,'
+      + 'page:document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input").value,'
       + 'top:e?Math.round(e.scrollTop):-1})})()'
     )
   const contScroll = (where: string) =>
@@ -9442,7 +9486,7 @@ export async function runSmoke() {
   // that is not this run's business to know.  Four was right for one paper
   // and wrong the moment a different one was selected.
   const cTotal = await w.webContents.executeJavaScript(
-    '(()=>{const s=[...document.querySelectorAll(".pdf-bar span")]'
+    '(()=>{const s=[...document.querySelectorAll(".pdf-bar .pdf-navigation #pdf-total-pages")]'
     + '.map(x=>(x.textContent||"").trim()).find(t=>/^\\/\\s*\\d+$/.test(t));'
     + 'return s?parseInt(s.replace(/\\D/g,""),10):-1})()'
   )
@@ -9472,7 +9516,7 @@ export async function runSmoke() {
   // an empty query finds nothing — which is a red about the page, not about
   // find.
   await w.webContents.executeJavaScript(
-    `(()=>{const i=document.querySelector(".pdf-bar input");if(!i)return 0;`
+    `(()=>{const i=document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input");if(!i)return 0;`
       + `const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;`
       + `set.call(i,"1");i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return 1})()`
   )
@@ -9558,10 +9602,13 @@ export async function runSmoke() {
   // "1 / 102" says which and how many only to somebody who already knows the
   // convention.  Spelled out, it answers the question the count exists for:
   // is this the first of three or the first of a hundred?
+  // 手动查找从首个匹配开始。达到上限时，不能把已显示的数量称为全文总数。
+  const hitCount = Number(fi.hits)
+  const countSuffix = hitCount === MAX_FIND_HITS ? `只显示前 ${MAX_FIND_HITS} 个` : `共 ${hitCount} 个`
   expect(
     'the count says which match this is and how many there are',
-    /第\s*\d+\s*个匹配/.test(String(fi.count ?? '')) &&
-      /共\s*\d+\s*个/.test(String(fi.count ?? '')),
+    Number.isInteger(hitCount) && hitCount > 0 && hitCount <= MAX_FIND_HITS &&
+      fi.count === `第 1 个匹配 · ${countSuffix}`,
     fi
   )
   // It used to float over the top right of the page and hide the first lines
@@ -9597,32 +9644,37 @@ export async function runSmoke() {
   const barRows = JSON.parse(
     await w.webContents.executeJavaScript(
       '(()=>{const b=document.querySelector(".pdf-bar");if(!b)return "{}";'
-      + 'const k=[...b.children].map(c=>c.offsetHeight);'
-      + 'return JSON.stringify({n:k.length,first:k[0],tallest:Math.max(...k),'
+      + 'const prev=b.querySelector(".pdf-navigation button[aria-label=上一页]");'
+      + 'const k=[...b.querySelectorAll(":scope > *, .pdf-tools > *, button")].map(c=>c.offsetHeight);'
+      + 'return JSON.stringify({n:k.length,first:prev?.offsetHeight,tallest:Math.max(...k),'
       + 'scroll:b.scrollWidth,client:b.clientWidth})})()'
     )
   )
   log('pdf bar rows', barRows)
   expect(
     'the reader bar keeps every control on one line',
-    barRows.n > 5 && barRows.tallest <= barRows.first + 2,
+    barRows.n > 5 && barRows.first > 0 && barRows.tallest <= barRows.first + 2,
     barRows
   )
   // stepping has to move the caret, and on a multi-hit query it also has to
   // wrap around rather than dead-end at the last one
-  await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".pdf-find button")]'
-    + '.find(x=>x.textContent.trim()==="↓");if(b&&!b.disabled)b.click();return 1})()'
+  const pressedNext = await w.webContents.executeJavaScript(
+    '(()=>{const b=document.querySelector(".pdf-find button[aria-label=下一个匹配]");'
+    + 'if(!b||b.disabled||!b.getClientRects().length||b.textContent.trim()!=="↓")return false;'
+    + 'b.click();return true})()'
   )
+  expect('查找栏的下一个匹配按钮可点击', pressedNext === true, fi)
   await new Promise((r) => setTimeout(r, 1200))
-  const stepped = await w.webContents.executeJavaScript(
+  const stepped = JSON.parse(await w.webContents.executeJavaScript(
     'JSON.stringify({hits:document.documentElement.dataset.findHits,'
-    + 'page:document.documentElement.dataset.findPage,'
-    + 'count:(document.querySelector(".find-count")||{}).textContent||null})'
-  )
+    + 'page:document.documentElement.dataset.findPage,current:!!document.querySelector(".find-hit.cur"),'
+    + 'count:document.querySelector(".pdf-find .find-count")?.textContent})'
+  ))
   log('find step', stepped)
-  if (Number(fi.hits) > 1) {
-    expect('stepping moves the find caret', stepped !== findInfo, { fi, stepped })
+  if (hitCount > 1) {
+    expect('stepping moves the find caret',
+      stepped.hits === fi.hits && stepped.current === true && stepped.count === `第 2 个匹配 · ${countSuffix}`,
+      { fi, stepped })
   } else {
     // One hit is not nothing to check, and it is not a reason to check
     // nothing: the stepping assertion used to be skipped in this case, which
@@ -9631,17 +9683,22 @@ export async function runSmoke() {
     // stays on the one hit and the hit is not lost.
     expect(
       'stepping with nowhere to go keeps the one hit',
-      Number((JSON.parse(stepped) as { hits?: number }).hits ?? 0) === 1 && stepped !== '',
+      hitCount === 1 && Number(stepped.hits) === 1 && stepped.current === true &&
+        stepped.page === fi.page && stepped.count === fi.count,
       { word: query, words: findWords, fi, stepped }
     )
   }
   // leaving the reader in find mode would leave an orange box on the user's
   // paper the next time they open it
-  await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".pdf-find button")]'
-    + '.find(x=>x.textContent.trim()==="×");if(b)b.click();return 1})()'
+  const closeFindBar = () => w.webContents.executeJavaScript(
+    '(()=>{const b=document.querySelector(\'.pdf-find button[aria-label="关闭查找"][title^="关闭"]\');'
+    + 'if(!b||b.disabled||!b.getClientRects().length||b.textContent.trim()!=="×")return false;'
+    + 'b.click();return true})()'
   )
+  const closedFind = await closeFindBar()
   await new Promise((r) => setTimeout(r, 400))
+  expect('关闭查找后查找栏和匹配标记消失', closedFind === true &&
+    await w.webContents.executeJavaScript('!document.querySelector(".pdf-find, .find-hit")'), closedFind)
   log('find box closed')
 
   // The selection layer is what turns a rubber band into a real highlight, so
@@ -9767,8 +9824,8 @@ export async function runSmoke() {
   log(
     'annotation sidebar',
     await w.webContents.executeJavaScript(
-      'JSON.stringify({rows:[...document.querySelectorAll(".ol-row")].length,'
-      + 'first:(document.querySelector(".ol-row")||{}).textContent||null,'
+      'JSON.stringify({rows:[...document.querySelectorAll(".pdf-outline > button.ol-row")].length,'
+      + 'first:(document.querySelector(".pdf-outline > button.ol-row")||{}).textContent||null,'
       + 'dots:document.querySelectorAll(".ann-dot").length})'
     )
   )
@@ -9874,7 +9931,7 @@ export async function runSmoke() {
 
   // 用合成笔记验证详情输入、失焦写入、搜索和单条删除。
   await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".pane-right button")]'
+    '(()=>{const b=[...document.querySelectorAll(".pane-right > .pane-head button[aria-pressed]")]'
     + '.find(x=>x.textContent.trim()==="详情");if(b)b.click();return 1})()'
   )
   await new Promise((r) => setTimeout(r, 300))
@@ -9890,7 +9947,14 @@ export async function runSmoke() {
   // offers is that vocabulary.
   const detFields = JSON.parse(
     await w.webContents.executeJavaScript(
-      '(()=>{const fs=[...document.querySelectorAll(".details .field")];'
+      '(async()=>{const panel=document.querySelector(".pane-right .details");'
+      + 'const toggles=[...panel.querySelectorAll(".detail-group > button.detail-toggle[aria-controls]")];'
+      + 'const content=b=>document.getElementById(b.getAttribute("aria-controls"));'
+      + 'const groups=toggles.filter(b=>content(b)?.querySelector("select[aria-label=类型], .source-links"));'
+      + 'for(const b of groups)if(b.getAttribute("aria-expanded")==="false")b.click();'
+      + 'await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));'
+      + 'const expanded=groups.length===2&&groups.every(b=>b.getAttribute("aria-expanded")==="true"&&content(b)?.getClientRects().length);'
+      + 'const fs=[...panel.querySelectorAll(".field")].filter(f=>f.getClientRects().length);'
       + 'const lab=f=>{const l=f.querySelector("label");return l?(l.textContent||"").trim():""};'
       + 'const at=n=>fs.find(f=>lab(f)===n);'
       + 'const kind=n=>{const f=at(n);if(!f)return null;'
@@ -9899,7 +9963,7 @@ export async function runSmoke() {
       + 'opts:s?[...s.options].map(o=>o.value):null}};'
       + 'const idx=n=>fs.findIndex(f=>lab(f)===n);'
       + 'const absF=at("摘要");const ta=absF?absF.querySelector("textarea"):null;'
-      + 'return JSON.stringify({labels:fs.map(lab),type:kind("类型"),'
+      + 'return JSON.stringify({expanded,labels:fs.map(lab),type:kind("类型"),'
       + 'abs:{at:idx("摘要"),tags:idx("标签（逗号分隔）"),'
       + 'note:fs.findIndex(f=>lab(f).indexOf("笔记")===0),'
         + 'len:ta?(ta.value||"").length:0,'
@@ -9936,7 +10000,7 @@ export async function runSmoke() {
   )
   expect(
     'the panel carries the rest of the citation',
-    detFields.volume &&
+    detFields.expanded === true && detFields.volume &&
       detFields.issue &&
       detFields.pages &&
       detFields.publisher &&
@@ -9949,22 +10013,24 @@ export async function runSmoke() {
   // checked against a real record rather than against a made-up date (180).
   const addedAt = JSON.parse(
     await w.webContents.executeJavaScript(
-      `(()=>{const fs=[...document.querySelectorAll('.details .field')];`
+      `(()=>{const fs=[...document.querySelectorAll('.pane-right .details .field--date')];`
       + `const f=fs.find(x=>((x.querySelector('label')||{}).textContent||'').trim()==='加入时间');`
       + `if(!f)return JSON.stringify({found:0});`
-      + `const i=f.querySelector('input');`
-      + `return JSON.stringify({found:1,value:i?i.value:'',title:i?i.title:'',`
-      + `readOnly:i?i.readOnly:null})})()`
+      + `const i=f.querySelector('input[aria-label="加入时间"]');`
+      + `return JSON.stringify({found:i?.getClientRects().length?1:0,value:i?i.value:'',title:i?i.title:'',`
+      + `id:document.querySelector('div.row.sel')?.dataset.id,readOnly:i?i.readOnly:null})})()`
     )
   )
-  const createdSet = new Set(
-    (loadLibrary()?.docs ?? []).map((d) => d.created).filter((s): s is string => !!s)
-  )
+  const dateDocs = loadLibrary()?.docs ?? []
+  const selectedDateDoc = dateDocs.find((d) => d.id === addedAt.id)
+  const createdSet = new Set(dateDocs.map((d) => d.created).filter((s): s is string => !!s))
   log('details added-at', addedAt)
   expect(
     'the details pane names the day the paper joined the library',
     addedAt.found === 1 &&
-      addedAt.readOnly === true &&
+      addedAt.readOnly === true && !!selectedDateDoc &&
+      addedAt.title === (selectedDateDoc.created ?? '') &&
+      addedAt.value === (addedAt.title.slice(0, 10) || '未知') &&
       (addedAt.value === '未知' || /^\d{4}-\d{2}-\d{2}$/.test(addedAt.value)) &&
       (addedAt.title === '' || createdSet.has(addedAt.title)),
     { ...addedAt, knownMoments: createdSet.size }
@@ -10032,7 +10098,7 @@ export async function runSmoke() {
           // reader. Which row happens to be first is a fact about the library,
           // not about this race, so put the pane back explicitly after each
           // selection rather than depending on the first row being cloud-only.
-          + 'const details=()=>{const b=[...document.querySelectorAll(".pane-right button")]'
+          + 'const details=()=>{const b=[...document.querySelectorAll(".pane-right > .pane-head button[aria-pressed]")]'
           + '.find(x=>(x.textContent||"").trim()==="详情");if(b)b.click();};'
           + 'if(rows.length<2)return JSON.stringify({error:"not enough rows",rows:rows.length});'
           + 'window.__metaBefore=sel();'
@@ -10040,9 +10106,10 @@ export async function runSmoke() {
           + 'const a=sel();const btn=meta();'
           + 'if(!btn||btn.disabled)return JSON.stringify({error:"no enabled lookup button",a:a,'
           + 'actions:[...document.querySelectorAll(".meta-actions button")].map(b=>b.textContent),'
-          + 'pane:[...document.querySelectorAll(".pane-right button")].map(b=>b.textContent).slice(0,8),'
+          + 'pane:[...document.querySelectorAll(".pane-right > .pane-head button[aria-pressed]")].map(b=>b.textContent).slice(0,8),'
           + 'details:!!document.querySelector(".details")});'
           + 'btn.click();await frame();'
+          + 'const started=btn.disabled&&btn.getAttribute("aria-busy")==="true"&&btn.textContent.trim()==="查询中…";'
           + 'rows[1].click();await frame();details();await frame();'
           + 'const b=sel();'
           // The button changes its label while a lookup is running, so ask
@@ -10051,7 +10118,8 @@ export async function runSmoke() {
           // cannot find the thing it is looking for also reports all clear).
           + 'const spinner=[...document.querySelectorAll(".meta-actions button")]'
           + '.some(b=>(b.textContent||"").indexOf("查询中")>=0);'
-          + 'return JSON.stringify({a:a,b:b,spinner:spinner})})()'
+          + 'const next=meta();const ready=!!next&&!next.disabled&&next.getAttribute("aria-busy")!=="true";'
+          + 'return JSON.stringify({a,b,started,ready,spinner})})()'
         )
       ) as Record<string, unknown>
       // Resolve the held lookup from the main process, then let the renderer
@@ -10081,7 +10149,7 @@ export async function runSmoke() {
           + 'if(restore)restore.click();await frame();'
           // clicking a row can move the right pane back to the PDF tab; the
           // notes assertions that follow need the details pane back where it was
-          + 'const back=[...document.querySelectorAll(".pane-right button")]'
+          + 'const back=[...document.querySelectorAll(".pane-right > .pane-head button[aria-pressed]")]'
           + '.find(x=>(x.textContent||"").trim()==="详情");'
           + 'if(back)back.click();await frame();'
           + 'return JSON.stringify({boxes:boxes,restored:!!restore,details:!!back,'
@@ -10112,8 +10180,9 @@ export async function runSmoke() {
   )
   expect(
     'the new paper does not inherit the previous lookup spinner',
-    heldOk && metaRace.spinner === false && metaRace.noteBox === true,
-    { spinner: metaRace.spinner, noteBox: metaRace.noteBox, heldOk }
+    heldOk && metaRace.started === true && metaRace.ready === true &&
+      metaRace.spinner === false && metaRace.noteBox === true,
+    { started: metaRace.started, ready: metaRace.ready, spinner: metaRace.spinner, noteBox: metaRace.noteBox, heldOk }
   )
 
   const setNote = (v: string) =>
@@ -10229,13 +10298,12 @@ export async function runSmoke() {
     path.join(process.env.MENDELEY_FT_DIR || dataDir(), 'fulltext.json'),
     JSON.stringify({ version: 1, pages: 3, entries: {} })
   )
+  const enteredFullText = await toolbarBtn('全文')
   log(
     'click 全文',
-    await w.webContents.executeJavaScript(
-      '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim()==="全文");if(!b)return "missing";b.click();return "ok"})()'
-    )
+    enteredFullText
   )
+  expect('全文按钮可以进入全文检索', enteredFullText === 1, '全文')
   await new Promise((r) => setTimeout(r, 600))
   const ftStat0 = JSON.parse(
     await w.webContents.executeJavaScript('(async()=>JSON.stringify(await window.api.ftStatus()))()')
@@ -10277,10 +10345,7 @@ export async function runSmoke() {
     + '.find(x=>x.textContent.trim()==="返回列表");if(b)b.click();return 1})()'
   )
   await new Promise((r) => setTimeout(r, 300))
-  await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-    + '.find(x=>x.textContent.trim()==="全文");if(b)b.click();return 1})()'
-  )
+  expect('全文按钮可切换检索模式', (await toolbarBtn('全文')) === 1, '全文')
   await new Promise((r) => setTimeout(r, 600))
   // "0 / 5648" and a button called 建索引 in the header is a riddle: the
   // panel has to say that reading every paper is what stands between the
@@ -10561,7 +10626,7 @@ export async function runSmoke() {
   )
   await new Promise((r) => setTimeout(r, 1500))
   const landed = await w.webContents.executeJavaScript(
-    'document.querySelector(".pdf-bar input").value'
+    'document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input").value'
   )
   log('ft open at page', { want: wantPage, got: landed })
   expect('opening a hit jumps to its page', Number(landed) === wantPage, { want: wantPage, got: landed })
@@ -10610,7 +10675,7 @@ export async function runSmoke() {
   // it.  Read after the scan has finished, which is the only moment it could
   // have moved anything.
   const stillAt = await w.webContents.executeJavaScript(
-    'document.querySelector(".pdf-bar input").value'
+    'document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input").value'
   )
   log('page after the scan', { want: wantPage, got: stillAt })
   expect(
@@ -10620,10 +10685,7 @@ export async function runSmoke() {
   )
   // Shutting the box has to take its marks with it, otherwise the page keeps
   // a highlight nothing accounts for.
-  await w.webContents.executeJavaScript(
-    '(()=>{const b=document.querySelector(\'.pdf-find button[title^="关闭"]\');'
-    + 'if(!b)return 0;b.click();return 1})()'
-  )
+  expect('从全文检索进入后仍能关闭查找', (await closeFindBar()) === true, stillAt)
   await new Promise((r) => setTimeout(r, 500))
   const afterClose = JSON.parse(
     await w.webContents.executeJavaScript(
@@ -10665,10 +10727,7 @@ export async function runSmoke() {
   )
   log('catalogue narrowed', narrowRows)
   expect('the word narrows the catalogue to nothing', narrowRows.rows === 0, narrowRows)
-  await w.webContents.executeJavaScript(
-    '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-    + '.find(x=>x.textContent.trim()==="全文");if(b)b.click();return 1})()'
-  )
+  expect('全文按钮可切换检索模式', (await toolbarBtn('全文')) === 1, '全文')
   await new Promise((r) => setTimeout(r, 1500))
   const away = JSON.parse(
     await w.webContents.executeJavaScript(
@@ -10692,8 +10751,8 @@ export async function runSmoke() {
   const awayPane = JSON.parse(
     await w.webContents.executeJavaScript(
       'JSON.stringify({empty:(document.querySelector(".pane-right .empty")||{}).textContent||null,'
-      + 'pdf:!!document.querySelector(".pdf-bar input"),'
-      + 'det:!!document.querySelector(".pane-right .det, .pane-right .details, .pane-right table")})'
+      + 'pdf:!!document.querySelector(".pdf-bar .pdf-navigation input.pdf-page-input"),'
+      + 'det:!!document.querySelector(".pane-right .details .field--title")})'
     )
   )
   log('pane after opening a hit the catalogue does not list', awayPane)
@@ -10872,10 +10931,7 @@ export async function runSmoke() {
     }
     // the panel asks for a status when it is opened, so leaving the pane and
     // coming back is what makes it pick up a run that ended this way
-    await w.webContents.executeJavaScript(
-      '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim()==="全文");if(b)b.click();return 1})()'
-    )
+    expect('全文按钮可重新进入检索', (await toolbarBtn('全文')) === 1, '全文')
     await new Promise((r) => setTimeout(r, 700))
     const stalePanel = JSON.parse(
       await w.webContents.executeJavaScript(
@@ -11236,8 +11292,8 @@ export async function runSmoke() {
       await w.webContents.executeJavaScript(
         'JSON.stringify({open:[...document.querySelectorAll(".dupe-group .trash-row.open")]'
         + '.map(r=>r.dataset.id||""),'
-        + 'pdf:!!document.querySelector(".pane-right .pdf-bar input, .pdf-bar input"),'
-        + 'det:!!document.querySelector(".pane-right .det, .pane-right .details, .pane-right table"),'
+        + 'pdf:!!document.querySelector(".pane-right .pdf-bar .pdf-navigation input.pdf-page-input, .pdf-bar .pdf-navigation input.pdf-page-input"),'
+        + 'det:!!document.querySelector(".pane-right .details .field--title"),'
         + 'empty:(document.querySelector(".pane-right .empty")||{}).textContent||null})'
       )
     )
@@ -11374,7 +11430,7 @@ export async function runSmoke() {
           + '.map(r=>({id:r.dataset.id||"",n:(r.querySelector(".n")||{}).textContent||""})),'
           + 'open:[...document.querySelectorAll(".trash-list .trash-row.open")].map(r=>r.dataset.id||""),'
           + 'head:(document.querySelector(".pane-mid .pane-head")||{}).textContent||"",'
-          + 'pdf:!!document.querySelector(".pane-right .pdf-bar input"),'
+          + 'pdf:!!document.querySelector(".pane-right .pdf-bar .pdf-navigation input.pdf-page-input"),'
           + 'trashDoc:!!document.querySelector(".pane-right .trash-doc"),'
           + 'banner:(document.querySelector(".pane-right .trash-doc-banner")||{}).textContent||null,'
           + 'editable:[...document.querySelectorAll(".pane-right .meta-actions button")]'
@@ -11414,7 +11470,7 @@ export async function runSmoke() {
         `(()=>{const r=document.querySelector('.trash-list .trash-row[data-id=${JSON.stringify(aId)}]');if(r)r.click();return 1})()`
       )
       await until(
-        '(document.querySelector(".pane-right .pdf-bar input")?"yes":"no")',
+        '(document.querySelector(".pane-right .pdf-bar .pdf-navigation input.pdf-page-input")?"yes":"no")',
         (v) => v === 'yes',
         10000
       )
@@ -12233,13 +12289,7 @@ export async function runSmoke() {
   expect('esc closes the settings sheet', escSettings.settings === 0, escSettings)
   // the same key over the column card: it is a floating card like the sheet,
   // so it has to answer to the same key
-  log(
-    'click 列',
-    await w.webContents.executeJavaScript(
-      '(()=>{const b=[...document.querySelectorAll(".toolbar button")]'
-      + '.find(x=>x.textContent.trim()==="列");if(!b)return "missing";b.click();return "ok"})()'
-    )
-  )
+  log('click 列', await toolbarBtn('列'))
   await new Promise((r) => setTimeout(r, 300))
   const colsOpened = JSON.parse(
     await w.webContents.executeJavaScript(
@@ -12894,7 +12944,9 @@ export async function runSmoke() {
   {
     const root = path.join(__dirname, '../..')
     const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8')
-    const appSrc = read('src/App.tsx')
+    const presets = read('src/lib/hooks/useSavedPresets.ts')
+    const appSrc = read('src/lib/hooks/useCatalog.tsx')
+    const downloads = read('src/lib/hooks/usePdfDownloads.ts')
     const libSrc = read('electron/main/library.ts')
     const storeSrc = read('electron/main/store.ts')
     const clientSrc = read('electron/main/mendeley.ts')
@@ -13193,8 +13245,13 @@ export async function runSmoke() {
       )
       expect(
         'the importer skips escaped braces when it counts depth',
-        importSrc.includes('isEscaped(text, i)') &&
-          importSrc.includes('slashes % 2 === 1') &&
+        ['bibFields', 'parseBibtex'].every((name) => {
+          const parser = importSrc.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`))?.[0] ?? ''
+          return parser.includes('const escaped = slashes % 2 === 1') &&
+            parser.includes("if (ch === '{' && !escaped) depth++") &&
+            parser.includes("if (ch === '}' && !escaped) depth--") &&
+            parser.includes("slashes = ch === '\\\\' ? slashes + 1 : 0")
+        }) &&
           importSrc.includes('\\u0003'),
         {}
       )
@@ -13304,8 +13361,8 @@ export async function runSmoke() {
       )
       expect(
         'name, count, restored filters and type all come from the same field',
-        appSrc.includes('filters: [...filters]') &&
-          appSrc.includes('s.filters?.filter(') &&
+        presets.includes('filters: [...filters]') &&
+          presets.includes('s.filters?.filter(') &&
           appSrc.includes('savedCounter.counts({') &&
           typesSrc.includes('filters?: string[]'),
         {}
@@ -13373,7 +13430,7 @@ export async function runSmoke() {
       fs.rmSync(dirB, { recursive: true, force: true })
       expect(
         'the directory picker forces a re-match after its sync',
-        appSrc.includes('window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS') &&
+        read('src/lib/hooks/useLibraryPreferences.ts').includes('window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS') &&
           filesSrc.includes("ipcMain.handle('pdf:reattach'") &&
           filesSrc.includes('const names = listing.names') &&
           filesSrc.includes('const listingError = reattachListingError(listing)') &&
@@ -13411,7 +13468,10 @@ export async function runSmoke() {
       const selCalls = (viewerSrc.match(/setSel\(/g) ?? []).length
       expect(
         'every selection path is covered by derivation, not by scattered resets',
-        viewerSrc.includes('noteForSelection(selected, noteDraft)') &&
+        viewerSrc.includes('<NoteInput key={`${readerIdentity}:${selected.id}`} selected={selected}') &&
+          viewerSrc.includes('const note = noteForSelection(selected, draft)') &&
+          viewerSrc.includes('setDraft({ id: selected.id, text:') &&
+          viewerSrc.includes('pendingNoteFlush(draft, selected, noteDirty.current)') &&
           (viewerSrc.match(/setNote\(/g) ?? []).length === 0 &&
           // The overlay's two press paths now share one stable delegate
           // instead of each calling setSel themselves, so two direct calls
@@ -13629,15 +13689,26 @@ export async function runSmoke() {
         legacyOpen.includes('setView(') && !legacyOpen.includes('still('),
         {}
       )
+      // 仅统计三个打开动作，避免删除标注、更新等其他异步操作的守卫补足缺口。
+      const openers = [
+        { hook: 'useLibraryTrash', action: 'openTrash', guards: 2 },
+        { hook: 'useLibraryNotes', action: 'openNotes', guards: 2 },
+        { hook: 'useLibraryImport', action: 'openImportFiles', guards: 3 }
+      ].map(({ hook, action, guards }) => {
+        const source = read(`src/lib/hooks/${hook}.ts`)
+        const block = source.match(new RegExp(`const ${action} = (?:async )?\\(\\) => \\{[\\s\\S]*?\\n  \\}`))?.[0] ?? ''
+        return {
+          action, guards,
+          starts: (block.match(/const from = viewRef\.current\.read\(\)/g) ?? []).length,
+          checks: (block.match(/if \(!viewRef\.current\.still\(from\)\) return/g) ?? []).length,
+          guarded: block.indexOf('if (!viewRef.current.still(from)) return') < block.indexOf('setView(')
+        }
+      })
       expect(
         'every async answer checks the generation it started from',
-        (appSrc.match(/const from = viewRef\.current\.read\(\)/g) ?? []).length === 3 &&
-          // Three successes, three failures and the skipped-file banner all
-          // belong to the view that started the read.
-          (appSrc.match(/!viewRef\.current\.still\(from\)/g) ?? []).length === 7 &&
-          appSrc.includes('createViewGeneration(view.kind)') &&
-          appSrc.includes('if (!viewRef.current.still(from)) return'),
-        {}
+        openers.every(({ starts, checks, guards, guarded }) => starts === 1 && checks === guards && guarded) &&
+          read('src/lib/hooks/useWindowSession.ts').includes('createViewGeneration(view.kind)'),
+        { openers }
       )
     }
 
@@ -13658,13 +13729,13 @@ export async function runSmoke() {
       gate.finish()
       expect(
         'the batch downloader is wired to the gate',
-        appSrc.includes('createBatchGate()') &&
-          appSrc.includes('if (!dlRunning.current.tryStart()) {') &&
+        downloads.includes('createBatchGate()') &&
+          downloads.includes('if (!dlRunning.current.tryStart()) {') &&
           // A failed gate now holds the files for the next batch rather than
           // dropping them; the guard has to name that branch, not the old
           // one-line early return.
-          appSrc.includes('dlPending.current.set(d.id, d)') &&
-          appSrc.includes('dlRunning.current.finish()'),
+          downloads.includes('dlPending.current.set(d.id, d)') &&
+          downloads.includes('dlRunning.current.finish()'),
         {}
       )
     }
@@ -13736,7 +13807,9 @@ export async function runSmoke() {
         'a dialog re-reads the config before writing its one field',
         // pickDir already re-read it; the two file dialogs are the ones that
         // used to write back a snapshot taken before the dialog opened.
-        (systemSrc.match(/saveConfig\(\{ \.\.\.loadConfig\(\)/g) ?? []).length === 3 &&
+        (systemSrc.match(/saveConfig\(\{ \.\.\.restoreConfigAnswer\(loadConfig\(\), configFallback\(\)\), /g) ?? []).length === 3 &&
+          ['pdfDir', 'exportDir: dir', 'exportDir: exportDirFromDialog'].every((field) =>
+            systemSrc.includes(`saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), ${field} })`)) &&
           !systemSrc.includes('saveConfig({ ...cfg,'),
         {}
       )

@@ -18,6 +18,7 @@
  * source-level guards for wiring, ARIA, the dictionary, the CSS, the Node
  * whitelist and the handoff, so a later pass cannot quietly unwire them.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -222,7 +223,7 @@ describe('wiring, ceilings, dictionary and conventions', () => {
     expect(lanes).toContain('const laterPages: string[][] = []')
     expect(lanes).toContain('laterPages.push(chunk)')
     expect(lanes).not.toContain('later.unshift(')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const folderIds = useMemo(')
     expect(app).toContain('new Set(tree.subtree.get(folderId) ?? [folderId])')
     expect(app).toContain('localAckAnswer(window.api.copyText(')

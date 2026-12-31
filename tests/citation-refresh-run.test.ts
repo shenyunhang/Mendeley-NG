@@ -328,7 +328,7 @@ describe('a stop and a second press', () => {
 
 describe('the command-line twin', () => {
   it('the entry point and the launcher agree on one explicit flag', () => {
-    const entry = fs.readFileSync(path.join(ROOT, 'electron/main/index.ts'), 'utf-8')
+    const entry = fs.readFileSync(path.join(ROOT, 'electron/main/launchMode.ts'), 'utf-8')
     expect(entry).toContain("process.argv.includes('--citation-refresh')")
     expect(entry).toContain('runCitationRefreshCli()')
     const pkg = fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8')

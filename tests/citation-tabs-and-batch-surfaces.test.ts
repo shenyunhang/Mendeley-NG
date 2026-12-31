@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -68,7 +69,7 @@ describe('one Escape closes the citation card, not the reading view too', () => 
 
 describe('a preview tab can be kept without a mouse', () => {
   it('the pin control is a real button shown only on preview tabs', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('{p.preview && (')
     expect(app).toContain('className="paper-tab-pin"')
     expect(app).toContain("title={translator('固定这个标签')}")
@@ -98,8 +99,8 @@ describe('a preview tab can be kept without a mouse', () => {
 
 describe('reader data cannot push the pane chrome out of the row', () => {
   it('the citation-key badge clips with a full-value title', () => {
-    expect(read('src/App.tsx')).toContain('className="badge" title={boundedSkipSampleName(selected.citation_key)}')
-    expect(read('src/App.tsx')).toContain('{clampText(selected.citation_key, 60)}')
+    expect(read('src/components/ReadingPane.tsx')).toContain('className="badge" title={boundedSkipSampleName(selected.citation_key)}')
+    expect(read('src/components/ReadingPane.tsx')).toContain('{clampText(selected.citation_key, 60)}')
     const css = codeOnly(read('src/styles/results.css'))
     const rule = css.slice(css.indexOf('.badge {')).split('}')[0]!
     expect(rule).toContain('max-width')
@@ -132,7 +133,7 @@ describe('reader data cannot push the pane chrome out of the row', () => {
 
 describe('the header and the folder choices do not recompute on every keystroke', () => {
   it('App sorts folders once per folders change', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const sortedFolders = useMemo(() => [...folders].sort(byName), [folders])')
     expect(app).toContain('const folderOptions = useMemo(')
     expect(app).toContain('{folderOptions}')

@@ -3,6 +3,7 @@
  * smoke run: narrow-window reachability, readable primary answers, named
  * form fields, and the frame-coalesced reader scroll.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -102,7 +103,7 @@ describe('the details form is usable without a mouse or a screen', () => {
     expect(src).toContain('className="search-clear"')
     expect(src).toContain('onClick={() => setFilter(\'\')}')
     expect(src).not.toContain("style={{ padding: '6px 8px'")
-    expect(read('src/App.tsx')).toContain("aria-label={translator('新建文件夹')}")
+    expect(readAppSource(read)).toContain("aria-label={translator('新建文件夹')}")
   })
 })
 

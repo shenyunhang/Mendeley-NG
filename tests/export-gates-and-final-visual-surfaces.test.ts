@@ -14,6 +14,7 @@
  * against the real tokens; DOM behaviour belongs to the smoke run, so the
  * wiring is checked with source guards in the project's usual style.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -153,7 +154,7 @@ describe('the long export has a budget that follows its work', () => {
     expect(system).toContain("import { LEAVE_COPY_LANES as EXPORT_LEAVE_COPY_LANES } from '../../../src/lib/exportBudget'")
     expect(system).toContain('const LEAVE_COPY_LANES = EXPORT_LEAVE_COPY_LANES')
     expect(read('tsconfig.node.json')).toContain('src/lib/exportBudget.ts')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('exportBusy={saving}')
     expect(app).toContain('window.api.reattachPdfs(), IPC_LOCAL_WRITE_TIMEOUT_MS')
   })
@@ -176,7 +177,7 @@ describe('the long export has a budget that follows its work', () => {
 
 describe('the last render-wide rebuilds give way to one index', () => {
   it('the row menu is memoised and its actions read a live handle', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const rowMenuItems = useMemo<RowMenuItem[]>(() =>')
     expect(app).toContain('}, [menuList, menuFacts, currentFolder, translator])')
     expect(app).toContain('const rowMenuLive = useRef({')
@@ -187,7 +188,7 @@ describe('the last render-wide rebuilds give way to one index', () => {
   })
 
   it('paper activation reads the shared index instead of walking the library', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const docsByIdRef = useRef(docsById)')
     expect(app).toContain('docsByIdRef.current = docsById')
     expect(app).toContain('if (!docsByIdRef.current.has(p.id)) setPinned(p.doc)')
@@ -198,7 +199,7 @@ describe('the last render-wide rebuilds give way to one index', () => {
   })
 
   it('three result panes take the App index instead of building their own', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     for (const p of ['src/components/FullTextView.tsx', 'src/components/RefsView.tsx', 'src/components/NotesView.tsx']) {
       const src = read(p)
       expect(src, p).toContain('docById: Map<string, Doc>')

@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -73,7 +74,7 @@ describe('Escape and the list shortcuts belong to a view', () => {
   })
 
   it('App shares one exit between Escape and the close buttons', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const effects = leaveViewEffects(view.kind)')
     expect(app).toContain('onClose={leaveView}')
     expect(app).toContain('if (viewOwnsEscape(view.kind)) {')
@@ -151,7 +152,7 @@ describe('a written highlight reaches the window that decides the export menu', 
     const contract = read('src/global.d.ts')
     const preload = read('electron/preload/index.ts')
     const source = read('electron/main/store.ts')
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryNotes.ts')
     expect(contract).toContain('onAnnotationsChanged: (cb: () => void) => () => void')
     expect(preload).toContain("ipcRenderer.on('annotations:changed', h)")
     expect(preload).toContain("ipcRenderer.removeListener('annotations:changed', h)")

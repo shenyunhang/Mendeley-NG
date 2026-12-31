@@ -14,6 +14,7 @@
  * Pure placement rules are checked value by value; the wiring checks read
  * the source without running Electron, so no window or IPC is needed.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -128,7 +129,7 @@ describe('the view generation owns the long-running answers', () => {
 })
 
 describe('the remaining late-answer arms ask the same door as their brothers', () => {
-  const app = read('src/App.tsx')
+  const app = readAppSource(read)
 
   it('the references build and cancel finally arms are scoped', () => {
     const build = app.slice(app.indexOf('const buildRefs ='), app.indexOf('const cancelRefsBuild ='))
@@ -140,11 +141,14 @@ describe('the remaining late-answer arms ask the same door as their brothers', (
   })
 
   it('the two remaining subscriptions and the idle timer cleanup ask dead', () => {
-    const effect = app.slice(app.indexOf('const offCounts ='), app.indexOf('}, [loadNotes, reloadNotes, refreshAnns])'))
+    // 订阅改为分别卸载，合并检查三个推送入口，计时器在各自的清理函数中断开。
+    const counts = read('src/lib/hooks/useCitationRefresh.ts')
+    const updates = read('src/lib/hooks/useAppUpdates.ts')
+    const notes = read('src/lib/hooks/useLibraryNotes.ts')
+    const effect = counts.slice(counts.indexOf('const offCounts =')) + updates.slice(updates.indexOf('const offUpd ='))
     expect(effect.match(/if \(dead\) return/g) ?? []).toHaveLength(3)
-    const cleanup = effect.slice(effect.indexOf('return () => {'))
-    expect(cleanup).toContain('updateIdleTimer.current = null')
-    expect(cleanup).toContain('annRefreshTimer.current = null')
+    expect(updates.slice(updates.indexOf('return () => {'))).toContain('updateIdleTimer.current = null')
+    expect(notes.slice(notes.indexOf('return () => {'))).toContain('annRefreshTimer.current = null')
   })
 
   it('the citation count refresh and the update settings check their generation', () => {
@@ -152,10 +156,10 @@ describe('the remaining late-answer arms ask the same door as their brothers', (
     expect(refresh).toContain('const from = viewRef.current.read()')
     expect(refresh.match(/!viewRef\.current\.still\(from\)/g) ?? []).toHaveLength(2)
     expect(refresh).toContain('citationRefreshActive.current = false')
-    const stop = app.slice(app.indexOf('const stopCitationRefresh ='), app.indexOf('/** Ten more toolbar callbacks'))
+    const stop = app.slice(app.indexOf('const stopCitationRefresh ='), app.indexOf('  return {\n    citationCounts,'))
     expect(stop).toContain('const from = viewRef.current.read()')
     expect(stop).toContain('if (!viewRef.current.still(from)) return')
-    const retry = app.slice(app.indexOf('const retryUpdate ='), app.indexOf('/** The full-library count refresh'))
+    const retry = app.slice(app.indexOf('const retryUpdate ='), app.indexOf('  return { upd,'))
     expect(retry).toContain('if (!viewRef.current.still(from)) return')
     expect(retry).toContain('const r = await updateCheckAnswer(window.api.checkUpdate())')
   })

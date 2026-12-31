@@ -4,6 +4,7 @@
  * hold the wiring in place: the pane is memoised, its derived values belong
  * to the document, and the four callbacks it receives keep a stable identity.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -47,7 +48,7 @@ describe('the details pane is not rebuilt by a search keystroke', () => {
   })
 
   it('hands the pane four stable callbacks instead of inline arrows', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     for (const name of [
       'detailsSaved',
       'reloadNotes',

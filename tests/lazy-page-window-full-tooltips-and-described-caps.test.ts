@@ -6,6 +6,7 @@
  * Pure rules plus source-string wiring guards, the same shape as the other
  * renderer hardening cases: no Electron, no DOM, no pdf.js.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -186,7 +187,7 @@ describe('the window rule is wired into the two write paths', () => {
 
 describe('the row menu title stays whole where it can be read', () => {
   it('App hands the full title and a separate clipped label', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain("clampText(docsById.get(menu.docId)?.title ?? '', 40)")
     expect(app).toContain("const headLabel = menu ? clampText(docsById.get(menu.docId)?.title ?? '', 40) : ''")
     expect(app).toContain("? translator('{n} 条选中', { n: targets.length })")
@@ -216,7 +217,7 @@ describe('the row menu title stays whole where it can be read', () => {
 
 describe('every failure banner has an actionable next step', () => {
   it('the string branch offers a bounded copy of the whole reason', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/AppHeader.tsx')
     expect(app).toContain('{typeof err === \'string\' && err === reattachErrLine && (')
     expect(app).toContain("const failureCopyLine = failureCopyValue(err, syncFailure?.text)")
     expect(app).toContain('{failureCopyLine !== null && (')

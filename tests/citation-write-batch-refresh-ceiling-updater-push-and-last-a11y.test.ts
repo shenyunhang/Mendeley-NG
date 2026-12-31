@@ -12,6 +12,7 @@
  * Every answer here is pure or a source-string check, matching the other
  * guard suites in tests/. No Electron window and no browser.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -223,7 +224,7 @@ describe('every wiring point is pinned', () => {
   })
 
   it('the press has a ceiling, a cancel and a receiving-end publisher', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useCitationRefresh.ts')
     expect(app).toContain('citationRefreshBudgetMs(lib?.docs?.length ?? 0)')
     expect(app).toContain('citationProgress.current.shouldPublish(progress)')
     expect(app).toContain('citationProgress.current.reset()')
@@ -256,12 +257,12 @@ describe('every wiring point is pinned', () => {
       .toContain('white-space: normal')
     const viewer = read('src/components/PdfViewer.tsx')
     expect((viewer.match(/title=\{msg\}/g) ?? [])).toHaveLength(2)
-    expect(read('src/App.tsx')).toContain('role="status" title={batchMsg}')
+    expect(readAppSource(read)).toContain('role="status" title={batchMsg}')
   })
 
   it('the two changing empty states and the three keyboard controls are named', () => {
     expect(read('src/components/TrashView.tsx')).toContain('<div className="empty" role="status">')
-    expect(read('src/App.tsx')).toContain('<div className="empty" role="status">')
+    expect(readAppSource(read)).toContain('<div className="empty" role="status">')
     expect(read('src/components/DocTable.tsx'))
       .toContain("aria-keyshortcuts={c.sort ? 'Enter Space' : undefined}")
     expect(read('src/components/PdfViewer.tsx')).toContain('aria-keyshortcuts="Enter Escape"')

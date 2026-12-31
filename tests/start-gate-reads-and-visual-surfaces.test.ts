@@ -11,6 +11,7 @@
  * everything that needs a live window or Electron main process is a source
  * guard, in the style of the rest of the suite.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -115,10 +116,10 @@ describe('one bounded door for the annotation table', () => {
   })
 
   it('every call site in App uses the door and the module uses the neutral ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/readAnnotationTable\(\)/g) ?? []).length).toBe(4)
     expect(app).not.toContain('window.api.loadAnnotations()')
-    expect(app).toContain("import { readAnnotationTable } from './lib/annotationRead'")
+    expect(app).toContain("import { readAnnotationTable } from '../annotationRead'")
     const mod = read('src/lib/annotationRead.ts')
     expect(mod).toContain('raceWithTimeout(')
     expect(mod).toContain('() => unresponsiveIpcError(ms)')
@@ -186,7 +187,7 @@ describe('selection and arrow keys answer from one id lookup', () => {
   })
 
   it('the app hands the pure rules a memoised index and the existing id map', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('resolveSelected(selId, docsById, pinned)')
     expect(app).toContain('[selId, docsById, pinned]')
     expect(app).toContain('() => documentIndexes.rowNumbers(filtered)')

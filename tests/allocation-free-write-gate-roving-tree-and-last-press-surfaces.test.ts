@@ -7,6 +7,7 @@
  * they replaced. The rest are source-level wiring guards for the CSS / ARIA /
  * catch / memo half of the same change.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -161,8 +162,8 @@ describe('one tab stop for the whole folder column', () => {
     expect(source).not.toContain('saved?.some(')
     // The rename effect's own visibility check is the one surviving walk.
     expect(source.match(/shownRows\.some\(/g)?.length).toBe(1)
-    expect(read('src/App.tsx')).toContain('new Set(openPapers.map((p) => p.id)), [openPapers]')
-    expect(read('src/App.tsx')).not.toContain('openPapers.some(')
+    expect(read('src/lib/hooks/usePaperTabs.ts')).toContain('new Set(openPapers.map((p) => p.id)), [openPapers]')
+    expect(readAppSource(read)).not.toContain('openPapers.some(')
     expect(read('tsconfig.node.json')).toContain('"src/lib/treeRoving.ts"')
   })
 })
@@ -209,7 +210,7 @@ describe('the last presses, explanations and empty states have a receipt', () =>
   })
 
   it('no floating promise is left in the two index commands or the two highlight actions', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('})().catch((e) => ignoreFailure(FAILURE.indexStatusOptional, e))')
     expect(app.match(/\}\)\(\)\.catch\(\(e\) => ignoreFailure\(/g)?.length ?? 0).toBe(2)
     expect(app).toContain('live.buildIndex(rebuild)')

@@ -31,6 +31,7 @@ import { shouldSyncHorizontalScroll } from '../lib/librarySnapshot'
 import { boundedSkipSampleName } from '../../shared/skipSample'
 
 interface Props {
+  twoLines?: boolean
   docs: Doc[]
   /** The same id -> position map App uses for arrow keys. Both panes used to
    *  build an identical Map from `docs` on every keystroke; the caller owns
@@ -82,7 +83,10 @@ interface Props {
   empty?: React.ReactNode
 }
 
+const SUMMARY_COLUMNS: ColKey[] = ['star', 'pdf', 'title', 'year']
+
 interface RowProps {
+  twoLines: boolean
   d: Doc
   defs: ColumnDef[]
   /** The grid template string the header was drawn with. */
@@ -113,7 +117,7 @@ interface RowProps {
  * reason.
  */
 const DocRow = memo(function DocRow({
-  d, defs, COLS, index, size, start, selected, picked, multi, t, citationCounts,
+  d, defs, COLS, index, size, start, selected, picked, multi, t, citationCounts, twoLines,
   onSelect, onContextMenu, onToggleStar
 }: RowProps) {
   return (
@@ -244,6 +248,16 @@ const DocRow = memo(function DocRow({
             </div>
           )
         }
+        if (twoLines && c.key === 'title') {
+          const author = COL_BY_KEY.get('authors')?.text(d, t)
+          const byline = [author, d.source].filter(Boolean).map(value => boundedSkipSampleName(value ?? '')).join(' · ')
+          return (
+            <div key={c.key} {...cellRole} className="paper-summary">
+              <span className="summary-title" data-unread={d.read === false} title={shownText}>{text}</span>
+              {byline && <span className="summary-byline" title={byline}>{byline}</span>}
+            </div>
+          )
+        }
         return (
           <div
             key={c.key}
@@ -280,13 +294,16 @@ export default memo(function DocTable({
   onContextMenu,
   multi,
   fontSize,
-  cols,
+  cols: configuredColumns,
   citationCounts,
-  colWidths: savedWidths,
+  colWidths: configuredWidths,
   onColWidth,
   onColMove,
+  twoLines = false,
   empty
 }: Props) {
+  const cols = twoLines ? SUMMARY_COLUMNS : configuredColumns
+  const savedWidths = twoLines ? undefined : configuredWidths
   const t = useI18n()
   const parentRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
@@ -295,7 +312,8 @@ export default memo(function DocTable({
   const multiSet = useMemo(() => new Set(multi), [multi])
 
   // 根字号在父组件的 effect 中更新；监听实际尺寸也能捕获指针模式切换。
-  const [{ rowH, starMin }, setMetrics] = useState({ rowH: fontSize * 2, starMin: 0 })
+  const [{ rowH: lineHeight, starMin }, setMetrics] = useState({ rowH: fontSize * 2, starMin: 0 })
+  const rowH = twoLines ? Math.max(lineHeight, Math.ceil(fontSize * 3.8)) : lineHeight
   useLayoutEffect(() => {
     const probe = document.createElement('div')
     probe.style.cssText = 'position:fixed;visibility:hidden;height:var(--row-h);width:var(--star-col-min, 0px)'
@@ -434,6 +452,7 @@ export default memo(function DocTable({
   }, [moving, moveKey, onColMove])
 
   const startColMove = (e: React.PointerEvent, c: ColumnDef) => {
+    if (twoLines) return
     movedRef.current = false
     moveFrom.current = { x0: e.clientX }
     dropAtRef.current = null
@@ -451,6 +470,7 @@ export default memo(function DocTable({
     // rows the virtualised list stands for, not how many are in the DOM.
     <div
       className="doc-grid"
+      data-layout={twoLines ? 'summary' : 'table'}
       role="grid"
       aria-multiselectable="true"
       aria-label={t('文献列表')}
@@ -517,7 +537,7 @@ export default memo(function DocTable({
               {labels?.label ?? t(c.label)}
               {c.sort && sort.key === c.sort ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
             </span>
-            <span
+            {!twoLines && <span
               className={'col-grip' + (dragKey === c.key ? ' on' : '')}
               title={labels?.gripTitle ?? ''}
               role="separator"
@@ -569,7 +589,7 @@ export default memo(function DocTable({
                 e.stopPropagation()
                 onColWidth?.(c.key, null)
               }}
-            />
+            />}
           </div>
           )
         })}
@@ -607,6 +627,7 @@ export default memo(function DocTable({
                 <DocRow
                   key={d.id}
                   d={d}
+                  twoLines={twoLines}
                   defs={defs}
                   COLS={COLS}
                   index={vi.index}

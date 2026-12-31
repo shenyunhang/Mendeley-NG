@@ -18,6 +18,7 @@
  * pure. The rest are source-level guards for the wiring, CSS, the tsconfig
  * whitelist and the handoff conventions.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -171,7 +172,7 @@ describe('trashing one row uses the indexed draft', () => {
 })
 
 describe('wiring, the touch pass and the recorded conventions', () => {
-  const app = () => read('src/App.tsx')
+  const app = () => readAppSource(read)
   const toolbar = () => read('src/components/Toolbar.tsx')
   const panel = () => read('src/components/DetailsPanel.tsx')
   const docs = () => read('electron/main/ipc/docs.ts')
@@ -179,14 +180,14 @@ describe('wiring, the touch pass and the recorded conventions', () => {
   const handoff = () => read('HANDOFF.md')
 
   it('the reattach answer is narrowed at its only call site', () => {
-    expect(app()).toContain("import { applyReattachAnswer } from './lib/reattachAnswer'")
+    expect(app()).toContain("import { applyReattachAnswer } from '../reattachAnswer'")
     expect(app()).toContain('const docs = applyReattachAnswer(l.docs, reattached)')
     expect(app()).toContain('return docs === l.docs ? l : { ...l, docs }')
     expect(app()).not.toContain('docs: reattached')
   })
 
   it('the flag answer merges into the current row', () => {
-    expect(app()).toContain("import { applyDetailsAnswer } from '../shared/detailsAnswer'")
+    expect(app()).toContain("import { applyDetailsAnswer } from '../../../shared/detailsAnswer'")
     expect(app()).toContain('const docs = applyDetailsAnswer(l.docs, updated)')
     expect(app()).toContain('return docs === l.docs ? l : { ...l, docs }')
     expect(app()).not.toContain('const merged = { ...d, ...updated }')

@@ -50,7 +50,7 @@ describe('offline is a visible, translated, cleaned-up state', () => {
   })
 
   it('a cold read has a busy affordance and the empty state leads with the account-free path', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useCatalog.tsx')
     expect(app).toContain("<span className=\"busy-dot\" />{translator('正在读取本地文献库…')}")
     expect(app).toContain("<button className=\"primary\" onClick={() => setView({ kind: 'add' })}>")
     expect(app.indexOf('没有 PDF 也能先建阅读清单'))

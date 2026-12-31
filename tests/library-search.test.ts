@@ -8,6 +8,7 @@
  * library-sized input, because the GUI perf run measures a window that can be
  * throttled by whatever else is on the desktop.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -366,9 +367,9 @@ describe('one pass answers exactly what three passes answered', () => {
     expect(source).toContain('const listAllowNear = allowNearFor(populationHays(records, true), q)')
     expect(source).toContain('const countsAllowNear = allowNearFor(populationHays(records, false), q)')
     expect(source).toContain('if (inList) matched.push(r.doc)')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('searchAnswer.compute({')
-    expect(app).toContain("import { createLibrarySearchAnswerCache } from './lib/librarySearchAnswer'")
+    expect(app).toContain("import { createLibrarySearchAnswerCache } from '../librarySearchAnswer'")
     expect(app).toContain('const nearTerms = search.nearTerms')
     expect(app).toContain('const filterCounts = search.counts')
     // The per-keystroke sort moved into src/lib/libraryOrder.ts. The old

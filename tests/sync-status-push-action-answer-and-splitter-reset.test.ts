@@ -7,6 +7,7 @@
  * suppresses. Each fix has a pure rule; these are the rules, the old models
  * they replace, and the wiring that keeps them honest.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -175,8 +176,8 @@ describe('a cloud action and a local cache read name their own ceiling', () => {
   })
 
   it('the four waiting chains call the named answers', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { cloudActionAnswer } from './lib/actionAnswer'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { cloudActionAnswer } from '../actionAnswer'")
     expect(app).toContain('r = await cloudActionAnswer(window.api.purgeDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS)')
     expect(app).toContain('const back = await cloudActionAnswer(window.api.restoreDoc(d.id), IPC_CLOUD_ACTION_TIMEOUT_MS)')
     expect(app).toContain("friendlyError(e, translator('彻底删除失败'), translator)")

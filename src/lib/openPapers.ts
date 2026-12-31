@@ -1,5 +1,5 @@
 import type { Doc } from '../../shared/types'
-import { MAX_OPEN_PAPERS } from '../../shared/pathPolicy'
+import { MAX_OPEN_PAPERS } from '../../shared/types'
 
 /**
  * One paper the reader has opened, kept as a tab in the right pane.

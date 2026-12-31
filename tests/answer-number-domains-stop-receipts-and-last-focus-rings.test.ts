@@ -11,6 +11,7 @@
  *
  * Pure rules, injected page fetchers, source-string guards and WCAG arithmetic.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -54,7 +55,7 @@ const system = read('electron/main/ipc/system.ts')
 const updater = read('electron/main/updater.ts')
 const filePages = read('shared/filePages.ts')
 const paneFilter = read('src/lib/paneFilterInput.ts')
-const app = read('src/App.tsx')
+const app = readAppSource(read)
 const addById = read('src/components/AddByIdView.tsx')
 const importView = read('src/components/ImportView.tsx')
 const pdfCss = read('src/styles/pdf.css')

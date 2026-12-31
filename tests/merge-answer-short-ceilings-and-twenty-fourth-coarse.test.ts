@@ -16,6 +16,7 @@
  * The rest are source-level guards for the wiring, CSS, whitelist, smoke
  * assertions and handoff conventions.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -229,7 +230,7 @@ describe('short local verdict channels have one named ceiling', () => {
 
 describe('wiring and interface guards', () => {
   it('the merge delegate uses the answer rule and keeps the no-patch shape', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const docs = applyMergeDupesAnswer(l.docs, gone, answer)')
     expect(app).toContain('let answer: Doc | null = null')
     expect(app).toContain('return docs === l.docs ? l : { ...l, docs }')
@@ -239,7 +240,7 @@ describe('wiring and interface guards', () => {
   })
 
   it('all three install presses and the two short channels go through a ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/updateInstallAnswer\(window\.api\.installUpdate\(\)\)/g) ?? []).length).toBe(3)
     const toolbar = read('src/components/Toolbar.tsx')
     expect(toolbar).toContain('runBoundAcknowledgedAction(')

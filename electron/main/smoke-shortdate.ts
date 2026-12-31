@@ -1,4 +1,5 @@
 import { shortDate } from '../../shared/shortDate'
+import { boundedSkipSampleName } from '../../shared/skipSample'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -42,12 +43,14 @@ export function shortDateRules(ctx: SmokeCtx) {
         sharedSrc.includes('export function shortDate('),
       { shared: sharedSrc.length > 0 }
     )
+    const dateInput = panelSrc.match(/<label>\{t\('加入时间'\)\}<\/label>\s*(<input[^>]*\/>)/)?.[1] ?? ''
     ctx.expect(
       'the details pane shows it read-only with the exact moment on hover',
-      /<label>\{t\('加入时间'\)\}<\/label>/.test(panelSrc) &&
-        /shortDate\(doc\.created\) \|\| t\('未知'\)/.test(panelSrc) &&
-        /readOnly/.test(panelSrc) &&
-        /title=\{doc\.created \?\? ''\}/.test(panelSrc),
-      { panel: panelSrc.length > 0 }
+      dateInput.includes("aria-label={t('加入时间')}") &&
+        dateInput.includes("value={shortDate(doc.created) || t('未知')}") &&
+        /\breadOnly\s/.test(dateInput) &&
+        dateInput.includes("title={boundedSkipSampleName(doc.created ?? '')}") &&
+        samples.every((s) => boundedSkipSampleName(s ?? '') === (s ?? '')),
+      { dateInput }
     )
 }

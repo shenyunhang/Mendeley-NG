@@ -11,6 +11,7 @@
  * Pure rules with fixed inputs, plus source-string checks that only witness
  * the wiring. No Electron window and no browser.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -152,7 +153,7 @@ describe('the search answer is stable by value, not by the object that carries i
   })
 
   it('App owns one cache and passes the one-walk input to it', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useCatalog.tsx')
     expect(app).toContain('const searchAnswer = useMemo(() => createLibrarySearchAnswerCache(), [])')
     expect(app).toContain('searchAnswer.compute({')
     expect(read('tsconfig.node.json')).toContain('"src/lib/librarySearchAnswer.ts"')
@@ -206,8 +207,8 @@ describe('a folder PATCH keeps the row, the array and the disk answer', () => {
   it('the main process and the renderer use the same rule', () => {
     expect(read('electron/main/ipc/docs.ts'))
       .toContain('lib.folders = applyFolderAnswer(lib.folders, f)')
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { applyFolderAnswer, libraryWithFolderAnswer } from '../shared/folderPatchAnswer'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { applyFolderAnswer, libraryWithFolderAnswer } from '../../../shared/folderPatchAnswer'")
     expect((app.match(/setFolders\(\(fs\) => applyFolderAnswer\(fs, f\)\)/g) ?? [])).toHaveLength(2)
     expect((app.match(/setLib\(\(l\) => libraryWithFolderAnswer\(l, f\)\)/g) ?? [])).toHaveLength(2)
   })
@@ -229,7 +230,7 @@ describe('a press that unmounts its own control hands focus back', () => {
   })
 
   it('the tab bar and F2 rename box both wire the handoff', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('paperFocusAfterClose.current = paperTabFocusId(openPapers, id, selId)')
     expect(app).toContain("onClick={(e) => closePaper(p.id, e.currentTarget)}")
     expect(app).toContain("tab.querySelector<HTMLElement>('.paper-tab-label')?.focus()")
@@ -239,7 +240,7 @@ describe('a press that unmounts its own control hands focus back', () => {
     expect(tree).toContain('data-folder-id={f.id}')
     // One tree, built once: App passes it down instead of both panes rebuilding it.
     expect(tree).not.toContain('const tree = useMemo(() => buildTree(folders)')
-    expect(read('src/App.tsx')).toContain('tree={tree}')
+    expect(read('src/components/LibrarySidebar.tsx')).toContain('tree={tree}')
   })
 })
 
@@ -247,7 +248,7 @@ describe('the three clipped status strips carry their whole sentence', () => {
   it('visible text and title come from the same string', () => {
     expect(read('src/components/AddByIdView.tsx'))
       .toContain('<div className="pdf-msg" role="status" title={msg}>{msg}</div>')
-    expect(read('src/App.tsx'))
+    expect(read('src/components/AppHeader.tsx'))
       .toContain('<div className="pdf-msg" role="status" title={importMsg}>{importMsg}</div>')
     const view = read('src/components/ImportView.tsx')
     expect(view).toContain('const doneLine = done')

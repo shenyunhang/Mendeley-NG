@@ -1,13 +1,17 @@
 /* ---------- folder tree ---------- */
 .folders {
   overflow: auto;
-  padding: 4px 0;
+  padding: 8px 6px;
   flex: 1;
+  min-height: 0;
 }
 .folder-row {
   display: flex;
   align-items: center;
-  padding: 4px 10px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  min-height: 32px;
+  margin-block: 2px;
   cursor: pointer;
   font-size: var(--fs-base);
   white-space: nowrap;

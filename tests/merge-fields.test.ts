@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -133,10 +134,10 @@ describe('App.tsx wires the pure rule', () => {
   })
 
   it('the callback now calls the rule and keeps the undo snapshot', () => {
-    const src = read('src/App.tsx')
+    const src = readAppSource(read)
     expect(src).toContain('const patch = mergeMissingFields(keeper, others)')
     expect(src).toContain('prev[f] = fieldOf(keeper, f)')
     expect(src).not.toContain("'citation_key',")
-    expect(src).toContain('from \'./lib/mergeFields\'')
+    expect(src).toContain('from \'../mergeFields\'')
   })
 })

@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -110,7 +111,7 @@ describe('a role that answers the key claims it from the window', () => {
   })
 
   it('App asks the pure rule instead of only reading tagName', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const claimed = isClaimedFocus(e.target)')
     expect(app).not.toContain("['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(t.tagName)")
   })
@@ -141,7 +142,7 @@ describe('the references panel owns the list keys while the table is away', () =
   })
 
   it('App reads the scope from a ref so the listener keeps its dependencies', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const scopeRef = useRef(scope)')
     expect(app).toContain('scopeRef.current = scope')
     expect(app).toContain('if (!listKeysHaveOwner(view.kind, scopeRef.current)) return')

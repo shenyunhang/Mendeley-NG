@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +24,7 @@ const read = (p: string): string =>
 
 describe('text fields keep their own shortcuts', () => {
   it('library undo and citation-copy stop at a text field, not at a button', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
     expect(app).toMatch(
       /if \(isTypingFocus\(e\.target\)\) return\s+if \(\(e\.ctrlKey \|\| e\.metaKey\) && e\.key === 'z'/
     )
@@ -50,8 +51,8 @@ describe('text fields keep their own shortcuts', () => {
     const ft = read('src/lib/hooks/useFullText.ts')
     expect(ft.match(/onError\(e\)/g) ?? []).toHaveLength(3)
     expect(ft).not.toContain('catch((_e: unknown)')
-    expect(read('src/App.tsx')).toContain("tr('索引操作失败')")
-    expect(read('src/App.tsx')).toContain('useFullText(view.kind === \'fulltext\', reportIndexFailure)')
+    expect(read('src/lib/hooks/useSearchControls.ts')).toContain("tr('索引操作失败')")
+    expect(read('src/lib/hooks/useSearchControls.ts')).toContain('useFullText(view.kind === \'fulltext\', reportIndexFailure)')
   })
 
   it('the document language follows the in-app language', () => {
@@ -72,7 +73,7 @@ describe('a slow or failing action cannot leave the window stuck', () => {
   })
 
   it('imports are gated and reported by what actually landed', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryImport.ts')
     expect(app).toContain('const importing = useRef(false)')
     expect(app).toContain('if (importing.current)')
     expect(app).toContain('importing.current = false')
@@ -82,7 +83,7 @@ describe('a slow or failing action cannot leave the window stuck', () => {
   })
 
   it('the confirm box is served by the queue, not one writable slot', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('createConfirmQueue<ConfirmRequest>(setConfirm)')
     expect(app).toContain('confirmQueue.current.settle(true)')
     expect(app).toContain('confirmQueue.current.settle(false)')
@@ -93,7 +94,7 @@ describe('a slow or failing action cannot leave the window stuck', () => {
     const toolbar = read('src/components/Toolbar.tsx')
     expect(toolbar).toContain('disabled={!p.docs.length}')
     expect(toolbar).not.toContain('disabled={!p.filtered.length}')
-    expect(read('src/App.tsx')).toContain('const exportTarget = target.length ? target : docs')
+    expect(read('src/lib/hooks/useLibraryExport.ts')).toContain('const exportTarget = target.length ? target : docs')
   })
 
   it('the first-run guide is translated and a result card is double-clickable', () => {
@@ -104,7 +105,7 @@ describe('a slow or failing action cannot leave the window stuck', () => {
 
 describe('a click names itself and a key has somewhere to go', () => {
   it('folder and file actions go through the guarded runner', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('createActionGuard<string>')
     for (const what of ['重命名文件夹', '删除文件夹', '移动文件夹', '重命名本地 PDF']) {
       expect(app).toContain(`actionGuard.run('${what}'`)
@@ -114,7 +115,7 @@ describe('a click names itself and a key has somewhere to go', () => {
   })
 
   it('the deferred list says when it is catching up with the box', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('useDeferredValue(query)')
     expect(app).toContain('query: deferredQuery')
     expect(app).toContain('searching={deferredQuery !== query}')
@@ -139,7 +140,7 @@ describe('a click names itself and a key has somewhere to go', () => {
   })
 
   it('an empty metadata search offers the shorter way into the PDFs', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const searchInFullText = (q: string)')
     expect(app).toContain("translator('用这个词搜 PDF 正文')")
     expect(app).toContain("translator('只清空筛选')")
@@ -154,8 +155,8 @@ describe('a failure names itself without showing the exception', () => {
     // The wording lives in App, which owns the translator. The reporter is
     // installed once, so it reads the live translator through its ref
     // instead of forcing the whole subscription effect to re-run.
-    expect(read('src/App.tsx')).toContain("friendlyError(e, tr('设置未能保存'), tr)")
-    expect(read('src/App.tsx')).toContain('const tr = translatorRef.current')
+    expect(readAppSource(read)).toContain("friendlyError(e, tr('设置未能保存'), tr)")
+    expect(readAppSource(read)).toContain('const tr = translatorRef.current')
   })
 
   it('undo and annotation sync report a cause, not String(e)', () => {
@@ -187,7 +188,7 @@ describe('a failure names itself without showing the exception', () => {
     expect(refs).toContain('className="refs-error"')
     expect(refs).toContain('title={errorDetail || undefined}')
     expect(refs).toContain('onClick={onRetry}')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('errorDetail={refsErrorDetail}')
     expect(app).toContain('onRetry={panes.onRefsRetry}')
     expect(app).toContain('setRefsRetry((n) => n + 1)')
@@ -211,7 +212,7 @@ describe('a right-click menu owns its keys and never translates reader data', ()
   })
 
   it('builds counted labels from dictionary keys', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useDocumentMenu.ts')
     expect(app).toContain("translator(base + '（{n} 条）'")
     expect(app).toContain("translator('移出「{name}」', { name: currentFolder.name })")
   })
@@ -256,10 +257,10 @@ describe('a long action has a way out and a short action says it worked', () => 
 
   it('the setup guide can be reopened and the update card says what changed', () => {
     expect(read('src/components/Toolbar.tsx')).toContain("label: t('接入 Mendeley 账号…')")
-    expect(read('src/App.tsx')).toContain('onSetup={chrome.onSetup}')
-    expect(read('src/App.tsx')).toContain('onSetup: () => chromeLive.current.setShowSetup(true)')
+    expect(read('src/components/AppHeader.tsx')).toContain('onSetup={chrome.onSetup}')
+    expect(read('src/lib/hooks/useToolbarActions.ts')).toContain('onSetup: () => chromeLive.current.setShowSetup(true)')
     expect(read('src/components/UpdatePrompt.tsx')).toContain("t('更新日志 ↗')")
-    expect(read('src/App.tsx')).toContain("PROJECT_URL + '/releases'")
+    expect(read('src/components/AppHeader.tsx')).toContain("PROJECT_URL + '/releases'")
   })
 
   it('copying the annotation list answers with the copied state', () => {

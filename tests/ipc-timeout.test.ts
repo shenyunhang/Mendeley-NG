@@ -4,6 +4,7 @@
  * turn a late answer into an unhandled rejection, and must be wired to the
  * references status reads that can actually hang.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -91,7 +92,7 @@ describe('raceWithTimeout', () => {
   })
 
   it('guards all three references status reads', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('raceWithTimeout(window.api.refsStatus(), IPC_STATUS_TIMEOUT_MS)')
     expect((app.match(/readRefsStatus\(\)/g) ?? []).length).toBe(3)
     expect(app).not.toContain('void window.api.refsStatus()')

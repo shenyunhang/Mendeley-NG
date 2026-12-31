@@ -164,6 +164,32 @@ body.resizing {
   pointer-events: none;
   z-index: 2;
 }
+:is(.pane-left, .pane-mid) > :where(.pane-head) {
+  min-height: 44px;
+  background: var(--library-pane-surface, var(--surface));
+}
+.pane-left > .pane-head > span:first-of-type, .pane-mid > .pane-head > span:first-child {
+  font-size: var(--fs-lg);
+  color: var(--fg);
+}
+/* A long path must yield to directory actions before flex decides to wrap. */
+.library-heading > .grow { flex: 0 0 0; }
+.library-heading > .pane-head-stat {
+  flex: 1 1 0;
+  text-align: end;
+}
+.pane-head .list-switch {
+  display: inline-grid;
+  place-items: center;
+  padding: 4px;
+  min-width: 28px;
+  color: var(--fg-dim);
+}
+.list-switch[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
 .pane-head {
   padding: 6px 10px;
   font-size: var(--fs-md);

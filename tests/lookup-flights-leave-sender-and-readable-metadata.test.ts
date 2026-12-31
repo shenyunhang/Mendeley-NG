@@ -237,7 +237,7 @@ describe('the wiring keeps the real lookup, the leave door and the readable name
 
   it('the promised keys and hidden sentences are in the accessibility tree', () => {
     const viewer = read('src/components/PdfViewer.tsx')
-    const app = read('src/App.tsx')
+    const app = read('src/components/LibraryList.tsx')
     const toolbar = read('src/components/Toolbar.tsx')
     const notes = read('src/components/NotesView.tsx')
     const trash = read('src/components/TrashView.tsx')

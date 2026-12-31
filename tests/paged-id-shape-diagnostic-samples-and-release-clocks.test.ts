@@ -5,6 +5,7 @@
  * guards and injected page doubles: no browser, no Electron window, no real
  * network, no real git/gh/spctl/unzip call.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -123,7 +124,7 @@ describe('the remaining answer exits and diagnostic samples stay bounded', () =>
   })
 
   it('both stale failure banners use that sample and never join the whole list', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // Build the escaped newline instead of writing it in a toContain arg:
     // tests/title-bar-theme.test.ts scans every test source for a literal
     // backslash-n inside a guard string (Windows CRLF checkout).

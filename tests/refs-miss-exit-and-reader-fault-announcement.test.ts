@@ -14,6 +14,7 @@
  * The decision is a source-level guard; the dictionary and the wiring are
  * checked where they live so the next pass cannot quietly drop either.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -60,17 +61,17 @@ describe('a reference miss over a finished index has its own exit', () => {
     expect(refs).toContain('onClearSearch: () => void')
     expect(refs.slice(refs.indexOf('export default memo(function RefsView({'), refs.indexOf('}: Props)')))
       .toContain('onClearSearch,')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('onRefsClearSearch: () => void')
     expect(app).toContain('onClearSearch={panes.onRefsClearSearch}')
-    const pane = app.slice(app.indexOf('            <RefsView\n'), app.indexOf('            />\n', app.indexOf('            <RefsView\n')))
+    const pane = app.slice(app.indexOf('        <RefsView\n'), app.indexOf('        />\n', app.indexOf('        <RefsView\n')))
     expect(pane).toContain('onClearSearch={panes.onRefsClearSearch}')
     expect(pane).not.toContain('={() =>')
     expect(pane).not.toContain('async (')
   })
 
   it('the delegate takes the × path and then restores the library table', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const delegate = app.slice(app.indexOf('onRefsClearSearch: () => {'), app.indexOf('onRefsClose: () => {'))
     expect(delegate).toContain('paneLive.current.clearSearch()')
     expect(delegate).toContain("paneLive.current.onScope('all')")

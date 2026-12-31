@@ -7,6 +7,7 @@
  * source guards and one small on-disk asset fixture: no browser, no Electron
  * window, no real library file, no real network.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -20,7 +21,7 @@ import { version } from '../package.json'
 const ROOT = path.join(__dirname, '..')
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const table = () => read('src/components/DocTable.tsx')
 const results = () => read('src/components/SearchResults.tsx')
 const viewer = () => read('src/components/PdfViewer.tsx')
@@ -47,7 +48,10 @@ describe('the one-line room is the same rule at every exit', () => {
     expect(src).toContain('aria-label={shownText}')
     expect(src).toContain('title={shownText}')
     expect(src).toContain('{text}')
-    expect(src.match(/boundedSkipSampleName/g)).toHaveLength(2)
+    // The summary projection additionally bounds each author/venue fragment before joining.
+    expect(src).toContain(".map(value => boundedSkipSampleName(value ?? ''))")
+    expect(src).toContain('className="summary-byline" title={byline}')
+    expect(src.match(/boundedSkipSampleName/g)).toHaveLength(3)
     expect(src).toContain('boundedVirtualCssPx(size, true)')
     expect(src).toContain('columnHeadLabelTable(defs, t)')
   })
@@ -102,7 +106,8 @@ describe('the one-line room is the same rule at every exit', () => {
     expect(src).toContain('{clampText(selected.citation_key, 60)}')
     expect(src).toContain('{clampText(selected.title ?? translator(\'无标题\'), 60)}')
     expect(src).toContain('value={selected.citation_key}')
-    expect(src.match(/boundedSkipSampleName/g)).toHaveLength(5)
+    expect(src.match(/import \{ boundedSkipSampleName \} from/g)).toHaveLength(3)
+    expect(src.match(/boundedSkipSampleName\(/g)).toHaveLength(4)
   })
 })
 

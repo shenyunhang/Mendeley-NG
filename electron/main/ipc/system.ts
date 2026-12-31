@@ -7,6 +7,7 @@ import { resetClient } from '../library'
 import { configFallback, DEFAULT_PDF_DIR, loadConfig, loadLibrarySnapshotAsync, saveConfig } from '../store'
 import { restoreConfigAnswer } from '../../../shared/configRead'
 import { getWin } from '../window'
+import { registerWindowIpc } from '../desktopIpc'
 import { safeSend } from '../../../shared/safeSend'
 import { canServePdf, isSafeExternalUrl, pdfPathKey, resolveInside } from '../../../shared/pathPolicy'
 import {
@@ -87,13 +88,6 @@ function dialogLabel(value: unknown, fallback: string): string {
     : fallback
 }
 
-/** The runs a stop press belongs to. A module-level boolean let a second
- *  export clear the first one's cancel, and one press stopped both; a single
- *  identity-owned slot then let the second export take the first one's stop
- *  away entirely. A renderer timeout cannot cancel an invoke, so both runs
- *  really can be in flight, and the press has to reach every one of them. */
-const activeLeaveRuns = new Set<{ stopped: boolean }>()
-
 /** The guard is called once per PDF in a plan and again for reveal / open
  *  external. Rebuilding the normalised Set for each call paid O(library)
  *  `path.resolve` + fold work on the main thread for an answer that only
@@ -163,35 +157,17 @@ async function libraryPdfGuard(): Promise<(p: string) => boolean> {
 }
 
 export function registerSystemIpc(demoMode = false) {
-  // The page draws the min/max/close buttons, so it needs a narrow way to
-  // drive the native window.  These channels return a boolean rather than
-  // handing a BrowserWindow (or any of its methods) across the boundary.
-  ipcMain.handle('window:minimize', () => {
-    const w = getWin()
-    if (!w) return false
-    w.minimize()
-    return true
-  })
-  ipcMain.handle('window:toggleMaximize', () => {
-    const w = getWin()
-    if (!w) return false
-    if (w.isMaximized()) w.unmaximize()
-    else w.maximize()
-    return w.isMaximized()
-  })
-  ipcMain.handle('window:close', () => {
-    const w = getWin()
-    if (!w) return false
-    w.close()
-    return true
-  })
-  ipcMain.handle('window:maximized', () => getWin()?.isMaximized() ?? false)
-  if (demoMode) return // 不向验收窗口开放剪贴板、文件对话框、授权或外部程序。
+  registerWindowIpc()
+  if (demoMode) return
+  registerClipboardIpc()
+  registerDirectoryIpc()
+  registerExportIpc()
+  registerAuthorizationIpc()
+  registerFileDialogIpc()
+  registerShellIpc()
+}
 
-  // The renderer is a file:// page, where navigator.clipboard is a permission
-  // policy away from silently doing nothing.  Going through Electron's own
-  // clipboard is deterministic, and it lets the smoke run read back what was
-  // copied instead of trusting that a write happened.
+function registerClipboardIpc() {
   ipcMain.handle('clipboard:write', (_e, text: string) => {
     // A whole-library citation list is the largest legitimate copy. Anything
     // bigger is a runaway string, and `clipboard.writeText` would put it on
@@ -214,58 +190,44 @@ export function registerSystemIpc(demoMode = false) {
     const value = clipboard.readText()
     return isWithinLength(value, MAX_CLIPBOARD_TEXT) ? value : ''
   })
+}
 
+async function pickDirectory(key: 'pdfDir' | 'exportDir', title?: string) {
+  const parent = getWin()
+  if (!parent) return null
+  const cfg = loadConfig()
+  const r = await dialog.showOpenDialog(parent, key === 'pdfDir' ? {
+    properties: ['openDirectory'],
+    defaultPath: (isWithinLength(cfg.pdfDir, MAX_EXPORT_PATH_LENGTH) && cfg.pdfDir) || DEFAULT_PDF_DIR
+  } : {
+    title: dialogLabel(title, '选择文件夹'),
+    properties: ['openDirectory', 'createDirectory'],
+    defaultPath: (isWithinLength(cfg.exportDir, MAX_EXPORT_PATH_LENGTH) && cfg.exportDir) || app.getPath('downloads')
+  })
+  return r.canceled ? null : r.filePaths[0] || null
+}
+
+function registerDirectoryIpc() {
+  // 对话框返回后重新读取并清洗配置，避免覆盖用户在等待期间改过的其他设置。
   ipcMain.handle('dialog:pickPdfDir', async () => {
-    if (!getWin()) return null
-    const cfg = loadConfig()
-    // The starting point is a config answer too, not just its own result:
-    // a hand-edited megabyte-long pdfDir used to be copied into the native
-    // dialog before any path rule saw it.
-    if (!isWithinLength(cfg.pdfDir, MAX_EXPORT_PATH_LENGTH)) cfg.pdfDir = ''
-    const r = await dialog.showOpenDialog(getWin()!, {
-      properties: ['openDirectory'],
-      defaultPath: cfg.pdfDir || DEFAULT_PDF_DIR
-    })
-    if (r.canceled || !r.filePaths[0]) return null
-    const pdfDir = r.filePaths[0]
-    // `config:set` bounds this very field with MAX_EXPORT_PATH_LENGTH; the OS
-    // dialog is a second writer of the same key and must answer with the
-    // same domain rather than writing a config the reader will later refuse.
+    const pdfDir = await pickDirectory('pdfDir')
+    if (!pdfDir) return null
     if (!isWithinLength(pdfDir, MAX_EXPORT_PATH_LENGTH)) return null
-    // The re-read keeps settings changed while the dialog was open, but it
-    // used to spread the tolerant read and re-persist any corrupt key in it.
-    // Every config writer now merges onto the same cleaned answer.
     saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), pdfDir })
     return pdfDir
   })
-
-  /**
-   * A folder rather than a file, for the one export that writes several of
-   * them.  Remembered in the same `exportDir` the single-file exports use, so
-   * the next time — of either kind — starts where the last one ended.
-   */
   ipcMain.handle('dialog:pickDir', async (_e, title: string) => {
-    if (!getWin()) return null
-    const cfg = loadConfig()
-    // Same path domain as the answer below, applied to the remembered value
-    // before it becomes the native dialog's defaultPath.
-    if (!isWithinLength(cfg.exportDir, MAX_EXPORT_PATH_LENGTH)) cfg.exportDir = ''
-    const r = await dialog.showOpenDialog(getWin()!, {
-      // Same display-string bound as `dialog:saveText` and `dialog:openFiles`:
-      // a title crosses IPC and goes straight to the OS dialog.
-      title: dialogLabel(title, '选择文件夹'),
-      properties: ['openDirectory', 'createDirectory'],
-      defaultPath: cfg.exportDir || app.getPath('downloads')
-    })
-    if (r.canceled || !r.filePaths[0]) return null
-    const dir = r.filePaths[0]
+    const dir = await pickDirectory('exportDir', title)
+    if (!dir) return null
     if (!isWithinLength(dir, MAX_EXPORT_PATH_LENGTH)) return null
-    // Re-read: anything the reader changed while the dialog was open (theme,
-    // font, page budget) must not be rolled back by this stale snapshot.
-    // The cleaned answer keeps that re-read from re-persisting a corrupt key.
     saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), exportDir: dir })
     return dir
   })
+}
+
+function registerExportIpc() {
+  // 渲染端超时并不取消主进程工作；停止必须触达本组所有在途导出。
+  const activeLeaveRuns = new Set<{ stopped: boolean }>()
 
   /**
    * What copying the PDFs would actually cost, before anything is copied.
@@ -560,10 +522,13 @@ export function registerSystemIpc(demoMode = false) {
       }
     }
   )
+}
 
+function registerAuthorizationIpc() {
   ipcMain.handle('dialog:importToken', async () => {
-    if (!getWin()) return null
-    const r = await dialog.showOpenDialog(getWin()!, {
+    const parent = getWin()
+    if (!parent) return null
+    const r = await dialog.showOpenDialog(parent, {
       properties: ['openFile'],
       // The button that opens this dialog says "authorization file" in both
       // languages. Naming the file type after an internal credential file
@@ -607,19 +572,14 @@ export function registerSystemIpc(demoMode = false) {
       return { ok: false, error: ipcErrorText(e) }
     }
   })
+}
 
-  /**
-   * Exports are the one place where a file has to land where the reader said,
-   * not wherever the browser keeps downloads: the second export used to arrive
-   * as "library (1).bib" and nobody had asked for that.  The folder is
-   * remembered so the next export starts where the last one ended.
-   *
-   * Cancelling is a normal outcome, not a failure — it must not raise a banner.
-   */
+function registerFileDialogIpc() {
   ipcMain.handle(
     'dialog:saveText',
     async (_e, name: string, text: string, kind: string, ext: string, title?: string) => {
-      if (!getWin()) return { canceled: true }
+      const parent = getWin()
+      if (!parent) return { canceled: true }
       // Every argument here has a bound now (basename, extension regex,
       // dialog label, filter name). The text is the largest string crossing
       // this channel; `clipboard:write` and `export:leave` already answer
@@ -648,7 +608,7 @@ export function registerSystemIpc(demoMode = false) {
       // native filter's name. It was the one string here with no bound, so a
       // bad value went straight to the OS dialog.
       const safeKind = dialogLabel(kind, '文件')
-      const r = await dialog.showSaveDialog(getWin()!, {
+      const r = await dialog.showSaveDialog(parent, {
         title: dialogLabel(title, `导出为 ${safeKind}`),
         defaultPath: path.join(cfg.exportDir || app.getPath('downloads'), safeName),
         filters: [{ name: safeKind, extensions: [safeExt] }],
@@ -808,7 +768,9 @@ export function registerSystemIpc(demoMode = false) {
     }
     return { files, skipped, overflow }
   })
+}
 
+function registerShellIpc() {
   ipcMain.handle('shell:openExternal', async (_e, url: string) => {
     // Only a web address may reach the OS shell.  A renderer that asked for
     // `file:`, `smb:` or a custom protocol handler must not be able to turn
@@ -846,10 +808,6 @@ export function registerSystemIpc(demoMode = false) {
     // shared classifier as a file failure, never the visible line itself.
     try {
       await fsp.access(p)
-    } catch (e) {
-      return { ok: false, error: ipcErrorText(e) }
-    }
-    try {
       shell.showItemInFolder(p)
       return { ok: true }
     } catch (e) {
@@ -866,10 +824,12 @@ export function registerSystemIpc(demoMode = false) {
     if (!allowed) return { ok: false, error: 'path is not a library PDF' }
     // shell.openPath resolves to '' on success and to an error string on
     // failure; the renderer contract is {ok, error}, not a bare string.
-    const err = await shell.openPath(p)
-    // An OS error string is an external answer too: the other handlers in
-    // this file already format their { error } through the shared cap, so
-    // the shell's own message gets the same 300-character bound.
-    return err ? { ok: false, error: ipcErrorText(err) } : { ok: true }
+    try {
+      const err = await shell.openPath(p)
+      return err ? { ok: false, error: ipcErrorText(err) } : { ok: true }
+    } catch (e) {
+      // Native failures can reject instead of returning an error string.
+      return { ok: false, error: ipcErrorText(e) }
+    }
   })
 }

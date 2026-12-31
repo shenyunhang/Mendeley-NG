@@ -276,6 +276,7 @@ const EN: Record<string, string> = {
   '标题': 'Title',
   '第一作者': 'First author',
   '年份': 'Year',
+  '年份须为 -9999 到 9999 的整数，或留空': 'Enter a whole year from -9999 to 9999, or leave it blank.',
   '发表处': 'Source',
   '出处': 'Source',
   '关键词': 'Keywords',
@@ -319,6 +320,9 @@ const EN: Record<string, string> = {
   '文件夹': 'Folders',
   '文献': 'Papers',
   '文献列表': 'Paper list',
+  '双行列表': 'Two-line list',
+  '切换到双行列表，突出标题和作者': 'Show titles and authors on two lines',
+  '切换到表格，恢复自定义列': 'Return to the table with your columns',
   '搜索文献': 'Search papers',
   '{name} 字段': '{name} field',
   '预览标签': 'Preview tab',
@@ -383,8 +387,8 @@ const EN: Record<string, string> = {
   '撤销上一次批量操作  (Ctrl+Z)': 'Undo the last batch operation  (Ctrl+Z)',
   '当前 {size}px；与 Ctrl+- 相同': 'Current {size}px; same as Ctrl+-',
   '当前 {size}px；与 A+ / Ctrl+= 相同': 'Current {size}px; same as A+ / Ctrl+=',
-  '与工具栏 ☾ / ☀ 相同，原生滚动条和窗口控制按钮也跟着变':
-    'Same as the ☾ / ☀ button; native scrollbars and window controls follow too',
+  '切换界面主题，原生滚动条和窗口控制按钮也跟着变':
+    'Switch theme, including native scrollbars and window controls',
   '当前筛选结果 / 库内总数': 'Filtered results / total papers',
   '导入 BibTeX / RIS / EndNote XML / PDF': 'Import BibTeX / RIS / EndNote XML / PDF',
   '按 DOI / arXiv id / 标题添加条目，不需要 PDF':

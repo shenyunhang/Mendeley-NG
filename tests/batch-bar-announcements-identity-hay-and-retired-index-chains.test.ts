@@ -10,6 +10,7 @@
  * the epoch on the background index-added chain, and the ceiling on
  * read-modify-write chains (including the checkpoint exemption).
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -170,7 +171,7 @@ describe('read-modify-write chains have a ceiling', () => {
 
 describe('the five App batch bars are visible-only', () => {
   it('announces the stage once and keeps the two one-shot status lines', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/<div className="batch-bar" aria-live="off">/g) ?? [])).toHaveLength(5)
     expect(app).toContain('<span className="sr-only" role="status" aria-live="polite">{batchStage}</span>')
     expect(app).toContain('<div className="pdf-msg" aria-live="off" title={batchProgressLine}>')
@@ -192,8 +193,8 @@ describe('the five App batch bars are visible-only', () => {
   })
 
   it('a view-driven scope change drops the saved-search highlight', () => {
-    const app = read('src/App.tsx')
-    const block = app.slice(app.indexOf('const selectView = useCallback('), app.indexOf('const restartUpdate'))
+    const app = readAppSource(read)
+    const block = app.slice(app.indexOf('const selectView = useCallback('), app.indexOf('  return {\n    folderId, setFolderId'))
     expect(block).toContain("if (v.kind === 'fulltext') {")
     expect(block).toContain("setScope('body')")
     expect(block).toContain("else if (view.kind === 'fulltext') {")

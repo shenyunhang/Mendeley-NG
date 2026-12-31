@@ -7,6 +7,7 @@
  * Only opacity and transform may be animated; a paint property or a timer
  * was measured to drop the window from 60fps to 8-38fps.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -55,7 +56,7 @@ describe('one of four skies is painted into the well', () => {
     expect(layer).toContain('pointer-events: none')
     expect(layer).toContain('overflow: clip')
     expect(source).not.toMatch(/#root::|background-attachment|mix-blend-mode/)
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toMatch(/className="body" ref=\{bodyRef\}>\s*<div className="library-sky" aria-hidden="true"/)
     expect(app.match(/className="library-sky"/g)).toHaveLength(1)
     expect(read('src/styles/pdf.css')).toMatch(/\.pdf-pane \{[^}]*background: var\(--surface\)/)

@@ -8,6 +8,7 @@
  * judgement are checked as source strings in the same shape as the other
  * guard suites in tests/.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -106,7 +107,7 @@ describe('the last two renderer tables ask the value question', () => {
     const src = read('src/lib/notesPaneAnswer.ts')
     expect(src).toContain("import { annotationRowsOrCurrent } from './annotationRowsAnswer'")
     expect(src).toContain('publish: (next) => { rows = annotationRowsOrCurrent(rows, next); return rows }')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('if (pane.maySetAnns) setAnns(annsLive.current.publish(pane.rows))')
     expect((app.match(/annsLive\.current\.publish\(/g) ?? [])).toHaveLength(4)
   })

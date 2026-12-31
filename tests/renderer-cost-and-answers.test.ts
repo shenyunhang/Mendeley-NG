@@ -7,6 +7,7 @@
  * the shared window, that the pages of a continuous scroll are indexed, and
  * that no press is left without an answer.
  */
+import { appFiles, readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -26,7 +27,7 @@ const ROOT = repoRoot()
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const viewer = () => read('src/components/PdfViewer.tsx')
 const imp = () => read('src/components/ImportView.tsx')
 
@@ -109,7 +110,7 @@ describe('the import preview is the last list to join the shared window', () => 
 describe('no press is left without an answer', () => {
   it('the acknowledged-action boundary covers the remaining bare calls', () => {
     const source = app()
-    expect(source).toContain("from './lib/openAction'")
+    expect(source).toContain("from '../openAction'")
     expect(source).toContain("'显示文件失败', translator, setErr")
     expect(source).toContain("'打开文件失败', translator, setErr")
     expect(source).toContain("'复制失败', translator, setErr")
@@ -148,7 +149,7 @@ describe('no press is left without an answer', () => {
     expect(read('src/lib/hooks/useVeilArm.ts')).toContain('export const VEIL_ARM_MS = 300')
     const source = app()
     expect(source).toContain('setSettings((v) => !v)')
-    expect(source).toContain('setSetSec(null)\n            askNameTemplate()')
+    expect(read('src/components/AppOverlays.tsx')).toContain('setSetSec(null)\n              askNameTemplate()')
   })
 })
 
@@ -196,7 +197,7 @@ describe('the last hardcoded Chinese strings are whole dictionary keys', () => {
   })
 
   it('small presses stay off inline padding and font sizes', () => {
-    for (const file of ['src/App.tsx', 'src/components/AddByIdView.tsx', 'src/components/DetailsPanel.tsx']) {
+    for (const file of [...appFiles, 'src/components/AddByIdView.tsx', 'src/components/DetailsPanel.tsx']) {
       const source = read(file)
       expect(source, file).not.toContain("padding: '2px 6px'")
     }

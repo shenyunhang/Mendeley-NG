@@ -290,7 +290,7 @@ describe('focus goes back where the shortcut list promises', () => {
   })
 
   it('Ctrl+F answers Caps Lock in the library as it does in the reader', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
     const at = app.indexOf("(e.key === 'f' || e.key === 'F')")
     expect(at).toBeGreaterThan(-1)
     expect(app.slice(at, at + 700)).toContain('modalOwnsKeys(document)')
@@ -308,7 +308,7 @@ describe('waits that own a busy flag have a ceiling', () => {
   })
 
   it('trashing from the details panel cannot answer nothing forever', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useDocumentActions.ts')
     expect(app).toContain('window.api.trashDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS')
     expect(app.indexOf('window.api.trashDoc(id), IPC_CLOUD_ACTION_TIMEOUT_MS'))
       .toBeLessThan(app.indexOf('setSelId(null)', app.indexOf('const detailsTrash')))

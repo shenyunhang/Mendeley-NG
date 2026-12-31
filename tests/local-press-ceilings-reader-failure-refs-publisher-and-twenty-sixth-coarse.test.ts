@@ -21,6 +21,7 @@
  * grids and a manual clock. The rest are source-level guards for the wiring,
  * dictionary, CSS, whitelist and handoff conventions.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -150,8 +151,9 @@ describe('the last local presses have one short neutral ceiling', () => {
   })
 
   it('App wires the bounded action into the nine unbounded presses', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { localAckAnswer, runBoundAcknowledgedAction } from './lib/localAckAnswer'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { localAckAnswer } from '../localAckAnswer'")
+    expect(app).toContain("import { runBoundAcknowledgedAction } from '../localAckAnswer'")
     // The ninth press is "copy file paths" on the row menu: like the other
     // clipboard actions it answers only with an ack, so it needs the same
     // short neutral ceiling instead of a channel that can stay silent.
@@ -285,7 +287,7 @@ describe('the wiring, dictionary, CSS, whitelist and conventions are in the proj
   })
 
   it('App publishes references progress through the stateful door', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useReferenceSearch.ts')
     expect(app).toContain('createRefsProgressPublisher, refsBuildOutcome, refsProgressIsCurrent')
     expect(app).toContain('const refsProgressPublisher = useRef(createRefsProgressPublisher())')
     expect(app).toContain('refsProgressPublisher.current.reset()')

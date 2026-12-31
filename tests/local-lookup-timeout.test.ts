@@ -127,7 +127,7 @@ describe('both local lookup panes are wired to the ceiling', () => {
   })
 
   it('the references search is bounded and its fault reaches the banner', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useReferenceSearch.ts')
     expect(app).toContain('lookupWithTimeout(window.api.searchRefs(q))')
     expect(app).toContain('setRefsError(describeLookupFailure(e, tr(whatKey), tr))')
     // The rejection path has to release the searching state, or the banner

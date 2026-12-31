@@ -160,6 +160,9 @@ PACKAGE_INSTALLER_DRY_RUN=1 node scripts/package-installer.mjs windows
    channel 回答什么（含失败形态），不是源码里有没有那一行。
 3. `npm run build` 产出 `out/`。`scripts/start.mjs` 只检查 `out/main/index.js` 在不在，
    然后直接起 Electron，所以忘了构建跑的是上一版，而且会**安静地全绿**。
+   Windows 构建入口与别名使用统一盘符。若 `check-main-module-identity` 报重复路径，
+   检查是否用不同大小写盘符载入了同一个文件：`ftops` 建索引和 `ft:search` 可能
+   各持一份状态。`npm run demo` 要求合成库的 12 份 PDF 全部显示 `retrieval` 命中片段。
 4. `npm run verify:build` 逐个 `node --check` 主进程、preload 与 smoke chunk、确认 worker
    在且大于 100 KB、确认 `out/renderer/` 下的 cMap 与标准字体资源齐全、确认 `index.js`
    引用的 chunk 真实存在；渲染层还按 `index.html` 的 `src`/`href` 逐个确认
@@ -327,7 +330,9 @@ canvas 后备尺寸与 CSS 尺寸（前者应是后者的 `dpr` 倍）——这�
 
 ```
 electron/main/
-  index.ts              入口：单实例、自定义协议、这次是哪一种启动
+  index.ts              入口：单实例、启动时序、PDF 自定义协议与流释放
+  launchMode.ts         选择启动模式，按需加载演示、自检、测量及被引刷新
+  desktopIpc.ts         窗口控制、系统主题与进程级订阅的注册和清理
   window.ts             窗口创建、隐藏的系统标题栏与 bounds 记忆、往渲染器推状态
   menu.ts               隐藏的中文角色菜单，保住复制/粘贴/开发者工具的快捷键
   instance.ts           单实例锁与第二次点击
@@ -348,7 +353,12 @@ electron/main/
   ipc/timing.ts         仅 --perf 装的 ipcMain.handle 计时，量主进程侧耗时
 electron/preload/index.ts  contextBridge，按 Api 契约暴露白名单方法
 src/
-  App.tsx               组装层：把 hooks 解构出来排进 JSX
+  App.tsx               组装层：串联状态域和视图，切换全窗阅读与三栏文献库
+  components/AppHeader / LibrarySidebar / WorkspaceRoute / LibraryList / CatalogResults
+                        工具栏、文件夹、视图分派、列表操作、表格或双行列表与检索结果
+  components/ReadingPane / OperationProgress / AppOverlays  右栏、进度、弹窗与菜单
+  lib/hooks/useCatalog.tsx  列表派生与缓存；双行模式只影响本窗口，不写回用户列配置
+  lib/detailsDraft.ts   仅提交改动字段，保存和刷新期间按字段保护后续输入
   global.d.ts           唯一的 IPC 契约 Api
   window.d.ts           Window.api 的 ambient 声明（与 DOM 隔离）
   components/           视图组件，PdfViewer.tsx 是阅读器、TitleBar.tsx 是工具栏内的窗口身份片段
@@ -5298,13 +5308,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - 启动时的静默补齐 PDF 不弹结果横幅，但进度条会写明「启动时按设置自动补齐」并给出
   「停止并去设置」，后者停下本次下载并打开「同步」分区，让读者能直接找到那个开关；
   手动触发的下载仍是原来的进度条加「停止」。
-- `src/App.tsx` 仍是组装层里的一个大文件，`Toolbar` 的 props 很多。按键时不再
-  重排整库（见 §8.9），但状态簇没有拆。已抽出
-  `runBatch`（`lib/batch.ts`）、浮层栈（`lib/overlayStack.ts` +
-  `hooks/useOverlayStack.ts`）、合并补字段（`lib/mergeFields.ts`）与批量预算
-  （`lib/budgets.ts`），每一处都是先配纯规则单测再改接线。剩下的 `setLib`
-  状态簇与 Esc 之后的键盘导航仍在 App 里；拆它们要连带重排冒烟里大量 UI
-  驱动与接线断言，同样先补行为测试再动手。
+- `src/App.tsx` 只组装业务 hooks 和视图。全窗快捷键、表格导航、列表派生分别在
+  `useWindowShortcuts`、`useRowNavigation`、`useCatalog`；工具栏仍有较多 props，
+  由 `useToolbarActions` 统一委托。跨域接线检查通过 `tests/appSource.ts` 枚举模块，
+  单域行为测试直接定位对应模块，新增入口时同步核对冒烟驱动。
 - `smoke.ts` 只抽走了六个不碰窗口、不碰真实库、不读自身源码的纯断言块，入口、
   `cfgSnapshot`、`restoreSmokeConfig`、共享 `expect`/`fails` 与末尾汇总都没动。
   剩下两段 UI 驱动链、读真实库的块、读 smoke.ts 自身源码的块、以及配置收尾块

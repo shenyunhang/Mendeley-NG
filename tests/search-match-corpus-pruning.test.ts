@@ -7,6 +7,7 @@
  * It also proves the detector can see a difference at all, and that the
  * shortcut does not suppress the word-level near match it is allowed to skip.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -215,7 +216,7 @@ describe('the corpus-word shortcut in matchQuery', () => {
     expect(source).toContain('if (exactWords === 0) return null')
     expect(source).toContain('if (corpusWords && !wanted.some(')
     expect(source).toContain('const compactFolded = compactFoldedHay ?? compactForComparison(folded)')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // The four tables are one cached walk now; what matters is that both
     // accelerators still reach the predicate from that single place.
     expect(app).toContain('const { haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion } = useMemo(')

@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -160,7 +161,7 @@ describe('the renderer answers in the producer batch domain', () => {
 
 describe('a late folder delete answer asks the updater, not the old closure', () => {
   it('uses a functional updater and drops the stale dependency', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('setFolderId((cur) => (cur && gone.has(cur) ? null : cur))')
     expect(app).not.toContain('if (folderId && gone.has(folderId)) setFolderId(null)')
     const at = app.indexOf('const deleteFolder = useCallback(')

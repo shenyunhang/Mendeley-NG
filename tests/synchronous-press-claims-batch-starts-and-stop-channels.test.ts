@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -194,8 +195,8 @@ describe('the four stop channels own one invoke each', () => {
   })
 
   it('the references cancel keeps its three answer arms scoped', () => {
-    const app = read('src/App.tsx')
-    const cancel = between(app, 'const cancelRefsBuild = useCallback(async () => {', '/** Retry is offered')
+    const app = readAppSource(read)
+    const cancel = between(app, 'const cancelRefsBuild = useCallback(async () => {', 'const retryRefs =')
     expect(cancel).toContain('if (!refsStopClaim.current.claim()) return')
     expect((cancel.match(/refsAnswerScope\.current\.mayReport\(from\)/g) ?? [])).toHaveLength(3)
     const tail = cancel.slice(cancel.indexOf('} finally {'))
@@ -204,8 +205,8 @@ describe('the four stop channels own one invoke each', () => {
   })
 
   it('the rename cancel keeps its three lifetime checks scoped', () => {
-    const app = read('src/App.tsx')
-    const cancel = between(app, 'const cancelRename = async () => {', '/** One bounded invoke')
+    const app = readAppSource(read)
+    const cancel = between(app, 'const cancelRename = async () => {', 'const renameStep =')
     expect(cancel).toContain('if (!renameStopClaim.current.claim()) return')
     expect((cancel.match(/renameLife\.current\.mayReport\(\)/g) ?? [])).toHaveLength(3)
     const tail = cancel.slice(cancel.indexOf('} finally {'))
@@ -215,8 +216,8 @@ describe('the four stop channels own one invoke each', () => {
   })
 
   it('the citation refresh stop has one exit for its in-flight claim', () => {
-    const app = read('src/App.tsx')
-    const stop = between(app, 'const stopCitationRefresh = async () => {', '/** Ten more toolbar callbacks')
+    const app = readAppSource(read)
+    const stop = between(app, 'const stopCitationRefresh = async () => {', '  return {\n    citationCounts,')
     expect(stop).toContain('if (!citationStopClaim.current.claim()) return')
     expect(stop.indexOf('if (!citationStopClaim.current.claim()) return')).toBeGreaterThan(
       stop.indexOf('if (!citationRefreshActive.current || citationRefreshStopping) return')
@@ -229,8 +230,8 @@ describe('the four stop channels own one invoke each', () => {
   })
 
   it('all four App claims are declared once and no new contract was added', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createPressClaim } from './lib/pressClaim'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createPressClaim } from '../pressClaim'")
     for (const name of ['refsStopClaim', 'refsRetryClaim', 'renameStopClaim', 'citationStopClaim']) {
       expect((app.match(new RegExp(`const ${name} = useRef\\(createPressClaim\\(\\)\\)`, 'g')) ?? []))
         .toHaveLength(1)

@@ -16,6 +16,7 @@
  * The caps and the copy rules are pure; the rest are source-level guards for
  * wiring, the dictionary, the stylesheets and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -133,7 +134,8 @@ describe('BoundedPageTextCache: two budgets on one ordered pass', () => {
 describe('MAX_OPEN_PAPERS is the cap of the drawn and the written bar', () => {
   it('is one exported number shared by config validation and the renderer', () => {
     expect(MAX_OPEN_PAPERS).toBe(50)
-    expect(read('shared/pathPolicy.ts')).toContain('export const MAX_OPEN_PAPERS = 50')
+    expect(read('shared/types.ts')).toContain('export const MAX_OPEN_PAPERS = 50')
+    expect(read('shared/pathPolicy.ts')).toContain('export { MAX_OPEN_PAPERS }')
     expect(read('shared/pathPolicy.ts')).toContain('v.length <= MAX_OPEN_PAPERS &&')
   })
 
@@ -200,7 +202,8 @@ describe('one bounded copy button for every clipped value', () => {
   it('the five panes hand it whole values, not clipped text', () => {
     const sites: [string, string[]][] = [
       ['src/components/DetailsPanel.tsx', ['value={link.url}', 'className="source-link-row"']],
-      ['src/App.tsx', ['value={selected.citation_key}', 'value={selected.title}']],
+      ['src/components/ReadingPane.tsx', ['value={selected.citation_key}']],
+      ['src/App.tsx', ['value={selected.title}']],
       ['src/components/TrashedDocPanel.tsx', [
         'value={doi}', 'value={arxiv}', 'value={doc.localPdf}', 'value={doc.id}'
       ]],
@@ -214,7 +217,7 @@ describe('one bounded copy button for every clipped value', () => {
       expect(src, file).toContain('onErr=')
       for (const needle of needles) expect(src, file + ': ' + needle).toContain(needle)
     }
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('onErr={setErr}')
     expect(read('src/components/Settings.tsx')).toContain('onErr: (message: string) => void')
   })
@@ -267,7 +270,8 @@ describe('the find cache and the tab cap are wired at their real callers', () =>
 
   it('the tab cap reaches upsert, restore and config in one module', () => {
     const src = read('src/lib/openPapers.ts')
-    expect(src).toContain("import { MAX_OPEN_PAPERS } from '../../shared/pathPolicy'")
+    expect(src).toContain("import { MAX_OPEN_PAPERS } from '../../shared/types'")
+    expect(src).not.toContain('../../shared/pathPolicy')
     expect(src).toContain('list.slice(list.length - MAX_OPEN_PAPERS)')
     expect(src).toContain('list.slice(-MAX_OPEN_PAPERS).map((p) => p.id)')
     expect(src).toContain('openPaperIds.includes(activeId)')

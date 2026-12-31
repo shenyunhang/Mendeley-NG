@@ -11,6 +11,7 @@ import {
   type Theme,
   type UpdateState
 } from '../../shared/types'
+import { CommandIcon } from './CommandIcon'
 import ColumnPicker from './ColumnPicker'
 import FilterMenu from './FilterMenu'
 import TitleBar, { TitleBarControls } from './TitleBar'
@@ -42,7 +43,7 @@ import { userDialogAnswer } from '../lib/dialogAnswer'
 import { createTokenAnswerScope, tokenAnswerIntent, type TokenAnswerIntent } from '../lib/tokenAnswer'
 import { IPC_STATUS_TIMEOUT_MS } from '../lib/timing'
 
-interface Props {
+export interface ToolbarProps {
   /** Focused by Ctrl+F from wherever the reader is typing. */
   searchRef: RefObject<HTMLInputElement>
 
@@ -187,7 +188,7 @@ interface Props {
  * and it is long because a toolbar is nothing but ways to start something —
  * it is not passing state down only to have it passed back up.
  */
-export default memo(function Toolbar(p: Props) {
+export default memo(function Toolbar(p: ToolbarProps) {
   const t = useI18n()
   // Three labels that only change with the language, not with the query that
   // re-renders this bar on every keystroke.
@@ -341,7 +342,7 @@ export default memo(function Toolbar(p: Props) {
     },
     {
       label: p.theme === 'dark' ? t('切到浅色主题') : t('切到深色主题'),
-      title: t('与工具栏 ☾ / ☀ 相同，原生滚动条和窗口控制按钮也跟着变'),
+      title: t('切换界面主题，原生滚动条和窗口控制按钮也跟着变'),
       run: () => p.onTheme()
     },
     {
@@ -583,17 +584,20 @@ export default memo(function Toolbar(p: Props) {
             : t('把这篇 PDF 放到整个窗口里读（Esc 回到列表）')
         }
       >
-        {t('阅读')}
+        <CommandIcon name="read" />{t('阅读')}
       </button>
       <button
+        className="command-sync"
         onClick={() => p.onSync(false)}
         disabled={p.busy}
         aria-busy={p.busy}
         title={t('从云端拉取上次同步之后新增和改动的文献；要重新读全库请用设置里的「重新全量同步」')}
       >
-        {p.busy ? <><span className="busy-dot" />{t('同步中…')}</> : t('同步云端')}
+        {p.busy ? <span className="busy-dot" /> : <CommandIcon name="sync" />}
+        <span className="command-label">{p.busy ? t('同步中…') : t('同步云端')}</span>
       </button>
       <MenuButton
+        icon="export"
         label={p.exportBusy ? t('导出中…') : t('导出')}
         title={p.exportBusy
           ? t('上一次导出还在选择保存位置，选好或取消后可以再导出。')
@@ -612,7 +616,7 @@ export default memo(function Toolbar(p: Props) {
             : t('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}
           aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}
         >
-          {t('复制引文')}
+          <CommandIcon name="cite" /><span className="command-label">{t('复制引文')}</span>
           {/* A disabled button is not a focus stop, so an external
               aria-describedby target is never reached. The reason joins the
               accessible name the way MenuButton's opener already does. */}
@@ -643,19 +647,10 @@ export default memo(function Toolbar(p: Props) {
       </span>
 
       <MenuButton
+        icon="import"
         label={t('导入')}
         title={t('把条目弄进库里：读一个书目文件，或按 DOI / arXiv id / 标题添加（不需要 PDF）')}
         items={imports}
-      />
-      <MenuButton
-        label={t('设置')}
-        title={t('主题、字号、PDF 目录、命名模板、全文索引；导入授权文件、检查更新与项目主页也在这里')}
-        items={setup}
-      />
-      <MenuButton
-        label={t('更多')}
-        title={t('查重、全部标注、回收站、保存搜索、撤销与字号主题')}
-        items={more}
       />
       <div className="menu-btn">
         <button
@@ -666,7 +661,8 @@ export default memo(function Toolbar(p: Props) {
           onClick={() => p.onShowFilters(!p.showFilters)}
           title={t('按星标 / 未读 / 有没有 PDF / 归没归文件夹来收窄列表')}
         >
-          {t('筛选')}{p.filters.length ? t('（{n}）', { n: p.filters.length }) : ''}
+          <CommandIcon name="filter" /><span className="command-label">{t('筛选')}</span>
+          {p.filters.length ? t('（{n}）', { n: p.filters.length }) : ''}
         </button>
         {p.showFilters && (
           <FilterMenu
@@ -688,7 +684,7 @@ export default memo(function Toolbar(p: Props) {
           onClick={() => p.onShowSort(!p.showSort)}
           title={t('按哪个字段排，以及从哪一头开始读')}
         >
-          {t('排序')}
+          <CommandIcon name="sort" /><span className="command-label">{t('排序')}</span>
         </button>
         {p.showSort && (
           <SortMenu
@@ -708,7 +704,7 @@ export default memo(function Toolbar(p: Props) {
           onClick={() => p.onShowCols(!p.showCols)}
           title={t('选择要显示哪些列、按什么顺序，并可以存成视图')}
         >
-          {t('列')}
+          <CommandIcon name="columns" /><span className="command-label">{t('列')}</span>
         </button>
         {p.showCols && (
           <ColumnPicker
@@ -751,6 +747,7 @@ export default memo(function Toolbar(p: Props) {
             <option key={term} value={term} />
           ))}
         </datalist>
+        <CommandIcon name="search" />
         <input
           className={'search' + (showClear ? ' has-clear' : '')}
           list="recent-searches"
@@ -906,6 +903,18 @@ export default memo(function Toolbar(p: Props) {
             in the sr-only text for a reader who navigates to the badge. */}
         <span className="sr-only">{t('当前筛选结果 / 库内总数')}</span>
       </span>
+      <MenuButton
+        icon="settings"
+        label={t('设置')}
+        title={t('主题、字号、PDF 目录、命名模板、全文索引；导入授权文件、检查更新与项目主页也在这里')}
+        items={setup}
+      />
+      <MenuButton
+        icon="more"
+        label={t('更多')}
+        title={t('查重、全部标注、回收站、保存搜索、撤销与字号主题')}
+        items={more}
+      />
       <TitleBarControls />
     </div>
   )

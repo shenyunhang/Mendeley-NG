@@ -11,6 +11,7 @@
  *
  * Pure rules, behaviour with injected doubles, and source-string guards.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -27,7 +28,7 @@ const ROOT = path.join(__dirname, '..')
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
-const app = read('src/App.tsx')
+const app = readAppSource(read)
 const ask = read('src/components/AskDialog.tsx')
 const batch = read('src/components/BatchEdit.tsx')
 const filterMenu = read('src/components/FilterMenu.tsx')
@@ -91,7 +92,7 @@ describe('one Escape answers one layer, including the last five surfaces', () =>
   })
 
   it('the app stops a composition Escape before closeTopOnEscape can fall through', () => {
-    expect(app).toContain("import { isComposingKey } from './lib/compositionKey'")
+    expect(app).toContain("import { isComposingKey } from '../compositionKey'")
     const esc = app.slice(app.indexOf("if (e.key === 'Escape') {"), app.indexOf('closeTopOnEscape(e)'))
     expect(esc).toContain('if (isComposingKey(e))')
     expect(esc).toContain('if (e.repeat)')

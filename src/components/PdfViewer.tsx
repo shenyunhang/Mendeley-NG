@@ -245,89 +245,35 @@ const ContinuousPage = memo(function ContinuousPage({
   )
 }, sameContinuousPage)
 
-/** The reader owns a pdf.js document, a canvas per visible page, a find
- *  index and three overlay layers. App re-renders for a search keystroke, a
- *  sync status push, a flash message or a selection change; none of those
- *  change the paper being read. Without memo every one of them re-runs the
- *  reader's hooks and rebuilds its overlays, which is the single largest
- *  source of avoidable work on the main thread. */
-export default memo(function PdfViewer({
-  doc,
-  continuous,
-  onToggleContinuous,
-  onLocalPdf,
-  jumpTo,
-  hitQuery,
-  refDoc,
-  linkDoc,
-  linkVersion,
-  onOpenDoc,
-  onOpenSettings,
-  confirm
-}: {
+interface PdfViewerProps {
   doc: Doc
-  /** The window's remembered reading habit, owned by useConfig. */
   continuous: boolean
   onToggleContinuous: () => void
   onLocalPdf?: (docId: string, p: string) => void
-  /** Open at this page.  The nonce is what makes a second jump to the same
-   *  page on the same document possible, e.g. two hits on page 3. */
   jumpTo?: { page: number; nonce: number } | null
-  /** The word the library was searched for, to be marked on the paper.  See
-   *  the effect that watches it for why it is marked rather than looked up. */
   hitQuery?: string
-  /** The library's own copy of a reference, or null.  Asked for when a
-   *  citation is hovered and not before, so a library of several thousand
-   *  papers is not walked on every page. */
   refDoc?: (entry: string) => Doc | null
-  /** The library's own copy of whatever a link points at, or null.  Asked for
-   *  once per link, when the page carrying it is read: a link that points at
-   *  a paper already on the shelf is a paper to open here, and not a reason
-   *  to leave for a landing page in a browser. */
   linkDoc?: (url: string) => Doc | null
-  /** Content version of the identifier index behind `linkDoc`. The function
-   *  itself is stable; this number changes only when the answers change. */
   linkVersion?: number
-  /** Open another paper in place of this one. */
   onOpenDoc?: (id: string) => void
-  /** The no-PDF well tells the reader to put the file in the PDF directory
-   *  and re-pick it in settings. That sentence used to be the only way out
-   *  of a branch with no press surface at all. This is the app's own stable
-   *  settings toggle, so handing it to the memoised reader costs no render. */
   onOpenSettings: () => void
-  /** The app's one confirmation box.  Deleting an annotation is the only
-   *  destructive thing in here, and it has no way back. */
   confirm: (req: {
     title: string
     body?: string
     ok?: string
     vars?: Record<string, string | number>
   }) => Promise<boolean>
-}) {
+}
+
+type Session = ReturnType<typeof usePdfSession>
+type PageSizes = Record<number, Size>
+
+function usePdfSession(doc: Doc, continuous: boolean, {
+  confirm, onOpenSettings, onLocalPdf
+}: Pick<PdfViewerProps, 'confirm' | 'onOpenSettings' | 'onLocalPdf'>) {
   const t = useI18n()
-  /** The open and render effects are keyed to the paper and the render, not
-   *  to the language. A failure that arrives while those effects are in flight
-   *  must still be described in the language on screen at the time it lands;
-   *  adding `t` to either dependency array would re-open the PDF and redraw
-   *  the page just because the reader switched language. Same ref the shell
-   *  uses for its installed-once async answers. */
   const translatorRef = useRef(t)
   translatorRef.current = t
-  /** Two boxes in here used to feed a full-document scan and a local write
-   *  door without knowing their caps. Both sentences come from the same
-   *  dictionary key the other capped boxes use. */
-  const capMessages = useMemo(
-    () => ({
-      find: inputCapMessage(t, t('这段内容'), MAX_SEARCH_QUERY),
-      note: inputCapMessage(t, t('这段内容'), MAX_NOTE_TEXT)
-    }),
-    [t]
-  )
-  const findCapMessage = capMessages.find
-  const noteCapMessage = capMessages.note
-  /** Every deferred scroll or focus in here is a frame that belongs to this
-   *  component.  Closing the reader while one is queued used to let it run
-   *  against refs that no longer point at a mounted pane. */
   const frameIds = useRef<number[]>([])
   const scheduleFrame = useCallback((fn: () => void) => {
     const id = requestAnimationFrame(() => {
@@ -336,89 +282,20 @@ export default memo(function PdfViewer({
     })
     frameIds.current.push(id)
   }, [])
-  useEffect(() => () => {
-    for (const id of frameIds.current) cancelAnimationFrame(id)
-    frameIds.current = []
-  }, [])
 
-  /** The rubber band is pure visual feedback. Chromium can deliver a hundred
-   *  `mousemove` events a second, and each `setDrag` used to re-render the
-   *  whole reader — page column, find marks and every annotation overlay —
-   *  for one rectangle. Remember the latest point and publish once per frame. */
-  const dragNext = useRef<Rect | null>(null)
-  const dragFrames = useMemo(
-    () => createFrameSchedule(requestAnimationFrame, cancelAnimationFrame, () => {
-      const next = dragNext.current
-      if (next) setDrag(next)
-    }),
-    []
-  )
-  useEffect(() => () => dragFrames.dispose(), [dragFrames])
-
+  const [openedAt, setOpenedAt] = useState('')
   const [loaded, setLoaded] = useState<{
     identity: string
     pdf: pdfjs.PDFDocumentProxy
     numPages: number
   } | null>(null)
   const [page, setPage] = useState(1)
-  /** What the page box shows while it is being typed in. The page itself is
-   *  a clamped number: writing "123" into a controlled number used to fire
-   *  three full pdf.js renders, three reading-position writes and three
-   *  scrolls, and a cleared or "0" intermediate state was impossible. */
-  const [pageDraft, setPageDraft] = useState('1')
-  useEffect(() => setPageDraft(String(page)), [page])
   const [scale, setScale] = useState(1.3)
-  const [zoomMode, setZoomMode] = useState<ZoomMode>('fit-width')
-  const [tick, setTick] = useState(0)
   const [outline, setOutline] = useState<OutlineRow[] | null>(null)
-  const [side, setSide] = useState<'none' | 'outline' | 'anns'>('none')
-  /**
-   * Whether dragging over a page draws a highlight.
-   *
-   * It is off until asked for.  A tool that is always on turns every drag
-   * across a page into a mark on it, so the ordinary act of selecting a
-   * sentence to copy leaves a blue box behind — and the reader has no way
-   * to know it happened until the page is full of them.
-   *
-   * It is deliberately not remembered, unlike continuous scrolling.  A
-   * reading habit is worth carrying across sessions; a drawing tool is not,
-   * and one left switched on quietly undoes the default this restores.
-   */
-  const [marking, setMarking] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const [drag, setDrag] = useState<Rect | null>(null)
-  const [sizes, setSizes] = useState<Record<number, Size>>({})
-  /** The text layer is painted asynchronously. Find boxes are measured from
-   *  that DOM, so a page turn has to re-render once it lands or the old page's
-   *  boxes stay on the new one. */
-  const [, setTextLayerReady] = useState(0)
-  /** What is typed into the note box, tagged with the annotation it belongs
-   *  to.  A bare string used to be reset in only two of the places that
-   *  change the selection: drawing a new highlight selects it without
-   *  touching the box, so A's note sat there and Enter wrote it onto B.
-   *  Deriving the shown value from `sel` makes every setter correct at once. */
-  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null)
-  /** The box is unmounted whenever the selection changes, and React does not
-   *  fire focusout on an unmounted input. These refs let the exit path flush
-   *  the last draft to its own annotation without re-running an effect on
-   *  every keystroke. `noteDirty` is false once Enter or blur has written. */
-  const noteDraftRef = useRef(noteDraft)
-  noteDraftRef.current = noteDraft
-  const noteSelectionRef = useRef<{ id: string; note?: string | null } | null>(null)
-  const noteDirty = useRef(false)
-  const saveNoteRef = useRef<(id: string, text: string) => Promise<void>>(async () => {})
-  const flushNote = () => {
-    const pending = pendingNoteFlush(
-      noteDraftRef.current,
-      noteSelectionRef.current,
-      noteDirty.current
-    )
-    if (!pending) return
-    noteDirty.current = false
-    void saveNoteRef.current(pending.id, pending.text)
-  }
-  const flushNoteRef = useRef(flushNote)
-  flushNoteRef.current = flushNote
+  const [sizes, setSizes] = useState<PageSizes>({})
+  const [citeCopying, setCiteCopying] = useState(false)
+  const flushNoteRef = useRef<() => void>(() => {})
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   /** Whether a failed download was about the credential. It decides which
@@ -442,31 +319,14 @@ export default memo(function PdfViewer({
   const currentPdf = loaded?.identity === readerIdentity ? loaded : null
   const pdf = currentPdf?.pdf ?? null
   const numPages = currentPdf?.numPages ?? 0
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const layerRef = useRef<HTMLDivElement>(null)
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const scrollRef = useRef<HTMLDivElement>(null)
-  /** The pane as a whole: what the zoom gesture and the find keys are scoped
-   *  to, as opposed to the canvas inside it. */
-  const paneRef = useRef<HTMLDivElement>(null)
   const pending = useRef<ReturnType<pdfjs.PDFPageProxy['render']> | null>(null)
-  /** Only the newest `render()` may touch the shared canvas and text layer. */
-  const generation = useRef(createRenderGeneration())
-  const dragStart = useRef<{ x: number; y: number } | null>(null)
-  const dragBox = useRef<DOMRect | null>(null)
-  const dragPage = useRef<number | null>(null)
-  /** A touch that leaves the page before the finger is lifted must still
-   *  commit the highlight. Capturing the pointer keeps `pointerup` on the
-   *  element that started the rubber band, which is also where the text
-   *  layer underneath is read from. */
-  const pointerId = useRef<number | null>(null)
+  // 换文件或重试后，旧的滚动、焦点任务不能操作复用的阅读区。
+  useLayoutEffect(() => () => {
+    for (const id of frameIds.current) cancelAnimationFrame(id)
+    frameIds.current = []
+  }, [readerIdentity])
   const sizesRef = useRef(sizes)
   sizesRef.current = sizes
-  /** The fit effect cannot depend on `scale`: it is the effect that writes it.
-   *  A ref lets it compare the newly fitted value with the one on screen
-   *  without re-running itself on every commit. */
-  const scaleRef = useRef(scale)
-  scaleRef.current = scale
   const pageRef = useRef(page)
   pageRef.current = page
   /** The reader is one instance across papers, so a download started under A
@@ -484,18 +344,13 @@ export default memo(function PdfViewer({
   const reportEditFailure = (e: unknown, what: string, id: string, at: number) => {
     if (downloadScope.current.isCurrent(id, at)) setMsg(friendlyError(e, t(what), t))
   }
-  /** The same epoch rule for page heights. A batch of sixteen `getPage`
-   *  calls cannot be cancelled by the reset effect, and `openRetry` rebuilds
-   *  the pdf.js proxy without changing `doc.id`; both would otherwise write
-   *  the paper being left into an empty `sizes` table that the prefix sum
-   *  will never reset again. `switchTo` runs during render so effects and
-   *  promises in this commit see the new epoch immediately. */
   const sizeScope = useRef(createDocumentScope(''))
+  const previousPath = useRef(doc.localPdf)
+  if (previousPath.current !== doc.localPdf) {
+    previousPath.current = doc.localPdf
+    sizeScope.current.switchTo('')
+  }
   sizeScope.current.switchTo(`${doc.id}:${openRetry}`)
-
-  /** A page already asked for, even if React has not committed its size yet.
-   *  The batch loop awaits its own `setSizes`, and a microtask can overtake
-   *  that commit; without this the same page would be measured twice. */
   const measuredRef = useRef(new Set<number>())
 
   /** Page size in PDF points, without any state of its own. The size table,
@@ -569,18 +424,7 @@ export default memo(function PdfViewer({
     [measurePage]
   )
 
-  const {
-    contCanvas,
-    contLayer,
-    contRef,
-    visible,
-    pageWindow,
-    paintFailure,
-    retryPaint,
-    dismissPaintFailure,
-    scrollToPage,
-    onScroll: onContScroll
-  } = useContinuousPages({
+  const column = useContinuousPages({
     pdf,
     scale,
     numPages,
@@ -592,9 +436,7 @@ export default memo(function PdfViewer({
     sizeOfBatch
   })
 
-  /** One stable ref callback per mounted page. Both maps live in the hook and
-   *  are `useRef`s, so this registry is built once for the viewer's lifetime;
-   *  the DOM decides when a key enters or leaves it. */
+  const { contCanvas, contLayer, scrollToPage } = column
   const contRefs = useMemo(
     () => ({
       canvas: createRefRegistry<number, HTMLCanvasElement>(contCanvas.current),
@@ -621,23 +463,7 @@ export default memo(function PdfViewer({
     scheduleFrame(() => scrollToPageRef.current(at))
   }, [continuous, scheduleFrame])
 
-  const {
-    anns,
-    sel,
-    setSel,
-    justMade,
-    setJustMade,
-    rectsFor,
-    commitHighlight,
-    undoHighlight,
-    syncCloud,
-    remove,
-    recolor,
-    saveNote,
-    annsByPage,
-    loadFailed,
-    retryAnnotations
-  } = usePdfAnnotations({
+  const annotations = usePdfAnnotations({
     docId: doc.id,
     sizes,
     sizeOf,
@@ -648,16 +474,9 @@ export default memo(function PdfViewer({
     describeFailure: (e, what) => friendlyError(e, t(what), t),
     describeStatus: (key, vars) => t(key, vars)
   })
-  saveNoteRef.current = saveNote
-
-  // A heavily annotated paper, or a book with a long table of contents, used
-  // to rebuild the whole sidebar on every zoom, find hit or selection. The
-  // same window the result panes use keeps that column cheap to repaint.
-  const sideCount = (side === 'outline' ? outline?.length : annsByPage.length) ?? 0
-  const sideKey = pagingKey(side, sideCount, doc.id)
-  const [sidePage, setSidePage] = useState(() => firstPage(sideKey))
-  const limit = shownLimit(sidePage, sideKey, sideCount)
-  const more = nextPage(sidePage, sideKey, sideCount)
+  const { anns, sel } = annotations
+  const annsById = useMemo(() => new Map(anns.map((a) => [a.id, a])), [anns])
+  const selected = sel === null ? null : annsById.get(sel) || null
 
   useEffect(() => {
     setPage(1)
@@ -724,20 +543,28 @@ export default memo(function PdfViewer({
     return () => {
       dead = true
       pending.current?.cancel()
-      // Switching rows used to leave every earlier getDocument() parsing to
-      // completion: ten clicks meant ten pdf.js tasks on the main thread.
-      // Destroying the loading task stops the in-flight parse and releases
-      // the document the previous row had opened.
+      pending.current = null
       void destroyLoadingTask(task)
     }
   }, [doc.localPdf, doc.id, openRetry])
 
-  // Where the reader left off.  Loaded once, and only consulted once the
-  // document's length is known, because a remembered page says nothing about
-  // the file that is there now.
-  // A ref, not state: the position is written back as the reader goes, and a
-  // copy that was only ever read once at mount would send a paper back to
-  // where it was when the app started rather than where it was left.
+  return {
+    doc, continuous, readerIdentity, pdf, numPages, outline, err, setErr, openRetry, setOpenRetry,
+    page, pageRef, setPage, scale, setScale, sizes, sizeOf, sizeOfBatch, column, contRefs,
+    scheduleFrame, pending, translatorRef, downloadScope, reportEditFailure,
+    annotations, selected, flushNoteRef,
+    busy, msg, setMsg, citeCopying, setCiteCopying, openedAt, setOpenedAt,
+    attachment: { onOpenSettings, onLocalPdf, setBusy, downloadNeedsToken, setDownloadNeedsToken,
+      importingToken, setImportingToken }
+  }
+}
+
+function useReadingPosition(session: Session, jumpTo: PdfViewerProps['jumpTo']) {
+  const { doc, continuous, pdf, numPages, err, readerIdentity, page, setPage, downloadScope,
+    column: { scrollToPage }, scheduleFrame, flushNoteRef, openedAt, setOpenedAt } = session
+  const t = useI18n()
+  const { setMsg } = session
+  // Where the reader left off.  Loaded once, and only consulted once the document is ready.
   const resumeRef = useRef<Record<string, number>>({})
   const [resumeReady, setResumeReady] = useState(false)
   useEffect(() => {
@@ -827,15 +654,7 @@ export default memo(function PdfViewer({
     flushReadingPosition(id, at)
   }, [flushReadingPosition])
 
-  // Which page a document opens at, decided in one place: a jump wins over
-  // the remembered position, and neither can be applied before the document
-  // has a length.  The key is what keeps this from re-deciding — and
-  // therefore from yanking the reader back — on every later render.
-  const [openedAt, setOpenedAt] = useState('')
-  // A jump is a one-off instruction, not part of the document.  Without this
-  // the nonce from the last full-text hit would still be sitting there when
-  // the reader moves to another paper, and that paper would open at a page
-  // nobody asked for.
+  // 同一个跳转指令仅消费一次，不能跟着下一篇文献走。
   const jumped = useRef(0)
   const openingKey = resumeReady && doc.localPdf && pdf && numPages && !err
     ? `${readerIdentity}|${numPages}|${jumpTo?.nonce ?? 0}`
@@ -897,8 +716,19 @@ export default memo(function PdfViewer({
     }
   }, [savePosition])
 
-  /** Where the cursor was on the page when a zoom started, kept so the point
-   *  under it can be put back afterwards. */
+  return { currentDocId, pdfRef }
+}
+
+function usePdfViewport(session: Session) {
+  const { doc, pdf, page, numPages, continuous, err, openRetry, scale, setScale, sizes,
+    sizeOf, sizeOfBatch, annotations: { anns }, column: { contRef } } = session
+  const [zoomMode, setZoomMode] = useState<ZoomMode>('fit-width')
+  const [tick, setTick] = useState(0)
+  const paneRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const scaleRef = useRef(scale)
+  scaleRef.current = scale
+  // 合并滚轮事件后只测量一次落点。
   const anchor = useRef<{
     el: HTMLElement
     fx: number
@@ -1139,7 +969,9 @@ export default memo(function PdfViewer({
     // A later batch can also reveal a taller page and shrink the whole
     // column: wait for the final batch instead of repainting on the way.
     // A press of a fit button is an explicit request and always commits.
-    const forced = forceFit.current
+    // Single-page mode measures only the current page. Waiting for a whole
+    // column here would leave the initial 130% scale in a narrow reading pane.
+    const forced = forceFit.current || !continuous
     forceFit.current = false
     if (shouldCommitColumnFit({
       current: scaleRef.current,
@@ -1186,13 +1018,23 @@ export default memo(function PdfViewer({
     setTick((t) => t + 1)
   }
 
-  /** Bitmaps of the pages next to this one.  The cache itself — what to keep,
-   *  what to drop, what is already in flight — is none of this component's
-   *  business; see `PrefetchCache`.  The only thing it asks of the window is
-   *  this callback: the diagnostics on `<html>` are a DOM concern, and the
-   *  cache's ordering rules are checked without a DOM in the smoke run. */
-  const prefetch = useRef(
-    new PrefetchCache<HTMLCanvasElement>(6, (s) => {
+  const zoomBy = (delta: number) => {
+    anchor.current = null
+    setZoomMode('manual')
+    setScale((s) => clampScale(s + delta))
+  }
+  return { paneRef, scrollRef, zoomMode, applyZoomMode, zoomBy, contPageNumbers }
+}
+
+function useSinglePageCanvas(session: Session) {
+  const { doc, pdf, page, scale, numPages, continuous, openRetry, pending, setErr, translatorRef } = session
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const layerRef = useRef<HTMLDivElement>(null)
+  const generation = useRef(createRenderGeneration())
+  const [, setTextLayerReady] = useState(0)
+  // 只为当前阅读器创建一次位图缓存，避免输入、拖动时重复分配两张 Map。
+  const prefetch = useMemo(() => ({
+    current: new PrefetchCache<HTMLCanvasElement>(6, (s) => {
       // A warm already in flight settles after the pane is gone and still
       // calls `stamp()`. Do not let an orphaned flight write the previous
       // paper's diagnostics back onto <html> after the cleanup below.
@@ -1210,13 +1052,8 @@ export default memo(function PdfViewer({
       maxBytes: BITMAP_CACHE_MAX_BYTES,
       costOf: (c) => bitmapBytes(c)
     })
-  )
+  }), [])
 
-  // A different document makes every cached bitmap wrong.  A different scale
-  // does not: the key carries the scale, so stale entries simply miss and get
-  // pushed out by the LRU.  Clearing on every scale change used to throw away
-  // the neighbours a moment before the user turned to them.
-  //
   // `clear()` is also the cache's only generation door: the bitmap key has no
   // document identity in it, and an in-flight render is stopped by becoming a
   // stale flight. A retry of the same path, or two rows pointing at one file,
@@ -1292,31 +1129,24 @@ export default memo(function PdfViewer({
     })
   }
 
-  /**
-   * Fill the cache around `p`.  The immediate pair comes first, then the next
-   * ring out, so a slow warm of page +1 cannot hold up the one for page +2.
-   * Never awaited by the caller: prefetching must not delay the page in front
-   * of the user, and a dropped bitmap only costs a normal render.
-   */
-  const warmAround = (p: number, s: number) => {
-    ;(async () => {
+  // 先画近邻。等待期间换文档、翻页或缩放后，不再为旧画面发起第二轮预热。
+  const warmAround = async (p: number, s: number, still: () => boolean) => {
+    try {
       await Promise.all([warm(p + 1, s), warm(p - 1, s)])
-      // The first ring can finish after the pane has gone. Do not start a
-      // second pair of offscreen renders for a reader that is no longer here.
-      if (!prefetchAlive.current) return
+      if (!prefetchAlive.current || !still()) return
       await Promise.all([warm(p + 2, s), warm(p - 2, s)])
-    })().catch((e) => {
-      // A failed prefetch is invisible: the page just renders normally. It is
-      // still a named ignored line so a timed-out warm, a worker that never
-      // came up and a legitimately absent bitmap can be counted apart.
+    } catch (e) {
       ignoreFailure(FAILURE.bitmapPrefetchOptional, e)
-    })
+    }
   }
 
   const render = useCallback(async () => {
     const canvas = canvasRef.current
-    // in continuous mode the single-page canvas is not what is on screen
-    if (!pdf || !canvas || continuous) return
+    if (!pdf || !canvas || continuous) {
+      pending.current?.cancel()
+      pending.current = null
+      return
+    }
     // A page turn, a zoom change or a resize starts a new draw while the
     // previous one is still awaiting `getPage`, a prefetched bitmap or the
     // text content. Claim the shared canvas and the shared text layer now,
@@ -1330,9 +1160,10 @@ export default memo(function PdfViewer({
     pending.current?.cancel()
     const dpr = devicePixelRatioOrOne(window.devicePixelRatio)
     const key = bitmapKey(page, scale, dpr)
-    let cached = prefetch.current.peek(key)
     const pg = await boundedPdfPageRead(() => pdf.getPage(page))
     if (!still()) return
+    // getPage 期间邻页预热可能刚完成，查一次最新缓存再决定是否加入在途渲染。
+    let cached = prefetch.current.peek(key)
     const viewport = pg.getViewport({ scale })
     // An out-of-domain viewport is not a render cancellation: leave the
     // canvas and the generation alone rather than write `NaN%`, a huge
@@ -1383,7 +1214,7 @@ export default memo(function PdfViewer({
       prefetch.current.stamp()
       // the turn came from the cache, so the neighbours of the new page are
       // the ones worth warming now
-      warmAround(page, scale)
+      void warmAround(page, scale, still)
       return
     }
     if (!still()) return
@@ -1411,6 +1242,8 @@ export default memo(function PdfViewer({
     } catch (e) {
       if (isRenderCancelled(e)) return
       throw e
+    } finally {
+      if (pending.current === task) pending.current = null
     }
     if (!still()) return
     document.documentElement.dataset.renderSrc = 'pdf'
@@ -1419,15 +1252,24 @@ export default memo(function PdfViewer({
     setTextLayerReady((n) => n + 1)
 
     // Warm the neighbours now that the page the user asked for is on screen.
-    warmAround(page, scale)
+    void warmAround(page, scale, still)
   }, [pdf, page, scale, numPages, renderTo, continuous])
 
-  /**
-  /**
-   * Turn to a page, in either mode.  In continuous mode the column has to be
-   * scrolled as well, or the page box and the view disagree about where the
-   * reader is.
-   */
+  useEffect(() => {
+    const epoch = generation.current.retireEpoch()
+    render().catch((e) => {
+      if (isRenderCancelled(e)) return
+      if (generation.current.retireEpoch() !== epoch) return
+      console.warn('[mendeley-ng] render pdf:', failureDetail(e))
+      setErr(describeActionFailure(e, translatorRef.current))
+    })
+    return () => generation.current.invalidate()
+  }, [render])
+  return { canvasRef, layerRef }
+}
+
+function usePdfNavigation(session: Session) {
+  const { pageRef, setPage, continuous, numPages, scheduleFrame, column: { scrollToPage } } = session
   const goPage = (n: number) => {
     const want = clampToRange(n, 1, numPages || 1)
     setPage(want)
@@ -1435,29 +1277,11 @@ export default memo(function PdfViewer({
     return want
   }
 
-  /** One jump per completed edit, on Enter or when the box loses focus. */
-  const commitPageDraft = () => {
-    const n = parseInt(pageDraft, 10)
-    // goPage answers the clamped page, so the draft shown afterwards is the
-    // same number the reader actually landed on.
-    if (Number.isFinite(n)) setPageDraft(String(goPage(n)))
-    else setPageDraft(String(page))
-  }
-
-  /**
-   * Paging from the keyboard.  The pane is focusable and claims these keys
-   * while it has focus, and it stops them there: the same keys move the
-   * table's selection, and one press moving both would be worse than either
-   * on its own.  In continuous mode the four arrows belong to the browser,
-   * where what they do — scroll a little — is what is being asked for.
-   *
-   * The whole table lives in `panePageForKey`, so the `←` direction promised
-   * by the README cannot be missing from one branch while `→` has one. The
-   * page box is an input and keeps its own keys, which is also why the target
-   * is checked rather than the pane being assumed to have focus.
-   */
   const onPaneKey = (e: React.KeyboardEvent) => {
+    if (e.defaultPrevented || isComposingKey(e) || e.ctrlKey || e.metaKey || e.altKey) return
     const t = e.target as HTMLElement | null
+    // 原生按钮要靠 Space 激活，不能同时触发阅读区翻页。
+    if (e.key === ' ' && t?.closest?.('button, [role="button"]')) return
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
     const want = panePageForKey(e, pageRef.current, numPages, continuous)
     if (want == null) return
@@ -1480,60 +1304,119 @@ export default memo(function PdfViewer({
     setPage(want)
     if (continuous) scheduleFrame(() => scrollToPage(want))
   }
-  const {
-    findOpen,
-    setFindOpen,
-    findQ,
-    setFindQ,
-    findRecent,
-    findHits,
-    findAt,
-    findBusy,
-    findPending,
-    findInput,
-    closeFind,
-    gotoHit
-  } = usePdfFind({
-    pdf,
-    numPages,
-    pageRef,
-    docKey: readerIdentity,
-    hitQuery,
-    paneRef,
-    onJump: reveal
-  })
+  return { goPage, reveal, onPaneKey }
+}
 
-  /** One answer for the hit count and its full-value tooltip. The find row
-   *  scrolls sideways on a narrow pane, and a nowrap status line clipped
-   *  there used to be the one count a touch or keyboard reader could not
-   *  read in full. */
-  const findCountLine = findBusy || findPending
-    ? t('查找中…')
-    : findHits.length
-      ? answerFindCountLine(t, findAt + 1, findHits.length)
-      : findQ.trim().length >= MIN_FIND_QUERY_LENGTH
-        ? t('无匹配')
-        : ''
+// 页码草稿不参与整列页面和覆盖层的渲染；失焦可以同步发生在按键处理内。
+function PageControls({ page, numPages, goPage, paneRef }: {
+  page: number
+  numPages: number
+  goPage: (page: number) => number
+  paneRef: React.RefObject<HTMLDivElement>
+}) {
+  const t = useI18n()
+  const [pageDraft, setPageDraft] = useState(String(page))
+  const dirty = useRef(false)
+  useEffect(() => setPageDraft(String(page)), [page])
+  const commitPageDraft = () => {
+    if (!dirty.current) return
+    dirty.current = false
+    const n = parseInt(pageDraft, 10)
+    setPageDraft(String(Number.isFinite(n) ? goPage(n) : page))
+  }
+  return (
+    <div className="pdf-tools pdf-navigation">
+      <button onClick={() => goPage(page - 1)} disabled={page <= 1}
+        title={t('上一页')} aria-label={t('上一页')}>←</button>
+      <input
+        className="pdf-page-input"
+        value={pageDraft}
+        inputMode="numeric"
+        aria-label={t('页码输入框')}
+        aria-describedby="pdf-total-pages"
+        aria-keyshortcuts="Enter Escape"
+        maxLength={PAGE_DRAFT_CAP}
+        onChangeCapture={() => { dirty.current = true }}
+        onChange={(e) => setPageDraft(clipInputText(e.target.value, PAGE_DRAFT_CAP).text)}
+        onBlur={commitPageDraft}
+        onKeyDown={(e) => {
+          if (shouldCommitOnEnter(e)) { e.preventDefault(); commitPageDraft(); paneRef.current?.focus() }
+          else if (e.key === 'Escape') {
+            if (!isSingleEscapePress(e)) return
+            e.preventDefault()
+            e.stopPropagation()
+            dirty.current = false
+            setPageDraft(String(page))
+            paneRef.current?.focus()
+          }
+        }}
+      />
+      <span id="pdf-total-pages" role="status" aria-live="polite">
+        / {numPages || '…'}
+      </span>
+      <button onClick={() => goPage(page + 1)} disabled={page >= numPages}
+        title={t('下一页')} aria-label={t('下一页')}>→</button>
+    </div>
+  )
+}
 
-  const { links } = usePdfLinks({
-    pdf,
-    numPages,
-    continuous,
-    page,
-    docKey: readerIdentity
-  })
+// 每条标注独占草稿与保存回调。换文章时旧输入框仍通过原文档的写队列提交。
+function NoteInput({ selected, saveNote, onExit, noteCapMessage }: {
+  selected: Annotation
+  saveNote: Session['annotations']['saveNote']
+  onExit: Session['flushNoteRef']
+  noteCapMessage: string
+}) {
+  const t = useI18n()
+  const sel = selected.id
+  const [draft, setDraft] = useState<NoteDraft | null>(null)
+  const note = noteForSelection(selected, draft)
+  const noteDirty = useRef(false)
+  const saveNoteRef = useRef(saveNote)
+  saveNoteRef.current = saveNote
+  const commitNote = () => {
+    const pending = pendingNoteFlush(draft, selected, noteDirty.current)
+    noteDirty.current = false
+    if (pending) void saveNoteRef.current(pending.id, pending.text)
+  }
+  const flushNoteRef = useRef(commitNote)
+  flushNoteRef.current = commitNote
+  useLayoutEffect(() => {
+    onExit.current = () => flushNoteRef.current()
+    return () => { onExit.current = () => {} }
+  }, [onExit])
+  useEffect(() => () => flushNoteRef.current(), [sel])
+  return (
+    <>
+      <input
+        className="pdf-note-input"
+        aria-label={t('笔记…')}
+        placeholder={t('笔记…')}
+        aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogSubmit}
+        value={note}
+        maxLength={MAX_NOTE_TEXT}
+        aria-describedby={atInputCap(note, MAX_NOTE_TEXT) ? 'pdf-note-cap-hint' : undefined}
+        onChange={(e) => {
+          noteDirty.current = true
+          setDraft({ id: selected.id, text: clipInputText(e.target.value, MAX_NOTE_TEXT).text })
+        }}
+        onBlur={commitNote}
+        onKeyDown={(e) => { if (shouldCommitOnEnter(e)) commitNote() }}
+      />
+      {atInputCap(note, MAX_NOTE_TEXT) && (
+        <span id="pdf-note-cap-hint" className="cap-hint sr-only" aria-live="off">
+          {noteCapMessage}
+        </span>
+      )}
+    </>
+  )
+}
 
-  const { list, marks } = usePdfRefs({
-    pdf,
-    numPages,
-    continuous,
-    page,
-    docKey: readerIdentity
-  })
-  /** The page the reference list opens on; markers before it are the body's.
-   *  0 while the list is still being looked for, and nothing is offered until
-   *  it is known. */
-  const refPage = list?.page ?? 0
+function usePdfGestures(session: Session, layerRef: React.RefObject<HTMLDivElement>, marking: boolean) {
+  const t = useI18n()
+  const { doc, readerIdentity, page, continuous, downloadScope, setMsg } = session
+  const { visible, contLayer } = session.column
+  const { setSel, setJustMade, commitHighlight } = session.annotations
 
   /** Which layers the selection could have been made in.  In continuous mode
    *  the column has one text layer per page, so they are tried in reading
@@ -1549,26 +1432,36 @@ export default memo(function PdfViewer({
   const layerOf = (n: number): HTMLElement | null =>
     continuous ? (contLayer.current.get(n) ?? null) : n === page ? layerRef.current : null
 
-  useEffect(() => {
-    // Every await inside `render()` checks `still()` on the way out, but a
-    // rejection is thrown *out of* an await: a 15 s `getPage` or a text-layer
-    // read that times out skips every one of those checks. `invalidate()` in
-    // the cleanup only invalidates the generation, so without the epoch the
-    // old draw's `.catch` still wrote `setErr(...)`, which replaces a
-    // perfectly good reader with the "PDF 打开失败" page and never clears
-    // itself until the document is switched or the retry button is pressed.
-    const epoch = generation.current.retireEpoch()
-    render().catch((e) => {
-      // cancelling is a normal part of switching zoom, not a failure
-      if (isRenderCancelled(e)) return
-      if (generation.current.retireEpoch() !== epoch) return
-      console.warn('[mendeley-ng] render pdf:', failureDetail(e))
-      setErr(describeActionFailure(e, translatorRef.current))
-    })
-    // Leaving the effect retires any draw that is still awaiting a bitmap or
-    // text content; a new effect immediately claims the next generation.
-    return () => generation.current.invalidate()
-  }, [render])
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [drag, setDrag] = useState<Rect | null>(null)
+  const dragNext = useRef<Rect | null>(null)
+  const dragStart = useRef<{ x: number; y: number } | null>(null)
+  const dragBox = useRef<DOMRect | null>(null)
+  const dragPage = useRef<number | null>(null)
+  const pointerId = useRef<number | null>(null)
+  const dragFrames = useMemo(
+    () => createFrameSchedule(requestAnimationFrame, cancelAnimationFrame, () => {
+      const next = dragNext.current
+      if (next) setDrag(next)
+    }),
+    []
+  )
+  useEffect(() => () => dragFrames.dispose(), [dragFrames])
+  const gestureId = useRef(0)
+  const singlePage = continuous ? null : page
+  useLayoutEffect(() => {
+    // 切页、换文档或退出高亮时，先撤回旧页面还没显示的选框。
+    dragFrames.dispose()
+    setDrag(null)
+    return () => {
+      gestureId.current++
+      pointerId.current = null
+      dragPage.current = null
+      dragStart.current = null
+      dragBox.current = null
+      dragNext.current = null
+    }
+  }, [readerIdentity, singlePage, marking, dragFrames])
 
   /** Which page a mouse event landed on, and the box to measure it against.
    *  In continuous mode the column has one such box per page, so the event
@@ -1592,6 +1485,7 @@ export default memo(function PdfViewer({
     // A second finger starting a pinch must not restart the rectangle.
     if (pointerId.current !== null) return
     const { page: p, box } = pageBox(e)
+    gestureId.current++
     dragPage.current = p
     dragStart.current = { x: e.clientX - box.left, y: e.clientY - box.top }
     dragBox.current = box
@@ -1607,7 +1501,7 @@ export default memo(function PdfViewer({
     setDrag(null)
   }
   const onMove = (e: React.PointerEvent) => {
-    if (pointerId.current !== null && e.pointerId !== pointerId.current) return
+    if (e.pointerId !== pointerId.current) return
     const start = dragStart.current
     const box = dragBox.current
     if (!start || !box) return
@@ -1622,8 +1516,8 @@ export default memo(function PdfViewer({
     dragFrames.schedule()
   }
   const onUp = async (e: React.PointerEvent) => {
-    // The capture belongs to the gesture, not to the mode: turning the tool
-    // off mid-drag must not leave the pointer owned by a detached element.
+    if (e.pointerId !== pointerId.current) return
+    const gesture = gestureId.current
     if (pointerId.current !== null && e.pointerId === pointerId.current) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId)
@@ -1656,8 +1550,9 @@ export default memo(function PdfViewer({
         // starting once A is shown again. The same epoch as download and
         // citation-copy decides who may write that receipt.
         const made = await commitHighlight(picked.rects, picked.page, picked.text)
+        if (gesture !== gestureId.current) return
         if (downloadScope.current.isCurrent(id, at)) setJustMade(made)
-        window.getSelection()?.removeAllRanges()
+        if (made) window.getSelection()?.removeAllRanges()
       } else if (drawn && drawn.w > 0.01 && drawn.h > 0.005) {
         // a band drawn over the page: no selection to read, so the words are
         // taken from the text layer underneath it
@@ -1677,18 +1572,18 @@ export default memo(function PdfViewer({
       console.warn('[mendeley-ng] highlight:', failureDetail(e))
       if (downloadScope.current.isCurrent(id, at)) setMsg(friendlyError(e, t('高亮保存失败'), t))
     } finally {
-      dragStart.current = null
-      dragBox.current = null
-      dragNext.current = null
-      setDrag(null)
+      // 保存期间可能已经开始下一笔，旧请求不能清掉新选框。
+      if (gesture === gestureId.current) {
+        dragStart.current = null
+        dragBox.current = null
+        dragNext.current = null
+        setDrag(null)
+      }
     }
   }
 
-  /** A pointercancel (the browser took the gesture for a scroll, or the
-   *  window lost focus mid-drag) must not leave the rubber band, its frame
-   *  or the captured pointer behind: otherwise the next drag is refused by
-   *  the still-set id. Unlike a release, it commits no highlight. */
   const onCancel = (e: React.PointerEvent) => {
+    if (e.pointerId !== pointerId.current) return
     if (pointerId.current !== null && e.pointerId === pointerId.current) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId)
@@ -1720,8 +1615,11 @@ export default memo(function PdfViewer({
   const onPageUp = useCallback((e: React.PointerEvent) => gestureLive.current.onUp(e), [])
   const onPageCancel = useCallback((e: React.PointerEvent) => gestureLive.current.onCancel(e), [])
 
-  /** Jump to a section.  Destinations are resolved lazily: some papers have
-   *  hundreds of them and resolving a broken one throws. */
+  return { wrapRef, layerOf, drag, dragPage, onPageDown, onPageMove, onPageUp, onPageCancel }
+}
+
+function outlineJump(session: Session, { currentDocId, pdfRef }: ReturnType<typeof useReadingPosition>) {
+  const { pdf, continuous, numPages, setPage, scheduleFrame, column: { scrollToPage } } = session
   const goTo = async (node: OutlineNode) => {
     if (!pdf) return
     // Resolving a named destination and its page index are two awaits on a
@@ -1762,28 +1660,16 @@ export default memo(function PdfViewer({
     }
   }
 
-  /** The note box follows the selected mark on every scroll, page turn and
-   *  keystroke of a draft. `annsByPageNumber` below already indexes the
-   *  column by page; the selection does not need to walk the whole table on
-   *  those renders for an id that changes far less often than the view. */
-  const annsById = useMemo(() => new Map(anns.map((a) => [a.id, a])), [anns])
-  const selected = sel === null ? null : annsById.get(sel) || null
-  noteSelectionRef.current = selected
-  const note = noteForSelection(selected, noteDraft)
-  // One press or one click can unmount the box with a draft still in it.
-  // The cleanup runs before the next selection renders, so the text goes to
-  // the annotation it was typed against rather than being discarded.
-  useEffect(() => () => flushNoteRef.current(), [sel])
-  const commitNote = () => {
-    if (!selected) return
-    noteDirty.current = false
-    void saveNote(selected.id, note)
-  }
-  /** One index answers both the visible hint and every page's overlays.
-   *  `annsOn(n)` filtered the whole table on demand: the single page asked
-   *  once per render, the continuous column once per page. A drag, a scroll,
-   *  a zoom or a keystroke in a note draft therefore walked hundreds of
-   *  marks and allocated a new array each time. */
+  return goTo
+}
+
+function usePageMarks(
+  session: Session, marking: boolean, layerOf: (n: number) => HTMLElement | null,
+  { findQ, findHits, findAt }: ReturnType<typeof usePdfFind>
+) {
+  const t = useI18n()
+  const { page, annotations: { anns, sel, setSel } } = session
+  // 按页索引复用于工具栏计数和两种模式的高亮。
   const annsByPageNumber = useMemo(() => {
     const m = new Map<number, Annotation[]>()
     for (const a of anns) {
@@ -1879,28 +1765,19 @@ export default memo(function PdfViewer({
     )
   }
 
-  /**
-   * The links of one page, as a transparent layer over the paper.
-   *
-   * Nothing is drawn for them until the pointer is over one: a paper carries
-   * dozens of links and a page full of blue boxes is worse than a page without
-   * links, because it makes every sentence look like it goes somewhere.  A
-   * hover ring and a pointing hand are enough to say "this one does".
-   *
-   * The whole layer stands down while highlighting is on.  Marking is a drag
-   * across the page, and a link in the way would turn every one of those drags
-   * into a jump to somewhere the reader was not going.
-   *
-   * A link that leaves the paper but lands on a paper already in the library
-   * is marked as one and answered here: the arrow over the others becomes
-   * 库内, and the press opens the shelf's own copy instead of a browser.
-   */
-  // Held in a ref so the layers below can be memoised.  A paper carries
-  // dozens of links a page and the whole column is mounted at once, so that
-  // is the better part of a thousand anchors; rebuilt on every render of the
-  // window they cost more than a keystroke is allowed to, and rebuilding them
-  // is pointless because nothing about them changes.  Memoising hands React
-  // the very same element next time and it walks past the whole subtree.
+  return { hint, annsByPageNumber, pageAnns, overlayHit, rubberBand, findMarks }
+}
+
+function usePdfHotspots(
+  session: Session, marking: boolean, reveal: (n: number) => void,
+  { linkDoc, refDoc, linkVersion, onOpenDoc }: Pick<PdfViewerProps, 'linkDoc' | 'refDoc' | 'linkVersion' | 'onOpenDoc'>
+) {
+  const t = useI18n()
+  const { doc, pdf, numPages, continuous, page, readerIdentity, downloadScope, setMsg, setCiteCopying } = session
+  const { links } = usePdfLinks({ pdf, numPages, continuous, page, docKey: readerIdentity })
+  const { list, marks } = usePdfRefs({ pdf, numPages, continuous, page, docKey: readerIdentity })
+  const refPage = list?.page ?? 0
+  // 按页保留热区节点，回调通过 ref 读取最新的跳转目标。
   const revealRef = useRef(reveal)
   revealRef.current = reveal
   const openDocRef = useRef(onOpenDoc)
@@ -2115,7 +1992,6 @@ export default memo(function PdfViewer({
    *  before the first invoke answers; the same pane-wide gate the notes view
    *  uses keeps the clipboard and the status line telling one story. */
   const citeCopyGate = useRef(createClipboardGate())
-  const [citeCopying, setCiteCopying] = useState(false)
   const copyCiteItems = async (items: { n: number; text: string }[]) => {
     const text = citeCardCopyText(items)
     if (!text || !citeCopyGate.current.claim()) return
@@ -2277,15 +2153,63 @@ export default memo(function PdfViewer({
 
   const citeMarks = (n: number) => (refPage ? (citeLayers[n] ?? null) : null)
 
-  /**
-   * Both ways this can fail — an `{ error }` reply and a rejected IPC call —
-   * used to leave `busy` set, so the button stayed on 下载中… forever with no
-   * way to try again. One boundary covers both, and the reason decides which
-   * of the two buttons below comes back.
-   */
-  // The epoch below is read, not incremented: two presses in the same frame
-  // take the same `at` and both pass `current()`. A ref claim is the only
-  // synchronous gate for the two no-PDF actions, as it is for the copy card.
+  return { linkMarks, citeMarks, cite, citePinned, citeCard, citeSpot, closeCite, keepCite, dropCite, copyCiteItems }
+}
+
+export default memo(function PdfViewer({
+  doc,
+  continuous,
+  onToggleContinuous,
+  jumpTo, hitQuery, refDoc, linkDoc, linkVersion, onOpenDoc, ...actions
+}: PdfViewerProps) {
+  const t = useI18n()
+  const session = usePdfSession(doc, continuous, actions)
+  const {
+    readerIdentity, pdf, numPages, outline, err, setOpenRetry, page, pageRef, sizes, scale,
+    contRefs, downloadScope, reportEditFailure, selected, flushNoteRef, citeCopying,
+    busy, msg, setMsg
+  } = session
+  const { onOpenSettings, onLocalPdf, setBusy, downloadNeedsToken, setDownloadNeedsToken,
+    importingToken, setImportingToken } = session.attachment
+  const { contRef, pageWindow, paintFailure, retryPaint, dismissPaintFailure, onScroll: onContScroll } = session.column
+  const { anns, sel, setSel, justMade, rectsFor, undoHighlight, syncCloud, remove, recolor,
+    annsByPage, loadFailed, retryAnnotations } = session.annotations
+  const goTo = outlineJump(session, useReadingPosition(session, jumpTo))
+  const { paneRef, scrollRef, zoomMode, applyZoomMode, zoomBy, contPageNumbers } = usePdfViewport(session)
+  const { canvasRef, layerRef } = useSinglePageCanvas(session)
+  const { goPage, reveal, onPaneKey } = usePdfNavigation(session)
+  const [marking, setMarking] = useState(false)
+  const { wrapRef, layerOf, drag, dragPage, onPageDown, onPageMove, onPageUp, onPageCancel } =
+    usePdfGestures(session, layerRef, marking)
+  const { linkMarks, citeMarks, cite, citePinned, citeCard, citeSpot, closeCite, keepCite, dropCite, copyCiteItems } =
+    usePdfHotspots(session, marking, reveal, { linkDoc, refDoc, linkVersion, onOpenDoc })
+  const find = usePdfFind({ pdf, numPages, pageRef, docKey: readerIdentity, hitQuery, paneRef, onJump: reveal })
+  const { findOpen, openFind, findQ, setFindQ, findRecent, findHits, findAt, findBusy, findPending,
+    findInput, closeFind, gotoHit } = find
+  const { hint, annsByPageNumber, pageAnns, overlayHit, rubberBand, findMarks } =
+    usePageMarks(session, marking, layerOf, find)
+  const findCountLine = findBusy || findPending
+    ? t('查找中…')
+    : findHits.length
+      ? answerFindCountLine(t, findAt + 1, findHits.length)
+      : findQ.trim().length >= MIN_FIND_QUERY_LENGTH ? t('无匹配') : ''
+
+  const [side, setSide] = useState<'none' | 'outline' | 'anns'>('none')
+  const sideCount = (side === 'outline' ? outline?.length : annsByPage.length) ?? 0
+  const sideKey = pagingKey(side, sideCount, doc.id)
+  const [sidePage, setSidePage] = useState(() => firstPage(sideKey))
+  const limit = shownLimit(sidePage, sideKey, sideCount)
+  const more = nextPage(sidePage, sideKey, sideCount)
+  const capMessages = useMemo(
+    () => ({
+      find: inputCapMessage(t, t('这段内容'), MAX_SEARCH_QUERY),
+      note: inputCapMessage(t, t('这段内容'), MAX_NOTE_TEXT)
+    }),
+    [t]
+  )
+  const findCapMessage = capMessages.find
+  const noteCapMessage = capMessages.note
+
   const downloadClaim = useRef(createPressClaim())
   const tokenClaim = useRef(createPressClaim())
   const download = async () => {
@@ -2495,109 +2419,32 @@ export default memo(function PdfViewer({
       onKeyDown={onPaneKey}
     >
       <div className="pdf-bar">
-        <button
-          onClick={() => goPage(page - 1)}
-          disabled={page <= 1}
-          title={t('上一页')} aria-label={t('上一页')}
-        >
-          ←
-        </button>
-        <input
-          className="pdf-page-input"
-          value={pageDraft}
-          inputMode="numeric"
-          aria-label={t('页码输入框')}
-          aria-describedby="pdf-total-pages"
-          aria-keyshortcuts="Enter Escape"
-          maxLength={PAGE_DRAFT_CAP}
-          onChange={(e) => setPageDraft(clipInputText(e.target.value, PAGE_DRAFT_CAP).text)}
-          onBlur={commitPageDraft}
-          onKeyDown={(e) => {
-            // Enter that confirms an IME candidate is not a page jump.
-            if (shouldCommitOnEnter(e)) { e.preventDefault(); commitPageDraft(); paneRef.current?.focus() }
-            else if (e.key === 'Escape') {
-              // A held Escape or a composition's cancelling Escape must not
-              // discard the draft over and over; the window-level handler
-              // owns nothing on this key either.
-              if (!isSingleEscapePress(e)) return
-              // One Escape gives up the draft only. Without stopPropagation the
-              // window-level handler sees the same key and leaves the reader.
-              e.preventDefault()
-              e.stopPropagation()
-              setPageDraft(String(page))
-              // Blur used to hand the caret to <body>, where the pane's
-              // paging keys stop answering. onBlur still commits the draft.
-              paneRef.current?.focus()
-            }
-          }}
-        />
-        <span id="pdf-total-pages" role="status" aria-live="polite">
-          / {numPages || '…'}
-        </span>
-        <button
-          onClick={() => goPage(page + 1)}
-          disabled={page >= numPages}
-          title={t('下一页')} aria-label={t('下一页')}
-        >
-          →
-        </button>
-        <span className="pdf-bar-gap" />
-        <button
-          title={t('缩小（Ctrl + 滚轮也行）')} aria-label={t('缩小')}
-          onClick={() => {
-            setZoomMode('manual')
-            setScale((s) => clampScale(s - 0.2))
-          }}
-        >
-          −
-        </button>
-        <span
-          className="pdf-zoom-val"
-          role="status"
-          aria-live="polite"
-          title={t('按住 Ctrl 滚动滚轮即可缩放')}
-        >
-          {/* Ctrl + 滚轮把上百个 wheel 事件合成每帧一次 scale 写
-              （zoomWheelSchedule.ts）。整段数值挂在这个 polite 区域里时，
-              一次捏合会排进几十句「131% 132%…」，盖掉其它状态播报。
-              数字留在可见文本里供读屏定位，但自己的子树不参与自动播报；
-              区内另留一句稳定文本，区域本身仍是 role=status。 */}
-          <span aria-live="off">{Math.round(scale * 100)}%</span>
-          <span className="sr-only">{t('按住 Ctrl 滚动滚轮即可缩放')}</span>
-        </span>
-        <button
-          title={t('放大（Ctrl + 滚轮也行）')} aria-label={t('放大')}
-          onClick={() => {
-            setZoomMode('manual')
-            setScale((s) => clampScale(s + 0.2))
-          }}
-        >
-          ＋
-        </button>
-        <button
-          className={zoomMode === 'fit-width' ? 'primary' : ''}
-          aria-pressed={zoomMode === 'fit-width'}
-          title={t('缩放到页宽，跟着窗口一起变')}
-          onClick={() => applyZoomMode('fit-width')}
-        >
-          {t('适宽')}
-        </button>
-        <button
-          className={zoomMode === 'fit-page' ? 'primary' : ''}
-          aria-pressed={zoomMode === 'fit-page'}
-          title={t('缩放让整页完整可见')}
-          onClick={() => applyZoomMode('fit-page')}
-        >
-          {t('整页')}
-        </button>
-        <button
-          className={continuous ? 'primary' : ''}
-          aria-pressed={continuous}
-          title={t('所有页排成一列连续滚动，而不是一次一页')}
-          onClick={onToggleContinuous}
-        >
-          {t('连续')}
-        </button>
+        <PageControls key={readerIdentity} page={page} numPages={numPages} goPage={goPage} paneRef={paneRef} />
+        <span className="pdf-bar-gap" aria-hidden="true" />
+        <div className="pdf-tools pdf-scale">
+          <button title={t('缩小（Ctrl + 滚轮也行）')} aria-label={t('缩小')}
+            onClick={() => zoomBy(-0.2)}>−</button>
+          <span className="pdf-zoom-val" role="status" aria-live="polite"
+            title={t('按住 Ctrl 滚动滚轮即可缩放')}>
+            <span aria-live="off">{Math.round(scale * 100)}%</span>
+            <span className="sr-only">{t('按住 Ctrl 滚动滚轮即可缩放')}</span>
+          </span>
+          <button title={t('放大（Ctrl + 滚轮也行）')} aria-label={t('放大')}
+            onClick={() => zoomBy(0.2)}>＋</button>
+        </div>
+        <span className="pdf-bar-gap" aria-hidden="true" />
+        <div className="pdf-tools">
+          <button className={zoomMode === 'fit-width' ? 'primary' : ''}
+            aria-pressed={zoomMode === 'fit-width'} title={t('缩放到页宽，跟着窗口一起变')}
+            onClick={() => applyZoomMode('fit-width')}>{t('适宽')}</button>
+          <button className={zoomMode === 'fit-page' ? 'primary' : ''}
+            aria-pressed={zoomMode === 'fit-page'} title={t('缩放让整页完整可见')}
+            onClick={() => applyZoomMode('fit-page')}>{t('整页')}</button>
+          <button className={continuous ? 'primary' : ''} aria-pressed={continuous}
+            title={t('所有页排成一列连续滚动，而不是一次一页')}
+            onClick={onToggleContinuous}>{t('连续')}</button>
+        </div>
+        <span className="pdf-bar-gap" aria-hidden="true" />
         <button
           className={side === 'outline' ? 'primary' : ''}
           aria-pressed={side === 'outline'}
@@ -2638,16 +2485,11 @@ export default memo(function PdfViewer({
           aria-pressed={findOpen}
           title={t('在这篇 PDF 里查找文字  (Ctrl+F)')}
           aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.find}
-          onClick={() => {
-            setFindOpen((v) => {
-              if (!v) scheduleFrame(() => findInput.current?.focus())
-              return !v
-            })
-          }}
+          onClick={findOpen ? closeFind : openFind}
         >
           {t('查找')}
         </button>
-        <span className="grow" />
+        <span className="pdf-bar-gap" aria-hidden="true" />
         <button
           onClick={syncCloud}
           disabled={busy}
@@ -2704,12 +2546,6 @@ export default memo(function PdfViewer({
           {t('正在打开 PDF…')}
         </div>
       )}
-
-      {/* The find bar used to be a row of its own under the toolbar, which put
-          the count somewhere the reader is not looking: the matches are in the
-          page, and so is the number that says how many there are.  It floats
-          over the top right corner of the page instead, which is also where it
-          does not push the page down every time it is opened. */}
 
       {msg && (
         <div
@@ -2786,7 +2622,8 @@ export default memo(function PdfViewer({
               aria-pressed={selected.color === c}
             />
           ))}
-          <span className="grow" />
+          <NoteInput key={`${readerIdentity}:${selected.id}`} selected={selected}
+            saveNote={session.annotations.saveNote} onExit={flushNoteRef} noteCapMessage={noteCapMessage} />
           <button className="danger" onClick={() => {
             const id = doc.id
             const at = downloadScope.current.epoch()
@@ -2796,32 +2633,6 @@ export default memo(function PdfViewer({
           }}>
             {t('删除')}
           </button>
-          <input
-            aria-label={t('笔记…')}
-            placeholder={t('笔记…')}
-            // Enter commits one annotation write; Escape is not this box's key,
-            // so announce only the key it really answers.
-            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogSubmit}
-            value={note}
-            maxLength={MAX_NOTE_TEXT}
-            aria-describedby={atInputCap(note, MAX_NOTE_TEXT) ? 'pdf-note-cap-hint' : undefined}
-            onChange={(e) => {
-              noteDirty.current = true
-              setNoteDraft({ id: selected.id, text: clipInputText(e.target.value, MAX_NOTE_TEXT).text })
-            }}
-            onBlur={commitNote}
-            onKeyDown={(e) => {
-              // A note typed with an input method ends its candidate with
-              // Enter; that press must not save the half-composed note.
-              if (shouldCommitOnEnter(e)) commitNote()
-            }}
-            className="pdf-note-input"
-          />
-          {atInputCap(note, MAX_NOTE_TEXT) && (
-            <span id="pdf-note-cap-hint" className="cap-hint sr-only" aria-live="off">
-              {noteCapMessage}
-            </span>
-          )}
         </div>
       )}
 
@@ -2901,7 +2712,11 @@ export default memo(function PdfViewer({
           under it has to take it with it */}
       <div className="pdf-body" onWheel={cite || citePinned ? closeCite : undefined}>
         {side !== 'none' && (
-          <div className="pdf-outline">
+          <div className="pdf-outline" key={sideKey}>
+            <div className="pdf-side-head">
+              <strong>{t(side === 'outline' ? '目录' : '标注')}</strong>
+              <span>{sideCount}</span>
+            </div>
             {side === 'outline'
               ? (outline ?? []).slice(0, limit).map((r, i) => (
                   // A real button: the outline used to be a div with a hover
@@ -2924,12 +2739,8 @@ export default memo(function PdfViewer({
                     type="button"
                     key={a.id}
                     className="ol-row"
+                    aria-current={sel === a.id ? 'true' : undefined}
                     onClick={() => {
-                      // `goPage` is the one jump that clamps to the open PDF
-                      // and scrolls the continuous column. A row restored
-                      // from a damaged file used to set `page` directly, so
-                      // `pNaN` in this list also put the renderer on a page
-                      // pdf.js cannot hand out.
                       if (!Number.isInteger(a.page) || a.page < 1) return
                       setSel(a.id)
                       goPage(a.page)

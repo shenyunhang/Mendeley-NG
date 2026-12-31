@@ -13,6 +13,7 @@
  * the rest are source-level guards for the wiring, the CSS, the whitelist and
  * the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -166,8 +167,8 @@ describe('only the newest full-text status answer may write the bar', () => {
   })
 
   it('the four doors share the claimed reader and Settings opts out', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { ftStatusReadMayPublish, ftStatusReadMayReportFailure } from './lib/ftStatusRead'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { ftStatusReadMayPublish, ftStatusReadMayReportFailure } from '../ftStatusRead'")
     expect(app).toContain('const mine = statusReadEpoch.claim()')
     expect(app).toContain('ftStatusReadMayPublish(')
     expect(app).toContain('ftStatusReadMayReportFailure(')

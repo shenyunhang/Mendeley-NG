@@ -8,6 +8,7 @@
  * React and IPC wiring is checked as source guards because driving the UI
  * belongs to the smoke run.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -38,7 +39,7 @@ const ROOT = repoRoot()
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const library = () => read('src/lib/hooks/useLibrary.ts')
 const details = () => read('src/components/DetailsPanel.tsx')
 const addById = () => read('src/components/AddByIdView.tsx')
@@ -199,7 +200,11 @@ describe('a rejected build or write leaves no gate behind', () => {
     const store = read('electron/main/store.ts')
     const block = store.slice(store.indexOf('export async function saveAnnotationsAsync'))
     expect(block.slice(0, 1400)).toContain('assertAnnotationRaw(list)')
-    expect(block.slice(0, 1400)).toContain('queueJsonTransform(annFile()')
+    // 整表与局部写入共用一个提交函数。
+    expect(block.slice(0, 1400)).toContain('await queueAnnotationWrite(({ raw }) => {')
+    expect(block.indexOf('assertAnnotationRaw(list)')).toBeLessThan(block.indexOf('await queueAnnotationWrite('))
+    const commit = store.slice(store.indexOf('async function queueAnnotationWrite('))
+    expect(commit.slice(0, 1400)).toContain('await queueJsonTransform(annFile(), async () => {')
   })
 
   it('a destroyed window does not turn a progress push into a sync failure', () => {

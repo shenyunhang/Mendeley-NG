@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -66,7 +67,7 @@ describe('a lock belongs to the tree, an answer belongs to the identity', () => 
   })
 
   it('the longest toolbar invoke releases its bar and its stop flag in every finally', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const refresh = app.slice(app.indexOf('const refreshCitationCounts ='), app.indexOf('const stopCitationRefresh ='))
     const end = refresh.slice(refresh.indexOf('} finally {'))
     expect(end).toContain('citationRefreshActive.current = false')

@@ -8,6 +8,7 @@
  * involved, with a counting translator where the point is how much work one
  * render costs. The rest are source-level wiring guards.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -209,8 +210,8 @@ describe('restoring a dismissed group uses the pane identity', () => {
   })
 
   it('App no longer carries its own separator', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { withoutIgnoredGroup } from './lib/ignoredGroups'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { withoutIgnoredGroup } from '../ignoredGroups'")
     expect(app).toContain('withoutIgnoredGroup(live.dupeIgnores, ids)')
     expect(app).not.toContain(".sort().join(' ')")
   })
@@ -343,7 +344,7 @@ describe('fixed vocabularies follow the language, not the keystroke', () => {
   it('the skip note and batch folder options follow their own inputs', () => {
     expect(read('src/components/FullTextView.tsx'))
       .toContain('[status?.skipped, skipTotal, skipTitle, t])')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const folderOptions = useMemo(')
     expect(app).toContain('[sortedFolders]')
     expect(app).toContain('{folderOptions}')
@@ -362,7 +363,7 @@ describe('a press says it is busy in the accessibility tree too', () => {
   })
 
   it('the retry banner follows the same busy answer as the toolbar', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/AppHeader.tsx')
     const retry = app.slice(app.indexOf('syncAndFetchPdfs(err.full)') - 200,
       app.indexOf('syncAndFetchPdfs(err.full)') + 320)
     expect(retry).toContain('disabled={busy}')

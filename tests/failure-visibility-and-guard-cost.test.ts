@@ -6,6 +6,7 @@
  * because the DOM paths are driven by the real-library smoke run; the one pure
  * numeric rule (the cap on unused skip reasons) is exercised in refs-index.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -31,7 +32,7 @@ const en = makeTranslator('en')
 
 describe('an undo is a batch with a visible answer', () => {
   it('both undo paths use the bounded pool and report partial failure', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/reportBatch\('已撤销', /g) ?? []).length).toBe(2)
     expect((app.match(/batchProgress\('正在撤销', /g) ?? []).length).toBe(2)
     expect(app).toContain("(done, total) => batchProgress('正在撤销', done, total)")
@@ -39,7 +40,7 @@ describe('an undo is a batch with a visible answer', () => {
     expect(app).toContain('const undoValues = new Map(list.map((d, i) => [d.id, prev[i] ?? null]))')
     expect(app).not.toContain('patchDoc(d.id, { [field]: prev[i] ?? null })')
     expect(app).not.toContain('.catch(() => null)\n        )')
-    const flagsUndo = app.slice(app.indexOf("translator('{label} {n} 条'"), app.indexOf('const openNotes'))
+    const flagsUndo = app.slice(app.indexOf("translator('{label} {n} 条'"), app.indexOf('const applyBatchEdit ='))
     expect(flagsUndo).toContain('reportBatch(')
     expect(flagsUndo).toContain('runBatch(')
   })
@@ -81,7 +82,7 @@ describe('the longest export has exactly one run', () => {
     const toolbar = read('src/components/Toolbar.tsx')
     expect(toolbar).toContain('disabled: p.leaveBusy')
     expect(toolbar).toContain("t('上一次导出还在进行，可以在进度条上停止它')")
-    expect(read('src/App.tsx')).toContain('leaveBusy={leaveBusy}')
+    expect(read('src/components/AppHeader.tsx')).toContain('leaveBusy={leaveBusy}')
     expect(keys.has('上一次导出还在进行，可以在进度条上停止它')).toBe(true)
   })
 
@@ -93,8 +94,8 @@ describe('the longest export has exactly one run', () => {
 
 describe('the most expensive setting asks first', () => {
   it('changing the page budget goes through the confirmation queue', () => {
-    const app = read('src/App.tsx')
-    const block = app.slice(app.indexOf('const changeFtPages'), app.indexOf('usePaneWidths({'))
+    const app = read('src/lib/hooks/useLibraryPreferences.ts')
+    const block = app.slice(app.indexOf('const changeFtPages'), app.indexOf('const selectCiteStyle ='))
     expect(block).toContain('if (next === ftPages) return')
     expect(block).toContain("title: '把每篇索引页数改成 {pages}？'")
     expect(block).toContain("formatFullTextPageBudget(next, translator('全部'))")
@@ -142,7 +143,7 @@ describe('the main process does less work for the same answers', () => {
   })
 
   it('a manual sync reuses the rows it just wrote', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('fetchMissingPdfsAfterSync(false, r.docs)')
     expect(app).toContain('syncedDocs?: Doc[]')
     expect(app).toContain('fetchMissingPdfsAfterSync(true, docs)')
@@ -150,7 +151,7 @@ describe('the main process does less work for the same answers', () => {
   })
 
   it('the reader callback no longer depends on the folder tree', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePaperTabs.ts')
     expect(app).toContain('const readerFolderRef = useRef({ folderId, folders })')
     expect(app).toContain('readerFolderRef.current = { folderId, folders }')
     expect(app).toContain('}, [openPaper])')

@@ -173,7 +173,7 @@ describe('one ceiling for the whole download pool', () => {
   })
 
   it('the pool uses check, race and the shared failure line', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePdfDownloads.ts')
     expect(app).toContain('downloadRunBudgetMs(need.length, lanes, IPC_PDF_DOWNLOAD_TIMEOUT_MS)')
     expect(app).toContain('const deadline = createActionDeadline(')
     expect(app).toContain('deadline.check()')

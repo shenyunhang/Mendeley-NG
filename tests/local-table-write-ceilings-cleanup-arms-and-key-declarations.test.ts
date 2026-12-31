@@ -6,6 +6,7 @@
  * that answer them. Behaviour first, then the source-string anchors the rest
  * of the suite relies on. No real Electron, no DOM, no real clocks.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -140,7 +141,12 @@ describe('source anchors for the write doors and their cleanup arms', () => {
     expect(src).toContain('atomicWriteJson(readFile(), m, undefined, assertReadingBytes)')
     expect(src).toContain('}, undefined, undefined, assertReadingBytes)')
     expect(src).toContain('atomicWriteJson(annFile(), list, 1, assertAnnotationsBytes)')
-    expect((src.match(/}, 1, '\.queue\.tmp', assertAnnotationsBytes\)/g) ?? [])).toHaveLength(2)
+    // 原来两次传参的地方现在共用一个提交函数，仍逐个检查入口。
+    const commit = src.slice(src.indexOf('async function queueAnnotationWrite('), src.indexOf('export async function queueAnnotationsTransform('))
+    expect(commit).toContain('await queueJsonTransform(annFile(), async () => {')
+    expect(commit.match(/}, 1, '\.queue\.tmp', assertAnnotationsBytes\)/g)).toHaveLength(1)
+    expect(src).toContain('await queueAnnotationWrite(async ({ rows: current, index }) => {')
+    expect(src).toContain('await queueAnnotationWrite(({ raw }) => {')
     const head = src.indexOf('const text = JSON.stringify(lib)')
     const check = src.indexOf('assertLibraryBytes(text)')
     const write = src.indexOf("await fsp.writeFile(tmp, text, 'utf-8')")
@@ -217,7 +223,7 @@ describe('the keys the shortcut sheet promises are announced on their controls',
     for (const file of files) {
       expect(read(`src/components/${file}.tsx`)).toContain('aria-keyshortcuts="Escape"')
     }
-    expect(read('src/App.tsx')).toContain('className="pane-head-btn" aria-keyshortcuts="Escape"')
+    expect(readAppSource(read)).toContain('className="pane-head-btn" aria-keyshortcuts="Escape"')
     expect(read('src/components/Toolbar.tsx')).not.toContain('aria-keyshortcuts="Escape"')
     expect(read('src/lib/viewKeys.ts')).toContain('return kind !==')
   })

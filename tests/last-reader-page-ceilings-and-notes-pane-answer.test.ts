@@ -15,6 +15,7 @@
  * Both rules are pure; the rest are source-level guards for the wiring, the
  * compiler whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -160,8 +161,8 @@ describe('a late table read still opens the notes pane with the published rows',
   })
 
   it('all four doors publish and openNotes uses the rule', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createNotesPaneSnapshot, notesPaneAnswer } from './lib/notesPaneAnswer'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createNotesPaneSnapshot, notesPaneAnswer } from '../notesPaneAnswer'")
     expect(app).toContain('const annsLive = useRef(createNotesPaneSnapshot<Annotation>([]))')
     expect((app.match(/annsLive\.current\.publish\(/g) ?? [])).toHaveLength(4)
     const notes = app.slice(

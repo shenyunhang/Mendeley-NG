@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { isSavedSearchScope } from './savedSearchScope'
-import { isSkyMode, MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, type AppConfig } from './types'
+import { isSkyMode, MAX_OPEN_PAPERS, MAX_SAVED_SEARCHES, MAX_SAVED_VIEWS, type AppConfig } from './types'
 import { isAllowedColWidth } from './colWidthCaps'
 import { isAllowedFontSize } from './fontSize'
 import { isAllowedPageBudget } from './fullTextPages'
@@ -209,10 +209,8 @@ function configValueBytes(value: unknown): number {
   return text === undefined ? 0 : new TextEncoder().encode(text).byteLength
 }
 const MAX_WINDOW_COORDINATE = 100_000
-/** The saved tab bar and the cloud id cap are one number. Exporting it lets
- *  the renderer refuse to build a tab bar that config validation would later
- *  reject whole, instead of silently dropping every tab on the next launch. */
-export const MAX_OPEN_PAPERS = 50
+// Keep the Node-side export for existing callers. The renderer imports from types directly.
+export { MAX_OPEN_PAPERS }
 /** The saved-id cap and the cloud-id cap are one number, so a paper a view
  *  can name is a paper the cloud channels can act on. */
 const MAX_PAPER_ID_LENGTH = MAX_CLOUD_ID_LENGTH

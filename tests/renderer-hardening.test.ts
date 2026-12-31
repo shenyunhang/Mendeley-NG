@@ -5,6 +5,7 @@
  * commit, three async controllers that outlive their component, and a handful
  * of press targets and feedback lines that used to fail silently.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -91,7 +92,7 @@ describe('presses answer honestly', () => {
   })
 
   it('a partly failed field revert only puts back what the cloud accepted', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const start = app.indexOf('const revertFields =')
     const block = app.slice(start, start + 1800)
     expect(start).toBeGreaterThan(0)

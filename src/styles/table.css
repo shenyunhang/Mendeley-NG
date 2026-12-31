@@ -1,3 +1,26 @@
+/* Summary rows use the same virtual window and keyboard model as the table. */
+.paper-summary {
+  display: grid;
+  min-width: 0;
+  padding-inline: 8px;
+  gap: 3px;
+  line-height: 1.35;
+}
+.paper-summary > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.summary-title { font-size: var(--fs-lg); }
+.summary-title[data-unread='true'] { font-weight: 650; }
+.summary-byline { color: var(--fg-dim); font-size: var(--fs-md); }
+.doc-grid[data-layout='summary'] > .table-wrap [role='row'] {
+  border-bottom: 1px solid var(--row-line);
+  font-variant-numeric: tabular-nums;
+}
+.doc-grid[data-layout='summary'] .doc-row.sel {
+  box-shadow: inset 3px 0 var(--accent);
+}
 /* ---------- table ---------- */
 /* The semantic grid wrapper owns exactly the flex column the header and the
    scrolling body used to occupy as siblings of the pane. Nothing about the

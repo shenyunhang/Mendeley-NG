@@ -1,11 +1,15 @@
-/* ---------- details ---------- */
+/* 详情只有一个滚动区；保存与补全操作始终留在底部。 */
 .details {
-  overflow: auto;
-  padding: 10px 12px;
   flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 16px;
+  scroll-padding-block: 8px;
+  overflow-wrap: anywhere;
 }
 .field {
-  margin-bottom: 9px;
+  min-width: 0;
+  margin-bottom: 12px;
 }
 .field label {
   display: block;
@@ -13,148 +17,203 @@
   font-weight: 500;
   letter-spacing: 0.02em;
   color: var(--fg-dim);
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   width: 100%;
+  min-width: 0;
+}
+.details :is(.field input, .field select, .field textarea, .all-fields-input) {
+  border-width: 0 0 1px;
+  border-radius: var(--radius-xs);
+  padding-inline: 4px;
+}
+.details :is(.field input, .field select, .field textarea, .all-fields-input):not(:focus) {
+  box-shadow: none;
+  background: transparent;
+}
+.details :is(input, select, textarea):not(:read-only):hover,
+.details .field select:hover {
+  background: var(--bg-3);
+  border-color: var(--accent);
+}
+.details .field input[readonly] {
+  color: var(--fg-dim);
+  border-color: transparent;
+  font-variant-numeric: tabular-nums;
 }
 .field textarea {
+  display: block;
   min-height: 60px;
+  line-height: 1.6;
   resize: vertical;
 }
-/* The abstract is read far more often than it is written, and a three-line
-   box makes the one field the decision is made on the only field that has to
-   be scrolled inside — so it grows to fit what is in it, and stops growing
-   before it takes the whole panel.  A box that waits to be resized by hand is
-   asking the reader to do the panel's job. */
 .field textarea.abs-box {
   field-sizing: content;
   max-height: 260px;
-  line-height: 1.5;
+  font-size: var(--fs-lg);
 }
-/* Metadata rows used to carry their widths as inline styles, which meant a
-   right pane dragged narrow squeezed four inputs into one line instead of
-   reflowing. Widths live here so the 8px rhythm, the wrap behaviour and the
-   truncation all answer to the same rules as the rest of the sheet. */
+
+/* 阅读时自动换行；聚焦后仍用单行原生输入，保留选区、撤销与输入法行为。 */
+.detail-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: var(--fs-lg);
+  line-height: 1.45;
+}
+.field--title .detail-line {
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.detail-line > * {
+  grid-area: 1 / 1;
+  font: inherit;
+}
+.detail-line > span {
+  z-index: 1;
+  padding: 5px 4px;
+  pointer-events: none;
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.detail-line:focus-within > span { visibility: hidden; }
+.detail-line input:not(:focus) { color: transparent; }
+@media (forced-colors: active) {
+  .detail-line > span { display: none; }
+  .detail-line input:not(:focus) { color: FieldText; }
+}
+
 .field-row {
   display: flex;
+  align-items: end;
   flex-wrap: wrap;
+  gap: 0 8px;
+}
+.field-row > .field { min-width: 0; }
+.field-row > .field--grow { flex: 1 1 120px; }
+.field-row > .field--year { flex: 0 1 64px; }
+.field-row > .field--date { flex: 0 1 100px; }
+.field-row > .field--short { flex: 1 1 48px; }
+.field-row > .field--pages { flex: 1 1 76px; }
+
+.detail-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
   gap: 8px;
-}
-.field-row > .field {
-  min-width: 0;
-}
-.field-row > .field--grow {
-  flex: 1 1 120px;
-}
-.field-row > .field--year {
-  flex: 0 1 90px;
-}
-.field-row > .field--date {
-  flex: 0 1 108px;
-}
-.field-row > .field--short {
-  flex: 0 1 64px;
-}
-.field-row > .field--pages {
-  flex: 0 1 84px;
-}
-/* The three anonymous cited-by answers measure different things. They sit
-   under their own names in one compact list instead of being merged into a
-   single number in the row of editable fields above. */
-.citation-counts {
-  margin: 9px 0;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-.citation-counts__head {
-  font-size: var(--fs-sm);
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-md);
   font-weight: 500;
-  color: var(--fg-dim);
-  margin-bottom: 4px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.detail-toggle::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid var(--fg-dim);
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.detail-toggle[aria-expanded='true']::before { transform: rotate(45deg); }
+.details .detail-toggle:not(:focus-visible) { box-shadow: none; }
+.details .detail-toggle:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+.detail-edited {
+  margin-inline-start: auto;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+}
+.detail-group > div { padding-block: 6px; }
+.detail-group + .field { margin-top: 12px; }
+@media (pointer: coarse) {
+  .detail-toggle { min-height: 44px; }
+}
+.citation-counts {
+  padding-inline: 4px;
+  font-size: var(--fs-sm);
 }
 .citation-counts__row {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: var(--fs-sm);
-  padding: 1px 0;
+  padding: 3px 0;
 }
 .citation-counts__value {
   font-variant-numeric: tabular-nums;
 }
-/* Folder chips are a list of removable names, not a grid of fixed boxes. */
+.details .flag-row {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 12px;
+}
+.details .flag-row span { flex: 1 1 180px; }
 .folder-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 2px;
+  gap: 4px;
 }
-/* Sources Mendeley already knows about sit under the editable link. The URL
-   is clipped to the panel width, so the anchor carries the full address as
-   its tooltip. */
+.folder-chips button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.folder-chips + .field-select {
+  width: 100%;
+  margin-top: 8px;
+}
+.folder-chips:empty + .field-select { margin-top: 0; }
+
 .source-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
-  margin-top: 0.35rem;
+  gap: 4px;
+  margin-top: 8px;
 }
-/* Each address keeps its own row, and the button that copies it sits beside
-   the anchor rather than inside it. The address column keeps the ellipsis;
-   only the small command is held at its intrinsic width. */
 .source-link-row {
   display: flex;
   flex: 1 1 100%;
   align-items: center;
-  gap: 0.3rem;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
 }
-.source-link-row .source-link {
-  flex: 1 1 auto;
-}
-.source-link-row .copy-value {
-  flex: 0 0 auto;
-}
+.source-link-row .source-link { flex: 1 1 auto; }
+.source-link-row .copy-value { flex: 0 0 auto; }
 .source-link {
   display: inline-flex;
-  /* One field per row: with four or more sources, side-by-side chips would
-     squeeze every address into an ellipsis instead of showing them. */
-  flex: 1 1 100%;
   align-items: baseline;
-  gap: 0.3rem;
+  gap: 6px;
   min-width: 0;
-  max-width: 100%;
-  padding: 0.1rem 0.35rem;
-  border: 1px solid var(--border);
+  padding: 4px;
   border-radius: var(--radius-sm);
   color: var(--accent-text);
   font-size: var(--fs-sm);
-  transition: background-color var(--t) ease, border-color var(--t) ease;
+  transition: background-color var(--t) ease;
 }
 .source-link:hover {
   background: var(--accent-soft);
-  border-color: var(--accent);
-  /* The light accent wash lifts the surface so --fg-dim reaches only
-     4.02:1 over --bg-3 and 4.24:1 over --panel for the --fs-sm kind label.
-     The press already moves its ink to --fg; hover draws the same kind of
-     wash, so it takes the same full-strength token. */
   --fg-dim: var(--fg);
 }
 .source-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-/* Hover says "this is a link"; a press needs its own answer, like the PDF
-   link and every menu item already have. The pressed surface is much darker
-   in the light theme, so both the link's own text and the dim source label
-   move to --fg: --fg-dim clears only 3.83:1 there and 4.17:1 in the dark
-   one, while --fg reaches 11.85:1 and 7.50:1. */
 .source-link:active {
   background: var(--btn-active);
-  border-color: var(--border-active);
 }
 .source-link:active,
 .source-link:active .source-link-kind,
@@ -176,15 +235,20 @@
   font-size: var(--fs-sm);
   color: var(--fg-dim);
 }
-/* The full cached record is the tail of `.details`, the pane's one scroll
-   flow. A fixed height, a resize grip and a second scrollbar used to leave
-   only eight of thirty fields on screen and asked the reader to drag a
-   corner to find the rest. Every row now takes its natural height; the
-   head sticks so the count still names what is being read while scrolling.
-   It is not a `.field`, so the smoke checks still see only the form. */
+.technical-details > .technical-body {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.technical-details .mini-btn {
+  margin-top: 8px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* 全部字段随主面板滚动，焦点滚入时避开吸顶标题。 */
 .all-fields {
-  margin-top: 10px;
-  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  font-size: var(--fs-sm);
 }
 .all-fields-head {
   position: sticky;
@@ -192,42 +256,28 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.45rem;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 4px;
   background: var(--panel-head);
-  font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: 600;
 }
 .all-fields-count {
-  flex: 1;
   color: var(--fg-dim);
   font-weight: 400;
 }
 .all-fields-list {
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-sm);
+  padding-block: 4px;
 }
 .all-fields-row {
   display: grid;
-  /* The right pane can be dragged down to 180px. A fixed 9rem label track
-     left about 25px for the value, so an editable field was unclickable and a
-     read-only value unreadable. Give the value a floor and let the label
-     track give up its extra width instead. */
   grid-template-columns: minmax(0, 9rem) minmax(4rem, 1fr);
-  gap: 0.4rem;
-  padding: 0.15rem 0.45rem;
-  border-top: 1px solid var(--row-line);
+  gap: 8px;
+  padding: 4px;
 }
-/* A row with an edit in flight points at itself: the save button at the
-   bottom of the form is off-screen while the box is being scrolled. Inset
-   shadow and accent wash add no width, so the 9rem / 4rem grid and the
-   ellipsis on the label track are untouched. */
 .all-fields-row[data-edited='true'] {
   box-shadow: inset 2px 0 0 var(--accent);
   background: var(--accent-soft);
-  /* The 0.733rem field names sit on the same accent wash as the selected
-     rows in overlays.css: light --fg-dim falls to ~4.3:1 there. Re-point it
-     only inside the edited state, leaving the resting row untouched. */
   --fg-dim: var(--fg);
 }
 .all-fields-name {
@@ -246,49 +296,25 @@
 .all-fields-input {
   width: 100%;
   min-width: 0;
-  /* The fold button that used to carry details.css's 26px floor is gone;
-     the editable rows it revealed are the small press surfaces now. */
   min-height: 26px;
-  padding: 0 0.25rem;
+  padding: 0 4px;
   font-size: var(--fs-sm);
-}
-/* The identifier and the absolute path belong to the app, not to the paper.
-   They stay reachable without taking a line in the editable form. */
-.technical-details {
-  margin-top: 10px;
-  font-size: var(--fs-sm);
-  color: var(--fg-dim);
-}
-.technical-details > .technical-title {
-  color: var(--fg-dim);
-}
-.technical-details > .technical-body {
-  overflow-wrap: anywhere;
-  margin-top: 8px;
-}
-.technical-details .mini-btn {
-  margin-top: 8px;
-}
-/* Static widths and the 8px rhythm belong here, not in inline styles that
-   override the density tokens. */
-.folder-chips + .field-select {
-  width: 100%;
-  margin-top: 8px;
+  scroll-margin-top: 4rem;
 }
 .meta-actions {
   display: flex;
-  /* The right pane can shrink to about 190px. Three buttons plus a failure
-     sentence used to be clipped by overflow:hidden on body, hiding the last
-     (destructive) button entirely. Wrapping keeps every action reachable. */
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  flex: 0 0 auto;
+  background: var(--panel-head);
 }
-/* A long failure sentence is one line with the whole text on hover, not a
-   reason for the row to grow past the pane. */
+.meta-actions button {
+  max-width: 100%;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+}
 .meta-note {
   flex: 1 1 120px;
   min-width: 0;
@@ -299,4 +325,3 @@
 }
 .meta-note.ok { color: var(--ok); }
 .meta-note.err { color: var(--err); }
-

@@ -35,7 +35,7 @@ describe('Ctrl / Cmd 切换行选择', () => {
 })
 
 describe('列表选择与单篇操作的接线', () => {
-  const app = readFileSync('src/App.tsx', 'utf8').replace(/\r\n/g, '\n')
+  const app = readFileSync('src/lib/hooks/useRowNavigation.ts', 'utf8').replace(/\r\n/g, '\n')
 
   it('Shift 优先，锚点保留点击位置，打开切换规则给出的文献', () => {
     const handler = app.split('const onRowSelect = useCallback((')[1]!.split('}, [openPaper])')[0]!

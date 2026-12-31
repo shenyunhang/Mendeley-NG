@@ -9,6 +9,7 @@
  * other guard suites in tests/, so a later edit cannot quietly drop a wiring
  * point while leaving the pure rule in place.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -43,7 +44,7 @@ describe('an appearance push is a notification, not an answer', () => {
   })
 
   it('the app-level theme events go through the same door', () => {
-    const main = read('electron/main/index.ts')
+    const main = read('electron/main/desktopIpc.ts')
     expect(main).toContain("import { safeSend } from '../../shared/safeSend'")
     expect(main).toContain("safeSend(() => getWin()?.webContents.send('theme:system', s))")
     expect(main).toContain("nativeTheme.on('updated', pushSystemAppearance)")
@@ -223,8 +224,8 @@ describe('a disabled menu entry says why it is off', () => {
   })
 
   it('all four disabled titles use the shared rule', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { rowMenuDisabledHint } from './lib/rowMenuHints'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { rowMenuDisabledHint } from '../rowMenuHints'")
     expect(app.match(/rowMenuDisabledHint\(translator, 'doi'/g)).toHaveLength(2)
     expect(app.match(/rowMenuDisabledHint\(translator, 'pdf'/g)).toHaveLength(2)
     expect(app).toContain('localPdf ?? rowMenuDisabledHint(translator, \'pdf\', many, localPdfs.length, true)')

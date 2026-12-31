@@ -1,26 +1,15 @@
 import fsp from 'node:fs/promises'
+import type { Doc, Library } from '../../shared/types'
+import { restoreConfigAnswer } from '../../shared/configRead'
+import { protectLocalAdditions, reconcileSyncWrite } from '../../shared/libraryReconcile'
+import { keepKnownFolderMemberships, keepLocalPdfPathsAsync, mergeChangedIntoCache } from '../../shared/librarySync'
+import { createSyncQueue } from '../../shared/syncQueue'
 import { Mendeley, findToken, retireClientGenerations, type Token } from './mendeley'
 import { attachPdfsAsync } from './pdfindex'
 import { pullPdfTail } from './pdfTail'
 import { configFallback, loadConfig, readLibraryForUpdateAsync, saveConfig, saveLibraryFromSync } from './store'
-import { restoreConfigAnswer } from '../../shared/configRead'
 import { status } from './window'
-import { protectLocalAdditions, reconcileSyncWrite } from '../../shared/libraryReconcile'
-import {
-  keepKnownFolderMemberships,
-  keepLocalPdfPathsAsync,
-  mergeChangedIntoCache
-} from '../../shared/librarySync'
-import { createSyncQueue } from '../../shared/syncQueue'
 
-/**
- * The API client, made once.
- *
- * Kept in a module rather than in the entry point because every handler that
- * writes to the cloud needs it and a client per call would re-read the token
- * file on each one — including the ones that run before the reader has signed
- * in at all.
- */
 let client: Mendeley | null = null
 
 export function ensureClient(): Mendeley {
@@ -31,229 +20,122 @@ export function ensureClient(): Mendeley {
   return client
 }
 
-/** Allow for timestamp granularity and small clock differences around the
- * start of the previous successful pull. */
+export function resetClient(tokenPath: string, tok: Token) {
+  // 先让旧客户端的在途刷新失去写回资格。
+  retireClientGenerations()
+  client = new Mendeley(tokenPath, tok)
+}
+
 const SYNC_OVERLAP_MS = 60_000
 
-/**
- * Two pulls at once used to read the same watermark, then whichever finished
- * last overwrote the other's library and pushed `syncedAt` forward. A paper
- * the other request had just brought down could be lost for good. Serialise
- * them: every caller still gets its own answer, but only one pull writes the
- * cache at a time, and a later pull sees the earlier one's result.
- */
-export const sync = createSyncQueue(pull)
+function pullWindow(full: boolean, pullStartedAt: number, prev: Library | null) {
+  const previousMs = prev?.syncedAt ? Date.parse(prev.syncedAt) : NaN
+  const futureWatermark = previousMs > pullStartedAt
+  const since = !full && previousMs > 0 && !futureWatermark
+    ? new Date(previousMs - SYNC_OVERLAP_MS).toISOString()
+    : undefined
+  return { since, futureWatermark }
+}
 
-/**
- * The watermark a completed pull may write.
- *
- * It stays at `pullStartedAt` on purpose: pages can take minutes, and a change
- * to an already-read page must fall inside the next pull's window. But the
- * machine clock is not trustworthy. A forward jump (or a jump followed by a
- * correction while the pull was running) would otherwise stamp the cache with
- * a time in the future, and `modified_since` would then filter out every real
- * change until the clock caught up — an incremental sync that silently never
- * sees anything again.
- *
- * 已判定为未来的旧水位不能作为下限；写入时若时钟回拨，仍以当时的时间为上限。
- */
+// 以开始时间覆盖分页期间的改动；保留排队期间推进的水位，但不写入未来时间。
 function syncWatermark(started: number, previous: string | undefined, now: number): string {
   const prev = previous === undefined ? NaN : Date.parse(previous)
   const floor = Number.isFinite(prev) ? prev : 0
   return new Date(Math.min(Math.max(started, floor), now)).toISOString()
 }
 
+async function fetchChanges(c: Mendeley, since: string | undefined) {
+  status({ phase: 'folders', done: 0, total: 0, message: '拉取文件夹' })
+  const foldersAnswer = c.allFolders()
+  status({ phase: 'documents', done: 0, total: 0, message: '核对回收站' })
+  const trashAnswer = c.listTrash()
+  const message = since ? '拉取改动' : '拉取文献'
+  const progress = (done: number) => status({ phase: 'documents', done, total: 0, message })
+  progress(0)
+  const documentsAnswer = c.allDocuments(progress, since)
+  const [folders, trash, changed] = await Promise.all([foldersAnswer, trashAnswer, documentsAnswer])
+  return { folders, trashedIds: new Set(trash.map((d) => d.id)), changed }
+}
+
+async function prepareDocuments(
+  c: Mendeley,
+  cfg: { pdfDir: string },
+  prev: Library | null,
+  changed: Doc[],
+  incremental: boolean
+) {
+  const merged = mergeChangedIntoCache(prev?.docs ?? [], changed, incremental)
+  if (incremental && !changed.length) return { docs: merged, pdf: { matched: 0, total: merged.length } }
+
+  // 文件匹配和成员补齐只改候选行，不能改动三方对账基线或客户端原始答复。
+  const docs = merged.map((row) => ({ ...row }))
+  if (incremental && prev) keepKnownFolderMemberships(prev.docs, docs)
+  status({ phase: 'files', done: 0, total: 0, message: '核对 PDF 挂载' })
+  status({ phase: 'pdf', done: 0, total: 0, message: '匹配本地 PDF' })
+  const pdf = await pullPdfTail(
+    docs,
+    () => c.fileDocumentIds(),
+    (rows) => attachPdfsAsync(rows, cfg.pdfDir),
+    (d) => d.id,
+    (d, attached) => { d.file_attached = attached }
+  )
+  if (prev) {
+    // 路径检查池将不可访问的文件视为缺失。
+    await keepLocalPdfPathsAsync(prev.docs, docs, async (p) => {
+      await fsp.access(p)
+      return true
+    })
+  }
+  return { docs, pdf }
+}
+
+type Rows = Pick<Library, 'docs' | 'folders'>
+
+// 仅在库写队列头调用。回收站只作用于文献，且不能删除拉取期间本地恢复的行。
+function reconcilePull(started: Rows, proposed: Rows, current: Library, trash: Set<string>) {
+  const trashedIds = protectLocalAdditions(trash, started.docs, current.docs)
+  const finalDocs = reconcileSyncWrite({
+    started: started.docs, proposed: proposed.docs, current: current.docs, trashedIds
+  })
+  const finalFolders = reconcileSyncWrite({
+    started: started.folders, proposed: proposed.folders, current: current.folders, trashedIds: new Set<string>()
+  })
+  return { docs: finalDocs, folders: finalFolders, trashedIds: [...trashedIds] }
+}
+
 async function pull(full: boolean) {
-  // Pages can take minutes to arrive. A change to an already-read page must
-  // fall inside the next pull's window, however long this pull takes.
   const pullStartedAt = Date.now()
   const c = ensureClient()
   const cfg = loadConfig()
-  // `library:load` already uses the async door, so a first-run or a hand edit
-  // that invalidated the stamp leaves this pull as the only reader that would
-  // still parse the twelve-megabyte snapshot synchronously before the three
-  // cloud GETs are even started. The libuv door shares the in-flight read and
-  // keeps the same "missing is a first run, unreadable is an error" answer.
   const prev = await readLibraryForUpdateAsync()
+  const { since, futureWatermark } = pullWindow(full, pullStartedAt, prev)
+  const { folders, trashedIds, changed } = await fetchChanges(c, since)
+  const { docs, pdf } = await prepareDocuments(c, cfg, prev, changed, !!since)
 
-  // 先检查原始水位，再扣除重叠窗口；未来水位无法保证覆盖上次漏掉的改动。
-  const previousMs = prev?.syncedAt ? Date.parse(prev.syncedAt) : NaN
-  const futureWatermark = previousMs > pullStartedAt
-  const since =
-    !full && previousMs > 0 && !futureWatermark
-      ? new Date(previousMs - SYNC_OVERLAP_MS).toISOString()
-      : undefined
-
-  // Folders, trash and documents are three independent paged GETs. Awaiting
-  // them one after another paid the latency of the first two on every pull,
-  // including the quiet one at start-up; the pull is already serialized by
-  // the sync queue, so there is no ordering reason to keep them serial here.
-  // The status pushes stay in the old order; the document progress callback
-  // is the only one that runs while the three are in flight.
-  status({ phase: 'folders', done: 0, total: 0, message: '拉取文件夹' })
-  const foldersAnswer = c.allFolders()
-
-  // `/deleted_documents` is a 404, so GET /trash is the only deletion
-  // channel the API has. Ask on every pull, not just a full one: a document
-  // an earlier race wrote back must disappear on the very next incremental
-  // sync, not wait for somebody to press the full button.
-  status({ phase: 'documents', done: 0, total: 0, message: '核对回收站' })
-  const trashAnswer = c.listTrash()
-
-  const label = since ? '拉取改动' : '拉取文献'
-  status({ phase: 'documents', done: 0, total: 0, message: label })
-  const documentsAnswer = c.allDocuments(
-    (n) => status({ phase: 'documents', done: n, total: 0, message: label }),
-    since
-  )
-  const [folders, trash, changed] = await Promise.all([
-    foldersAnswer,
-    trashAnswer,
-    documentsAnswer
-  ])
-  const trashedIds = new Set(trash.map((d) => d.id))
-
-  // Restore omitted memberships on incoming rows before making working copies.
-  // A full pull takes the cloud's folder membership as authoritative.
-  if (since && prev) keepKnownFolderMemberships(prev.docs, changed)
-  const merged = mergeChangedIntoCache(prev?.docs ?? [], changed, !!since)
-  // Incremental merges reuse unchanged cached rows. File matching below writes
-  // top-level fields; never mutate the baseline used by the final reconcile.
-  const docs = since && changed.length ? merged.map((row) => ({ ...row })) : merged
-
-  // Nothing changed and we already have a library: skip the two expensive
-  // steps, which is most of what an incremental sync is for.
-  let pdf = { matched: 0, total: docs.length }
-  if (!since || changed.length) {
-    status({ phase: 'files', done: 0, total: 0, message: '核对 PDF 挂载' })
-    status({ phase: 'pdf', done: 0, total: 0, message: '匹配本地 PDF' })
-    pdf = await pullPdfTail(
-      docs,
-      () => c.fileDocumentIds(),
-      (rows) => attachPdfsAsync(rows, cfg.pdfDir),
-      (d) => d.id,
-      (d, attached) => {
-        d.file_attached = attached
-      }
-    )
-  }
-
-  // Even a full pull cannot tell us where a PDF was stored on this machine.
-  // Both the folder listing above and the per-path stats below used to be
-  // synchronous, so a pull that was almost entirely network latency still
-  // stalled the main process for a disk's worth of syscalls at the end.
-  if (prev) {
-    await keepLocalPdfPathsAsync(prev.docs, docs, async (p) => {
-      try {
-        await fsp.access(p)
-        return true
-      } catch {
-        return false
-      }
-    })
-  }
-
-  // Read again rather than carrying the `cfg` from the top of the function:
-  // a sync runs for seconds, and everything the reader changed while it ran —
-  // a column pressed, a pane dragged, a sort chosen — would be written back
-  // to the value it had when the sync started.  The watermark is the only
-  // thing this function has to add.
-  //
-  // Persist config *before* the library: a corrupt config makes saveConfig
-  // throw, and that must abort the pull before library.json is overwritten,
-  // otherwise a partially committed pull leaves no `done` status behind.
-  // `config:set` merges onto restoreConfigAnswer because the tolerant read
-  // would persist a hand-edited key again. This watermark is a fifth writer
-  // of the same file and runs on every pull, so it reads the same cleaned
-  // answer rather than re-persisting an unknown key or an over-long path.
+  // 用最新设置补写同步时间。配置损坏时必须先失败，不能先覆盖文献库。
   saveConfig({ ...restoreConfigAnswer(loadConfig(), configFallback()), lastSync: new Date().toISOString() })
-  // A pull runs for seconds or minutes, and everything it writes comes from
-  // the snapshot taken at the top. The three-way reconcile now runs at the
-  // head of the same write queue as every local edit, against that head's
-  // fresh snapshot: a paper trashed while this was in flight must not be
-  // resurrected, a paper imported locally must not be dropped, and an edit
-  // made in the last disk-IO window before the write must not be overwritten.
-  // The 12 MB write is queued, so `done` is only sent once the file really
-  // holds the answer returned here.
   const written = await saveLibraryFromSync((current) => {
-    // `trashedIds` was read before the network calls. A paper restored (or
-    // created) locally meanwhile is in `current` but not in `started`, so the
-    // stale trash answer must not filter it out as a local addition. The same
-    // protected set goes back to the renderer, which runs the same rule over
-    // its in-memory copy.
-    const reconcileTrash = protectLocalAdditions(
-      trashedIds,
-      prev?.docs ?? [],
-      current.docs
-    )
-    const finalDocs = reconcileSyncWrite({
-      started: prev?.docs ?? [],
-      proposed: docs,
-      current: current.docs,
-      trashedIds: reconcileTrash
-    })
-    // Folders are a cloud-wide answer fetched at the top, but the same pull
-    // ran for seconds while the reader may have created, renamed or deleted a
-    // folder locally. Running them through the same three-way reconcile keeps
-    // those in-flight local edits instead of overwriting the table with the
-    // snapshot taken before the network calls. Folders have no trash channel,
-    // so the deleted-id set is empty; a full-pull cloud deletion is still
-    // respected because a row that was in `started` but is gone from
-    // `proposed` is not a local addition.
-    const finalFolders = reconcileSyncWrite({
-      started: prev?.folders ?? [],
-      proposed: folders,
-      current: current.folders,
-      trashedIds: new Set<string>()
-    })
-    // 只忽略开始时已判定异常的旧水位，仍保护排队期间更新的水位。
     const floor = futureWatermark && current.syncedAt === prev?.syncedAt ? undefined : current.syncedAt
     return {
-      docs: finalDocs,
-      folders: finalFolders,
-      trashedIds: [...reconcileTrash],
+      ...reconcilePull(prev ?? { docs: [], folders: [] }, { docs, folders }, current, trashedIds),
       syncedAt: syncWatermark(pullStartedAt, floor, Date.now())
     }
   })
+
   const { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash } = written
+  const count = finalDocs.length
+  const trash = reconcileTrash.length
   status({
-    phase: 'done',
-    done: finalDocs.length,
-    total: finalDocs.length,
-    // The sentence stays for the main-process smoke run and the log. The
-    // renderer does not display it: `summary` is what lets the same answer
-    // be written in the interface language.
+    phase: 'done', done: count, total: count,
     message: since
-      ? `增量同步：改动 ${changed.length} 条，回收站对账 ${reconcileTrash.length} 条，共 ${finalDocs.length} 条文献`
-      : `同步完成：${finalDocs.length} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${reconcileTrash.length} 条`,
+      ? `增量同步：改动 ${changed.length} 条，回收站对账 ${trash} 条，共 ${count} 条文献`
+      : `同步完成：${count} 条文献，${finalFolders.length} 个文件夹，本地 PDF 匹配 ${pdf.matched}/${pdf.total}，回收站对账 ${trash} 条`,
     summary: {
-      kind: since ? 'incremental' : 'full',
-      changed: changed.length,
-      docs: finalDocs.length,
-      folders: finalFolders.length,
-      pdfMatched: pdf.matched,
-      pdfTotal: pdf.total,
-      trash: reconcileTrash.length
+      kind: since ? 'incremental' : 'full', changed: changed.length, docs: count,
+      folders: finalFolders.length, pdfMatched: pdf.matched, pdfTotal: pdf.total, trash
     }
   })
-  // The renderer runs the same three-way rule over its in-memory copy, and
-  // used to have no deletion channel at all. Hand it the very set the main
-  // reconcile used, so a row the cloud trash removed cannot be appended
-  // again as a "local addition" on the other side of the IPC boundary.
   return { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash }
 }
 
-/**
- * Replace the client with one built from a token that was just imported.
- *
- * The old one is still holding the token it was built with, and a client
- * rebuilt lazily would go on answering with it until something happened to
- * call `ensureClient` again — which, on a machine that has just been given its
- * first token, is nothing.
- */
-export function resetClient(tokenPath: string, tok: Token) {
-  // Retire first: a refresh on the old client may still be in flight, and a
-  // stale `save()` must not overwrite the token file the import just wrote.
-  retireClientGenerations()
-  client = new Mendeley(tokenPath, tok)
-}
+export const sync = createSyncQueue(pull)

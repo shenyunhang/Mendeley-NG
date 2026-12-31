@@ -8,6 +8,7 @@
  * contract, the accessible keys, the destructive-button language and the
  * live-region half of the same change.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -136,7 +137,7 @@ describe('the reattach answer is the change, not the library', () => {
     expect(read('src/global.d.ts')).toContain('reattachPdfs: () => Promise<ReattachAnswerRow[] | { error: string }>')
     expect(read('electron/preload/index.ts')).toContain('as Promise<ReattachAnswerRow[] | { error: string }>')
     expect(read('src/lib/reattachAnswer.ts')).toContain('proposed: readonly ReattachAnswerRow[]')
-    expect(read('src/App.tsx')).toContain('const docs = applyReattachAnswer(l.docs, reattached)')
+    expect(read('src/lib/hooks/useLibraryPreferences.ts')).toContain('const docs = applyReattachAnswer(l.docs, reattached)')
   })
 })
 
@@ -203,7 +204,7 @@ describe('four fault banners let the reader carry the diagnostic', () => {
   })
 
   it('the three panes get their failure surface from App', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     for (const pane of ['<FullTextView', '<DupesView', '<RefsView']) {
       const block = app.slice(app.indexOf(pane))
       expect(block.slice(0, block.indexOf('/>'))).toContain('onErr={setErr}')

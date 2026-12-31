@@ -14,6 +14,7 @@
  * driven by a manual clock; the rest are source-level guards for the wiring,
  * the CSS, the dictionary, the whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -319,8 +320,9 @@ describe('a long press is the touch equivalent of a hover', () => {
 
 describe('wiring, dictionary, CSS, whitelist and handoff', () => {
   it('App owns one selection scope and asks it before every late write', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createSelectionScope, selectionAnswer } from './lib/selectionScope'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createSelectionScope } from '../selectionScope'")
+    expect(app).toContain("import { selectionAnswer } from '../selectionScope'")
     expect(app).toContain('const selScope = useRef(createSelectionScope())')
     expect(app).toContain('selScope.current.switchTo(selId)')
     expect(app).toContain('const at = selScope.current.epoch()')
@@ -332,7 +334,7 @@ describe('wiring, dictionary, CSS, whitelist and handoff', () => {
   })
 
   it('the selection-free failure line names the paper it is about', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useDocumentActions.ts')
     const key = '移入回收站失败：云端没有确认，「{title}」可能还在库里。'
     expect(app).toContain(key)
     expect(read('src/lib/i18n.ts')).toContain(key)
@@ -360,9 +362,9 @@ describe('wiring, dictionary, CSS, whitelist and handoff', () => {
   })
 
   it('the tooltip listener observes only, and the bubble cannot take a pointer', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const comp = read('src/components/TouchTooltip.tsx')
-    expect(app).toContain("import TouchTooltip from './components/TouchTooltip'")
+    expect(app).toContain("import TouchTooltip from './TouchTooltip'")
     expect(app).toContain('<TouchTooltip />')
     expect(comp).toContain("document.addEventListener('pointerdown', onDown, true)")
     expect(comp).toContain("document.addEventListener('pointercancel', onCancel, true)")

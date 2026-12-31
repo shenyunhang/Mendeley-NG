@@ -70,9 +70,9 @@ describe('the keyboard can open the menu the rows advertise', () => {
     }
     expect(table).toContain('e.stopPropagation()')
     expect(results).toContain('e.stopPropagation()')
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useDocumentMenu.ts')
     expect(app).toContain('(d: Doc, e: RowMenuAnchor)')
-    expect(app).toContain("import type { RowMenuAnchor } from './lib/contextMenuKey'")
+    expect(app).toContain("import type { RowMenuAnchor } from '../contextMenuKey'")
   })
 })
 
@@ -126,7 +126,7 @@ describe('the four last unbounded waits have a named ceiling', () => {
   })
 
   it('the fourth patchDoc and the BibTeX createDoc answer like their siblings', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useDocumentActions.ts')
     expect(app).toContain('patch as Record<string, unknown>),')
     expect(app).toContain('IPC_CLOUD_ACTION_TIMEOUT_MS')
     const view = read('src/components/ImportView.tsx')

@@ -18,6 +18,7 @@
  * The rest are source-level guards for wiring, CSS, the tsconfig whitelist
  * and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -216,8 +217,8 @@ describe('two optional failures are named but not reported', () => {
 
 describe('the wiring keeps every surface together', () => {
   it('App asks the order cache for both derived arrays', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createLibraryOrderCache } from './lib/libraryOrder'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createLibraryOrderCache } from '../libraryOrder'")
     expect(app).toContain('useMemo(() => createLibraryOrderCache(), [])')
     expect(app).toContain('libraryOrder.sorted(docs, sort, citationCountValues)')
     expect(app).toContain('libraryOrder.filtered(sortedAll, search.matched)')

@@ -15,6 +15,7 @@
  * injected. The rest are source-level guards for wiring, the whitelist,
  * the dictionary and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -243,9 +244,9 @@ describe('two long bars get one receiving-end ceiling', () => {
 
 describe('the wiring, the dictionary and the sixteenth coarse pass', () => {
   it('the fallback read in App is bounded and the failure line is translated', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("from './lib/missingPdfAnswer'")
-    expect(app).toContain("from './lib/runProgressPush'")
+    const app = readAppSource(read)
+    expect(app).toContain("from '../missingPdfAnswer'")
+    expect(app).toContain("from '../runProgressPush'")
     const block = app.slice(
       app.indexOf('const fetchMissingPdfsAfterSync'),
       app.indexOf('const syncAndFetchPdfs')
@@ -260,7 +261,7 @@ describe('the wiring, the dictionary and the sixteenth coarse pass', () => {
   })
 
   it('both progress subscriptions keep their life gates and gain a publisher', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePdfRename.ts')
     expect(app).toContain('const renameProgress = useRef(createRunProgressPublisher())')
     expect(app).toContain('renameProgress.current.reset()')
     expect(app).toContain('renameProgress.current.accept({ done: 0, total: 0 })')
@@ -278,7 +279,7 @@ describe('the wiring, the dictionary and the sixteenth coarse pass', () => {
   })
 
   it('a field revert reports its first failure without leaving the loop', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const block = app.slice(app.indexOf('const revertFields ='), app.indexOf('const revertFields =') + 1800)
     expect(block).toContain('let reported = false')
     expect(block).toContain('if (!reported) {')

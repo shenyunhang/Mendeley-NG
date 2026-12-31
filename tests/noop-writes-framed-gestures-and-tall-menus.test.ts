@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -198,7 +199,7 @@ describe('a hundred pointer moves still draw one rectangle per frame', () => {
   })
 
   it('the memoised reader keeps its open-paper delegate across a whole-library write', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const d = docsByIdRef.current.get(id)')
     expect(app).toContain('}, [openPaper])')
     expect(app).toContain('const batchExportItems = useMemo<MenuItem[]>')

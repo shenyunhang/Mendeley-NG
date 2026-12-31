@@ -11,6 +11,7 @@
  * `async-read-doors-and-last-column.test.ts`. Everything that needs a live
  * window is a source guard, in the style of the rest of the suite.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -124,7 +125,8 @@ describe('only one paper\'s rows cross the reader boundary', () => {
     expect(marks).not.toContain('readAnnotationRowsAsync()).filter(')
     const store = read('electron/main/store.ts')
     expect(store).toContain('export async function readAnnotationRowsByDocAsync(')
-    expect(store).toContain('return annCache?.byDocId.get(docId) ?? []')
+    // 按篇查询取本次读取对应的索引，不借用另一个请求已替换的全局缓存。
+    expect(store).toContain('const snapshot = await annotationRowsAsync()\n  return snapshot.byDocId.get(docId) ?? []')
     const mod = read('src/lib/annotationRead.ts')
     expect(mod).toContain('export function readAnnotationRowsFor(')
     expect(mod).toContain('api.annotationRowsFor(docId)')
@@ -141,18 +143,20 @@ describe('only one paper\'s rows cross the reader boundary', () => {
     expect(store).toContain('const stamp = await fileStampAsync(annFile())')
     expect(store).toContain('annHeadCache = { stamp, raw: rows, rows, index: null }')
     expect(store).toContain('index: () => {')
-    expect((store.match(/await rememberAnnotationChainWrite\(/g) ?? [])).toHaveLength(2)
-    expect((store.match(/annHeadCache = null/g) ?? [])).toHaveLength(3)
-    expect(store).toContain('if (changed) written = next')
-    // Only the private head is refilled: the shared read cache keeps its own
-    // parse and its own row objects.
-    expect((store.match(/annCache = null/g) ?? []).length).toBeGreaterThanOrEqual(2)
+    // 原来分散在三处的失效动作、两处的回填动作各自收口。仍检查所有写入路径。
+    expect(store.match(/await queueAnnotationWrite\(/g)).toHaveLength(2)
+    expect(store).toContain('if (answer !== SKIP_JSON_WRITE) written = answer')
+    expect(store).toContain('if (!written) return\n  invalidateAnnotations()\n  await rememberAnnotationChainWrite(written)')
+    expect(store.match(/await rememberAnnotationChainWrite\(/g)).toHaveLength(1)
+    expect(store).toContain('atomicWriteJson(annFile(), list, 1, assertAnnotationsBytes)\n  invalidateAnnotations()')
+    expect(store).toContain('annotationReads.retire()\n  annCache = null\n  annHeadCache = null')
+    expect(store.match(/annHeadCache = null/g)).toHaveLength(1)
   })
 })
 
 describe('one index, one paging key and one generation for late answers', () => {
   it('App builds the map once and hands it to both virtual panes', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/documentIndexes\.rowNumbers\(filtered\)/g) ?? []))
       .toHaveLength(1)
     expect((app.match(/indexById=\{filteredIndex\}/g) ?? [])).toHaveLength(2)
@@ -165,7 +169,7 @@ describe('one index, one paging key and one generation for late answers', () => 
   })
 
   it('the delete path\'s failure read carries the same generation as the refresh', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const block = app.slice(
       app.indexOf('const deleteAnnotation = async (mark: Annotation) => {'),
       app.indexOf('/**', app.indexOf('const deleteAnnotation = async (mark: Annotation) => {') + 10)

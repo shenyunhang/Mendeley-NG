@@ -14,6 +14,7 @@
  * The identity rule and the failure classification are pure; the rest are
  * source-level guards for wiring and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -116,7 +117,7 @@ describe('a batch of echo answers hands back the very same array', () => {
   })
 
   it('both App commits skip the whole-window render for an unchanged array', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const rows = applyRestoredDocs(l.docs, new Map([[d.id, back]]))')
     expect(app).toContain('applyRestoredDocs(l.docs, batch)')
     expect((app.match(/return rows === l\.docs \? l : \{ \.\.\.l, docs: rows \}/g) ?? []))
@@ -136,7 +137,7 @@ describe('a lost local channel no longer says "check the connection"', () => {
   })
 
   it('the two cancel channels and the two status reads name the neutral ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('window.api.cancelRenamePdfs(), IPC_STATUS_TIMEOUT_MS,')
     expect(app).toContain('window.api.ftStatus(), IPC_STATUS_TIMEOUT_MS,')
     // The citation refresh's stop channel is the fourth neutral ceiling.
@@ -154,7 +155,7 @@ describe('a lost local channel no longer says "check the connection"', () => {
 
 describe('the last three dynamic lines can be announced', () => {
   it('the main pane header, the flags save state and the highlight receipt', () => {
-    expect(read('src/App.tsx'))
+    expect(read('src/components/LibraryList.tsx'))
       .toContain('className="pane-head-stat" role="status" title={pdfDir || undefined}')
     const panel = read('src/components/DetailsPanel.tsx')
     expect(panel).toContain('className="dim-text small" role="status"')

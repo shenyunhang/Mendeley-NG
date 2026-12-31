@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -29,7 +30,7 @@ describe('copy file path is one menu item for one paper or a whole selection', (
   })
 
   it('the count describes what will be copied, not the size of the selection', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useDocumentMenu.ts')
     expect(app).toContain('localPdfs.length > 1')
     expect(app).toContain("translator('复制文件路径（{n} 条）', { n: localPdfs.length })")
     expect(app).toContain('disabled: !localPdfs.length')
@@ -53,7 +54,7 @@ describe('copy file path is one menu item for one paper or a whole selection', (
   })
 
   it('right-clicking a selected row means the whole selection', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('if (multi.length > 1 && multiSet.has(id))')
     expect(app).toContain('return selectedDocs')
     // The table, the search-result cards and both hit panes feed one menu.

@@ -75,7 +75,7 @@ describe('one drop obeys the same two ceilings as one dialog', () => {
   })
 
   it('the drop handler wires both rules and says what was left out', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryImport.ts')
     const drop = app.slice(app.indexOf('const onDrop = async'), app.indexOf('const importPickedPdfs'))
     expect(drop).toContain('limitPickedFilePaths(files.map((f) => f.name))')
     expect(drop).toContain('files.slice(0, MAX_PICKED_FILES)')

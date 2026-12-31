@@ -10,6 +10,7 @@
  * value by value where the rule is pure, and by reading the source where
  * the rule lives next to Electron or the DOM.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -134,7 +135,7 @@ describe('producers use the ceiling their consumers already have', () => {
   })
 
   it('the accumulated import preview is bounded by the per-file constant', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('MAX_IMPORT_TEXT_ENTRIES,')
     expect(app).toContain('if (all.length >= MAX_IMPORT_TEXT_ENTRIES) break')
     expect(app).not.toContain('all.push(...parseAny(')
@@ -171,7 +172,7 @@ describe('producers use the ceiling their consumers already have', () => {
 
 describe('the last late answers and the text layer', () => {
   it('the delete action takes its view generation before the dialog await', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryNotes.ts')
     const start = app.indexOf('const deleteAnnotation = async (mark: Annotation) => {')
     const end = app.indexOf('\n\n  /**', start)
     const block = app.slice(start, end > start ? end : start + 3000)

@@ -10,6 +10,7 @@
  * The pure answers live in `renderGeneration`, `cardSpot`, `frameSchedule` and
  * `virtualSelection`; the rest of the file pins their wiring in the renderer.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -255,7 +256,7 @@ describe('the virtualised answer follows the keyboard selection', () => {
     expect(results).toContain("import { createSelectionFollower } from '../lib/virtualSelection'")
     expect(results).toContain('const follower = useRef(createSelectionFollower(selectedId))')
     expect(results).toContain('const i = follower.current(indexById, selectedId)')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/indexById=\{filteredIndex\}/g) ?? [])).toHaveLength(2)
     expect((app.match(/documentIndexes\.rowNumbers\(filtered\)/g) ?? [])).toHaveLength(1)
   })
@@ -299,7 +300,7 @@ describe('the always-mounted chrome truly gets stable callbacks', () => {
   ]
 
   it('every remaining unstable toolbar callback is a fixed delegate', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const from = app.indexOf('  const chrome = chromeDelegates.current ??= {')
     const body = app.slice(from, app.indexOf('\n  }\n', from))
     for (const name of EXTRA) {
@@ -311,7 +312,7 @@ describe('the always-mounted chrome truly gets stable callbacks', () => {
   })
 
   it('the live object carries the closures a press must see', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const from = app.indexOf('  const chromeLive = useRef({')
     const block = app.slice(from, app.indexOf('  const chromeDelegates', from))
     for (const name of [
@@ -326,7 +327,7 @@ describe('the always-mounted chrome truly gets stable callbacks', () => {
   })
 
   it('the toolbar block still has no inline arrows', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const from = app.indexOf('      <Toolbar\n')
     const to = app.indexOf('      />\n', from)
     const block = app.slice(from, to)

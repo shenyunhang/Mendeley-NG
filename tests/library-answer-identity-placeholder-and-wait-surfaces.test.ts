@@ -7,6 +7,7 @@
  * other guard suites in tests/, so a later edit cannot quietly drop a wiring
  * point while leaving the pure rule in place.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -124,7 +125,7 @@ describe('one flag echo cannot redraw the whole window', () => {
   })
 
   it('setFlags shares the details pane merge', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const docs = applyDetailsAnswer(l.docs, updated)')
     expect(app).not.toContain('patchedRow(x, updated)')
     expect(read('electron/main/smoke.ts')).toContain("appSrc.includes('const docs = applyDetailsAnswer(l.docs, updated)')")

@@ -76,7 +76,7 @@ describe('one-shot reads own their derived answers', () => {
   })
 
   it('App owns the citation counts tail', () => {
-    const src = read('src/App.tsx')
+    const src = read('src/lib/hooks/useCitationRefresh.ts')
     expect(src).toContain(TAIL)
     expect(src.indexOf('setCitationCounts(accepted)')).toBeLessThan(src.indexOf(TAIL))
     expect(src.indexOf(TAIL)).toBeLessThan(src.indexOf('const offCounts = window.api.onCitationCountsChanged'))

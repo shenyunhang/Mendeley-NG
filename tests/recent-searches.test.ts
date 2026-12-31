@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -109,7 +110,7 @@ describe('recent terms cross the config boundary safely', () => {
 
 describe('the suggestion list is wired to the input and its clear command', () => {
   const toolbar = () => read('src/components/Toolbar.tsx')
-  const app = () => read('src/App.tsx')
+  const app = () => readAppSource(read)
 
   it('offers a native list, not another floating layer', () => {
     expect(toolbar()).toContain('<datalist id="recent-searches">')

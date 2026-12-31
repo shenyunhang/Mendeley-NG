@@ -4,6 +4,7 @@
  * without saying so. These are source guards because the DOM they describe
  * is driven by the smoke run; the pure rules involved are tested elsewhere.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -55,7 +56,7 @@ describe('the last interface words in the table are translated', () => {
   })
 
   it('empty-state chips and saved-view tooltips are whole phrases or labels', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useCatalog.tsx')
     // The chips describe the deferred list: the box may be one keystroke
     // ahead, so the quoted word and the folder name come from the same render
     // that produced the rows on screen.
@@ -97,7 +98,7 @@ describe('controls that used to need a pointer', () => {
       'aria-valuemax={max}', 'aria-label={ariaLabel ??']) {
       expect(splitter).toContain(needle)
     }
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // A narrow window clamps the visible widths; the slider has to announce
     // the width that is actually on screen, not the remembered wide-window
     // number, or arrow keys would change a value nobody can see.
@@ -106,7 +107,7 @@ describe('controls that used to need a pointer', () => {
   })
 
   it('glyph buttons name themselves and the two pane tabs say which is on', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('aria-label={translator(\'关掉这条提示\')}')
     expect(app).toContain('aria-label={translator(\'关闭这篇文献\')}')
     expect(app).toContain('aria-pressed={rightTab === \'details\'}')
@@ -124,7 +125,7 @@ describe('results and failures are announced', () => {
       .toContain('<span className="sr-only" role="status" aria-live="polite">')
     expect(read('src/components/RefsView.tsx')).toContain('<div className="batch-bar" aria-live="off">')
     expect(read('src/components/PdfViewer.tsx')).toContain('<span className="find-count" aria-live="off" title={findCountLine}>')
-    expect(read('src/App.tsx')).toContain('<div className="pdf-msg" role="status" title={importMsg}>')
+    expect(read('src/components/AppHeader.tsx')).toContain('<div className="pdf-msg" role="status" title={importMsg}>')
     expect(read('src/styles/first-run.css')).toContain('.pdf-msg[tabindex]:focus-visible')
   })
 
@@ -169,7 +170,7 @@ describe('the write queue and start-up cannot fail silently', () => {
   })
 
   it('the reader gets a deferred search word and a Set for changed ids', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const deferredHitQuery = useDeferredValue(')
     expect(app).toContain('hitQuery={deferredHitQuery}')
     expect(app).toContain('const changedIdsSet = new Set(changedIds)')

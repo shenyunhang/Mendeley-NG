@@ -225,17 +225,23 @@ describe('a timed-out parse is not a paper without references', () => {
 describe('cold reads and released flags keep their identity', () => {
   it('the library flight is keyed by the stamp that started it', () => {
     const src = read('electron/main/store.ts')
-    expect(src).toContain('let libraryReadInFlight: { stamp: string; promise: Promise<Library | null> } | null = null')
-    expect(src).toContain('if (libraryReadInFlight?.stamp === stamp) return libraryReadInFlight.promise')
-    expect(src).toContain('if (libraryReadInFlight === flight) libraryReadInFlight = null')
+    // 在途状态改由每张表独立的 stampedReads 闭包持有。
+    expect(src).toContain('const libraryReads = stampedReads<Library | null>()')
+    expect(src).toContain('return libraryReads.read(stamp, async (current) => {')
+    expect(src).toContain('type Flight = { stamp: string | null; promise: Promise<T> }')
+    expect(src).toContain('let active: Flight | null = null')
+    expect(src).toContain('if (active?.stamp === stamp) return active.promise')
+    expect(src).toContain('if (active === flight) active = null')
     expect(src).toContain('libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }')
   })
 
   it('the annotation flight carries the same stamp rule', () => {
     const src = read('electron/main/store.ts')
-    expect(src).toContain('let annotationReadInFlight: { stamp: string | null; promise: Promise<Annotation[]> } | null = null')
-    expect(src).toContain('if (annotationReadInFlight?.stamp === stamp) return annotationReadInFlight.promise')
-    expect(src).toContain('if (annotationReadInFlight === flight) annotationReadInFlight = null')
+    expect(src).toContain('const annotationReads = stampedReads<AnnotationSnapshot>()')
+    expect(src).toContain('return annotationReads.read(stamp, async (current) => {')
+    expect(src).toContain('type Flight = { stamp: string | null; promise: Promise<T> }')
+    expect(src).toContain('if (active?.stamp === stamp) return active.promise')
+    expect(src).toContain('if (active === flight) active = null')
   })
 
   it('both full-text runs release busy from a finally around their last awaits', () => {
@@ -273,7 +279,7 @@ describe('cold reads and released flags keep their identity', () => {
   })
 
   it('the two app-level theme listeners retire on will-quit', () => {
-    const src = read('electron/main/index.ts')
+    const src = read('electron/main/desktopIpc.ts')
     const tail = src.slice(src.indexOf("nativeTheme.on('updated', pushSystemAppearance)"))
     expect(tail).toContain("app.on('browser-window-focus', pushSystemAppearance)")
     expect(tail).toContain("app.once('will-quit', () => {")
@@ -284,7 +290,12 @@ describe('cold reads and released flags keep their identity', () => {
 
   it('the two cap sentences are built once per interface language', () => {
     const src = read('src/components/PdfViewer.tsx')
-    const arm = src.slice(src.indexOf('const capMessages'), src.indexOf('const frameIds'))
+    // Frame scheduling now lives outside the controls. Bound the memo by its own consumers.
+    const start = src.indexOf('const capMessages')
+    const end = src.indexOf('const noteCapMessage = capMessages.note', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const arm = src.slice(start, end)
     expect(arm).toContain('useMemo(')
     expect(arm).toContain('inputCapMessage(t, t(\'这段内容\'), MAX_SEARCH_QUERY)')
     expect(arm).toContain('inputCapMessage(t, t(\'这段内容\'), MAX_NOTE_TEXT)')

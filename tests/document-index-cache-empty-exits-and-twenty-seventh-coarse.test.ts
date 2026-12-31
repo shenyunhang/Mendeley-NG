@@ -15,6 +15,7 @@
  * source-level guards for wiring, CSS, the dictionary, the tsconfig
  * whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -157,12 +158,12 @@ describe('the empty exits, the stable delegate and the coarse answer area', () =
       expect(view).toContain("t('打开设置')")
     }
     expect(new Set(translatedKeys()).has('打开设置')).toBe(true)
-    expect(read('src/App.tsx')).toContain('onOpenSettings={toggleSettings}')
+    expect(readAppSource(read)).toContain('onOpenSettings={toggleSettings}')
     expect(read('src/components/RefsView.tsx')).toContain('onOpenSettings: () => void')
   })
 
   it('the row delegate reads the live list instead of depending on it', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useRowNavigation.ts')
     expect(app).toContain('const rows = filteredRef.current')
     expect(app).toContain('anchor < rows.length')
     expect(app).toContain('setMulti(rows.slice(a, b + 1).map((x) => x.id))')
@@ -171,8 +172,8 @@ describe('the empty exits, the stable delegate and the coarse answer area', () =
   })
 
   it('the app hands both indexes to the pure cache', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createDocumentIndexCache } from './lib/documentIndexes'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createDocumentIndexCache } from '../documentIndexes'")
     expect(app).toContain('const documentIndexes = useMemo(() => createDocumentIndexCache(), [])')
     expect(app).toContain('const docsById = useMemo(() => documentIndexes.docsById(docs), [docs, documentIndexes])')
     expect(app).toContain('() => documentIndexes.rowNumbers(filtered)')

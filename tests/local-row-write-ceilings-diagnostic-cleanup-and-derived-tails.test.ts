@@ -8,6 +8,7 @@
  * themselves are main-process chains that need a real userData directory, so
  * their wiring is checked against the exact source arms they add.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -65,7 +66,8 @@ describe('the three store write doors check the ceiling they used to cross', () 
   })
 
   it('a new reading key is refused at the ceiling, before the write', () => {
-    const block = around(store, 'export async function setReadingAsync(', '/** Synchronous whole-table write')
+    // 阅读位置已和笔记相邻，以下一个函数声明为界。
+    const block = around(store, 'export async function setReadingAsync(', 'function annotationRowsFromRaw(')
     expect(block).toContain('if (!tableEntryChanged(reading, docId, next)) return SKIP_JSON_WRITE')
     expect(block).toContain('if (!(docId in reading) && Object.keys(reading).length >= MAX_LOCAL_READING_ROWS)')
     expect(block.indexOf('MAX_LOCAL_READING_ROWS)'))
@@ -180,8 +182,8 @@ describe('the last three head stats are visible-only', () => {
   })
 
   it('the one-shot selection status line stays announced', () => {
-    expect(read('src/App.tsx')).toContain("<span role=\"status\">{translator('已选 {n} 条'")
-    expect((read('src/App.tsx').match(/<div className="batch-bar" aria-live="off">/g) ?? [])).toHaveLength(5)
+    expect(readAppSource(read)).toContain("<span role=\"status\">{translator('已选 {n} 条'")
+    expect((readAppSource(read).match(/<div className="batch-bar" aria-live="off">/g) ?? [])).toHaveLength(5)
   })
 })
 

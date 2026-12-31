@@ -5,6 +5,7 @@
  * duplicate OS reads and unbounded walk. Pure rules and source guards: no
  * browser, no Electron window, no real library file, no real network.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -22,7 +23,7 @@ const ROOT = path.join(__dirname, '..')
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const files = () => read('electron/main/ipc/files.ts')
 const long = (ch: string) => ch.repeat(MAX_DIALOG_TEXT + 120)
 
@@ -39,19 +40,19 @@ describe('the bin owns both purge success arms', () => {
 
   it('the batch purge gates its two view writes and then reports the batch', () => {
     const src = app()
-    const arm = src.slice(src.indexOf('const purgeAllTrashed ='), src.indexOf('const toggleTheme ='))
+    const arm = src.slice(src.indexOf('const purgeAllTrashed ='), src.indexOf('const batchTrash ='))
     const gate = 'if (!trashAnswerScope.current.mayReport(from)) return'
     expect(arm).toContain(gate)
     expect(arm.indexOf(gate)).toBeLessThan(arm.indexOf('!gone.has(d.id)'))
     expect(arm.indexOf(gate)).toBeLessThan(arm.indexOf('reportBatch(\'已彻底删除\', n, failed)'))
     expect(arm).toContain('if (trashAnswerScope.current.mayReport(from)) reportBatch')
-    const bin = src.slice(src.indexOf('const restoreTrashed ='), src.indexOf('const toggleTheme ='))
+    const bin = src.slice(src.indexOf('const restoreTrashed ='), src.indexOf('const batchTrash ='))
     expect(bin.match(/trashAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(7)
   })
 
   it('the same door still belongs to the restore and both failure arms', () => {
     const src = app()
-    const bin = src.slice(src.indexOf('const restoreTrashed ='), src.indexOf('const toggleTheme ='))
+    const bin = src.slice(src.indexOf('const restoreTrashed ='), src.indexOf('const batchTrash ='))
     expect(bin.match(/const from = trashAnswerScope\.current\.read\(\)/g)).toHaveLength(3)
     expect(src).toContain('trashAnswerScope.current.observe(view.kind, view.kind === \'trash\')')
   })

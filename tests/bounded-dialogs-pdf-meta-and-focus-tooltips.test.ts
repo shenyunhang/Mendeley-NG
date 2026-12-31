@@ -17,6 +17,7 @@
  * without a worker, a dialog or fifteen seconds of real time. The rest are
  * source-level guards for the wiring, the whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -344,9 +345,9 @@ describe('a keyboard focus can read the same tooltip', () => {
 
 describe('the ceilings and the scan are wired at the doors that own them', () => {
   it('every native picker uses the long ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const viewer = read('src/components/PdfViewer.tsx')
-    expect(app).toContain("import { userDialogAnswer } from './lib/dialogAnswer'")
+    expect(app).toContain("import { userDialogAnswer } from '../dialogAnswer'")
     expect(app).toContain('await userDialogAnswer(window.api.pickPdfDir())')
     expect(app).not.toContain('await window.api.pickPdfDir()')
     expect(app).toContain('await userDialogAnswer(window.api.openRefFiles({')
@@ -359,7 +360,7 @@ describe('the ceilings and the scan are wired at the doors that own them', () =>
   })
 
   it('the four folder commands use the cloud ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app.match(/cloudActionAnswer\(window\.api\.(?:patchFolder|deleteFolder|createFolder)/g))
       .toHaveLength(4)
     expect(app).toContain("cloudActionAnswer(window.api.patchFolder(fid, { name }), IPC_CLOUD_ACTION_TIMEOUT_MS)")
@@ -388,7 +389,7 @@ describe('the ceilings and the scan are wired at the doors that own them', () =>
   it('pdfmeta keeps the font options string and hands the scan to the rule', () => {
     expect(read('src/lib/pdfmeta.ts')).toContain('pdfFontOptionsFromUrl(document.baseURI)')
     expect(read('src/lib/pdfmeta.ts')).toContain('return readPdfIds(data, openPdf)')
-    expect(read('src/App.tsx')).toContain('const ids = await extractIds(buf)')
+    expect(read('src/lib/hooks/useLibraryImport.ts')).toContain('const ids = await extractIds(buf)')
   })
 
   it('the three new pure rules are in the node whitelist', () => {

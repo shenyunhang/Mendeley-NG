@@ -197,8 +197,8 @@ describe('a background download only repaints for a percent the status line has 
   })
 
   it('keeps the receiving end in App and the idle timer outside the gate', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createUpdateStatePublisher } from './lib/updateStatePush'")
+    const app = read('src/lib/hooks/useAppUpdates.ts')
+    expect(app).toContain("import { createUpdateStatePublisher } from '../updateStatePush'")
     expect(app).toContain('const updateStatePublisher = useRef(createUpdateStatePublisher())')
     expect(app).toContain('if (updateStatePublisher.current.shouldPublish(s)) setUpd(s)')
     expect(app).toContain('updateStatePublisher.current.reset()')
@@ -242,8 +242,8 @@ describe('the rename pass owns one subscription and one alive answer', () => {
   })
 
   it('keeps the controller in App with the bar outside its gate', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createExportRunLife } from './lib/exportRunLife'")
+    const app = read('src/lib/hooks/usePdfRename.ts')
+    expect(app).toContain("import { createExportRunLife } from '../exportRunLife'")
     expect(app).toContain('const renameLife = useRef(createExportRunLife())')
     expect(app).toContain('renameLife.current.revive()')
     expect(app).toContain('return () => renameLife.current.dispose()')

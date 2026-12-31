@@ -10,6 +10,7 @@
  * style of the rest of the suite; the contrast numbers are computed from the
  * real theme tokens.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -310,7 +311,7 @@ describe('a lost pointer and a lost channel cannot hold a lane', () => {
   })
 
   it('every batch download lane has the same ceiling as the import pool', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const block = app.slice(app.indexOf('const work = async () => {', app.indexOf('const batchDownload')), app.indexOf('const pool = Promise.all(Array.from({ length: lanes }, work))'))
     expect(block).toContain('raceWithTimeout(')
     expect(block).toContain('window.api.downloadPdf(d.id),')

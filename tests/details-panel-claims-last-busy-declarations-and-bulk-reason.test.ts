@@ -6,6 +6,7 @@
  * rules, source guards and dictionary keys: no browser, no Electron window,
  * no real library, no network.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -18,7 +19,7 @@ const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 const panel = () => read('src/components/DetailsPanel.tsx')
 const imp = () => read('src/components/ImportView.tsx')
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 
 const between = (src: string, from: string, to: string): string => {
   const a = src.indexOf(from)

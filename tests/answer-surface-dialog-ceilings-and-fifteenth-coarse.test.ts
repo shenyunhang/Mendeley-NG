@@ -14,6 +14,7 @@
  * The clock is injected, the surface rules are pure, and the rest are
  * source-level guards for the wiring, the whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -184,7 +185,7 @@ describe('the long ceiling answers a dialog that never comes back', () => {
 
 describe('the ceilings and the gates are wired at the doors that own them', () => {
   it('all five remaining native dialogs use the long ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const exp = read('src/lib/hooks/useExport.ts')
     const bar = read('src/components/Toolbar.tsx')
     expect(exp).toContain("import { userDialogAnswer } from '../dialogAnswer'")
@@ -199,7 +200,7 @@ describe('the ceilings and the gates are wired at the doors that own them', () =
   })
 
   it('the two token answers ask the surface that started them', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const bar = read('src/components/Toolbar.tsx')
     expect(app).toContain('const tokenScope = useRef(createTokenAnswerScope(view.kind))')
     expect(app).toContain("tokenScope.current.observe(view.kind, showSetup === true || view.kind === 'reauthorize')")
@@ -214,14 +215,14 @@ describe('the ceilings and the gates are wired at the doors that own them', () =
   })
 
   it('the references, bin and rename clusters now have the same door', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const refsAnswerScope = useRef(createAnswerSurface(scope))')
     expect(app).toContain('const trashAnswerScope = useRef(createAnswerSurface(view.kind))')
     expect(app).toContain("trashAnswerScope.current.observe(view.kind, view.kind === 'trash')")
     const cancel = app.slice(app.indexOf('const cancelRefsBuild ='), app.indexOf('const retryRefs ='))
     expect(cancel).toContain('refsAnswerScope.current.mayReport(from)')
     expect(cancel.match(/refsAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(3)
-    const bin = app.slice(app.indexOf('const restoreTrashed ='), app.indexOf('const toggleTheme ='))
+    const bin = app.slice(app.indexOf('const restoreTrashed ='), app.indexOf('const batchTrash ='))
     expect(bin.match(/trashAnswerScope\.current\.mayReport\(from\)/g)).toHaveLength(7)
     expect(bin).toContain('const from = trashAnswerScope.current.read()')
     const refEffect = app.slice(app.indexOf('if (scope !== \'references\') return'), app.indexOf('if (scope !== \'references\') return') + 700)

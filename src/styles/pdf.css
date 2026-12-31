@@ -1,7 +1,17 @@
-/* ---------- pdf ---------- */
-/* A cold parse is several seconds long. This line is a status, not a command:
-   it has no pointer affordance and is deliberately not one of the .pdf-msg
-   banners, so a message that does need attention stays the first one. */
+.pdf-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+.pdf-pane:focus { outline: none; }
+.pdf-pane:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
 .pdf-opening {
   flex: 0 0 auto;
   padding: 4px 10px;
@@ -10,151 +20,118 @@
   color: var(--fg-dim);
   font-size: var(--fs-sm);
 }
-.pdf-pane {
-  /* Split-pane reading is opaque too, including its toolbar and margins. */
-  background: var(--surface);
+
+/* 页码、缩放、布局和批注分组；窄栏只横向滚动，不挤压标签。 */
+.pdf-bar,
+.pdf-find {
   display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-/* The pane is focusable so it can take the paging keys, and it says so only
-   when focus arrived from the keyboard: a frame that lights up on every click
-   in the page looks like the PDF is broken. */
-.pdf-pane:focus {
-  outline: none;
-}
-.pdf-pane:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-}
-.pdf-bar {
-  display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 4px;
+  padding: 5px 8px;
+  overflow: auto hidden;
+  background: var(--panel-head);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-md);
-  flex: 0 0 auto;
-  /* one row, always, and for the same reason the toolbar is one row: a bar
-     that cannot fit stands its own labels up in a column, which is what
-     "云同步标注" did at a width where there was in fact room for it */
-  flex-wrap: nowrap;
-  overflow-x: auto;
 }
-/* Nothing in here may be squeezed, for the same reason and with the same
-   treatment as the toolbar's children.  It matters more here than there:
-   Chinese wraps between any two characters, so the floor a flex item shrinks
-   to -- its min-content -- is one character, and a squeezed Chinese button
-   does not clip its label, it stands it on end. */
-.pdf-bar > * {
+.pdf-bar > *, .pdf-find > *, .pdf-tools > * {
   flex: 0 0 auto;
   white-space: nowrap;
 }
-/* Three fixed sizes from the reader toolbar (the note field's is beside
-   .ann-box in first-run.css). They were inline px literals in the component
-   while every sibling control took its shape from a sheet. */
-.pdf-page-input {
-  width: 58px;
+.pdf-bar::-webkit-scrollbar,
+.pdf-find::-webkit-scrollbar { height: 6px; }
+.pdf-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 .pdf-bar-gap {
-  margin-left: 8px;
+  width: 1px;
+  height: 1.25em;
+  margin: 0 3px;
+  background: var(--border);
+}
+.pdf-pane :is(.pdf-bar, .pdf-find) button {
+  font-size: inherit;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 7px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+/* 三栏阅读时先缩小组间留白，仍保留按钮最小点击区域和窄屏滚动。 */
+.pane-right .pdf-bar { gap: 2px; padding-inline: 4px; }
+.pane-right .pdf-bar-gap { margin-inline: 1px; }
+.pane-right .pdf-bar button { padding-inline: 4px; }
+.pane-right .pdf-bar .pdf-hint:empty { display: none; }
+.pdf-pane :is(.pdf-bar, .pdf-find) button:hover:not(:disabled) {
+  background: var(--btn-hover);
+  box-shadow: none;
+}
+.pdf-pane .pdf-bar button.primary:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-bottom-color: var(--accent);
+}
+.pdf-pane :is(.pdf-bar, .pdf-find) button:active:not(:disabled) {
+  background: var(--btn-active);
+  color: var(--fg);
+}
+.pdf-pane :is(.pdf-bar, .pdf-find, .pdf-outline) button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.pdf-bar input:not(:focus), .pdf-find input:not(:focus) {
+  background: var(--surface);
+  box-shadow: none;
+}
+.pdf-page-input {
+  width: 5.5ch;
+  min-width: 42px;
+  text-align: center;
+  font: inherit;
+  padding: 4px;
 }
 .pdf-zoom-val {
-  min-width: 46px;
+  min-width: 5ch;
   text-align: center;
 }
-/* The one thing in the bar that does give way, because it is a sentence and
-   not a control: losing the end of it costs nothing next to a button standing
-   on end.  `min-width: 0` is what lets it shrink at all -- with `nowrap`
-   above, its min-content is the whole sentence, and a flex item never shrinks
-   past that on its own. */
-.pdf-hint {
+#pdf-total-pages, .find-count {
+  color: var(--fg-dim);
+  padding-inline: 4px;
+}
+.pdf-bar .pdf-hint {
   flex: 0 1 auto;
   min-width: 0;
   margin-left: 8px;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: var(--fs-sm);
 }
-/* A row of its own between the toolbar and the page.  It used to float over
-   the top right of the PDF, which hid exactly the lines a reader is looking
-   at when they press Ctrl+F.  One row of chrome is cheaper than unreadable
-   text.  Kept out of .pdf-scroll so no page coordinate moves. */
-.pdf-find {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-head);
-  font-size: var(--fs-md);
+.pdf-bar .pdf-hint:has(button) {
+  flex-shrink: 0;
+  color: var(--accent-text);
 }
-.pdf-find > * {
-  flex: 0 0 auto;
-}
-/* The find row scrolls sideways on a narrow pane. A fixed-width box made the
-   F3 buttons and the hit count the parts that scrolled out of sight, so the
-   input gives way first and keeps a usable minimum for the term. */
+
+/* 查找栏不参与页面坐标计算。 */
 .pdf-find input {
-  width: 190px;
   flex: 0 1 190px;
   min-width: 90px;
+  font-size: inherit;
 }
-.find-count {
-  color: var(--fg-dim);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* a hit is deliberately louder than a highlight: it is transient, and it has
-   to be findable on a page that already carries several of them */
-/* The wash lives in the background colour, not on the element: an element
-   level `opacity` also composited the ring that says which hit is current,
-   which measured 2.41:1 against the light head. */
-.find-hit {
-  background: color-mix(in srgb, var(--find-hit) 40%, transparent);
-  mix-blend-mode: multiply;
-  pointer-events: none;
-}
-.find-hit.cur {
-  background: color-mix(in srgb, var(--find-hit-cur) 60%, transparent);
-  /* The ring sits on the white paper, where --accent is only 1.85:1 (and
-     1.10:1 against this very wash). Every other paper-facing state already
-     uses --paper-ring; the current-match indicator is the one that F3 and
-     the count line depend on, so it must clear the 3:1 state floor too. */
-  box-shadow: 0 0 0 1.5px var(--paper-ring);
-}
-/* A highlight is a real control: the keyboard can pick the one whose colour
-   or note it wants to edit, instead of hunting for it in the side list.
-   Its translucent colour is now in the inline background too, so the solid
-   paper-facing ring stays above 3:1 on the white page instead of being
-   faded with the rectangle. */
-.ann-hit:focus-visible {
-  outline: 2px solid var(--paper-ring);
-  outline-offset: 1px;
-}
-/* The same receipt for a mouse or touch press. This control is a div with
-   role="button", so the generic `button:active` wash never reached it; the
-   ring uses the paper-facing colour that stays above 3:1 on white. */
-.ann-hit:active {
-  outline: 2px solid var(--paper-ring);
-  outline-offset: 1px;
+.pdf-find button:last-child { margin-left: auto; }
+.pdf-pane .ann-box {
+  background: var(--panel-head);
+  border-bottom: 1px solid var(--border);
 }
 .pdf-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
   min-width: 0;
-  /* a positioning context for the page overlays, not for the find bar:
-     that one is a row of its own just above this box */
-  position: relative;
 }
-
-/* The outline is a side column, not a fixed tax on the page beside it. It
-   keeps its 190px when the pane has room, yields on a narrow right pane, and
-   never becomes too thin to read a truncated heading. */
 .pdf-outline {
   flex: 0 1 190px;
   min-width: 120px;
@@ -162,89 +139,80 @@
   overflow: auto;
   border-right: 1px solid var(--border);
   background: var(--surface);
-  padding: 4px 0;
   font-size: var(--fs-md);
 }
-
-/* A failed annotation read says so and offers the one press that asks again.
-   It used to wear the empty-paper line while the whole table was unreadable.
-   Padding stays on the 8px baseline, and the sentence keeps full-strength
-   --fg so the recovery path is not the dimmest text in the column. */
-.ann-load-failed {
-  margin: 8px;
+.pdf-side-head {
+  display: flex;
+  justify-content: space-between;
   padding: 8px;
-  text-align: left;
+  border-bottom: 1px solid var(--border);
 }
-.ann-load-failed p {
-  margin: 0 0 8px;
-  color: var(--fg);
-}
-.ann-load-failed .ft-empty-action {
-  margin-top: 0;
-}
-
-/* Outline headings and annotation rows are buttons now, so they answer
-   Enter and Space and can hold focus. Strip the raised button chrome back
-   to a flat list row, and keep the 26px hit area every other small press
-   in the panes uses. */
+.pdf-side-head span { color: var(--fg-dim); }
+.ann-load-failed { margin: 8px; padding: 8px; text-align: left; }
+.ann-load-failed p { margin: 0 0 8px; color: var(--fg); }
+.ann-load-failed .ft-empty-action { margin-top: 0; }
 button.ol-row {
   display: block;
   width: 100%;
   min-height: 26px;
-  padding: 4px 8px;
+  padding: 5px 8px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   background: transparent;
   font-size: var(--fs-sm);
   text-align: left;
-  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--fg);
 }
-
 .ol-row:hover,
-button.ol-row:hover:not(:disabled) {
-  background: var(--bg-3);
-  /* Same wash-surfaces rule as the pressed state below: the --fs-sm page
-     number is --fg-dim. Hover measures 4.57:1 in the light theme, so this
-     is parity with the other states rather than a contrast repair. */
-  --fg-dim: var(--fg);
-  border: 0;
-  box-shadow: none;
-}
-
-/* Both one-row bars scroll sideways.  Pin the other axis so a larger UI font
-   cannot give a chrome row its own vertical scrollbar. */
-.pdf-bar,
-.pdf-find {
-  overflow-y: hidden;
-}
-.pdf-bar::-webkit-scrollbar,
-.pdf-find::-webkit-scrollbar {
-  height: 6px;
-}
+button.ol-row:hover:not(:disabled),
 .ol-row:focus-visible {
   background: var(--bg-3);
   --fg-dim: var(--fg);
+  box-shadow: none;
+}
+.pdf-outline button.ol-row[aria-current='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  --fg-dim: var(--fg);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .ol-row:active,
 button.ol-row:active:not(:disabled) {
   background: var(--btn-hover);
-  /* The --fs-sm page number in `.ol-row .pg` is --fg-dim: only 4.25:1 on the
-     light press well. Every other wash that holds one re-points the token. */
   --fg-dim: var(--fg);
   border: 0;
   box-shadow: none;
 }
+@media (pointer: coarse) {
+  .pdf-pane :is(.pdf-bar, .pdf-find) button { min-width: 44px; min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .pdf-outline button[aria-current='true'] { border-left: 3px solid Highlight; }
+  .pdf-pane .pdf-bar button.primary:not(:disabled) { border-bottom: 2px solid Highlight; }
+}
 
-/* base.css clears `outline` on [tabindex]:focus-visible at (0,4,0), so the
-   (0,2,0) paper-facing ring above never reached a keyboard highlight: the
-   generic #5aa8d8 focus ring is only 2.62:1 on the white page. Restate the
-   outline at the same specificity family as statusbar.css and first-run.css
-   rather than rewriting the guarded selector above. */
+/* 纸面固定为白色，焦点环不能随半透明底色一起淡化。 */
+.find-hit {
+  background: color-mix(in srgb, var(--find-hit) 40%, transparent);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.find-hit.cur {
+  background: color-mix(in srgb, var(--find-hit-cur) 60%, transparent);
+  box-shadow: 0 0 0 1.5px var(--paper-ring);
+}
+.ann-hit:focus-visible {
+  outline: 2px solid var(--paper-ring);
+  outline-offset: 1px;
+}
+.ann-hit:active {
+  outline: 2px solid var(--paper-ring);
+  outline-offset: 1px;
+}
 .ann-hit[tabindex]:focus-visible:not(.splitter):not(.pdf-pane) {
   outline: 2px solid var(--paper-ring);
   outline-offset: 1px;

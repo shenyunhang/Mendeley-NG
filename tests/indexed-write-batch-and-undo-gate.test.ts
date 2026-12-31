@@ -261,7 +261,11 @@ describe('a queued batch shares the draft and yields between groups', () => {
   it('the queue passes the draft to every mutator and keeps one atomic write', () => {
     const src = read('electron/main/store.ts')
     expect(src).toContain('createLibraryWriteDraft(lib)')
-    expect(src).toContain('batch[i]!.mutate(lib, draft)')
+    // 批内直接存变换函数，各调用方从共享的提交结果取回自己的错误。
+    expect(src).toContain('async function flushLibraryEdits(batch: LibraryEdit[])')
+    expect(src).toContain('const index = edits.push(mutate) - 1')
+    expect(src).toContain('batch[i]!(lib, draft)')
+    expect(src).toContain('if (failed.has(index)) throw failed.get(index)')
     expect(src).toContain('writeYieldPoints(batch.length)')
     expect(src).toContain('mutatorYields.has(i)')
     expect(src).toContain('await new Promise<void>((r) => setImmediate(r))')
@@ -327,7 +331,7 @@ describe('one undo step at a time, with a name for the in-flight state', () => {
     expect(bar).toContain('undoing: boolean')
     expect(bar).toContain("? t('撤销中…')")
     expect(bar).toContain('disabled: !p.undoLabel || p.undoing')
-    expect(read('src/App.tsx')).toContain('undoing={undoing}')
+    expect(read('src/components/AppHeader.tsx')).toContain('undoing={undoing}')
     expect(makeTranslator('en')('撤销中…')).toBe('Undoing…')
     expect(makeTranslator('zh')('撤销中…')).toBe('撤销中…')
   })

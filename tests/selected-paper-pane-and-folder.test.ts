@@ -33,7 +33,7 @@ describe('choosing another reference keeps the pane it was reading', () => {
   })
 
   it('App hands the last pane to the entry it opens', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePaperTabs.ts')
     expect(app).toContain('paperEntry(d, page, true, rightTabRef.current)')
     expect(app).toContain('rightTabRef.current = rightTab')
   })
@@ -41,7 +41,7 @@ describe('choosing another reference keeps the pane it was reading', () => {
 
 describe('the selected paper marks its folders in the tree', () => {
   it('the membership travels to the tree as its own prop', () => {
-    expect(read('src/App.tsx')).toContain('related={selected?.folder_uuids ?? NO_FOLDER_IDS}')
+    expect(read('src/components/LibrarySidebar.tsx')).toContain('related={selected?.folder_uuids ?? NO_FOLDER_IDS}')
   })
 
   it('the tree highlights membership without claiming it filters the list', () => {

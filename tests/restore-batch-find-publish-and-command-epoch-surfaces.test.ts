@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -211,8 +212,8 @@ describe('wiring, layout and interaction guards', () => {
   })
 
   it('the restore flush and the find publish are wired at their call sites', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { applyRestoredDocs, RESTORE_FLUSH_EVERY, shouldFlushRestores } from './lib/restoreBatch'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { applyRestoredDocs, RESTORE_FLUSH_EVERY, shouldFlushRestores } from '../restoreBatch'")
     expect(app).toContain('const pendingRestores = new Map<string, Doc>()')
     expect(app).toContain('readmitDoc(d, (id, back) => pendingRestores.set(id, back))')
     expect(app).toContain('} finally {')
@@ -257,7 +258,7 @@ describe('wiring, layout and interaction guards', () => {
   })
 
   it('a held Delete cannot enqueue a stack of confirm dialogs', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
     const block = app.slice(app.indexOf('if (libraryKeysActive(view.kind) && !claimed'))
     expect(block.slice(0, 700)).toContain("e.repeat && (e.key === 'Delete' || e.key === 'Enter')")
     expect(block.slice(0, 700)).toContain('e.preventDefault()')

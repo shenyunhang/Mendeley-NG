@@ -62,7 +62,11 @@ describe('the cold twelve-megabyte read answers on libuv', () => {
     expect(store).toContain('readTableJsonAsync(libFile())')
     expect(store).toContain('if (snapshotStampStillCurrent(stamp, after))')
     expect(store).toContain('libCache = { stamp, lib, byId: new Map(lib.docs.map((d) => [d.id, d])) }')
-    expect(store).toContain('libraryReadInFlight = null')
+    // 两张表共用在途读逻辑，各自持有独立实例。
+    expect(store).toContain('const libraryReads = stampedReads<Library | null>()')
+    expect(store).toContain('return libraryReads.read(stamp, async (current) => {')
+    expect(store).toContain('if (active === flight) active = null')
+    expect(store).toContain('libraryReads.retire()')
     expect(store).toContain('const snapshot = await loadLibrarySnapshotAsync()')
     // The synchronous door and its own tests stay exactly where they were.
     expect(store).toContain('export function loadLibrarySnapshot(): Library | null')

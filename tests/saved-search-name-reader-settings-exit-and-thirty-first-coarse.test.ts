@@ -16,6 +16,7 @@
  * rest are source-level guards for wiring, ARIA, the stylesheet, the
  * dictionary and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -135,7 +136,7 @@ describe('the no-PDF well has a press that matches its own sentence', () => {
   })
 
   it('the app declares one stable toggle before the memoised reader', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('onOpenSettings={toggleSettings}')
     expect((app.match(/const toggleSettings = useCallback/g) ?? []).length).toBe(1)
     expect(app.indexOf('const toggleSettings = useCallback')).toBeLessThan(app.indexOf('const reader = selected ? ('))

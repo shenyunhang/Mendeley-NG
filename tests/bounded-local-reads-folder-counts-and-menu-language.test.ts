@@ -13,6 +13,7 @@
  * The read rules and the counter are pure. The rest are source-level guards
  * for wiring, CSS, the dictionary, the tsconfig whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -321,7 +322,7 @@ describe('the last keyboard and empty-state answers are wired', () => {
       .toContain('void boundedLocalRead<SystemTheme | null>(')
     expect(read('src/components/TitleBar.tsx'))
       .toContain('window.api.windowMaximized(), false,')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('createFolderCountCounter()')
     expect(app).toContain('readImportBytes(f.readBytes)')
     expect((app.match(/runBoundCancel\(/g) ?? []).length).toBe(3)

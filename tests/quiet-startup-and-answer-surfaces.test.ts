@@ -6,6 +6,7 @@
  * component, plus value-level checks for the two new pure rules. The UI
  * driving itself belongs to the smoke run.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -94,7 +95,7 @@ describe('a quiet start-up pass leaves a bounded, named trace', () => {
 
 describe('a confirmation cannot erase what was drawn while it was open', () => {
   it('the delete path sends an intent to the chain head and uses its fresh row', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const asked = app.indexOf('const go = await askConfirm({')
     const edit = app.indexOf('await editAnnotations({')
     expect(asked).toBeGreaterThan(-1)

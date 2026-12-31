@@ -9,6 +9,7 @@
  * whose every prop was an inline arrow, so each of those progress ticks also
  * rebuilt forty group rows with their badges, tooltips and buttons.
  */
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -166,14 +167,14 @@ describe('the rule and the pane boundary are wired in', () => {
       ['src/lib/hooks/usePdfAnnotations.ts', 'src/lib/hooks/usePdfAnnotations.ts']
     ]
     for (const [label, file] of sites) {
-      const src = read(file)
+      const src = file === 'src/App.tsx' ? readAppSource(read) : read(file)
       expect(src, label).not.toContain('Math.floor(picked.length / 20)')
       expect(src, label).not.toContain('Math.floor(need.length / BATCH_PROGRESS_STEPS)')
       expect(src, label).not.toContain('Math.floor(items.length / BATCH_PROGRESS_STEPS)')
       expect(src, label).not.toContain('Math.ceil(total / SYNC_PROGRESS_STEPS)')
     }
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { shouldPublishProgress } from '../shared/progressSteps'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { shouldPublishProgress } from '../../../shared/progressSteps'")
     expect(app).toContain('const every = progressEvery(need.length, BATCH_PROGRESS_STEPS)')
     expect(app).toContain('shouldPublishProgress(done, need.length, every)')
     expect(app).toContain('shouldPublishProgress(done, accepted.length, every)')
@@ -194,7 +195,7 @@ describe('the rule and the pane boundary are wired in', () => {
   it('the duplicate pane is memoised and receives fixed delegates', () => {
     const pane = read('src/components/DupesView.tsx')
     expect(pane).toContain('memo(function DupesView(')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     for (const name of [
       'onDupesIgnore', 'onDupesRestore', 'onDupesClose', 'onDupesOpen', 'onDupesMerge'
     ]) {

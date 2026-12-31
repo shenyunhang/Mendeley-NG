@@ -6,6 +6,7 @@
  * wiring is checked with source-string guards because these panes are not
  * mounted in the Node test runner.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -14,7 +15,7 @@ import { makeTranslator } from '../src/lib/i18n'
 
 const read = (p: string): string =>
   fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 
 describe('closing the identifier pane ends the batch', () => {
   it('the unmount cleanup stops both loops and the close button uses it', () => {
@@ -113,9 +114,12 @@ describe('the highlight table is written off the main thread', () => {
     expect(store).toContain('const raw = await readTableJsonAsync(annFile())')
     expect(store).toContain('assertAnnotationRaw(raw)')
     expect(store).toContain('annotationTableChanged(raw as unknown[], list)')
-    expect((store.match(/}, 1, '\.queue\.tmp', assertAnnotationsBytes\)/g) ?? [])).toHaveLength(2)
+    // 两个入口现在共用同一处带预算的原子写和跳写出口。
+    expect(store).toContain('await queueAnnotationWrite(({ raw }) => {')
+    expect(store).toContain('await queueAnnotationWrite(async ({ rows: current, index }) => {')
+    expect(store.match(/}, 1, '\.queue\.tmp', assertAnnotationsBytes\)/g)).toHaveLength(1)
     expect(store).toContain('export async function queueAnnotationsTransform(')
-    expect(store).toContain('if (!changed) return')
+    expect(store).toContain('if (!written) return\n  invalidateAnnotations()')
     expect(store).toContain('annCache = null')
     expect(read('shared/jsonWriteQueue.ts')).toContain("tmpSuffix = '.tmp'")
     expect(read('shared/jsonWriteQueue.ts')).toContain('if (value === SKIP_JSON_WRITE) return')

@@ -10,6 +10,7 @@
  *
  * Pure rules, source-string guards and CSS specificity/contrast arithmetic.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -39,7 +40,7 @@ const useFullText = read('src/lib/hooks/useFullText.ts')
 const fullTextView = read('src/components/FullTextView.tsx')
 const refsView = read('src/components/RefsView.tsx')
 const dupesView = read('src/components/DupesView.tsx')
-const app = read('src/App.tsx')
+const app = readAppSource(read)
 const pdfCss = read('src/styles/pdf.css')
 const firstRunCss = read('src/styles/first-run.css')
 const statusbarCss = read('src/styles/statusbar.css')
@@ -119,10 +120,12 @@ describe('the last unbounded local object read is counted, not materialised', ()
     expect(readArm).toContain('for (const k of Object.keys(raw))')
     expect(readArm).toContain('if (++seen > MAX_LOCAL_READING_ROWS)')
     expect(readArm).not.toContain('Object.entries(raw)')
-    const guardArm = store.slice(store.indexOf('function assertReadingRaw('), store.indexOf('function assertReadingTable('))
-    expect(guardArm).toContain('for (const k of Object.keys(raw))')
-    expect(guardArm).toContain('if (++seen > MAX_LOCAL_READING_ROWS)')
-    expect(guardArm).not.toContain('Object.values(raw)')
+    // 两个写口与宽容读口复用以上计数遍历；写口必须显式选择严格模式。
+    expect(readArm).not.toContain('Object.values(raw)')
+    expect(readArm).toContain('function readingFromRaw(raw: unknown, strict = false)')
+    expect(readArm).toContain("else if (strict) throw new Error('reading.json 含无效阅读位置，原阅读位置未被替换。')")
+    expect(store).toContain('readingFromRaw(readTableJson(readFile()), true)')
+    expect(store).toContain('const reading = readingFromRaw(raw, true)')
   })
 })
 

@@ -19,6 +19,7 @@
  * are source-level guards for the wiring, the dictionary, CSS, the tsconfig
  * whitelist and the handoff conventions.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -41,7 +42,7 @@ const ROOT = (() => {
 })()
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const panel = () => read('src/components/DetailsPanel.tsx')
 const css = () => read('src/styles/first-run.css')
 const dictionary = () => read('src/lib/i18n.ts')
@@ -197,7 +198,7 @@ describe('a refused press gets one line, not silence', () => {
 describe('wiring, dictionary, touch geometry and conventions', () => {
   it('App folds the answer in the updater and keeps the four stable callbacks', () => {
     const src = app()
-    expect(src).toContain('import { applyDetailsAnswer } from \'../shared/detailsAnswer\'')
+    expect(src).toContain('import { applyDetailsAnswer } from \'../../../shared/detailsAnswer\'')
     expect(src).toContain('const detailsSaved = useCallback(')
     expect(src).toContain('const docs = applyDetailsAnswer(l.docs, d)')
     expect(src).toContain('return docs === l.docs ? l : { ...l, docs }')
@@ -213,7 +214,7 @@ describe('wiring, dictionary, touch geometry and conventions', () => {
 
   it('the folder delegate claims a press and gates only the row edit', () => {
     const src = app()
-    expect(src).toContain('import { createFolderPressEpoch } from \'./lib/folderAnswer\'')
+    expect(src).toContain('import { createFolderPressEpoch } from \'../folderAnswer\'')
     expect(src).toContain('useRef(createFolderPressEpoch())')
     expect(src).toContain('const press = folderPressEpoch.current.claim(id, fid)')
     expect(src).toContain('if (!folderPressEpoch.current.isCurrent(id, fid, press)) return')

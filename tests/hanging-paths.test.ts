@@ -99,7 +99,7 @@ describe('the authorization window has a fourth way out', () => {
   })
 
   it('the setup sheet names the timeout instead of a generic failure', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/WorkspaceRoute.tsx')
     expect(app).toContain('AUTH_TIMEOUT_MESSAGE')
     expect(app).toContain('authorizeDecision(')
     expect(app).toContain("decision.intent === 'timeout'")

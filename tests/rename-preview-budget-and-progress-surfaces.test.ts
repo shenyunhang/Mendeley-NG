@@ -115,13 +115,15 @@ describe('both processes use the same rule', () => {
   })
 
   it('the renderer imports the budget and subscribes with a cleanup', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { renameBudgetMs, type RenameProgress } from '../shared/renamePlan'")
+    const app = read('src/lib/hooks/usePdfRename.ts')
+    expect(app).toContain("import { renameBudgetMs, type RenameProgress } from '../../../shared/renamePlan'")
     expect(app).toContain("setRenameRun({ phase, done: 0, total: 0 })")
     expect(app).toContain('renameLife.current.retire(off)')
     expect(app).toContain('renameLife.current.install(off)')
     expect(app).toContain('setRenameRun(null)')
-    expect(app).toContain('role="status"')
+    const progress = read('src/components/OperationProgress.tsx')
+    expect(progress).toContain('{renameRun && (')
+    expect(progress).toContain('role="status"')
   })
 
   it('the preload and verifier see the new channel', () => {

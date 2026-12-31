@@ -247,7 +247,7 @@ describe('a run retires the listeners and baselines it owns', () => {
   it('the annotation debounce is retired on will-quit', () => {
     expect(read('electron/main/store.ts')).toContain('export function disposeAnnotationNotify()')
     expect(read('electron/main/store.ts')).toContain('clearTimeout(annNotifyTimer)')
-    const main = read('electron/main/index.ts')
+    const main = read('electron/main/desktopIpc.ts')
     const quit = main.slice(main.indexOf("app.once('will-quit'"))
     expect(quit).toContain('disposeAnnotationNotify()')
     expect(quit).toContain("nativeTheme.off('updated', pushSystemAppearance)")

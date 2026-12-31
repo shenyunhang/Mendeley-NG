@@ -18,6 +18,7 @@
  * are source-level guards for wiring, the dictionary, CSS, the compiler
  * whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -226,7 +227,7 @@ describe('a failed gesture says so and still releases the pointer', () => {
   })
 
   it('the import pool tail has a classified failure line too', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryImport.ts')
     const block = app.slice(app.indexOf('const importPdfFiles = async'), app.indexOf('const onDrop = async'))
     expect(block.slice(block.lastIndexOf('} catch (e) {'))).toContain('导入 PDF 失败')
     expect(block.slice(block.lastIndexOf('} catch (e) {'))).toContain('failureDetail(e)')
@@ -319,8 +320,8 @@ describe('contrast, touch and discoverability use the shared answers', () => {
     expect(shortcutRows(makeTranslator('en')).find(([key]) => key === 'Shift + F10 / Menu')?.[1])
       .toBe('Open the actions menu for the selected row')
     expect(shortcutRows(makeTranslator('en')).at(-1)).toEqual(['Double-click a paper', 'Open the reading view'])
-    expect(read('src/App.tsx')).toContain("title={translator('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}")
-    expect(read('src/App.tsx')).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}')
+    expect(readAppSource(read)).toContain("title={translator('把选中条目的格式化引文复制到剪贴板  (Ctrl+Shift+C)')}")
+    expect(read('src/components/LibraryList.tsx')).toContain('aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.copyCitation}')
     expect(read('src/lib/hooks/usePdfFind.ts')).toBeTruthy()
   })
 

@@ -3,6 +3,7 @@
  * The renderer needs a dense, ordered prefix plus the count it never tried,
  * otherwise "retry exactly what did not land" is a guess over a sparse array.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -130,7 +131,7 @@ describe('runStoppableBatch', () => {
 
 describe('dropping a batch of PDFs has the same way out', () => {
   it('checks the stop flag before each file and keeps the papers already imported', () => {
-    const src = read('src/App.tsx')
+    const src = readAppSource(read)
     const block = src.slice(src.indexOf('const importPdfFiles = async ('))
     const run = block.slice(0, block.indexOf('const onDrop = async'))
     expect(run).toContain('() => importStop.current')

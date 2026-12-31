@@ -120,7 +120,7 @@ describe('the double click is wired to the two catalogues', () => {
   })
 
   it('the capture handler pins and then opens the reading view', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePaperTabs.ts')
     expect(app).toContain('paperForDoubleClick(target)')
     expect(app).toContain('pinOpenPaper(hit.id)')
     expect(app).toContain("if (hit.read) setView({ kind: 'reader' })")

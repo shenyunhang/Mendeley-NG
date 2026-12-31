@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -213,7 +214,7 @@ describe('the wiring keeps the overlap and the honest trash semantics', () => {
   })
 
   it('the two destructive bin actions share the window action gate', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain("actionGuard.run('彻底删除文献'")
     expect(app).toContain("actionGuard.run('清空回收站'")
     expect(app).toContain('const purgeAllTrashed = async () => {')

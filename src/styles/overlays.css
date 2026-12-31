@@ -88,6 +88,7 @@
 .ft-title {
   display: flex;
   align-items: baseline;
+  column-gap: 8px;
   min-width: 0;
   font-size: var(--fs-base);
   cursor: pointer;

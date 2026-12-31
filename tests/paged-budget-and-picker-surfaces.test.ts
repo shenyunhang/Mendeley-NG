@@ -211,7 +211,7 @@ describe('one import dialog cannot carry an unbounded payload', () => {
     expect(system).toContain('return { files, skipped, overflow }')
     expect(system).toContain('PICKED_FILE_LANES,')
 
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryImport.ts')
     expect(app).toContain('const { files, skipped, overflow } = await userDialogAnswer(window.api.openRefFiles({')
     expect(app).toContain("translator('一次最多选 {n} 个文件，另外 {m} 个还没导入，请分批再选一次。'")
     expect(app).toContain('n: MAX_PICKED_FILES, m: overflow')

@@ -7,6 +7,7 @@
  * Value-for-value answers first, then source-string guards at the wiring
  * points. No browser, no Electron window, no real library.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -158,7 +159,7 @@ describe('the last unbounded path strings are bounded before their first copy', 
 
 describe('discarded async answers get a named catch at every entry', () => {
   it('the two sync entries and the four action entries name their failure', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('onSync: (full: boolean) => void chromeLive.current.syncAndFetchPdfs(full).catch(')
     expect(app).toContain('onClick={() => void syncAndFetchPdfs(err.full).catch(')
     // The once-built chrome delegate reads the live translator ref, so two
@@ -172,7 +173,7 @@ describe('discarded async answers get a named catch at every entry', () => {
   })
 
   it('the download run has a catch as well as its finally', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePdfDownloads.ts')
     const run = app.slice(app.indexOf('const batchDownload'), app.indexOf('Both a pull the reader asked for'))
     expect(run).toContain('} catch (e) {')
     expect(run).toContain('if (!quiet) setErr(friendlyError(e, translator(\'下载 PDF\'), translator))')

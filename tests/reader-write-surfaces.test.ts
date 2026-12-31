@@ -59,7 +59,9 @@ describe('notes and reading position write through one fresh-read chain', () => 
     expect(store).toContain("isWithinByteCap(Buffer.byteLength(text, 'utf-8'), MAX_LOCAL_TABLE_BYTES)")
     expect(store).toContain('await queueJsonTransform(readFile(),')
     expect(store).toContain('const raw = await readTableJsonAsync(readFile())')
-    expect(store).toContain('assertReadingRaw(raw)')
+    // 严格校验和归一化现在只走一趟。
+    expect(store).toContain('const reading = readingFromRaw(raw, true)')
+    expect(store).toContain("else if (strict) throw new Error('reading.json 含无效阅读位置，原阅读位置未被替换。')")
     // A dangling symlink remains an existing directory entry on the async
     // read too; treating it as a first run would replace someone's file.
     expect(store).toContain('fsp.lstat(file).catch(')

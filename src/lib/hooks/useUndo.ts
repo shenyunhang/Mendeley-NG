@@ -9,7 +9,7 @@ import { FAILURE, ignoreFailure } from '../../../shared/failures'
  * `budgetMs` says how long that inverse batch is allowed to take; see
  * `undoStepBudget` for why a whole batch cannot share one step's clock.
  */
-interface UndoEntry {
+export interface UndoEntry {
   id: string
   label: string
   run: () => Promise<void>

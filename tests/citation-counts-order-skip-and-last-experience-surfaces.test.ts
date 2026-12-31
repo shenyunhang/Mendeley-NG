@@ -177,7 +177,7 @@ describe('the last four controls join the rules their siblings already use', () 
   })
 
   it('the clipped PDF folder has a one-press copy and both hints are announced', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/LibraryList.tsx')
     const from = app.indexOf('translator(\'PDF：{dir}\'')
     // 「改目录」现在也是错误横幅上的一枚恢复按钮；从窗格头往后找，别让更早的
     // 一处把这段切片截成空串。

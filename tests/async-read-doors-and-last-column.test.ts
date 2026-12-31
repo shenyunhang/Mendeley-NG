@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -208,7 +209,7 @@ describe('user-grown config lists have a ceiling', () => {
     const policy = read('shared/pathPolicy.ts')
     expect(policy).toContain('v.length <= MAX_SAVED_SEARCHES')
     expect(policy).toContain('v.length <= MAX_SAVED_VIEWS')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('if (views.length >= MAX_SAVED_VIEWS)')
     expect(app.match(/if \(saved.length >= MAX_SAVED_SEARCHES\)/g)).toHaveLength(2)
     expect(app).toContain('const warnSavedLimit = (message: string) =>')
@@ -218,8 +219,10 @@ describe('user-grown config lists have a ceiling', () => {
   })
 
   it('the two messages share the existing rejection-note duration', () => {
-    const app = read('src/App.tsx')
-    expect((app.match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g) ?? []).length).toBe(6)
+    const app = readAppSource(read)
+    // 原先一个导入和五个使用点，迁移后每个使用点所在模块各自导入。
+    expect(app.match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g)).toHaveLength(10)
+    expect(app.replace(/import [^']+ from '[^']+'/g, '').match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g)).toHaveLength(5)
     expect(read('electron/main/smoke.ts')).toContain('BATCH_FAILED_MESSAGE_VISIBLE_MS: 6')
   })
 

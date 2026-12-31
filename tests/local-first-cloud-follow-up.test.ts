@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -113,9 +114,9 @@ describe('the three call sites', () => {
   })
 
   it('the notes view and the undo of a merge use the same ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('boundedCloudFollowUp(')
-    expect(app).toContain("import { boundedCloudFollowUp } from './lib/cloudFollowUp'")
+    expect(app).toContain("import { boundedCloudFollowUp } from '../cloudFollowUp'")
     expect(app).not.toContain('deleteRemoteAnnotation(gone.remoteId).catch(')
     expect(app).toContain(
       'await raceWithTimeout(window.api.patchDoc(id, { [k]: v }), IPC_CLOUD_ACTION_TIMEOUT_MS)'

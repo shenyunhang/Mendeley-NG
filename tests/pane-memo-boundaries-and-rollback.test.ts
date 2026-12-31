@@ -4,6 +4,7 @@
  * down when one of them throws, and an undo of many papers goes through the
  * bounded pool with an honest answer instead of a silent serial loop.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -50,7 +51,7 @@ describe('the two hit panes only render when their own answer changes', () => {
   })
 
   it('one live object and one fixed delegate set back both panes', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePaneActions.ts')
     expect(app).toContain('const paneLive = useRef({')
     expect(app).toContain('paneLive.current = {')
     expect(app).toContain('const paneDelegates = useRef<')
@@ -66,9 +67,9 @@ describe('the two hit panes only render when their own answer changes', () => {
   })
 
   it('neither pane receives an inline arrow any more', () => {
-    const app = read('src/App.tsx')
-    const full = app.slice(app.indexOf('          <FullTextView\n'), app.indexOf('          />\n', app.indexOf('          <FullTextView\n')))
-    const refs = app.slice(app.indexOf('            <RefsView\n'), app.indexOf('            />\n', app.indexOf('            <RefsView\n')))
+    const app = readAppSource(read)
+    const full = app.slice(app.indexOf('        <FullTextView\n'), app.indexOf('        />\n', app.indexOf('        <FullTextView\n')))
+    const refs = app.slice(app.indexOf('        <RefsView\n'), app.indexOf('        />\n', app.indexOf('        <RefsView\n')))
     expect(full).toContain('onBuild={panes.onFtBuild}')
     expect(full).toContain('onOpen={panes.onOpen}')
     expect(refs).toContain('onClose={panes.onRefsClose}')
@@ -81,7 +82,7 @@ describe('the two hit panes only render when their own answer changes', () => {
   })
 
   it('the two destructive confirmations keep their exact wording', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain("title: '清空全文索引并从头重建？'")
     expect(app).toContain("title: '删除全文索引？'")
     expect(app).toContain("ok: '重建'")
@@ -117,7 +118,7 @@ describe('a broken chrome strip stays a strip', () => {
   })
 
   it('App names every boundary and clears pending dialogs on retry', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const [TOOLBAR_SCOPE, STATUS_SCOPE, DIALOG_SCOPE] = CHROME_BOUNDARY_SCOPES')
     expect(app).toContain('<PaneBoundary scope={TOOLBAR_SCOPE} compact>')
     expect(app).toContain('<PaneBoundary scope={STATUS_SCOPE} compact>')
@@ -189,7 +190,7 @@ describe('an undo of many papers is a bounded batch with an answer', () => {
   })
 
   it('both undo paths use the pool and its progress line', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const restoreDocs = async (list: Doc[]) =>')
     expect(app).toContain('const returning = list.filter((x) => goneIds.has(x.id))')
     expect(app).toContain('await restoreDocs(returning)')
@@ -204,7 +205,7 @@ describe('an undo of many papers is a bounded batch with an answer', () => {
   })
 
   it('the throwing half and the friendly single-paper half stay separate', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useRestoreActions.ts')
     expect(app).toContain('const readmitDoc = async (d: Doc, collect?: (id: string, back: Doc) => void): Promise<void> =>')
     expect(app).toContain('const back = await cloudActionAnswer(window.api.restoreDoc(d.id), IPC_CLOUD_ACTION_TIMEOUT_MS)')
     expect(app).toContain('const readmit = async (d: Doc) =>')
@@ -228,7 +229,12 @@ describe('an undo of many papers is a bounded batch with an answer', () => {
     const smoke = read('electron/main/smoke.ts')
     expect(smoke).toContain('BATCH_CLEAN_MESSAGE_VISIBLE_MS: 5')
     expect(smoke).toContain('BATCH_FAILED_MESSAGE_VISIBLE_MS: 6')
-    expect(read('src/App.tsx').match(/BATCH_CLEAN_MESSAGE_VISIBLE_MS/g)).toHaveLength(5)
-    expect(read('src/App.tsx').match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g)).toHaveLength(6)
+    // 原先每个常量仅导入一次；分域后分开核对导入数与实际使用数。
+    const app = readAppSource(read)
+    const bodies = app.replace(/import [^']+ from '[^']+'/g, '')
+    expect(app.match(/BATCH_CLEAN_MESSAGE_VISIBLE_MS/g)).toHaveLength(8)
+    expect(bodies.match(/BATCH_CLEAN_MESSAGE_VISIBLE_MS/g)).toHaveLength(4)
+    expect(app.match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g)).toHaveLength(10)
+    expect(bodies.match(/BATCH_FAILED_MESSAGE_VISIBLE_MS/g)).toHaveLength(5)
   })
 })

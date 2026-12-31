@@ -6,6 +6,7 @@
  * clocks and apis; everything that needs a live window or Electron main
  * process is a source guard, in the style of the rest of the suite.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -169,8 +170,8 @@ describe('the write side of the annotation table has the same shaped door', () =
     expect(hook).toContain('return { docId, cloud, uploaded: pushedNow }')
     // The notes pane's delete is the third door: it sends one paper's intent
     // through the main process chain head rather than writing the table.
-    expect(read('src/App.tsx')).toContain('await editAnnotations(')
-    expect(read('src/App.tsx')).not.toContain('await writeAnnotationTable(next)')
+    expect(read('src/lib/hooks/useLibraryNotes.ts')).toContain('await editAnnotations(')
+    expect(readAppSource(read)).not.toContain('await writeAnnotationTable(next)')
     expect(read('tsconfig.node.json')).toContain('"src/lib/annotationWrite.ts"')
     expect(read('tsconfig.node.json')).toContain('"src/lib/editAnnotations.ts"')
   })
@@ -311,7 +312,7 @@ describe('the two floating cards put their state in the accessibility tree', () 
 
 describe('every press that owns a gate now has a named ceiling', () => {
   it('the bin restore and both ends of a duplicate merge are bounded', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('window.api.restoreDoc(id),\n            IPC_CLOUD_ACTION_TIMEOUT_MS')
     expect((app.match(/IPC_CLOUD_ACTION_TIMEOUT_MS/g) ?? []).length).toBeGreaterThan(6)
     expect(app).toContain('IPC_PDF_DOWNLOAD_TIMEOUT_MS')

@@ -4,6 +4,7 @@
  * lives in the smoke run; the window rule itself is checked in
  * tests/result-paging.test.ts.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -153,8 +154,8 @@ describe('open and reveal commands answer with one actionable line', () => {
   })
 
   it('App hands both panes the one visible error line', () => {
-    expect(read('src/App.tsx').slice(
-      read('src/App.tsx').indexOf('<TrashedDocPanel')
+    expect(read('src/components/ReadingPane.tsx').slice(
+      read('src/components/ReadingPane.tsx').indexOf('<TrashedDocPanel')
     ).slice(0, 900)).toContain('onErr={setErr}')
   })
 
@@ -164,7 +165,7 @@ describe('open and reveal commands answer with one actionable line', () => {
     expect(notes()).toContain('Promise<boolean>')
     // The copy text moved into a stable delegate so the pane can be
     // memoised; the boolean answer and the one visible receipt stay.
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const delegates = app.indexOf('const panes = paneDelegates')
     expect(delegates).toBeGreaterThan(0)
     expect(app.slice(app.indexOf('onNotesCopy:', delegates)).slice(0, 400))

@@ -12,6 +12,7 @@
  * starts and answers, not about a line existing in a file. The rest are
  * source-level wiring guards.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -140,7 +141,7 @@ describe('the wiring lands where the cost or the promise is paid', () => {
   })
 
   it('the dialog owns the keys before any library shortcut is read', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/if \(modalOwnsKeys\(document\)\) return/g) ?? [])).toHaveLength(2)
     expect(app.indexOf('if (modalOwnsKeys(document)) return'))
       .toBeLessThan(app.indexOf('const claimed = isClaimedFocus(e.target)'))
@@ -165,10 +166,13 @@ describe('the wiring lands where the cost or the promise is paid', () => {
 
   it('one cold annotation read fills the same stamp cache', () => {
     const store = read('electron/main/store.ts')
-    expect(store).toContain('let annotationReadInFlight: { stamp: string | null; promise: Promise<Annotation[]> } | null = null')
-    expect(store).toContain('if (annotationReadInFlight?.stamp === stamp) return annotationReadInFlight.promise')
-    expect(store).toContain('if (stamp === null || snapshotStampStillCurrent(stamp, after)) {')
-    expect(store).toContain('annotationReadInFlight = null')
+    // 冷读和按篇读共享含索引的快照，文件从无到有也不能回填旧空表。
+    expect(store).toContain('const annotationReads = stampedReads<AnnotationSnapshot>()')
+    expect(store).toContain('return annotationReads.read(stamp, async (current) => {')
+    expect(store).toContain('if (active?.stamp === stamp) return active.promise')
+    expect(store).toContain('stamp === null ? after === null : snapshotStampStillCurrent(stamp, after)')
+    expect(store).toContain('if (active === flight) active = null')
+    expect(store).toContain('annotationReads.retire()')
   })
 })
 

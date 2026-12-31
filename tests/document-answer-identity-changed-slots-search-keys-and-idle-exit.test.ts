@@ -9,6 +9,7 @@
  * replaced. The rest are source-level wiring guards for the eight call sites,
  * the honest recorded count, the machine-readable key and the fault exit.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -215,11 +216,14 @@ describe('the write door, the push and the count use the same answers', () => {
 
 describe('the eight local edit sites share one identity answer', () => {
   it('App uses the shared functions and no longer spreads the docs array', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain(
-      "import { filterDocumentAnswer, libraryDocsAnswer, mapDocumentAnswer, mapDocumentSetAnswer } from '../shared/documentAnswers'"
+      "import { filterDocumentAnswer, libraryDocsAnswer, mapDocumentAnswer } from '../../../shared/documentAnswers'"
     )
-    expect(app).toContain("import { addFolderId, removeFolderId } from '../shared/folderMembership'")
+    expect(app).toContain(
+      "import { libraryDocsAnswer, mapDocumentSetAnswer } from '../../../shared/documentAnswers'"
+    )
+    expect(app).toContain("import { addFolderId, removeFolderId } from '../../../shared/folderMembership'")
     expect((app.match(/libraryDocsAnswer\(l, \(docs\) =>/g) ?? [])).toHaveLength(8)
     expect(app).not.toContain('docs: l.docs.map(')
     expect(app).not.toContain('docs: l.docs.filter(')

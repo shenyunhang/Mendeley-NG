@@ -313,7 +313,7 @@ describe('the two late answers stay on the surface that asked', () => {
   })
 
   it('the delete success arm gates only the view write, not the refresh signal', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useLibraryNotes.ts')
     const at = app.indexOf('const deleteAnnotation = async (mark: Annotation) => {')
     const block = app.slice(at, at + 3600)
     expect(block).toContain('const from = viewRef.current.read()')

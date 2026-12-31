@@ -91,7 +91,7 @@ describe('the shared confirmation box has a bounded wait and one fresh identity'
   })
 
   it('the renderer keys the dialog by that id and keeps the settle wiring', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/AppHeader.tsx')
     const block = app.slice(app.indexOf('{confirm && ('))
     expect(block.slice(0, 400)).toContain('key={confirm.id}')
     expect(block.slice(0, 400)).toContain('confirmQueue.current.settle(true)')
@@ -107,7 +107,7 @@ describe('the shared confirmation box has a bounded wait and one fresh identity'
 
 describe('the setup guide callbacks own their late rejections', () => {
   it('the post-import sync is inside a try so a failure reaches the error line', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/WorkspaceRoute.tsx')
     const block = app.slice(app.indexOf('onImportToken={async () => {'))
     expect(block.slice(0, 1400)).toContain('try {')
     expect(block.slice(0, 1400)).toContain('await syncAfterAuthorization()')
@@ -116,7 +116,7 @@ describe('the setup guide callbacks own their late rejections', () => {
   })
 
   it('the sync button catches its discarded void chain', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/WorkspaceRoute.tsx')
     expect(app).toContain('onSync={() => void syncAndFetchPdfs(false).catch(')
     const block = app.slice(app.indexOf('onSync={() => void syncAndFetchPdfs(false).catch('))
     expect(block.slice(0, 200)).toContain("translator('同步失败')")

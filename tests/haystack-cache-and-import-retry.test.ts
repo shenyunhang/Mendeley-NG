@@ -7,6 +7,7 @@
  * the same papers in the same order. These cases hold those comparisons,
  * then pin the wiring that keeps the rules at the boundary.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -174,7 +175,7 @@ describe('per-document hay cache', () => {
   })
 
   it('App owns one cached walk instead of four string-building memos', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('createHayCache()')
     expect(app).toContain('hayCache.build(docs, scope, (id) => noteMap[id])')
     expect(app).not.toContain('const corpusWords = useMemo(')
@@ -266,7 +267,7 @@ describe('one-press retry and its wording', () => {
   })
 
   it('the retry row is a real control outside a running batch', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/AppHeader.tsx')
     expect(app).toContain('className="import-retry"')
     expect(app).toContain('<span role="status">{translator(\'有 {n} 个文件还没导入\'')
     expect(app).toContain('{retryImport && !importRun && (')

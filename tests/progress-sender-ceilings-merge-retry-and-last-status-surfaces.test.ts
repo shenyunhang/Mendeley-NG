@@ -134,7 +134,7 @@ describe('the sending end uses the receiving end rule', () => {
     const refs = read('electron/main/ipc/refs.ts')
     expect(refs).toContain("safeSend(() => getWin()?.webContents.send('refs:progress', p))")
     expect(refs).not.toContain('createProgressSender')
-    expect(read('src/App.tsx')).toContain('refsBeatRef.current?.()')
+    expect(read('src/lib/hooks/useReferenceSearch.ts')).toContain('refsBeatRef.current?.()')
   })
 })
 

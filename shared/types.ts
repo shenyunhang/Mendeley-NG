@@ -469,6 +469,8 @@ export const DEFAULT_PDF_TEMPLATE = '{authors} - {year} - {title}'
  *  the "cannot save another" message quote the same number. */
 export const MAX_SAVED_SEARCHES = 100
 export const MAX_SAVED_VIEWS = 50
+/** The saved tab bar and the renderer share a limit without importing Node's path module. */
+export const MAX_OPEN_PAPERS = 50
 
 /** Progress and size of the full-text index. */
 export interface FtStatus {

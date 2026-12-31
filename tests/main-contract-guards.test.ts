@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,7 +52,7 @@ describe('a finished download asks before it restarts', () => {
     expect(updater).toContain('startDownload()')
     expect(updater).toContain('autoDownload = false')
     expect(updater).toContain('autoInstallOnAppQuit = true')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('<UpdatePrompt')
     expect(app).toContain('showUpdatePrompt')
     expect(app).not.toContain('setTimeout(() => window.api.installUpdate()')

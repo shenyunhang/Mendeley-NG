@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -108,7 +109,7 @@ describe('the three panes in a shrinking window', () => {
     expect(hook).toContain('return { bodyRef, effective, dragLeft, dragRight, setLeft, setRight }')
     expect(hook).toContain('(box.width * effective.rightPct) / 100')
     expect(hook).toContain('box.width - effective.leftW - MID_MIN')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('style={{ flexBasis: effective.leftW }}')
     expect(app).toContain('style={{ flexBasis: `${effective.rightPct}%` }}')
     expect(app).toContain('value={effective.leftW} min={LEFT_MIN} max={LEFT_MAX}')
@@ -155,8 +156,9 @@ describe('a partial batch keeps row identity', () => {
   })
 
   it('the two call sites read failedItems rather than names', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { succeededIds, succeededRows } from './lib/batchOutcome'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { succeededIds } from '../batchOutcome'")
+    expect(app).toContain("import { succeededRows } from '../batchOutcome'")
     expect(app).toContain('const moved = succeededIds(todo, failedItems)')
     expect(app).toContain('const changed = succeededRows(list, failedItems)')
     expect(app).toMatch(/await runBatch\(\s*changed,/)
@@ -183,7 +185,7 @@ describe('a partial batch keeps row identity', () => {
   })
 
   it('the splitter and the pane are hidden by the same answer', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('rightPaneVisible(!!selected, openPapers.length)')
     expect(app).toContain('const showRightPane =')
     expect(app).toContain('{showRightPane && (')

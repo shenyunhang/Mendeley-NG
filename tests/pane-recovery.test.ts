@@ -3,6 +3,7 @@
  * boundary's rules, its wiring into App, and the recovery card's wording and
  * geometry; the DOM driving lives in the smoke run.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -56,7 +57,7 @@ describe('a broken pane stays local', () => {
   })
 
   it('wraps the independent panes and cleans up the rejection listener', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // Four pane-sized boundaries plus the toolbar, status strip, dialog row
     // and folder tree. A failed chrome strip must not unmount the library.
     expect((app.match(/<PaneBoundary\b/g) ?? []).length).toBe(8)

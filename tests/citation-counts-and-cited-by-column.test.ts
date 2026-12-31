@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -472,9 +473,9 @@ describe('the wiring that keeps the counts local', () => {
     expect(read('shared/types.ts')).toContain('| { changes: readonly CitationCountChange[] }')
     expect(read('electron/preload/index.ts')).toContain("ipcRenderer.invoke('citationCounts:load')")
     expect(read('electron/preload/index.ts')).toContain("ipcRenderer.on('citationCounts:changed', h)")
-    expect(read('src/App.tsx')).toContain('citationCounts={citationCountValues}')
-    expect(read('src/App.tsx')).toContain('countValuesCache.values(citationCounts)')
-    expect(read('src/App.tsx')).toContain('citationCounts={citationCounts[selected.id]}')
+    expect(read('src/components/CatalogResults.tsx')).toContain('citationCounts={citationCountValues}')
+    expect(read('src/lib/hooks/useCitationRefresh.ts')).toContain('countValuesCache.values(citationCounts)')
+    expect(read('src/components/ReadingPane.tsx')).toContain('citationCounts={citationCounts[selected.id]}')
     expect(read('src/components/DetailsPanel.tsx')).toContain('CITATION_COUNT_SOURCES.map')
     expect(read('src/components/DetailsPanel.tsx')).toContain("t('被引次数')")
   })
@@ -510,7 +511,7 @@ describe('the wiring that keeps the counts local', () => {
   })
 
   it('the window owns a bounded bar, a stop button and translated words for the run', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('onCitationCountsRefreshProgress(')
     expect(app).toContain('offCountsProgress()')
     expect(app).toContain('window.api.refreshCitationCounts()')

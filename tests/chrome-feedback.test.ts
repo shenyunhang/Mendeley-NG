@@ -4,6 +4,7 @@
  * and a star that passes the non-text contrast floor. Source guards because
  * the DOM is driven by the smoke run; the contrast numbers are computed here.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -29,7 +30,7 @@ const en = makeTranslator('en')
 
 describe('a debounced reference lookup does not answer "not found" early', () => {
   it('the debounce owns a searching flag that the panel renders', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const [refsSearching, setRefsSearching] = useState(false)')
     expect(app).toContain('setRefsSearching(true)')
     expect(app).toContain('setRefsSearching(false)')

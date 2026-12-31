@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -137,7 +138,7 @@ describe('indexed lookups on the render path', () => {
   })
 
   it('switching language no longer re-reads the table or re-subscribes', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('}, [loadNotes, reloadNotes, refreshAnns])')
     expect(app).not.toContain('[loadNotes, reloadNotes, language, refreshAnns]')
     expect(app).toContain('const tr = translatorRef.current')

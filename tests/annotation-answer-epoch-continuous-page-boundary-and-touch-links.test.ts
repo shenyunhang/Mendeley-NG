@@ -14,6 +14,7 @@
  * the rest are source-level guards for the wiring, the CSS, the whitelist and
  * the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -103,8 +104,8 @@ describe('the newest annotation read owns the export menu snapshot', () => {
   })
 
   it('all four doors claim and all four answers check the same epoch', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { createAnnotationAnswerEpoch } from './lib/annotationAnswer'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { createAnnotationAnswerEpoch } from '../annotationAnswer'")
     expect(app).toContain('const annEpoch = useRef(createAnnotationAnswerEpoch())')
     expect((app.match(/const mine = annEpoch\.current\.claim\(\)/g) ?? [])).toHaveLength(4)
     expect((app.match(/annEpoch\.current\.isCurrent\(mine\)/g) ?? [])).toHaveLength(4)

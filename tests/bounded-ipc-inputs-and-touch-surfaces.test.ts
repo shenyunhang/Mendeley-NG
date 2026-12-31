@@ -7,6 +7,7 @@
  * the source guards pin which handler owns which door. The CSS guard is here
  * too because the 44px rule used to cover only two of the window's bars.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -290,7 +291,7 @@ describe('the wiring stays at the boundary, in the reader and in the CSS', () =>
   })
 
   it('every best-effort status read has a named catch', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // Three status reads, the two index commands whose confirmation chain is
     // an async IIFE, and restoring a body-scoped saved search; all six are
     // best-effort and named.

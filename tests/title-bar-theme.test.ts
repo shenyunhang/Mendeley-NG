@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -88,7 +89,7 @@ describe('the custom chrome stays wired end to end', () => {
   })
 
   it('the page drives the window through narrow IPC channels', () => {
-    const ipc = read('electron/main/ipc/system.ts')
+    const ipc = read('electron/main/desktopIpc.ts')
     expect(ipc).toContain("ipcMain.handle('window:minimize'")
     expect(ipc).toContain("ipcMain.handle('window:toggleMaximize'")
     expect(ipc).toContain("ipcMain.handle('window:close'")
@@ -120,7 +121,7 @@ describe('the custom chrome stays wired end to end', () => {
     expect(toolbar).toContain('<TitleBar />')
     expect(toolbar).toContain('<TitleBarControls />')
     // no second strip above the bar
-    expect(read('src/App.tsx')).not.toContain('<TitleBar />')
+    expect(readAppSource(read)).not.toContain('<TitleBar />')
     const preload = read('electron/preload/index.ts')
     expect(preload).toContain("process.platform === 'win32'")
     expect(preload).toContain("'custom-title-bar'")
@@ -163,7 +164,7 @@ describe('the custom chrome stays wired end to end', () => {
   it('the full resync has one visible home in the sync section', () => {
     const toolbar = read('src/components/Toolbar.tsx')
     const settings = read('src/components/Settings.tsx')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // it moved out of 更多 rather than being duplicated behind it
     expect(toolbar).not.toContain('p.onSync(true)')
     expect(settings).toContain('data-full-resync')
@@ -183,7 +184,7 @@ it('星空偏好单独保存并写到 html，不接管演示的动画开关', ()
   expect(hook).toContain('setSkyMode(restoredSkyMode(c.skyMode))')
   expect(hook).toContain('document.documentElement.dataset.skyMode = skyMode')
   expect(hook).not.toContain('skyMotion')
-  expect(read('src/App.tsx')).toContain('writeConfig({ skyMode: next })')
+  expect(read('src/components/AppOverlays.tsx')).toContain('writeConfig({ skyMode: next })')
 })
 
 describe('following the OS keeps only two palettes', () => {
@@ -209,19 +210,19 @@ describe('following the OS keeps only two palettes', () => {
     expect(win).toContain('applyWindowChrome()')
     expect(win).toContain('theme ?? loadConfig().theme')
     expect(win).not.toContain('currentTheme')
-    expect(read('electron/main/index.ts')).toContain("nativeTheme.on('updated', pushSystemAppearance)")
+    expect(read('electron/main/desktopIpc.ts')).toContain("nativeTheme.on('updated', pushSystemAppearance)")
   })
 
   it('the toggle command names the palette it actually switches to', () => {
     expect(read('src/components/Toolbar.tsx')).toContain(
       "p.theme === 'dark' ? t('切到浅色主题') : t('切到深色主题')"
     )
-    expect(read('src/App.tsx')).toContain("const next = theme === 'light' ? 'dark' : 'light'")
+    expect(read('src/lib/hooks/useLibraryPreferences.ts')).toContain("const next = theme === 'light' ? 'dark' : 'light'")
   })
 
   it('a warm OS accent cannot put warm ink back into the cool palette', () => {
     // Following the OS still covers light/dark and cool accents; a red or
     // orange system colour is ignored so the authored ice-blue stays put.
-    expect(read('electron/main/index.ts')).toContain('if (r <= b) accent =')
+    expect(read('electron/main/desktopIpc.ts')).toContain('if (r <= b) accent =')
   })
 })

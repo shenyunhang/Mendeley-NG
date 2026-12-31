@@ -1,5 +1,9 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
+import {
+  detailsChanges, parseDetailsYear, reconcileDetailsDraft, type PendingDetailsSave
+} from '../lib/detailsDraft'
+import { patchedRow } from '../../shared/patchedRow'
 import type { DocumentNotes } from '../lib/documentNotes'
 import {
   CITATION_COUNT_SOURCES,
@@ -157,22 +161,8 @@ export default memo(function DetailsPanel({
     () => inputCapMessage(t, t('这段内容'), MAX_CLOUD_BODY_STRING),
     [t]
   )
-  const [form, setForm] = useState({
-    title: '',
-    authors: '',
-    year: '',
-    source: '',
-    citation_key: '',
-    doi: '',
-    abstract: '',
-    type: '',
-    volume: '',
-    issue: '',
-    pages: '',
-    publisher: '',
-    url: '',
-    keywords: ''
-  })
+  const [form, setForm] = useState(() => formFromDoc(doc))
+  const pendingSave = useRef<(PendingDetailsSave & { latest: Doc }) | null>(null)
   const [saving, setSaving] = useState(false)
   /** One flag patch in flight. A controlled checkbox that does not move until
    *  the cloud answers invites a second press and two racing PATCHes. */
@@ -183,10 +173,11 @@ export default memo(function DetailsPanel({
   const [folderBusy, setFolderBusy] = useState(false)
   /** The colour follows the outcome, not the first character of a sentence:
    *  guessing from a Chinese success prefix painted every English one red. */
-  const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
+  const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err'; yearError?: boolean } | null>(null)
   /** The failure line is clipped to one row; the whole sentence has to reach
    *  the accessibility tree without that row growing past the action bar. */
   const noteId = useId()
+  const fieldId = useId()
   // The full record is part of the pane's one scroll flow, not a fold. It
   // comes after the editable form, so opening the pane still starts at the
   // fields a reader can change, and 保存到云端 stays in the fixed action bar.
@@ -196,7 +187,15 @@ export default memo(function DetailsPanel({
   // list that somehow outlives its paper cannot even be drawn (155 / 174).
   const [cands, setCands] = useState<ForDocument<MetaCandidate[]> | null>(null)
   const [looking, setLooking] = useState(false)
-  const [tags, setTags] = useState('')
+  const [tags, setTags] = useState(() => (doc.tags ?? []).join(', '))
+  const editField = (key: keyof FormValues, value: string) => {
+    const pending = pendingSave.current
+    if (pending && key !== 'type') {
+      pendingSave.current = { ...pending, edits: { ...pending.edits, [key]: value } }
+    }
+    if (key === 'year' && msg?.yearError) setMsg(null)
+    setForm((current) => ({ ...current, [key]: value }))
+  }
   /** The whole form shares one ceiling and one explanation. The hint exists
    *  exactly when an input's `aria-describedby` names it. */
   const metadataAtCap = metadataFieldsAtCap(form, tags)
@@ -204,10 +203,11 @@ export default memo(function DetailsPanel({
    *  stops ordinary typing and pasting, the clip covers a restored or
    *  IME-composed value, and the description target names the single hint. */
   const cappedField = (key: keyof typeof form, value: string) => ({
+    id: `${fieldId}-${key}`,
     maxLength: METADATA_FIELD_CAP,
     value,
     onChange: (e: ChangeEvent<HTMLInputElement>) =>
-      setForm({ ...form, [key]: clipMetadataField(e.target.value).text }),
+      editField(key, clipMetadataField(e.target.value).text),
     'aria-describedby': metadataFieldAtCap(value) ? METADATA_CAP_HINT_ID : undefined
   })
   /** Tags are patched on blur, so they keep their own state instead of
@@ -219,7 +219,7 @@ export default memo(function DetailsPanel({
       setTags(clipMetadataField(e.target.value).text),
     'aria-describedby': metadataFieldAtCap(tags) ? METADATA_CAP_HINT_ID : undefined
   }
-  useSyncExternalStore(notes.subscribe, notes.editorRevision)
+  useSyncExternalStore(notes.subscribe, notes.editorRevision, notes.editorRevision)
   // 键盘切换、面板卸载不一定触发 blur；清理函数仍持有离开前的文献 ID。
   useEffect(() => () => { void notes.save(doc.id) }, [notes, doc.id])
 
@@ -234,15 +234,11 @@ export default memo(function DetailsPanel({
   const visibleCands = cands ? (valueForDocument(cands, doc.id) ?? []) : []
   const candOwnerId = cands?.docId ?? doc.id
 
-  // What the form was last built from, so an external change to the same
-  // paper can be told apart from the reader's own typing. Refs are written
-  // during render; the owner is only touched by this effect.
+  // 记录生成草稿的基线，与用户在回包前继续输入的内容区分开。
   const formRef = useRef(form)
   formRef.current = form
   const fieldEditsRef = useRef(fieldEdits)
   fieldEditsRef.current = fieldEdits
-  const tagsRef = useRef(tags)
-  tagsRef.current = tags
   const formOwner = useRef<{ id: string; form: FormValues; tags: string } | null>(null)
 
   // Four cloud/network entrances in this pane read a `busy` state that React
@@ -260,43 +256,33 @@ export default memo(function DetailsPanel({
     const next = formFromDoc(doc)
     const nextTags = (doc.tags ?? []).join(', ')
     const owner = formOwner.current
-    // A saved field, a star or a re-matched PDF replaces the row for the
-    // same id. Re-keying on doc.id alone left the old form on screen while
-    // `dirty` and 保存到云端 were computed from the new row, so the button
-    // and the inputs disagreed. Refresh the copy when nothing typed stands
-    // in the way; keep the typing and move the baseline forward otherwise.
-    if (owner && owner.id === doc.id) {
-      const hasLocalEdits =
-        !sameForm(formRef.current, owner.form) ||
-        Object.keys(fieldEditsRef.current).length > 0 ||
-        tagsRef.current !== owner.tags
-      formOwner.current = { id: doc.id, form: next, tags: nextTags }
-      if (hasLocalEdits) return
-    }
     formOwner.current = { id: doc.id, form: next, tags: nextTags }
-    setForm(next)
-    // 同篇文献的回包刷新基线时，不要把刚写入的保存反馈一起清掉。
     if (owner?.id !== doc.id) setMsg(null)
+    else {
+      // 同篇刷新时保留在途写入门，独立更新标签与未改动的书目字段。
+      setTags((current) => current === owner.tags ? nextTags : current)
+      const pending = pendingSave.current
+      if (pending) pendingSave.current = { ...pending, latest: doc }
+      const hasLocalEdits =
+        pending !== null ||
+        !sameForm(formRef.current, owner.form) ||
+        Object.keys(fieldEditsRef.current).length > 0
+      if (hasLocalEdits) return setForm((current) => reconcileDetailsDraft(owner.form, current, next, pending))
+      return setForm(next)
+    }
+
+    pendingSave.current = null
     setFieldEdits({})
     setCands(null)
     setLooking(false)
     setSaving(false)
-    // Both PATCH paths gate their `finally` on the paper that started them,
-    // so an in-flight answer for the paper being left must not leave this
-    // one's chips, select, star and read flags disabled with no pending
-    // write at all. A star pressed on the paper being left could hold this
-    // pane for a full `IPC_CLOUD_ACTION_TIMEOUT_MS` and, without the reset
-    // here, for every later paper too.
     setFolderBusy(false)
     setFlagsBusy(false)
-    // The same reset has to retire the claims of the paper being left. Each
-    // in-flight answer releases the instance it claimed, so a fresh instance
-    // lets the new paper press immediately without that late release opening
-    // a second press on the new paper's own run.
     saveClaim.current = createPressClaim()
     flagsClaim.current = createPressClaim()
     folderClaim.current = createPressClaim()
     metaClaim.current = createPressClaim()
+    setForm(next)
     setTags(nextTags)
   }, [doc])
 
@@ -341,45 +327,35 @@ export default memo(function DetailsPanel({
     [form, baseline, fieldDirty]
   )
 
+  const changes = useMemo(() => detailsChanges(form, baseline), [form, baseline])
   const save = async () => {
+    const { authors, year, keywords, abstract, doi, ...text } = changes
+    const parsedYear = year === undefined ? undefined : parseDetailsYear(year)
+    if (year !== undefined && parsedYear === undefined) {
+      setMsg({ text: t('年份须为 -9999 到 9999 的整数，或留空'), kind: 'err', yearError: true })
+      return
+    }
     const claim = saveClaim.current
     if (!claim.claim()) return
     const id = doc.id
+    pendingSave.current = { latest: doc, submitted: changes, edits: {} }
     setSaving(true)
     setMsg(null)
-    const body: Record<string, unknown> = {
-      title: form.title,
-      authors: textToAuthors(form.authors),
-      source: form.source,
-      citation_key: form.citation_key
-    }
-    const y = parseInt(form.year, 10)
-    body.year = Number.isFinite(y) ? y : null
-    // doi only survives under identifiers; the top-level field is swallowed
-    if (form.doi.trim()) {
-      body.identifiers = { ...(doc.identifiers ?? {}), doi: form.doi.trim() }
-    }
-    if (form.abstract.trim()) body.abstract = form.abstract.trim()
-    // the rest of the citation: what a reference list actually prints.  Volume
-    // and pages are what a reader comes back to the panel for, and having to
-    // open the PDF to find them is the whole reason a details panel exists.
-    body.volume = form.volume
-    body.issue = form.issue
-    body.pages = form.pages
-    body.publisher = form.publisher
-    body.url = form.url
-    body.keywords = splitList(form.keywords)
-    const fieldPatch = documentFieldsToPatch(dirtyFieldEdits, allFields, doc)
-    Object.assign(body, fieldPatch)
-    // The form owns identifiers.doi; editing another identifier below must
-    // not overwrite the DOI the reader just typed above.
-    if (form.doi.trim() && fieldPatch.identifiers) {
-      body.identifiers = {
-        ...(fieldPatch.identifiers as Record<string, unknown>),
-        doi: form.doi.trim()
-      }
-    }
     try {
+      // 不重写没碰过的作者、关键词或折叠区字段。空字符串也是一次编辑。
+      const fieldPatch = documentFieldsToPatch(dirtyFieldEdits, allFields, doc)
+      const body: Record<string, unknown> = { ...text, ...fieldPatch }
+      if (authors !== undefined) body.authors = textToAuthors(authors)
+      if (keywords !== undefined) body.keywords = splitList(form.keywords)
+      if (abstract !== undefined) body.abstract = abstract.trim()
+      if (parsedYear !== undefined) body.year = parsedYear
+      if (doi !== undefined) {
+        body.identifiers = {
+          ...doc.identifiers,
+          ...(fieldPatch.identifiers as Doc['identifiers']),
+          doi: form.doi.trim()
+        }
+      }
       const updated = await raceWithTimeout(
         window.api.patchDoc(id, body), IPC_CLOUD_ACTION_TIMEOUT_MS
       )
@@ -387,13 +363,23 @@ export default memo(function DetailsPanel({
       onSaved(updated)
       setFieldEdits((current) => fieldEditsAfterSave(fieldEdits, current))
       setMsg({ text: t('已保存到云端'), kind: 'ok' })
+      // 并发刷新可能已带回相同记录，父组件不会再刷新。直接接收归一化值，
+      // 只覆盖提交后又输入的字段，下一次刷新仍以真实回包为基线。
+      const { latest, edits } = pendingSave.current
+      const saved = formFromDoc(patchedRow(latest, updated))
+      const owner = formOwner.current
+      if (owner) formOwner.current = { ...owner, form: saved }
+      setForm({ ...saved, ...edits })
     } catch (e) {
       if (!scope.current.isCurrent(id, at)) return
       console.warn('[mendeley-ng] save details:', failureDetail(e))
       setMsg({ text: friendlyError(e, t('保存失败'), t), kind: 'err' })
     } finally {
       claim.release()
-      if (scope.current.isCurrent(id, at)) setSaving(false)
+      if (scope.current.isCurrent(id, at)) {
+        pendingSave.current = null
+        setSaving(false)
+      }
     }
   }
 
@@ -658,38 +644,61 @@ export default memo(function DetailsPanel({
           ))}
         </div>
       )}
-      <div className="details">
+      <div className="details" key={doc.id}>
         {metadataAtCap && (
           <span id={METADATA_CAP_HINT_ID} className="cap-hint" aria-live="off">{capMessage}</span>
         )}
-        <div className="field">
-          <label>{t('标题')}</label>
-          <input
-            aria-label={t('标题')}
-            {...cappedField('title', form.title)}
-          />
+        <div className="field field--title">
+          <label htmlFor={`${fieldId}-title`}>{t('标题')}</label>
+          <div className="detail-line">
+            <span aria-hidden="true">{form.title}</span>
+            <input
+              aria-label={t('标题')}
+              title={boundedSkipSampleName(form.title)}
+              {...cappedField('title', form.title)}
+            />
+          </div>
+        </div>
+        <div className="field field--authors">
+          <label htmlFor={`${fieldId}-authors`}>{t('作者（姓, 名，分号分隔）')}</label>
+          <div className="detail-line">
+            <span aria-hidden="true">{form.authors}</span>
+            <input
+              aria-label={t('作者（姓, 名，分号分隔）')}
+              title={boundedSkipSampleName(form.authors)}
+              {...cappedField('authors', form.authors)}
+            />
+          </div>
         </div>
         <div className="field">
-          <label>{t('作者（姓, 名，分号分隔）')}</label>
-          <input
-            aria-label={t('作者（姓, 名，分号分隔）')}
-            {...cappedField('authors', form.authors)}
+          <label htmlFor={`${fieldId}-abstract`}>{t('摘要')}</label>
+          <textarea
+            id={`${fieldId}-abstract`}
+            aria-label={t('摘要')}
+            className="abs-box"
+            value={form.abstract}
+            placeholder={t('这篇还没有摘要')}
+            maxLength={MAX_NOTE_TEXT}
+            aria-describedby={atInputCap(form.abstract, MAX_NOTE_TEXT) ? 'abstract-cap-hint' : undefined}
+            onChange={(e) => editField('abstract', clipInputText(e.target.value, MAX_NOTE_TEXT).text)}
           />
+          {atInputCap(form.abstract, MAX_NOTE_TEXT) && (
+            <span id="abstract-cap-hint" className="cap-hint" aria-live="off">{capMessage}</span>
+          )}
         </div>
         <div className="field-row">
           <div className="field field--year">
-            <label>{t('年份')}</label>
+            <label htmlFor={`${fieldId}-year`}>{t('年份')}</label>
             <input
               aria-label={t('年份')}
+              aria-invalid={msg?.yearError}
+              aria-errormessage={msg?.yearError ? noteId : undefined}
               {...cappedField('year', form.year)}
             />
           </div>
           <div className="field field--grow">
-            <label>{t('发表处')}</label>
-            <input
-              aria-label={t('发表处')}
-              {...cappedField('source', form.source)}
-            />
+            <label htmlFor={`${fieldId}-source`}>{t('发表处')}</label>
+            <input aria-label={t('发表处')} {...cappedField('source', form.source)} />
           </div>
           {/* Read-only: `created` belongs to Mendeley, not to the editable
               metadata. The day is the same value the list column shows; the
@@ -705,159 +714,97 @@ export default memo(function DetailsPanel({
             />
           </div>
         </div>
-        {/* Read-only, and deliberately not part of `form`: three anonymous
-            services answer different measurements, kept in their own slots
-            of a local table because Mendeley's record has no such field.
-            A source that did not answer says '未查询', never 0. */}
-        <div className="citation-counts">
-          <div
-            className="citation-counts__head"
-            title={t('三个来源的统计范围不同，数值不能直接比较')}
-          >
-            {t('被引次数')}
+        <DetailGroup label={t('被引次数')} hint={t('三个来源的统计范围不同，数值不能直接比较')}>
+          <div className="citation-counts">
+            {CITATION_COUNT_SOURCES.map((source) => {
+              const answer = citationCounts?.[source]
+              return (
+                <div
+                  className="citation-counts__row"
+                  key={source}
+                  title={citationCountTitle(source, answer, t)}
+                >
+                  <span>{CITATION_COUNT_SOURCE_LABEL[source]}</span>
+                  <span className="citation-counts__value">
+                    {answer ? String(answer.count) : t('未查询')}
+                  </span>
+                </div>
+              )
+            })}
           </div>
-          {CITATION_COUNT_SOURCES.map((source) => {
-            const answer = citationCounts?.[source]
-            return (
-              <div
-                className="citation-counts__row"
-                key={source}
-                title={citationCountTitle(source, answer, t)}
+        </DetailGroup>
+        <DetailGroup
+          label={[t('类型'), t('卷'), t('期'), t('页码'), t('出版社 / 机构'), t('关键词')].join(' · ')}
+          edited={['volume', 'issue', 'pages', 'publisher', 'keywords'].some((key) => key in changes)}
+        >
+          <div className="field-row">
+            <div className="field field--grow">
+              <label htmlFor={`${fieldId}-type`}>{t('类型')}</label>
+              <select
+                id={`${fieldId}-type`}
+                aria-label={t('类型')}
+                value={form.type}
+                aria-busy={flagsBusy || undefined}
+                onChange={(e) => {
+                  const nextType = e.target.value
+                  if (nextType) void setFlags({ type: nextType })
+                  else editField('type', '')
+                }}
               >
-                <span>{CITATION_COUNT_SOURCE_LABEL[source]}</span>
-                <span className="citation-counts__value">
-                  {answer ? String(answer.count) : t('未查询')}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-        {/* The abstract sits here and not at the bottom of the panel, where
-            it used to be behind the tags, the note and the two switches.
-            Deciding whether to read a paper is what this panel is for, and
-            the title alone is not enough to decide it on — least of all
-            across fields, where the title's own words are the unfamiliar
-            ones.  It is the last of the four things that say what the paper
-            is, and deliberately not in the middle of them: the title, the
-            authors, the year and the venue are one block, and a box the
-            height of a paragraph dropped between the authors and the year
-            would cut that block in half. */}
+                <option value="">{t('（未设）')}</option>
+                {typeOptions.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field field--short">
+              <label htmlFor={`${fieldId}-volume`}>{t('卷')}</label>
+              <input aria-label={t('卷')} {...cappedField('volume', form.volume)} />
+            </div>
+            <div className="field field--short">
+              <label htmlFor={`${fieldId}-issue`}>{t('期')}</label>
+              <input aria-label={t('期')} {...cappedField('issue', form.issue)} />
+            </div>
+            <div className="field field--pages">
+              <label htmlFor={`${fieldId}-pages`}>{t('页码')}</label>
+              <input aria-label={t('页码')} {...cappedField('pages', form.pages)} placeholder="1–12" />
+            </div>
+          </div>
+          <div className="field-row">
+            <div className="field field--grow">
+              <label htmlFor={`${fieldId}-publisher`}>{t('出版社 / 机构')}</label>
+              <input aria-label={t('出版社 / 机构')} {...cappedField('publisher', form.publisher)} />
+            </div>
+            <div className="field field--grow">
+              <label htmlFor={`${fieldId}-keywords`}>{t('关键词（逗号分隔）')}</label>
+              <input aria-label={t('关键词（逗号分隔）')} {...cappedField('keywords', form.keywords)} />
+            </div>
+          </div>
+        </DetailGroup>
+        <DetailGroup
+          label={`${t('引用键')} · DOI · ${t('链接')}`}
+          edited={['citation_key', 'doi', 'url'].some((key) => key in changes)}
+        >
+          <div className="field-row">
+            <div className="field field--grow">
+              <label>{t('引用键')}</label>
+              <input aria-label={t('引用键')} {...cappedField('citation_key', form.citation_key)} />
+            </div>
+            <div className="field field--grow">
+              <label htmlFor={`${fieldId}-doi`}>DOI</label>
+              <input aria-label="DOI" {...cappedField('doi', form.doi)} />
+            </div>
+          </div>
+          <div className="field">
+            <label>{t('链接')}</label>
+            <input aria-label={t('链接')} {...cappedField('url', form.url)} placeholder="https://…" />
+            <div className="source-links">{sourceLinkNodes}</div>
+          </div>
+        </DetailGroup>
         <div className="field">
-          <label>{t('摘要')}</label>
-          <textarea
-            aria-label={t('摘要')}
-            className="abs-box"
-            value={form.abstract}
-            placeholder={t('这篇还没有摘要')}
-            maxLength={MAX_NOTE_TEXT}
-            aria-describedby={atInputCap(form.abstract, MAX_NOTE_TEXT) ? 'abstract-cap-hint' : undefined}
-            onChange={(e) =>
-              setForm({ ...form, abstract: clipInputText(e.target.value, MAX_NOTE_TEXT).text })
-            }
-          />
-          {atInputCap(form.abstract, MAX_NOTE_TEXT) && (
-            <span id="abstract-cap-hint" className="cap-hint" aria-live="off">{capMessage}</span>
-          )}
-        </div>
-        <div className="field-row">
-          <div className="field field--grow">
-            <label>{t('引用键')}</label>
-            <input
-              aria-label={t('引用键')}
-              {...cappedField('citation_key', form.citation_key)}
-            />
-          </div>
-          <div className="field field--grow">
-            <label>DOI</label>
-            <input
-              aria-label="DOI"
-              {...cappedField('doi', form.doi)}
-            />
-          </div>
-        </div>
-        <div className="field-row">
-          <div className="field field--grow">
-            <label>{t('类型')}</label>
-            {/* patched the moment it is picked: it is a choice from a fixed
-                vocabulary, so there is nothing to type and nothing to confirm,
-                and making the reader press 保存 for a dropdown would be
-                ceremony.  The vocabulary is the API's, not ours — a value
-                outside it is rejected outright, which is why this is a select
-                and not a text box. */}
-            <select
-              aria-label={t('类型')}
-              value={form.type}
-              onChange={(e) => {
-                const nextType = e.target.value
-                setForm({ ...form, type: nextType })
-                if (nextType) void setFlags({ type: nextType })
-              }}
-            >
-              <option value="">{t('（未设）')}</option>
-              {typeOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field field--short">
-            <label>{t('卷')}</label>
-            <input
-              aria-label={t('卷')}
-              {...cappedField('volume', form.volume)}
-            />
-          </div>
-          <div className="field field--short">
-            <label>{t('期')}</label>
-            <input
-              aria-label={t('期')}
-              {...cappedField('issue', form.issue)}
-            />
-          </div>
-          <div className="field field--pages">
-            <label>{t('页码')}</label>
-            <input
-              aria-label={t('页码')}
-              {...cappedField('pages', form.pages)}
-              placeholder="1–12"
-            />
-          </div>
-        </div>
-        <div className="field-row">
-          <div className="field field--grow">
-            <label>{t('出版社 / 机构')}</label>
-            <input
-              aria-label={t('出版社 / 机构')}
-              {...cappedField('publisher', form.publisher)}
-            />
-          </div>
-          <div className="field field--grow">
-            <label>{t('关键词（逗号分隔）')}</label>
-            <input
-              aria-label={t('关键词（逗号分隔）')}
-              {...cappedField('keywords', form.keywords)}
-            />
-          </div>
-        </div>
-        <div className="field">
-          <label>{t('链接')}</label>
+          <label htmlFor={`${fieldId}-tags`}>{t('标签（逗号分隔）')}</label>
           <input
-            aria-label={t('链接')}
-            {...cappedField('url', form.url)}
-            placeholder="https://…"
-          />
-          {/* Every source field is its own entry, including two fields that
-              resolve to the same address; the tag names the kind of link and
-              the exact JSON field stays one hover away in the tooltip.
-              `websites` and the identifiers are not `url`, and they stay
-              read-only here: showing a source must never turn an unsaved
-              edit into a write to the cloud. */}
-          <div className="source-links">{sourceLinkNodes}</div>
-        </div>
-        <div className="field">
-          <label>{t('标签（逗号分隔）')}</label>
-          <input
+            id={`${fieldId}-tags`}
             aria-label={t('标签（逗号分隔）')}
             // Enter saves tags to the cloud; name that key on the control
             // which owns it. Escape is not handled here.
@@ -876,8 +823,9 @@ export default memo(function DetailsPanel({
           />
         </div>
         <div className="field">
-          <label>{t('笔记（只存在本机，不会同步到云端）')}</label>
+          <label htmlFor={`${fieldId}-notes`}>{t('笔记（只存在本机，不会同步到云端）')}</label>
           <textarea
+            id={`${fieldId}-notes`}
             aria-label={t('笔记（只存在本机，不会同步到云端）')}
             className="note-box"
             value={notes.text(doc.id)}
@@ -929,9 +877,10 @@ export default memo(function DetailsPanel({
           </span>
         </div>
         <div className="field" aria-busy={folderBusy || undefined}>
-          <label>{t('文件夹归属（点击切换，会同步到云端）')}</label>
+          <label htmlFor={`${fieldId}-folders`}>{t('文件夹归属（点击切换，会同步到云端）')}</label>
           <div className="folder-chips">{folderChipNodes}</div>
           <select
+            id={`${fieldId}-folders`}
             className="field-select"
             aria-label={t('文件夹归属（点击切换，会同步到云端）')}
             value=""
@@ -948,11 +897,7 @@ export default memo(function DetailsPanel({
           )}
         </div>
 
-        {/* A UUID and an absolute path are not part of deciding whether to
-            read a paper. They stay visible below the form instead of behind
-            a fold, so the identifier and path are always one glance away. */}
-        <div className="technical-details">
-          <div className="technical-title">{t('文献编号与本地文件')}</div>
+        <DetailGroup label={t('文献编号与本地文件')} className="technical-details">
           <div className="technical-body dim-text small">
             {t('文献编号：{id}', { id: doc.id })}
             <br />
@@ -1031,7 +976,7 @@ export default memo(function DetailsPanel({
               </>
             ) : null}
           </div>
-        </div>
+        </DetailGroup>
 
         {/* The full record is the tail of the pane's one scroll flow, not a
             fold and not a second scroll box. It still is not a `.field`: the
@@ -1113,6 +1058,39 @@ export default memo(function DetailsPanel({
     </>
   )
 })
+
+// 保持控件挂载，收起只移出 Tab 顺序；键盘仍由原生按钮处理。
+function DetailGroup({ label, hint, edited, className, children }: {
+  label: string
+  hint?: string
+  edited?: boolean
+  className?: string
+  children: ReactNode
+}) {
+  const t = useI18n()
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="detail-group">
+      <button
+        type="button"
+        className="detail-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        title={hint}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {label}
+        {edited && (
+          <span className="detail-edited" title={t('此字段有未保存的改动')}>
+            <span className="sr-only">{t('此字段有未保存的改动')}</span>
+          </span>
+        )}
+      </button>
+      <div id={id} hidden={!open} className={className}>{children}</div>
+    </section>
+  )
+}
 
 /** One row of the metadata candidate list. The pane owns nine keystroke
  *  driven states, so even with `memo` on the pane a single character typed

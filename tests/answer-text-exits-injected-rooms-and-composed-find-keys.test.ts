@@ -186,7 +186,7 @@ describe('Ctrl+F belongs to the IME while a composition is open', () => {
   })
 
   it('the library shortcut checks composition before repeat and focus', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
     const ctrlF = around(app, "(e.key === 'f' || e.key === 'F')", 700)
     expect(ctrlF).toContain('if (isComposingKey(e)) return')
     expect(ctrlF.indexOf('if (isComposingKey(e)) return')).toBeLessThan(ctrlF.indexOf('if (e.repeat) {'))

@@ -19,6 +19,7 @@
  * source-level guards for wiring, the dictionary, CSS, the tsconfig whitelist
  * and the handoff conventions.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -264,7 +265,7 @@ describe('internal link destinations keep their slots on small lanes', () => {
 
 describe('wiring and interface guards', () => {
   it('both pressed settings channels and the toolbar menu go through a ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('updateCheckAnswer(window.api.checkUpdate())')
     expect(app).toContain('updateDownloadAnswer(window.api.downloadUpdate())')
     const toolbar = read('src/components/Toolbar.tsx')

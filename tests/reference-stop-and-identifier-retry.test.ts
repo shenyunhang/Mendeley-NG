@@ -5,6 +5,7 @@
  * stop is checked in refs-index.test.ts; here the rules are the pure pickup
  * key replacement plus the wiring and wording of the two panes.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -94,7 +95,7 @@ describe('the reference-index build is stoppable and resumable', () => {
   })
 
   it('App keeps the stopped state separate from a failure', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('if (r.cancelled) setRefsStopped(true)')
     // The stop channel only raises a flag. Its ceiling is local, so a lost
     // channel must not be described as a network failure.

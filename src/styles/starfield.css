@@ -6,7 +6,7 @@
   --sky-spiral: url('../../assets/starfield-spiral-dark.svg');
   --sky-field: url('../../assets/starfield-field-dark.svg');
   --sky-image: var(--sky-horizontal);
-  --sky-exposure: 0.84;
+  --sky-exposure: 0.36;
   --sky-spark: rgb(204, 226, 255);
   --sky-spark-opacity: 0.62;
   --sky-tile: 224px;
@@ -18,7 +18,7 @@
   --sky-diagonal: url('../../assets/starfield-diagonal-light.svg');
   --sky-spiral: url('../../assets/starfield-spiral-light.svg');
   --sky-field: url('../../assets/starfield-field-light.svg');
-  --sky-exposure: 0.50;
+  --sky-exposure: 0.23;
   --sky-spark: rgb(58, 94, 144);
   --sky-spark-opacity: 0.38;
 }

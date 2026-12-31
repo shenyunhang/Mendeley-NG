@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -339,7 +340,7 @@ describe('the sort rule has one owner', () => {
     fs.readFileSync(path.join(rootUp(), p), 'utf-8').replace(/\r\n/g, '\n')
 
   it('App.tsx sorts the library once and filters that order per keystroke', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     // The old wiring built wrapper rows out of `search.matched` and sorted
     // them on every key. `sortKeyFor` and `compareSortKeys` now live behind
     // the one pure module, so those two strings correctly disappear from

@@ -8,6 +8,7 @@
  * Pure rules are exercised directly; the wiring and the shared wording are
  * checked at source level because the DOM driving lives in the smoke run.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -34,7 +35,7 @@ const read = (p: string): string =>
   fs.readFileSync(path.join(repoRoot(), p), 'utf-8').replace(/\r\n/g, '\n')
 
 const viewer = () => read('src/components/PdfViewer.tsx')
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const config = () => read('src/lib/hooks/useConfig.ts')
 
 describe('a late download answer knows which paper asked', () => {

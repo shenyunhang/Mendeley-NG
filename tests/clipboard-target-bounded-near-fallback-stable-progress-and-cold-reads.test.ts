@@ -8,6 +8,7 @@
  * sync waiting chain, the cold reads on the citation-refresh / index-added
  * paths, and the progress surfaces that used to announce every increment.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -55,7 +56,7 @@ const deferred = <T>() => {
 
 describe('copy citation needs an explicit selection', () => {
   it('falls back to an empty target, not the visible list', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const citationTarget = useMemo(() => {')
     expect(app).toContain('return selected ? [selected] : []')
     expect(app).toContain('void copyCitation(citationTarget)')
@@ -282,7 +283,7 @@ describe('cold reads leave the main thread', () => {
 
 describe('progress does not announce every increment', () => {
   it('a batch counter is visual-only and says its stage once', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const [batchProgressLine, setBatchProgressLine]')
     expect(app).toContain('const [batchStage, setBatchStage]')
     expect(app).toContain('setBatchStage(translator(what))')

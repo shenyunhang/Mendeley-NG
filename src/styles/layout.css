@@ -96,9 +96,9 @@ html[lang='en'] {
    更多 and the box paid for the rest.  Sync and updater prose is a separate
    .status-bar below this row. */
 .toolbar > .search-wrap {
-  flex: 1 1 260px;
+  flex: 2 1 380px;
   min-width: 140px;
-  max-width: 340px;
+  max-width: 580px;
   /* the × sits on top of the box rather than beside it: a second flex item
      would bring a second gap, and gaps are what push the buttons at the far
      end of the bar off the row */
@@ -192,7 +192,77 @@ html[lang='en'] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-text);
-  box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: none;
+}
+.command-icon {
+  display: block;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+.toolbar > button, .toolbar > :is(.menu-btn, .cite-box) > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 4px 7px;
+  box-shadow: none;
+}
+.toolbar :is(.menu-btn, .cite-box) > button:not(.primary, :hover, :active, :focus-visible, [aria-expanded='true']),
+.toolbar .command-sync:not(:hover, :active, :focus-visible) {
+  background: transparent;
+  border-color: transparent;
+}
+.toolbar button[aria-expanded='true'] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.toolbar > .search-wrap {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  margin-inline-start: 4px;
+}
+.toolbar .search-wrap > .search, .toolbar .search-wrap > .scope-select {
+  min-height: 32px;
+  margin: 0;
+}
+.toolbar .search-wrap > .search {
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding-inline-start: 30px;
+  background: transparent;
+}
+.toolbar .search-wrap > .scope-select {
+  border-radius: var(--radius) 0 0 var(--radius);
+  border-right: 0;
+}
+.search-wrap > .command-icon {
+  position: absolute;
+  left: 92px;
+  color: var(--fg-dim);
+}
+/* Keep translated labels in the accessibility tree. Only the decorative text
+   next to a command glyph yields space; the actual targets stay operable. */
+@media (max-width: 1600px), (pointer: coarse) {
+  .toolbar .command-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 1250px), (pointer: coarse) {
+  .toolbar { --toolbar-gap: 3px; }
+  html.custom-title-bar .toolbar :is(.title-bar-tag, .title-bar-sep) { display: none; }
+  .toolbar > button, .toolbar > :is(.menu-btn, .cite-box) > button { padding-inline: 5px; }
+}
+@media (max-width: 1100px) {
+  html.custom-title-bar .toolbar .title-bar-name { display: none; }
+  .toolbar .cite-box select { width: 68px; }
+  .toolbar .search-wrap > .command-icon { display: none; }
+  .toolbar .search-wrap > .search { padding-inline-start: 6px; }
 }
 .menu-btn {
   position: relative;

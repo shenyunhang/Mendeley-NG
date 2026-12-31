@@ -8,6 +8,7 @@
  * count fails here rather than in a smoke run hours later. The rest are
  * source-level wiring guards for the CSS/ARIA/i18n half of the same change.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -77,8 +78,9 @@ describe('clipped labels say that they are clipped', () => {
   })
 
   it('the five call sites use the shared rule and the folder prefix is a key', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { clampTail, clampText } from './lib/textClamp'")
+    const app = readAppSource(read)
+    expect(app).toContain("import { clampTail } from '../lib/textClamp'")
+    expect(app).toContain("import { clampText } from '../lib/textClamp'")
     expect(app).toContain("clampText(selected.title ?? translator('无标题'), 60)")
     expect(app).toContain('clampText(selected.citation_key, 60)')
     expect(app).toContain("clampText(docsById.get(menu.docId)?.title ?? '', 40)")

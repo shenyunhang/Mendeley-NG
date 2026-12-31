@@ -19,6 +19,7 @@
  * the rest are source-level guards for the wiring, the touch targets, the
  * node whitelist and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -229,7 +230,7 @@ describe('wiring: one read path, one clipboard gate, one scroll rule', () => {
   })
 
   it('the three whole-table endings in App now call the one refresh', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('refreshLibraryFromCache')
     expect(app.match(/await refreshLibraryFromCache\(\)/g)).toHaveLength(3)
     expect(app).not.toContain('setLib(r)')

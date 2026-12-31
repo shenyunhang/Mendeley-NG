@@ -17,6 +17,7 @@
  * source-level guards for wiring, the dictionary, the stylesheet, the tsconfig
  * whitelist and the handoff conventions.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -231,7 +232,7 @@ describe('product flow, accessible names, focus and conventions', () => {
       expect(src).toContain('className="ft-empty-action" onClick={onFocusSearch}')
       expect(src).toContain("{t('聚焦搜索框')}")
     }
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('onFocusSearch: () => void')
     expect(app).toContain('searchRef.current?.focus()')
     expect((app.match(/onFocusSearch=\{panes\.onFocusSearch\}/g) ?? [])).toHaveLength(2)

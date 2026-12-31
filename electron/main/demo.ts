@@ -92,7 +92,10 @@ export async function runDemo() {
     document.head.appendChild(style);`)
 
   const shot = async (name: string) => {
-    // DOM 已就绪不等于隐藏窗口已重绘，等两帧再读取位图。
+    // Hidden windows may still have the previous compositor frame queued.
+    // Drain it, invalidate and wait for the requested layout before capture.
+    await raceWithTimeout(w.webContents.capturePage(), DEMO_SCRIPT_TIMEOUT_MS)
+    w.webContents.invalidate()
     await run(`return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(${JSON.stringify(name + '：等待窗口重绘超时')})), 5000);
       requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
@@ -104,7 +107,7 @@ export async function runDemo() {
       return sky && getComputedStyle(sky, '::after').animationName`)
     if (motion !== 'none') throw new Error(`${name}：.library-sky::after 的 animationName 为 ${motion}，预期 none`)
 
-    const frame = await w.webContents.capturePage()
+    const frame = await raceWithTimeout(w.webContents.capturePage(), DEMO_SCRIPT_TIMEOUT_MS)
     if (frame.isEmpty()) throw new Error(`${name}：窗口截图为空`)
     const img = frame.resize({ width: 1440 })
     const p = path.join(outDir, name + '.png')
@@ -130,14 +133,31 @@ export async function runDemo() {
     return document.documentElement.dataset.skyMode && getComputedStyle(document.documentElement).colorScheme === 'dark';
   `)
   await showDetails('01-library-dark')
+  // Exercise both projections with the same selection, without touching saved columns.
+  const tableKeys = await run(`return [...document.querySelectorAll('.col-head [data-col]')].map(el => el.dataset.col)`)
+  await click('切换双行列表', '.list-switch')
+  await waitFor('双行列表未保留标题、作者和选中项', `
+    const selected = $('.doc-grid[data-layout="summary"] .doc-row[aria-selected="true"]');
+    return selected?.dataset.id === 'demo-002' && selected.querySelector('.summary-title')?.textContent === 'A Small Study of Very Large Tables'
+      && selected.querySelector('.summary-byline')?.textContent.includes('Vermeer')
+      && !$('.doc-grid .col-grip') && $('.list-switch')?.getAttribute('aria-pressed') === 'true';
+  `)
   await shot('01-library-dark')
+  await click('恢复文献表格', '.list-switch')
+  await waitFor('表格未恢复原始列或选中项', `
+    const keys = [...document.querySelectorAll('.col-head [data-col]')].map(el => el.dataset.col);
+    return keys.length > 0 && JSON.stringify(keys) === ${JSON.stringify(JSON.stringify(tableKeys))}
+      && !!$('.doc-grid[data-layout="table"] .doc-row[data-id="demo-002"][aria-selected="true"]');
+  `)
 
   await click('02-reader-dark：找不到 demo-001 文献行', '.table-wrap .row[data-id="demo-001"]')
   await click('02-reader-dark：找不到右栏 PDF 标签', '.pane-right .pane-head button', 'PDF')
   // pdf.js 先挂载空 canvas，绘制完成后才填充同页的文本层。
   await waitFor('02-reader-dark：右栏未绘出 demo-001 的 PDF 首页', `
     const canvas = $('.pane-right .pdf-scroll canvas');
+    const viewport = $('.pane-right .pdf-scroll');
     return canvas?.clientWidth > 0 && canvas.clientHeight > 0
+      && viewport.scrollWidth <= viewport.clientWidth + 1
       && canvas.parentElement.querySelector('.tx-layer')?.textContent.includes('Retrieval That Admits When It Is Guessing');
   `)
   await shot('02-reader-dark')
@@ -172,10 +192,16 @@ export async function runDemo() {
     if (!input) throw new Error('03-fulltext-dark：找不到查询框');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'retrieval');
     input.dispatchEvent(new Event('input', { bubbles: true }));`)
-  await waitFor('03-fulltext-dark：正文查询 retrieval 未显示命中片段', `
+  // Every synthetic PDF contains the word. Count distinct papers, not the
+  // index status: a second copy of the index module can serve an empty search.
+  await waitFor('03-fulltext-dark：正文查询 retrieval 未显示全部 12 篇的命中片段', `
+    const rows = [...document.querySelectorAll('.pane-mid .ft-row')];
     return $('.search-wrap .scope-select')?.value === 'body' && $('.search-wrap input.search')?.value === 'retrieval'
-      && [...document.querySelectorAll('.pane-mid .ft-row .ft-hit .ft-snip')].some(hit => /retrieval/i.test(hit.textContent));
+      && rows.length === 12 && new Set(rows.map(row => row.dataset.id)).size === 12
+      && rows.every(row => row.dataset.id && [...row.querySelectorAll('.ft-hit .ft-snip')]
+        .some(hit => /retrieval/i.test(hit.textContent)));
   `)
+  log('verified retrieval snippets for all 12 indexed papers')
   await shot('03-fulltext-dark')
 
   await click('04-library-light：找不到清空搜索按钮', '.search-wrap button.search-clear')

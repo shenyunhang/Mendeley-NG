@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -151,9 +152,9 @@ describe('the merge trash batch keeps its original order', () => {
   })
 
   it('the bound, the outcome and both partial-state lines are wired in App', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const start = app.indexOf('mergeDupesLive.current = async (g, keeper) => {')
-    const end = app.indexOf('  /**\n   * The same answer for the two hit panes.', start)
+    const end = app.indexOf('  return { mergeDupesLive }', start)
     const block = app.slice(start, end > start ? end : start + 7000)
     expect(start).toBeGreaterThan(0)
     expect(block).toContain('parallelInOrder<Doc, TrashVerdict>(')

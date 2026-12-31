@@ -62,8 +62,8 @@ describe('a non-modal card claims the list keys without closing the window', () 
   it('the pure rule and the global handler keep the same shape', () => {
     const scope = read('src/lib/keyboardScope.ts')
     expect(scope).toContain('[role="tab"], [role="dialog"]')
-    expect(read('src/App.tsx')).toContain('const claimed = isClaimedFocus(e.target)')
-    expect(read('src/App.tsx')).toContain('if (modalOwnsKeys(document)) return')
+    expect(read('src/lib/hooks/useWindowShortcuts.ts')).toContain('const claimed = isClaimedFocus(e.target)')
+    expect(read('src/lib/hooks/useWindowShortcuts.ts')).toContain('if (modalOwnsKeys(document)) return')
     const popover = read('src/lib/hooks/usePopoverFocus.ts')
     expect(popover).toContain('box.focus()')
     expect(popover).not.toContain('import { useDialogFocus }')
@@ -109,7 +109,7 @@ describe('a retired draw cannot name a failure for the page now on screen', () =
 
 describe('a download lane cannot resurrect a retired progress bar', () => {
   it('the lane checks the run clock after its own per-file ceiling', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePdfDownloads.ts')
     const run = app.slice(app.indexOf('const deadline = createActionDeadline('))
     const lane = run.slice(0, run.indexOf('const pool = Promise.all('))
     expect(lane).toContain('if (deadline.expired()) return')

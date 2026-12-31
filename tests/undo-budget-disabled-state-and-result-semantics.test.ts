@@ -11,6 +11,7 @@
  * values computed here; the DOM is driven by the smoke run, so the wiring is
  * checked with source guards in the project's usual style.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -159,7 +160,7 @@ describe('one undo step gets the ceiling of the batch it has to invert', () => {
   })
 
   it('all six registrations name the amount of cloud work they invert', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect((app.match(/pushUndo\(/g) ?? []).length).toBe(6)
     for (const shape of [
       '}, moved.length)',

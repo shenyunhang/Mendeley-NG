@@ -19,6 +19,7 @@
  * with grids and deferred promises. The rest are source-level guards for the
  * wiring, CSS, whitelist, smoke assertions and handoff conventions.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -340,7 +341,7 @@ describe('read-ahead batches are consumed in the order they were asked for', () 
 
 describe('the wiring, whitelist, CSS and conventions are in the project', () => {
   it('the authorization press has the long ceiling and the surface gate', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/components/WorkspaceRoute.tsx')
     expect(app).toContain('await userDialogAnswer(window.api.authorize(clientId, clientSecret))')
     expect(app).toContain('const from = tokenScope.current.read()')
     expect(app).toContain('authorizeDecision(')
@@ -353,7 +354,7 @@ describe('the wiring, whitelist, CSS and conventions are in the project', () => 
   })
 
   it('the bin restore uses the narrow answer and the same door as its failure', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const docs = applyRestoreAnswer(l.docs, back)')
     expect(app).toContain('return docs === l.docs ? l : { ...l, docs }')
     expect(app).toContain('if (!trashAnswerScope.current.mayReport(from)) return')

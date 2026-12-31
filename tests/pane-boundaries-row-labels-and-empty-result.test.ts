@@ -6,6 +6,7 @@
  * value against the exact inline expression it replaced; the rest are
  * source-level wiring guards, a dictionary check and one CSS measurement.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -35,7 +36,7 @@ const ROOT = repoRoot()
 const read = (p: string): string =>
   fs.readFileSync(path.join(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 
-const app = () => read('src/App.tsx')
+const app = () => readAppSource(read)
 const byId = () => read('src/components/AddByIdView.tsx')
 const imp = () => read('src/components/ImportView.tsx')
 const trash = () => read('src/components/TrashView.tsx')
@@ -186,9 +187,9 @@ describe('the three catalogue panes only render when their own answer changes', 
     for (const name of ['setLib', 'restoreTrashed', 'purgeTrashed', 'purgeAllTrashed']) {
       expect(source, name).toContain(`paneLive.current.${name}`)
     }
-    const addBlock = source.slice(source.indexOf('          <AddByIdView\n'), source.indexOf('          />\n', source.indexOf('          <AddByIdView\n')))
-    const importBlock = source.slice(source.indexOf('          <ImportView\n'), source.indexOf('          />\n', source.indexOf('          <ImportView\n')))
-    const trashBlock = source.slice(source.indexOf('          <TrashView\n'), source.indexOf('          />\n', source.indexOf('          <TrashView\n')))
+    const addBlock = source.slice(source.indexOf('        <AddByIdView\n'), source.indexOf('        />\n', source.indexOf('        <AddByIdView\n')))
+    const importBlock = source.slice(source.indexOf('        <ImportView\n'), source.indexOf('        />\n', source.indexOf('        <ImportView\n')))
+    const trashBlock = source.slice(source.indexOf('        <TrashView\n'), source.indexOf('        />\n', source.indexOf('        <TrashView\n')))
     for (const [label, block] of [['add', addBlock], ['import', importBlock], ['trash', trashBlock]] as const) {
       expect(block, label).not.toContain('={() =>')
       expect(block, label).not.toContain('={(created) =>')

@@ -264,7 +264,7 @@ describe('the wiring, the clock shape and the touch target', () => {
     expect(watch).toContain('if (heartbeatRearmDue(nowOf(), lastArm, ms)) arm()')
     expect(read('shared/clocks.ts')).toContain('now?: () => number')
     expect(read('shared/clocks.ts')).toContain('now: () => Date.now()')
-    expect(read('src/App.tsx')).toContain('createProgressWatch(REFS_BUILD_STALL_MS)')
+    expect(read('src/lib/hooks/useReferenceSearch.ts')).toContain('createProgressWatch(REFS_BUILD_STALL_MS)')
   })
 
   it('the eleventh coarse pass covers the row command alone', () => {

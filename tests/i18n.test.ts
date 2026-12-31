@@ -3,6 +3,7 @@
  * what keeps Chinese mode byte-for-byte identical to the interface the smoke
  * run asserts on, so these cases hold both the translation and the wiring.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -189,7 +190,7 @@ describe('the language setting is wired end to end', () => {
     expect(settings).toContain('data-lang="zh"')
     expect(settings).toContain('data-lang="en"')
     expect(settings).toContain('onLanguage(')
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('I18nProvider translator={translator}')
     expect(app).toContain('makeTranslator(language)')
     expect(app).toContain('writeConfig({ language: next })')

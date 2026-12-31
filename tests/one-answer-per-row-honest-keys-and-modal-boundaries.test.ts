@@ -291,8 +291,8 @@ describe('a modal dialog owns the window shortcuts', () => {
   })
 
   it('Ctrl+F yields to a modal while still answering Caps Lock in the library', () => {
-    const app = read('src/App.tsx')
-    expect(app).toContain("import { isClaimedFocus, isTreeRowFocus, isTypingFocus, modalOwnsKeys } from './lib/keyboardScope'")
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
+    expect(app).toContain("import { isClaimedFocus, isTreeRowFocus, isTypingFocus, modalOwnsKeys } from '../keyboardScope'")
     expect(app).toContain('if (modalOwnsKeys(document)) return')
     const at = app.indexOf("(e.key === 'f' || e.key === 'F')")
     expect(app.slice(at, at + 700)).toContain('searchRef.current?.focus()')
@@ -300,7 +300,7 @@ describe('a modal dialog owns the window shortcuts', () => {
   })
 
   it('one long press closes one layer and does not re-click a folder row', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useWindowShortcuts.ts')
     const esc = app.slice(app.indexOf("if (e.key === 'Escape') {"), app.indexOf('closeTopOnEscape(e)'))
     expect(esc).toContain('if (e.repeat)')
     expect(esc).toContain('e.preventDefault()')

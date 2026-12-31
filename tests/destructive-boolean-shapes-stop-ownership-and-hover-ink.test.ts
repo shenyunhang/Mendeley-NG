@@ -8,6 +8,7 @@
  *
  * Pure rules and source-string guards. No module is stubbed on the output side.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -21,7 +22,7 @@ const read = (p: string): string =>
 const files = read('electron/main/ipc/files.ts')
 const system = read('electron/main/ipc/system.ts')
 const marks = read('electron/main/ipc/marks.ts')
-const app = read('src/App.tsx')
+const app = readAppSource(read)
 const base = read('src/styles/base.css')
 
 function cssRule(css: string, selector: string): string {

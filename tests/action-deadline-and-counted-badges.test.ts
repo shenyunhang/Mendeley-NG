@@ -316,7 +316,7 @@ describe('saved-search badges keep each row\'s answers', () => {
   })
 
   it('the app hands the counter the per-row and corpus tokens', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useCatalog.tsx')
     expect(app).toContain('createSavedCountCounter()')
     expect(app).toContain('savedCounter.counts({')
     expect(app).toContain('corpusVersion')

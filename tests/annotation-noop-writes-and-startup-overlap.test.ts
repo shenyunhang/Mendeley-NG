@@ -407,7 +407,9 @@ describe('an unreadable table stops the claiming loop, not just one paper', () =
     expect(storeSrc).toContain('annotationTableChanged(current, next)')
     expect(storeSrc).toContain('return changed ? next : SKIP_JSON_WRITE')
     expect(storeSrc).toContain('return changed ? list : SKIP_JSON_WRITE')
-    expect(storeSrc).toContain('if (!changed) return')
+    // 共用的提交函数仅在变换返回非跳写结果时取得待回填行。
+    expect(storeSrc).toContain('if (answer !== SKIP_JSON_WRITE) written = answer')
+    expect(storeSrc).toContain('if (!written) return\n  invalidateAnnotations()')
     const queue = read('shared/jsonWriteQueue.ts')
     expect(queue).toContain('export const SKIP_JSON_WRITE')
     expect(queue).toContain('if (value === SKIP_JSON_WRITE) return')

@@ -6,6 +6,7 @@
  * words are involved, with a counting translator where the point is how much
  * work one render costs. The rest are source-level wiring guards.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -388,7 +389,7 @@ describe('the touch list, the tooltip and the standing conventions stay put', ()
   })
 
   it('the dangerous batch action explains that the bin is recoverable', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain("title={translator('移入回收站后仍可在回收站里恢复，会先问一下')}")
     expect(read('src/lib/i18n.ts')).toContain("'移入回收站后仍可在回收站里恢复，会先问一下':")
     expect(en('移入回收站后仍可在回收站里恢复，会先问一下')).not.toMatch(/[\u4e00-\u9fff]/)

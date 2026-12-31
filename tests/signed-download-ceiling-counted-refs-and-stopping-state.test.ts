@@ -1,3 +1,4 @@
+import { readAppSource } from './appSource'
 import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,7 +15,7 @@ const read = (p: string) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n')
 const mendeley = read('electron/main/mendeley.ts')
 const refs = read('electron/main/refsindex.ts')
 const system = read('electron/main/ipc/system.ts')
-const app = read('src/App.tsx')
+const app = readAppSource(read)
 const viewer = read('src/components/PdfViewer.tsx')
 const base = read('src/styles/base.css')
 

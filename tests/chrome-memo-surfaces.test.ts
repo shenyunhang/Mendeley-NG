@@ -5,6 +5,7 @@
  * guards pin the memoisation and the stable identity of every callback handed
  * to them.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -34,7 +35,7 @@ describe('the always-mounted chrome is memoised', () => {
   })
 
   it('every delegate is created once and reads a live ref', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const chromeLive = useRef({')
     expect(app).toContain('chromeLive.current = {')
     expect(app).toContain('const chromeDelegates = useRef<')
@@ -50,7 +51,7 @@ describe('the always-mounted chrome is memoised', () => {
   })
 
   it('the toolbar receives no inline arrows', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     const from = app.indexOf('      <Toolbar\n')
     const to = app.indexOf('      />\n', from)
     expect(from).toBeGreaterThan(0)
@@ -65,7 +66,7 @@ describe('the always-mounted chrome is memoised', () => {
   })
 
   it('the four callbacks that read state use named hooks', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     for (const name of ['toggleSettings', 'selectCiteStyle', 'selectView', 'restartUpdate']) {
       expect(app, name).toContain(`const ${name} = useCallback(`)
     }

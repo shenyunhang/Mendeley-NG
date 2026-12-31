@@ -6,6 +6,7 @@
  * changing what the reader sees. These tests compare the new rules against
  * the old answers value by value, and pin the wiring with source guards.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -272,7 +273,7 @@ describe('the wiring stays at the boundary and in the reader', () => {
     expect(read('src/global.d.ts')).toContain('failedTotal?: number')
     expect(read('electron/preload/index.ts')).toContain('overflow: number')
     expect(read('electron/preload/index.ts')).toContain('failedTotal?: number')
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/usePdfRename.ts')
     expect(app).toContain("if (planned && preview?.error)")
     expect(app).toContain("translator('PDF 文件名模板太长，请缩短后重试')")
   })
@@ -292,7 +293,7 @@ describe('the wiring stays at the boundary and in the reader', () => {
   })
 
   it('the stable lookup and the counted selection are wired', () => {
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('const refIxRef = useRef(refIx)')
     expect(app).toContain('docForRef(refIxRef.current, entry)')
     expect(app).toContain('docForUrl(refIxRef.current, url)')

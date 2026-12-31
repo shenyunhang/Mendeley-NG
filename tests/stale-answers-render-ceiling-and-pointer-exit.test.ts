@@ -18,6 +18,7 @@
  * are source-level guards for wiring, the compiler whitelist, the smoke
  * drivers and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -200,7 +201,7 @@ describe('a long references build pays a bounded number of renders', () => {
   })
 
   it('the subscription caps state writes but never the stall heartbeat', () => {
-    const app = read('src/App.tsx')
+    const app = read('src/lib/hooks/useReferenceSearch.ts')
     expect(app).toContain('createRefsProgressPublisher, refsBuildOutcome, refsProgressIsCurrent')
     expect(app).toContain('if (refsProgressPublisher.current.shouldPublish(p)) setRefsProgress(p)')
     expect(app).toContain('refsProgressPublisher.current.reset()')
@@ -253,7 +254,7 @@ describe('the last mouse-shaped exit and the touch surfaces', () => {
     const menu = read('src/components/MenuButton.tsx')
     expect(menu).toContain('popoverPressCloses(insideCard, insideAnchor)')
     expect(menu).toContain("window.addEventListener('pointerdown', outside, true)")
-    const app = read('src/App.tsx')
+    const app = readAppSource(read)
     expect(app).toContain('key={`${menu.docId}:${menu.x}:${menu.y}`}')
   })
 

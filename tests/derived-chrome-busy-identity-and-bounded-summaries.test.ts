@@ -319,7 +319,7 @@ describe('busy controls say so through one rule', () => {
       ['src/components/RefsView.tsx', 'aria-busy={building || undefined}'],
       ['src/components/RefsView.tsx', 'aria-busy={stopping || undefined}']
     ] as const) expect(read(file)).toContain(needle)
-    expect(read('src/App.tsx')).toContain('useSyncExternalStore')
+    expect(read('src/lib/hooks/useLibraryNotes.ts')).toContain('useSyncExternalStore')
   })
 
   it('coarse pointers get 44px on the controls that still declared 26px', () => {

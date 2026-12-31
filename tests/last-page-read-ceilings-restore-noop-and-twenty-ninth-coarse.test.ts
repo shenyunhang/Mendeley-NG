@@ -17,6 +17,7 @@
  * The ceilings and the row rule are pure; the rest are source-level guards
  * for wiring, the dictionary, the stylesheet and the handoff.
  */
+import { readAppSource } from './appSource'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -173,7 +174,7 @@ describe('the last silent dynamic lines and one dead-end empty state', () => {
 
   it('identifier failures, the selection count and the bin empty state speak up', () => {
     expect(read('src/components/AddByIdView.tsx')).toContain('className="err-text" role="alert"')
-    expect(read('src/App.tsx')).toContain('<span role="status">{translator(\'已选 {n} 条\'')
+    expect(readAppSource(read)).toContain('<span role="status">{translator(\'已选 {n} 条\'')
     const trash = read('src/components/TrashView.tsx')
     expect(trash).toContain('{deferredQuery && (')
     expect(trash).toContain('<button className="ft-empty-action" onClick={() => setQ(\'\')}>')

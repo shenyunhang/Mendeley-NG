@@ -131,7 +131,7 @@ describe('the drawn overlay and the four page consumers share one value domain',
     expect(out).toContain('> — p1')
     expect(out).not.toContain('pNaN')
     for (const file of [
-      'src/lib/notesRows.ts', 'src/lib/export.ts', 'src/App.tsx', 'src/lib/hooks/usePdfAnnotations.ts'
+      'src/lib/notesRows.ts', 'src/lib/export.ts', 'src/lib/hooks/usePaneActions.ts', 'src/lib/hooks/usePdfAnnotations.ts'
     ]) {
       expect(read(file)).toContain('annotationPages')
     }
