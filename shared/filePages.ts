@@ -17,6 +17,7 @@
  * the paging can be checked with fixed pages instead of a live account.
  */
 import { isCloudIdAllowed } from './ipcInputCaps'
+import { isCloudAnswerAllowed } from './ipcInputCaps'
 import { collectPaged, PagedCollectOverflowError, type PagedOptions } from './paged'
 import { MAX_PAGED_ROWS } from './readBudget'
 
@@ -38,6 +39,13 @@ export async function collectFileDocumentIds(
   // owns only the paging rule and this module keeps its old answer exactly.
   const observe: (rows: readonly FilePageRow[]) => void = (rows) => {
     for (const row of rows) {
+      // The observer sees the page before the walk applies `rowIdAllowed`
+      // and `isCloudAnswerAllowed`, but its ids must describe only rows the
+      // walk will actually accept: a rejected row's document_id is not a
+      // fact about a PDF on that paper. Duplicate file ids stay observable;
+      // only out-of-domain rows are skipped.
+      if (!isCloudAnswerAllowed(row)) continue
+      if (row.id && !isCloudIdAllowed(row.id)) continue
       if (!row.document_id) continue
       // `MAX_PAGED_ROWS` bounds how many ids the Set holds, not how long one
       // id is. These strings come from GET /files and are kept for the whole

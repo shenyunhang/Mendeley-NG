@@ -38,6 +38,11 @@ const MAX_CITATION_CHANGES_PER_MESSAGE = 1024
 export function citationCountChanges(
   payload: CitationCountsChanged
 ): readonly CitationCountChange[] {
+  // `citationCounts:changed` is a cross-process message typed as a union of
+  // objects, but JSON has no types. `'changes' in payload` throws on null,
+  // on a scalar and on an array, inside React's state updater where there is
+  // no catch and no { error } answer. Refuse that shape at the boundary.
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return []
   if ('changes' in payload) {
     return Array.isArray(payload.changes)
       ? payload.changes.slice(0, MAX_CITATION_CHANGES_PER_MESSAGE)

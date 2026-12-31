@@ -310,6 +310,9 @@ export default function App() {
   /** The cancel channel's own synchronous claim: `refsStopping` is committed
    *  after the press, and `paneLive` hands the delegate to a memoised panel. */
   const refsStopClaim = useRef(createPressClaim())
+  /** Retry also owns one outstanding status read: its button is in a banner
+   *  with no busy state, so two presses in one frame read the same closure. */
+  const refsRetryClaim = useRef(createPressClaim())
   const [refsProgress, setRefsProgress] = useState<{ done: number; total: number } | null>(null)
   const [refsStatus, setRefsStatus] = useState<{ indexed: number; total: number } | null>(null)
   const [refsError, setRefsError] = useState<string | null>(null)
@@ -804,13 +807,17 @@ export default function App() {
    *  is not an answer a reader should have to discover. It refreshes the
    *  status and lets the query effect ask for its word again. */
   const retryRefs = useCallback(() => {
+    if (!refsRetryClaim.current.claim()) return
+    // Leaving the references pane and coming back does not change the word
+    // `scope`, so the old value comparison could not tell the two visits
+    // apart. The answer surface does: a late status from the first visit
+    // must not overwrite the new visit's progress or start a whole rebuild.
+    const from = refsAnswerScope.current.read()
     setRefsError(null)
     setRefsErrorDetail(null)
     setRefsRetry((n) => n + 1)
     void readRefsStatus().then((s) => {
-      // A retry started in the references pane must not start a whole index
-      // build after the reader already went somewhere else.
-      if (scopeRef.current !== 'references') return
+      if (!refsAnswerScope.current.mayReport(from)) return
       if ('error' in s) {
         reportRefsFailure(s.error, '参考文献索引状态读取失败')
         return
@@ -818,9 +825,11 @@ export default function App() {
       setRefsStatus(s)
       if (s.indexed === 0 && s.total > 0) void buildRefs()
     }).catch((e: unknown) => {
-      if (scopeRef.current === 'references') {
+      if (refsAnswerScope.current.mayReport(from)) {
         reportRefsFailure(e, '参考文献索引状态读取失败')
       }
+    }).finally(() => {
+      refsRetryClaim.current.release()
     })
   }, [buildRefs, readRefsStatus, reportRefsFailure])
 

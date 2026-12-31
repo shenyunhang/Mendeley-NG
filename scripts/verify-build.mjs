@@ -34,6 +34,11 @@ const entries = fs.readdirSync(mainDir)
  *  number of children and the wall time of the whole chain are bounded. [推断] */
 const MAX_VERIFY_BUILD_CHUNKS = 64
 const CHECK_CHAIN_BUDGET_MS = 120_000
+/** The renderer half of the same answer: a stale or hand-edited index.html
+ *  can name unbounded asset references, and each JS one still gets its own
+ *  30s `node --check`. A real Vite build names exactly two. [推断] */
+const MAX_VERIFY_BUILD_REFERENCES = 64
+const MAX_VERIFY_BUILD_HTML_CHARS = 4 * 1024 * 1024
 const smokeChunks = entries.filter((name) => /^smoke-.*\.js$/.test(name))
 if (smokeChunks.length === 0) fail('no out/main/smoke-*.js chunk was produced')
 if (smokeChunks.length > MAX_VERIFY_BUILD_CHUNKS) fail('too many out/main/smoke-*.js chunks; clean --outDir')
@@ -60,6 +65,7 @@ const rendererDir = path.join(outDir, 'renderer')
 const renderer = path.join(rendererDir, 'index.html')
 if (!fs.existsSync(renderer)) fail('missing ' + renderer)
 const html = fs.readFileSync(renderer, 'utf8')
+if (html.length > MAX_VERIFY_BUILD_HTML_CHARS) fail('renderer index.html is too large to verify')
 if (!/<div\s+id="root">/.test(html)) fail('renderer index.html has no #root mount point')
 if (!/<script[^>]+type="module"/.test(html)) fail('renderer index.html has no module entry')
 // Vite emits hashed asset names. Checking only that index.html exists used to
@@ -67,7 +73,9 @@ if (!/<script[^>]+type="module"/.test(html)) fail('renderer index.html has no mo
 // or syntactically invalid while the file that loads it is fine.
 const references = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((m) => m[1])
 if (!references.some((ref) => ref.endsWith('.js'))) fail('renderer index.html references no JS bundle')
+if (references.length > MAX_VERIFY_BUILD_REFERENCES) fail('renderer index.html references too many assets')
 for (const ref of references) {
+  if (Date.now() >= chainDeadline) fail('node --check chain timed out')
   const file = path.join(rendererDir, ref)
   if (!fs.existsSync(file)) fail('renderer index.html references missing ' + file)
   // A JS bundle is read once for both its size and the syntax check.

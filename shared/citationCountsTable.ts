@@ -1,5 +1,6 @@
 import type { CitationCountEntry, CitationCountsTable } from './types'
-import { sameCitationCountEntry } from './citationCountsRow'
+import { isCitationCount, sameCitationCountEntry } from './citationCountsRow'
+import { FORBIDDEN_DOC_ID_KEYS, MAX_CLOUD_ID_LENGTH } from './ipcInputCaps'
 
 /**
  * The renderer's half of "a repeated answer is not news".
@@ -24,6 +25,25 @@ import { sameCitationCountEntry } from './citationCountsRow'
  *  one push into an unbounded walk plus one whole-table spread per row. [推断] */
 export const MAX_CITATION_ENTRIES_PER_ROW = 32
 
+/** `acceptedRows` / `isEntryFor` in the main process own the real entry
+ *  domain, but this function runs inside React's `setCitationCounts` updater
+ *  on the other side of an IPC channel: `entries[i]` is whatever JSON
+ *  arrived. `row[entry.source]` on a null entry throws with no catch, and
+ *  an arbitrary key would write a slot the column and the derived number Map
+ *  do not know about. Ask the same count domain and key rules here without
+ *  changing which source slots a valid message may name. */
+function usableEntry(entry: unknown): entry is CitationCountEntry {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+  const e = entry as Partial<CitationCountEntry>
+  return (
+    typeof e.source === 'string' &&
+    e.source.length > 0 &&
+    e.source.length <= MAX_CLOUD_ID_LENGTH &&
+    !(FORBIDDEN_DOC_ID_KEYS as readonly string[]).includes(e.source) &&
+    isCitationCount(e.count)
+  )
+}
+
 export function mergeCitationCountTable(
   table: CitationCountsTable,
   docId: string,
@@ -35,6 +55,7 @@ export function mergeCitationCountTable(
   const shown = Math.min(entries.length, MAX_CITATION_ENTRIES_PER_ROW)
   for (let i = 0; i < shown; i++) {
     const entry = entries[i]
+    if (!usableEntry(entry)) continue
     if (sameCitationCountEntry(row[entry.source], entry)) continue
     row[entry.source] = entry
     changed = true

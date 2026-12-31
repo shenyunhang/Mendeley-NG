@@ -79,7 +79,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-it('destroys an opening task on timeout without waiting for cleanup or parsing a late answer', async () => {
+it('destroys both the opening task and a late document on timeout without waiting for cleanup', async () => {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   let opened!: () => void
   const started = new Promise<void>((resolve) => { opened = resolve })
@@ -104,7 +104,10 @@ it('destroys an opening task on timeout without waiting for cleanup or parsing a
     finish(late)
     await vi.advanceTimersByTimeAsync(0)
     expect(late.getPage).not.toHaveBeenCalled()
-    expect(destroy).toHaveBeenCalledTimes(1)
+    // The timeout arm released the loading task; `open()` now destroys the
+    // document that resolved afterwards too, or its worker leaks. Cleanup is
+    // clocked, so neither destroy can hold the losing parse arm open.
+    expect(destroy).toHaveBeenCalledTimes(2)
   } finally {
     vi.useRealTimers()
     warning.mockRestore()

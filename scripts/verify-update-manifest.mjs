@@ -100,6 +100,31 @@ const blockMapBlocks = (blockmap, label, payloadSize) => {
   return blocks
 }
 
+/** The coverage sum used to run before any numeric domain door: `sizes` was
+ *  only checked for array shape, so a stale or forged map could make `covered`
+ *  NaN, Infinity or a non-safe integer and print that as a byte count in the
+ *  mismatch line. `blockMapBlocks` asks the same domain afterwards; ask it
+ *  here too so the diagnostic number is always a real sum of legal blocks. */
+const coveredBytes = (blockmap, label) => {
+  let covered = 0
+  for (const part of blockmap.files) {
+    if (!Array.isArray(part.checksums) || !Array.isArray(part.sizes) ||
+        part.checksums.length === 0 || part.checksums.length !== part.sizes.length) {
+      throw new Error(`${label}: checksum/size arrays disagree`)
+    }
+    for (const size of part.sizes) {
+      if (!Number.isSafeInteger(size) || size <= 0 || size > BLOCK_SIZE) {
+        throw new Error(`${label}: invalid block size ${size}; cannot verify coverage`)
+      }
+      covered += size
+      if (!Number.isSafeInteger(covered)) {
+        throw new Error(`${label}: block sizes overflow a safe byte count; cannot verify coverage`)
+      }
+    }
+  }
+  return covered
+}
+
 /** The number of digests whose format and byte range were checked. Every
  *  block has one exact range in the payload (checked by blockMapBlocks), and
  *  the payload itself is tied to the manifest by the streaming SHA-512. */
@@ -152,14 +177,7 @@ for (const entry of data.files) {
       if (!Array.isArray(blockmap.files) || blockmap.files.length === 0) {
         throw new Error(`${entry.url}: embedded block map has no files`)
       }
-      let covered = 0
-      for (const part of blockmap.files) {
-        if (!Array.isArray(part.checksums) || !Array.isArray(part.sizes) ||
-            part.checksums.length === 0 || part.checksums.length !== part.sizes.length) {
-          throw new Error(`${entry.url}: embedded block map checksum/size arrays disagree`)
-        }
-        covered += part.sizes.reduce((sum, size) => sum + size, 0)
-      }
+      const covered = coveredBytes(blockmap, `${entry.url}: embedded block map`)
       const appBytes = stat.size - 4 - mapSize
       if (covered !== appBytes) {
         throw new Error(`${entry.url}: embedded block map covers ${covered} bytes, AppImage payload is ${appBytes}`)
@@ -189,14 +207,7 @@ for (const entry of data.files) {
   } catch (e) {
     throw new Error(`Invalid blockmap: ${mapName}: ${e.message}`)
   }
-  let covered = 0
-  for (const part of blockmap.files) {
-    if (!Array.isArray(part.checksums) || !Array.isArray(part.sizes) ||
-        part.checksums.length === 0 || part.checksums.length !== part.sizes.length) {
-      throw new Error(`Invalid blockmap: ${mapName}: checksum/size arrays disagree`)
-    }
-    covered += part.sizes.reduce((sum, size) => sum + size, 0)
-  }
+  const covered = coveredBytes(blockmap, `Invalid blockmap: ${mapName}`)
   // Ties the block map to these exact installer bytes: a blockmap left over
   // from another build or a truncated installer cannot pass this comparison.
   if (covered !== stat.size) {

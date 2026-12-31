@@ -228,10 +228,10 @@ describe('the four stop channels own one invoke each', () => {
     expect(tail).not.toContain('setCitationRefreshStopping(false)')
   })
 
-  it('all three App claims are declared once and no new contract was added', () => {
+  it('all four App claims are declared once and no new contract was added', () => {
     const app = read('src/App.tsx')
     expect(app).toContain("import { createPressClaim } from './lib/pressClaim'")
-    for (const name of ['refsStopClaim', 'renameStopClaim', 'citationStopClaim']) {
+    for (const name of ['refsStopClaim', 'refsRetryClaim', 'renameStopClaim', 'citationStopClaim']) {
       expect((app.match(new RegExp(`const ${name} = useRef\\(createPressClaim\\(\\)\\)`, 'g')) ?? []))
         .toHaveLength(1)
       expect(app).toContain(`${name}.current.release()`)
