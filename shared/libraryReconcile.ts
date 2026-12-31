@@ -21,7 +21,9 @@
  *
  * Nothing here touches the disk, the network, Electron or React.
  */
-import { MAX_CLOUD_BODY_ARRAY, MAX_CLOUD_BODY_KEYS, MAX_CLOUD_BODY_STRING } from './ipcInputCaps'
+import {
+  MAX_CLOUD_BODY_ARRAY, MAX_CLOUD_BODY_KEYS, MAX_CLOUD_BODY_STRING, MAX_EXPORT_PATH_LENGTH
+} from './ipcInputCaps'
 
 interface SyncReconcile<T extends { id: string }> {
   started: T[]
@@ -117,7 +119,14 @@ export function mergeDocFields<T extends { id: string }>(
 ): T {
   // A stamp-checked cache returns the same row when no local write occurred.
   // No local field can win in that case: skip copying and walking the row.
-  if (!base || !ours || base === ours) return theirs
+  if (!ours || base === ours) return theirs
+  if (!base) {
+    // 同 ID 在拉取期间两边同时新增。只有导入路径属于本机，不能把本地元数据混入云端行。
+    const localPdf = 'localPdf' in ours ? ours.localPdf : undefined
+    if (typeof localPdf !== 'string' || localPdf.length > MAX_EXPORT_PATH_LENGTH ||
+        !localPdf.trim() || localPdf.includes('\0')) return theirs
+    return { ...theirs, localPdf }
+  }
   const out = { ...theirs } as Record<string, unknown>
   // `out` starts from the cloud answer, which also carries every key the
   // local side deleted relative to base. A deletion is a local change like

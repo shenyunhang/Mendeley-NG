@@ -214,6 +214,7 @@ describe('the index module owns the state, not the rules', () => {
     // must not cut the list short before the other passes have answered.
     expect(full).not.toContain("needle.split(' ')")
     expect(full).not.toContain('if (phrase.length) return phrase')
-    expect(full).toContain('wordBoundaryMatch(body, at, t)')
+    expect(full).toContain('wordBoundaryMatch(body, at, t, entry.start, end)')
+    expect(full).toContain('wordBoundaryMatch(piece, local, t)')
   })
 })

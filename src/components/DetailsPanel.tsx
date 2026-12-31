@@ -33,7 +33,12 @@ import { parsePersonNames } from '../lib/splitPersonName'
 import { sameList, splitList } from '../lib/listText'
 import { candidateScoreLabel, candidateSourceLabel, candidateTitleText } from '../lib/candidateLabels'
 import { documentSourceLinks, sourceLinkKind } from '../lib/documentSourceLinks'
-import { allDocumentFields, documentFieldIndex, documentFieldsToPatch } from '../lib/allDocumentFields'
+import {
+  allDocumentFields,
+  documentFieldIndex,
+  documentFieldsToPatch,
+  fieldEditsAfterSave
+} from '../lib/allDocumentFields'
 import { detailsFormBaseline, detailsFormDirty } from '../lib/detailsForm'
 import {
   candidateRowLabel,
@@ -270,7 +275,8 @@ export default memo(function DetailsPanel({
     }
     formOwner.current = { id: doc.id, form: next, tags: nextTags }
     setForm(next)
-    setMsg(null)
+    // 同篇文献的回包刷新基线时，不要把刚写入的保存反馈一起清掉。
+    if (owner?.id !== doc.id) setMsg(null)
     setFieldEdits({})
     setCands(null)
     setLooking(false)
@@ -379,7 +385,7 @@ export default memo(function DetailsPanel({
       )
       if (!scope.current.isCurrent(id, at)) return
       onSaved(updated)
-      setFieldEdits({})
+      setFieldEdits((current) => fieldEditsAfterSave(fieldEdits, current))
       setMsg({ text: t('已保存到云端'), kind: 'ok' })
     } catch (e) {
       if (!scope.current.isCurrent(id, at)) return

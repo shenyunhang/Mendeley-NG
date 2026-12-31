@@ -113,8 +113,8 @@ describe('the renderer plans against the same page domain as the indexers', () =
   })
 
   it('the wiring points all read the named page rule', () => {
-    expect(around(read('src/components/PdfViewer.tsx'), 'setNumPages(walkPageCount(p.numPages))', 420))
-      .toContain('setPdf(p)')
+    expect(around(read('src/components/PdfViewer.tsx'), 'numPages: walkPageCount(p.numPages)', 420))
+      .toContain('setLoaded({ identity: readerIdentity, pdf: p, numPages: walkPageCount(p.numPages) })')
     expect(read('src/components/PdfViewer.tsx')).toContain(
       "import { walkPageCount } from '../../shared/readingPage'"
     )

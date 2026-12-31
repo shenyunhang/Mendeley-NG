@@ -32,6 +32,7 @@ import { normalizeReadingPage } from '../../shared/readingPage'
 import { safeSend } from '../../shared/safeSend'
 import {
   boundedUtf8,
+  isWithinByteCap,
   MAX_CONFIG_BYTES,
   MAX_LOCAL_ANNOTATION_ROWS,
   MAX_LOCAL_NOTES_ROWS,
@@ -1043,16 +1044,38 @@ export async function loadNotesAsync(): Promise<Record<string, string>> {
   return notesFromRaw(await readTableJsonAsync(notesFile()))
 }
 
-export function setNote(docId: string, text: string) {
+// 缩进、转义和多字节正文都计入下一次读取的预算，只检查实际要落盘的文本。
+function assertNotesBytes(text: string): void {
+  if (!isWithinByteCap(Buffer.byteLength(text, 'utf-8'), MAX_LOCAL_TABLE_BYTES)) {
+    throw new Error('notes.json 超出读取大小上限，原笔记未被替换。')
+  }
+}
+
+function noteValue(docId: string, text: string): string {
   if (typeof docId !== 'string' || !docId.trim() || typeof text !== 'string') {
     throw new Error('笔记需要有效的文献 ID 和文本。')
   }
-  // 同一主进程内同步读、改、替换，中途不会穿插另一篇文献的 IPC 写入。
-  const notes = loadNotes()
   const value = text.trim()
+  if (!isWithinLength(value, MAX_NOTE_TEXT)) throw new Error('笔记内容超出上限，原文件未被替换。')
+  return value
+}
+
+function updateNote(notes: Record<string, string>, docId: string, value: string) {
+  if (!tableEntryChanged(notes, docId, value || undefined)) return SKIP_JSON_WRITE
+  // Only a genuine no-op can report success without writing. A rejected new
+  // row must not make the renderer mark an unsaved draft as persisted.
+  if (value && !(docId in notes) && Object.keys(notes).length >= MAX_LOCAL_NOTES_ROWS) {
+    throw new Error('笔记条数超出上限，原文件未被替换。')
+  }
   if (value) notes[docId] = value
   else delete notes[docId]
-  atomicWriteJson(notesFile(), notes, 1)
+  return notes
+}
+
+export function setNote(docId: string, text: string) {
+  const value = noteValue(docId, text)
+  const notes = updateNote(loadNotes(), docId, value)
+  if (notes !== SKIP_JSON_WRITE) atomicWriteJson(notesFile(), notes, 1, assertNotesBytes)
 }
 
 /** The IPC door for one note. Notes are saved per document on blur, so two
@@ -1062,27 +1085,11 @@ export function setNote(docId: string, text: string) {
  *  and doing the whole read-modify-write synchronously would block the main
  *  process over a notes file that can hold years of long text. */
 export async function setNoteAsync(docId: string, text: string): Promise<void> {
-  if (typeof docId !== 'string' || !docId.trim() || typeof text !== 'string') {
-    throw new Error('笔记需要有效的文献 ID 和文本。')
-  }
-  const value = text.trim()
+  const value = noteValue(docId, text)
   await queueJsonTransform(notesFile(), async () => {
     const notes = await loadNotesAsync()
-    // The chain head is the only place this answer is safe: a blur on an
-    // unchanged note must not rewrite years of text while another paper's
-    // real save is queued behind it.
-    if (!tableEntryChanged(notes, docId, value || undefined)) return SKIP_JSON_WRITE
-    // `notesFromRaw` refuses a table past MAX_LOCAL_NOTES_ROWS. Writing one
-    // more key at that ceiling used to produce a file the next read — this
-    // chain's own head included — rejected forever, locking every note in
-    // the library. Replacing or deleting a key cannot cross the ceiling.
-    if (value && !(docId in notes) && Object.keys(notes).length >= MAX_LOCAL_NOTES_ROWS) {
-      return SKIP_JSON_WRITE
-    }
-    if (value) notes[docId] = value
-    else delete notes[docId]
-    return notes
-  }, 1)
+    return updateNote(notes, docId, value)
+  }, 1, undefined, assertNotesBytes)
 }
 
 /**

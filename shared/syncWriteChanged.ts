@@ -18,6 +18,7 @@
  * Pure: no Electron, no filesystem, no clock.
  */
 
+import { folderAnswerChanged } from './libraryAnswer'
 import { rowsIdentityChanged } from './rowIdentity'
 
 export interface SyncWriteRows<T> {
@@ -31,6 +32,7 @@ export function syncAnswerChanged<T>(
 ): boolean {
   return (
     rowsIdentityChanged(current.docs, answer.docs) ||
-    rowsIdentityChanged(current.folders, answer.folders)
+    // 增量拉取复用未变文献，但每次都会重新获取全部文件夹。
+    folderAnswerChanged(current.folders, answer.folders)
   )
 }

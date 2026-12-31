@@ -79,6 +79,82 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+it('destroys an opening task on timeout without waiting for cleanup or parsing a late answer', async () => {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  let opened!: () => void
+  const started = new Promise<void>((resolve) => { opened = resolve })
+  let finish!: (doc: unknown) => void
+  const promise = new Promise((resolve) => { finish = resolve })
+  const destroy = vi.fn(() => new Promise<void>(() => {}))
+  vi.mocked(getDocument).mockImplementationOnce(() => {
+    opened()
+    return { promise, destroy } as unknown as ReturnType<typeof getDocument>
+  })
+  const localPdf = path.join(dir, 'pending.pdf')
+  fs.writeFileSync(localPdf, 'fixture')
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const building = mod.ftBuild([{ id: 'delayed', localPdf }], () => {})
+    await started
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(await building).toMatchObject({ building: false, indexed: 0, skipped: [{ why: '读超时' }] })
+    expect(destroy).toHaveBeenCalledTimes(1)
+    const late = { numPages: 1, getPage: vi.fn(), destroy }
+    finish(late)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(late.getPage).not.toHaveBeenCalled()
+    expect(destroy).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+    warning.mockRestore()
+  }
+})
+
+describe('full-text document boundaries', () => {
+  function adjacent(left: string, right: string) {
+    writeIndex(left + right, {
+      d1: { start: 0, len: left.length, bounds: [left.length] },
+      d2: { start: left.length, len: right.length, bounds: [left.length + right.length] }
+    })
+  }
+
+  it.each(['alpha', 'alpha beta'])('keeps a leading %s in both adjacent documents', async (q) => {
+    adjacent('alpha beta first ', 'alpha beta second ')
+    const expected = [
+      { docId: 'd1', page: 1, snippet: 'alpha beta first', matchOffset: 0, matchLength: q.length },
+      { docId: 'd2', page: 1, snippet: 'alpha beta second', matchOffset: 0, matchLength: q.length }
+    ]
+    expect(mod.ftSearch(q)).toEqual(expected)
+    expect(await mod.ftSearchAsync(q)).toEqual(expected)
+  })
+
+  it.each([
+    ['alpha ', 'beta ', 'alpha beta'],
+    ['alph', 'abet ', 'alphabet'],
+    ['other gap ab', 'cdef ', 'abcdef other'],
+    ['other gap a', 'bcd ', 'ab other']
+  ])('never joins %s and %s to satisfy %s', async (left, right, query) => {
+    adjacent(left, right)
+    expect(mod.ftSearch(query)).toEqual([])
+    expect(await mod.ftSearchAsync(query)).toEqual([])
+  })
+
+  it('bounds word checks and marks the actual earliest term in a coverage result', () => {
+    adjacent('previous', 'ai intervening words longer')
+    expect(mod.ftSearch('longer ai')).toEqual([{
+      docId: 'd2', page: 1, snippet: 'ai intervening words longer', matchOffset: 0, matchLength: 2
+    }])
+  })
+
+  it('keeps near-match context and UTF-16 offsets inside the matching paper', () => {
+    adjacent('previous ', '中文 qwen-cua end')
+    expect(mod.ftSearch('qwen cud')[0]).toMatchObject({
+      docId: 'd2', near: true, snippet: '中文 qwen-cua end', matchOffset: 3, matchLength: 8
+    })
+  })
+})
+
 describe('ftSearch near fallback', () => {
   it('finds Qwen-CUA from "qwen cud" with the right document and page', () => {
     twoPaperIndex()

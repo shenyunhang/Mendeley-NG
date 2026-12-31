@@ -23,6 +23,18 @@ export function resolveSelected<D extends { id: string }>(
   return docsById.get(selId) ?? (pinned?.id === selId ? pinned : null) ?? null
 }
 
+/** Ctrl/Cmd 切换后，只有从多选退到单选时改为预览剩下的一篇。
+ *  清空多选或仍有多篇时，保留原来的点击预览语义。 */
+export function toggleRowSelection<D extends { id: string }>(
+  multi: readonly string[],
+  clicked: D,
+  docsById: ReadonlyMap<string, D>
+) {
+  if (!multi.includes(clicked.id)) return { ids: [...multi, clicked.id], active: clicked }
+  const ids = multi.filter((id) => id !== clicked.id)
+  return { ids, active: ids.length === 1 ? docsById.get(ids[0]!) : clicked }
+}
+
 /** The index `selectOnly` should receive, or null when nothing should move.
  *  `cur` is -1 when the selected row is not in the visible list; the first
  *  press then lands on row 0 rather than row 1, exactly as before. */

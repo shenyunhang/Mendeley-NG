@@ -81,6 +81,70 @@ describe('本地文献笔记的安全写入', () => {
     expect(store.loadNotes()).toEqual({ a: '旧笔记' })
   })
 
+  it.each(['同步', '队列'])('%s拒绝超限新增而非假报保存成功，仍允许修改和删除', async (mode) => {
+    vi.resetModules()
+    vi.doMock('../shared/readBudget', async (original) => ({
+      ...await original<typeof import('../shared/readBudget')>(), MAX_LOCAL_NOTES_ROWS: 1
+    }))
+    try {
+      const bounded = await import('../electron/main/store')
+      const file = seed('notes.json', { first: 'original' })
+      const before = fs.readFileSync(file)
+      const save = async (id: string, text: string) => mode === '同步'
+        ? bounded.setNote(id, text) : bounded.setNoteAsync(id, text)
+      await expect(save('second', 'draft')).rejects.toThrow(/条数/)
+      await expect(save('first', 'x'.repeat(1_000_000))).rejects.toThrow(/内容/)
+      expect(fs.readFileSync(file)).toEqual(before)
+      await save('first', 'changed')
+      expect(bounded.loadNotes()).toEqual({ first: 'changed' })
+      await save('first', '')
+      await save('second', 'draft')
+      expect(bounded.loadNotes()).toEqual({ second: 'draft' })
+    } finally {
+      vi.doUnmock('../shared/readBudget')
+    }
+  })
+
+  it.each(['同步', '队列'])('%s写笔记按最终 UTF-8 字节数拒绝超限，等于预算可写且仅序列化一次', async (mode) => {
+    const old = { other: '保留' }
+    const value = '中文\n"引号"'
+    const expected = JSON.stringify({ ...old, paper: value }, null, 1)
+    const budget = Buffer.byteLength(expected)
+    const over = JSON.stringify({ ...old, paper: value + 'x' }, null, 1)
+    expect(Buffer.byteLength(over)).toBe(budget + 1)
+    expect(over.length).toBeLessThan(budget)
+    // 只缩小读写共用的预算，实际读、排队、序列化和替换都走产品代码。
+    vi.resetModules()
+    vi.doMock('../shared/readBudget', async (original) => ({
+      ...await original<typeof import('../shared/readBudget')>(), MAX_LOCAL_TABLE_BYTES: budget
+    }))
+    try {
+      const bounded = await import('../electron/main/store')
+      const file = seed('notes.json', old)
+      const bytes = fs.readFileSync(file)
+      const stringify = vi.spyOn(JSON, 'stringify')
+      const count = () => stringify.mock.calls.filter(([obj]) => obj?.other === old.other).length
+      const save = async (text: string) => mode === '同步'
+        ? bounded.setNote('paper', text) : bounded.setNoteAsync('paper', text)
+      await expect(save(value + 'x')).rejects.toThrow(/notes\.json/)
+      expect(count()).toBe(1)
+      expect(fs.readFileSync(file)).toEqual(bytes)
+      expect(fs.existsSync(file + '.tmp')).toBe(false)
+      expect(await bounded.loadNotesAsync()).toEqual(old)
+
+      await save(value)
+      expect(count()).toBe(2)
+      expect(fs.readFileSync(file, 'utf8')).toBe(expected)
+      expect(bounded.loadNotes()).toEqual({ ...old, paper: value })
+      if (mode === '队列') {
+        await save(value)
+        expect(count()).toBe(2)
+      }
+    } finally {
+      vi.doUnmock('../shared/readBudget')
+    }
+  })
+
   it('拒绝整表或缺少正文的输入，不将其解释为删除', () => {
     seed('notes.json', { a: '原文' })
     expect(() => store.setNote({ a: '改' } as unknown as string, '')).toThrow()

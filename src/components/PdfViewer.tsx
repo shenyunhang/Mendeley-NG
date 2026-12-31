@@ -355,8 +355,11 @@ export default memo(function PdfViewer({
   )
   useEffect(() => () => dragFrames.dispose(), [dragFrames])
 
-  const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null)
-  const [numPages, setNumPages] = useState(0)
+  const [loaded, setLoaded] = useState<{
+    identity: string
+    pdf: pdfjs.PDFDocumentProxy
+    numPages: number
+  } | null>(null)
   const [page, setPage] = useState(1)
   /** What the page box shows while it is being typed in. The page itself is
    *  a clamped number: writing "123" into a controlled number used to fire
@@ -435,6 +438,10 @@ export default memo(function PdfViewer({
    *  Computed during render, like `sizeScope.switchTo`, so effects and
    *  in-flight promises see the new epoch in the same commit. */
   const readerIdentity = `${doc.id}:${openRetry}:${doc.localPdf ?? ''}`
+  // 换文档的首次提交早于加载 effect 的重置，不能用旧文件的页数恢复新文档。
+  const currentPdf = loaded?.identity === readerIdentity ? loaded : null
+  const pdf = currentPdf?.pdf ?? null
+  const numPages = currentPdf?.numPages ?? 0
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -462,8 +469,6 @@ export default memo(function PdfViewer({
   scaleRef.current = scale
   const pageRef = useRef(page)
   pageRef.current = page
-  const idRef = useRef(doc.id)
-  idRef.current = doc.id
   /** The reader is one instance across papers, so a download started under A
    *  can answer while B is on screen. The same epoch rule the details panel
    *  uses decides whether that answer still owns the busy state and the
@@ -657,10 +662,7 @@ export default memo(function PdfViewer({
   useEffect(() => {
     setPage(1)
     setErr(null)
-    setPdf(null)
-    // reset rather than left at the previous document's count, so nothing
-    // decides an opening page against a length this document does not have
-    setNumPages(0)
+    setLoaded(null)
     // and forget that this document was already opened, or coming back to it
     // would look like a re-render rather than an opening
     setOpenedAt('')
@@ -697,13 +699,12 @@ export default memo(function PdfViewer({
         // Cleanup owns destruction now, including the document that arrived
         // after the reader had already moved on.
         if (dead) return
-        setPdf(p)
         // `/Pages /Count` is pdf.js's answer, not a number the reader chose.
         // It becomes the bound of the continuous column, the page-number
         // array, the fit and jump windows, and the four walk planners. The
         // main-process indexers already refuse a count above the same limit;
         // normalise it once here so every renderer consumer agrees.
-        setNumPages(walkPageCount(p.numPages))
+        setLoaded({ identity: readerIdentity, pdf: p, numPages: walkPageCount(p.numPages) })
         // the outline is cheap and lets a long paper be navigated by section,
         // which is the only way a 40-page PDF is usable at all
         try {
@@ -836,11 +837,12 @@ export default memo(function PdfViewer({
   // the reader moves to another paper, and that paper would open at a page
   // nobody asked for.
   const jumped = useRef(0)
+  const openingKey = resumeReady && doc.localPdf && pdf && numPages && !err
+    ? `${readerIdentity}|${numPages}|${jumpTo?.nonce ?? 0}`
+    : ''
   useEffect(() => {
-    if (!resumeReady || !numPages || !doc.localPdf) return
-    const key = `${doc.id}|${numPages}|${jumpTo?.nonce ?? 0}`
-    if (key === openedAt) return
-    setOpenedAt(key)
+    if (!openingKey || openingKey === openedAt) return
+    setOpenedAt(openingKey)
     const fresh = !!jumpTo && jumped.current !== jumpTo.nonce
     if (fresh) jumped.current = jumpTo!.nonce
     const want = fresh ? jumpTo!.page : resumeRef.current[doc.id] ?? 1
@@ -850,15 +852,18 @@ export default memo(function PdfViewer({
     // A document that opens somewhere other than page one has to say why,
     // or it looks like the page counter is broken.
     setMsg(!fresh && at > 1 ? t('回到上次读到的第 {n} 页', { n: at }) : null)
-  }, [resumeReady, numPages, doc.id, doc.localPdf, jumpTo, openedAt])
+  }, [openingKey, openedAt, numPages, doc.id, jumpTo])
 
-  // Written back on a delay, so a run of page turns is one write rather than
-  // one per page. Both the id and the page are captured in the effect closure,
-  // not read from idRef/pageRef: by cleanup time those refs already point at
-  // the *next* document, and an eager write would put the old page on the
-  // new paper — and onto the value the restore above is about to read.
+  // 恢复或跳转的页码与 openedAt 一起提交后，第一页才可能是真实阅读位置。
+  // 退出只取最近一次已提交的有效快照；切换时仍由旧闭包保存离开的那一页。
+  const positionReady = !!openingKey && openedAt === openingKey
+  const exitPosition = useRef<{ id: string; at: number } | null>(null)
+  useLayoutEffect(() => {
+    exitPosition.current = positionReady ? { id: doc.id, at: page } : null
+  }, [positionReady, doc.id, page])
+
   useEffect(() => {
-    if (!resumeReady || !numPages || !doc.localPdf) return
+    if (!positionReady) return
     const id = doc.id
     const at = page
     const t = setTimeout(() => savePosition(id, at), READING_POSITION_PERSIST_DEBOUNCE_MS)
@@ -870,7 +875,7 @@ export default memo(function PdfViewer({
       // resumeRef, and the next visit reopened at an older page.
       if (currentDocId.current !== id) savePosition(id, at)
     }
-  }, [page, doc.id, doc.localPdf, numPages, resumeReady, savePosition])
+  }, [page, doc.id, positionReady, savePosition])
 
   /** Neither closing the window nor switching to the details pane waits for
    *  a timer. The renderer can go away before this invoke settles, so this is
@@ -879,7 +884,8 @@ export default memo(function PdfViewer({
    *  about. */
   useEffect(() => {
     const onExit = () => {
-      savePosition(idRef.current, pageRef.current)
+      const position = exitPosition.current
+      if (position) savePosition(position.id, position.at)
       // The note box is going away with the window. Best effort, like the
       // position: the renderer may disappear before the invoke settles.
       flushNoteRef.current()

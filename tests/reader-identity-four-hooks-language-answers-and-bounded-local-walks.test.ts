@@ -56,7 +56,9 @@ describe('one document identity for the four reader hooks', () => {
     expect(hook).toContain('if (docKeySeen.current !== o.docKey) {')
     expect(hook).toContain('}, [o.docKey])')
     expect(hook).toContain('}, [hitQuery, o.docKey, closeFind])')
-    expect(hook).toContain('textCache.current.clear()')
+    expect(hook).toContain('useEffect(() => {\n    const cache = new BoundedPageTextCache<TextRun[]>(textRunChars)\n    textCache.current = cache')
+    expect(hook).toContain('cache.retire()\n      textCache.current = null\n    }\n  }, [o.docKey])')
+    expect(hook).toContain('if (!cache || epoch !== docEpoch.current) return')
   })
 })
 

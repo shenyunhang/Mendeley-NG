@@ -12,6 +12,10 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
+    // Vitest 2's fork pool shares transformed modules via files in %TEMP%.
+    // On Windows a concurrent open can fail with EPERM before a suite runs.
+    // Threads transfer modules in memory; keep per-file isolation enabled.
+    ...(process.platform === 'win32' ? { pool: 'threads' as const, minWorkers: 1, maxWorkers: 4 } : {}),
     include: ['tests/**/*.test.ts'],
     // Keep a failing assertion's output readable: these files hold hundreds of
     // small, independent cases and a single run reports all of them.

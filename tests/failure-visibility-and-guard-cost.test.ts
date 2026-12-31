@@ -162,7 +162,7 @@ describe('the main process does less work for the same answers', () => {
     const from = hook.indexOf('const focusFrame = useRef')
     const block = hook.slice(from, from + 900)
     expect(block).toContain('scan.current?.cancel()')
-    expect(block).toContain('textCache.current.clear()')
+    expect(hook).toContain('return () => {\n      cache.retire()\n      textCache.current = null\n    }\n  }, [o.docKey])')
     expect(block).toContain('}, [])')
   })
 })

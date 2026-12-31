@@ -150,6 +150,15 @@ export function documentFieldIndex(
   return { byName, editableCount }
 }
 
+/** 比较按下保存时和回包时的完整输入，不能用旧基线筛过的脏字段：
+ *  提交后改回原值的输入，在新基线上可能仍需保存。 */
+export function fieldEditsAfterSave(
+  submitted: Readonly<Record<string, string>>,
+  current: Readonly<Record<string, string>>
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(current).filter(([name, text]) => submitted[name] !== text))
+}
+
 /** Keep the type the cache had, so editing `month` does not send a string. */
 function coerce(next: string, raw: unknown): unknown {
   if (typeof raw === 'number') {

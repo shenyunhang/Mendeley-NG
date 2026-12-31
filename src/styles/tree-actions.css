@@ -186,6 +186,12 @@ button.danger:active:not(:disabled) {
 .trash-doc-abs {
   line-height: 1.55;
   white-space: pre-wrap;
+  /* An abstract is whole original text, not a bounded field: a long URL or
+     one unbreakable token used to widen the right pane and push the restore /
+     purge actions past the scroll edge. Same 260px room as the details pane. */
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
 }
 .trash-doc-pdf {
   font-size: var(--fs-md);

@@ -21,7 +21,7 @@ import {
   makeCorpusGeneration
 } from '../../shared/corpusGeneration'
 import { CORPUS_IDLE_MS, createCorpusIdle } from '../../shared/corpusIdle'
-import { ignoreFailure, FAILURE } from '../../shared/failures'
+import { PdfIndexTask } from './pdfIndexTask'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -730,15 +730,6 @@ export function ftVoid(): boolean {
   return legacy || countEntries(m) === 0
 }
 
-type PdfDoc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
-
-/** Destroying a pdf.js document is what actually stops its worker. One door
- *  for both the normal exit and an abandoned document, so a run that times
- *  out cannot leave a worker behind just because it took a different path. */
-function cleanupDoc(doc: PdfDoc | null): Promise<void> | undefined {
-  return doc?.destroy().catch((e) => ignoreFailure(FAILURE.workerCleanup, e))
-}
-
 /**
  * How long one document is allowed to take before it is abandoned.
  *
@@ -853,10 +844,7 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
   // use this same bound, so a PDF that cannot be imported cannot silently
   // become a whole-corpus read either.
   if (!isImportPdfSizeAllowed(size)) return { text: '', bounds: [], why: '文件过大' }
-  // held in a box rather than a plain `let`, because the only assignment is
-  // inside `parse` and TypeScript would otherwise narrow it to null in the
-  // timer callback, where it is the whole point
-  const box: { doc: PdfDoc | null } = { doc: null }
+  const task = new PdfIndexTask()
   let stopped = false
   let timer: NodeJS.Timeout | undefined
 
@@ -871,19 +859,10 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
     // its Uint8Array copy lands in the main process before any ceiling can
     // refuse it. The same 「文件过大」 answer reaches the existing skip arm.
     if (!isImportPdfSizeAllowed(raw.byteLength)) throw new Error('文件过大')
+    // A slow disk read can outlive the timer. Never start a worker after it.
+    if (stopped) throw new Error('timed out')
     const data = new Uint8Array(raw)
-    const d = await pdfjs
-      .getDocument({ data, useSystemFonts: false, ...pdfFontOptions() })
-      .promise
-    // The timer may have fired while getDocument was still resolving. By then
-    // the race has already settled and finally has run with an empty box, so
-    // nobody else can destroy this document. It has to happen here, before
-    // the throw, or every PDF that times out during open leaks a worker.
-    if (stopped) {
-      await cleanupDoc(d)
-      throw new Error('timed out')
-    }
-    box.doc = d
+    const d = await task.open(pdfjs.getDocument({ data, useSystemFonts: false, ...pdfFontOptions() }))
     // `/Pages /Count` is parsed out of the PDF, not supplied by the app. A
     // tiny but damaged file could declare a billion pages and have
     // `Array.from` allocate that many slots synchronously, before the twenty
@@ -900,13 +879,13 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
       Array.from({ length: count }, (_, i) => i + 1),
       EXTRACT_PAGE_LANES,
       async (n) => {
+        if (stopped) throw new Error('timed out')
         const p = await d.getPage(n)
+        if (stopped) throw new Error('timed out')
         const tc = await p.getTextContent()
-        // The page count is not the only number pdf.js parses out of the
-        // file. Joining the runs is a synchronous loop on this process, so
-        // the twenty-second parse clock cannot interrupt it; refusing the
-        // page takes the existing 「PDF 打不开」 skip path with the worker
-        // cleanup in finally, rather than writing a truncated corpus.
+        if (stopped) throw new Error('timed out')
+        // The timer cannot interrupt a synchronous join. Reject oversized
+        // text layers before joining rather than writing a partial paper.
         if (
           !pdfTextRunsAllowed(tc.items?.length) ||
           !pageTextCharsAllowed(tc.items as { str?: string }[])
@@ -939,12 +918,8 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
       new Promise<null>((resolve) => {
         timer = setTimeout(() => {
           stopped = true
-          // destroying the document is what actually stops the worker thread.
-          // Only resolving the race would abandon the promise and leave the
-          // parse burning a core for as long as it liked.
-          void box.doc?.destroy().catch((e) => ignoreFailure(FAILURE.workerCleanupTimedOut, e))
-          // the normal exit must not destroy the same document a second time
-          box.doc = null
+          // Release either the pending open or the opened document, not both.
+          void task.release(true)
           if (failures++ < 3) console.warn('[fulltext] timed out', file)
           resolve(null)
         }, DOC_TIMEOUT_MS)
@@ -984,7 +959,7 @@ async function extract(file: string, n: number, size: number): Promise<Got> {
     return { text: '', bounds: [], why: 'PDF 打不开', err }
   } finally {
     if (timer) clearTimeout(timer)
-    await cleanupDoc(box.doc)
+    await task.release()
   }
 }
 
@@ -1443,7 +1418,7 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
     len: number,
     extra?: Pick<FtHit, 'near' | 'terms'>
   ): FtHit => {
-    const cut = snippetAroundWithOffset(body, off, len, SNIPPET_BEFORE, SNIPPET_AFTER)
+    const cut = snippetAroundWithOffset(body, off, len, SNIPPET_BEFORE, SNIPPET_AFTER, m.entries[docId])
     return {
       docId,
       page,
@@ -1528,44 +1503,33 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
     return out
   }
 
-  // one word: walk the whole corpus with indexOf and map each hit back to its
-  // document.  This never slices, so it is one pass over the text. A single
-  // word keeps its punctuation: "qwen3.5" is one name, not "qwen3" plus "5".
-  if (coverageWords.length === 1) {
-    let probes = 0
-    for (let at = body.indexOf(needle); at !== -1; at = body.indexOf(needle, at + 1)) {
-      if (++probes % CHUNK_OFFSETS === 0) yield
-      const found = docAt(sorted, at)
-      if (!found) continue
-      hits.push(makeHit(found[0], pageOf(found[1], at), at, needle.length))
-      if (hits.length >= MAX_HITS) break
-      // skip the rest of this document's text
-      at = found[1].start + found[1].len
+  // Single words (including punctuation) and literal phrases share one scan.
+  // Entries are adjacent, not separated by a sentinel. The end is exclusive:
+  // it cannot complete this match, but it can start the next paper's match.
+  let probes = 0
+  for (let cursor = 0; ; ) {
+    const at = body.indexOf(needle, cursor)
+    if (at === -1) break
+    if (++probes % CHUNK_OFFSETS === 0) yield
+    const found = docAt(sorted, at)
+    if (!found) {
+      cursor = at + 1
+      continue
     }
+    const [id, entry] = found
+    cursor = entry.start + entry.len
+    if (at + needle.length > cursor) continue
+    hits.push(makeHit(id, pageOf(entry, at), at, needle.length))
+    already.add(id)
+    if (hits.length >= MAX_HITS) return hits
+  }
+  if (coverageWords.length === 1) {
     if (hits.length) return hits
     return yield* nearHits()
   }
 
-  // Several words. The literal phrase is the best answer, but it no longer
-  // owns the whole list: a phrase that happens to occur twice in somebody's
-  // bibliography used to hide every paper that mentioned the words apart.
-  // Exact phrase hits come first, then the coverage answers, then the near
-  // ones; every paper is listed at most once.
-  //
-  // Long terms scan the corpus once per word, using docAt to identify each
-  // hit. Short terms then search bounded slices of candidate papers only;
-  // the reported offsets and boundary checks always use the original text.
-  let phraseProbes = 0
-  for (let at = body.indexOf(needle); at !== -1; at = body.indexOf(needle, at + 1)) {
-    if (++phraseProbes % CHUNK_OFFSETS === 0) yield
-    const found = docAt(sorted, at)
-    if (!found) continue
-    hits.push(makeHit(found[0], pageOf(found[1], at), at, needle.length))
-    already.add(found[0])
-    if (hits.length >= MAX_HITS) return hits
-    // the rest of this document cannot hold another hit worth listing
-    at = found[1].start + found[1].len
-  }
+  // Append documents with scattered words, then near matches, without
+  // letting either displace an exact result or list the same paper twice.
 
   // A bitmask of hit words used to be a 32-bit int: `(1 << 32) - 1 === 0`,
   // so a query with 32 or more words matched nothing at all. The rule is a
@@ -1590,20 +1554,25 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
   for (let w = 0; w < longWords.length; w++) {
     if (occurrences.length >= MAX_COVERAGE_OCCURRENCES) break
     const t = longWords[w]!
+    // Probes advance monotonically. Reuse the entry while rejecting repeated
+    // substrings inside a word instead of binary-searching every offset.
+    let found: ReturnType<typeof docAt> = null
     for (let at = body.indexOf(t); at !== -1; ) {
       if (occurrences.length >= MAX_COVERAGE_OCCURRENCES) break
       if (++wordProbes % CHUNK_OFFSETS === 0) yield
-      if (!wordBoundaryMatch(body, at, t)) {
-        at = body.indexOf(t, at + 1)
-        continue
-      }
-      const found = docAt(sorted, at)
+      if (!found || at >= found[1].start + found[1].len) found = docAt(sorted, at)
       if (!found) {
         at = body.indexOf(t, at + 1)
         continue
       }
-      occurrences.push({ docId: found[0], word: w, at })
-      at = body.indexOf(t, found[1].start + found[1].len)
+      const [id, entry] = found
+      const end = entry.start + entry.len
+      if (!wordBoundaryMatch(body, at, t, entry.start, end)) {
+        at = body.indexOf(t, at + 1)
+        continue
+      }
+      occurrences.push({ docId: id, word: w, at })
+      at = body.indexOf(t, end)
     }
   }
   const candidates = longWords.length
@@ -1620,23 +1589,18 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
       if (++candidatesSeen % CHUNK_DOCS === 0) yield
       const e = m.entries[id]!
       const end = e.start + e.len
-      // `want` is an upper bound on the slice: the last entry cannot take the
-      // tail past the end of the corpus. Ask for a turn before the copy, not
-      // after it, so the long synchronous block is never the copy itself.
-      const want = e.len + t.length - 1
+      // Ask for a turn before the copy. A prefix must fit in this entry.
+      const want = e.len
       if (sliceUnits + want > MAX_SEARCH_SLICE_UNITS_PER_STEP) {
         sliceUnits = 0
         yield
       }
       sliceUnits += want
-      // An absent token must not rescan the rest of the corpus once per
-      // candidate. Keep the old start < end rule, including the tiny tail
-      // needed for a match starting at the last code unit of this entry.
-      const piece = body.slice(e.start, end + t.length - 1)
+      const piece = body.slice(e.start, end)
       for (let local = piece.indexOf(t); local !== -1; local = piece.indexOf(t, local + 1)) {
         if (++wordProbes % CHUNK_OFFSETS === 0) yield
+        if (!wordBoundaryMatch(piece, local, t)) continue
         const at = e.start + local
-        if (!wordBoundaryMatch(body, at, t)) continue
         occurrences.push({ docId: id, word, at })
         break
       }
@@ -1645,7 +1609,11 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
   for (const [id, at] of docsWithAllWords(occurrences, coverage.length)) {
     if (already.has(id)) continue
     const e = m.entries[id]!
-    hits.push(makeHit(id, pageOf(e, at), at, coverage[0]!.length))
+    // The first occurrence in reading order need not be the first query word.
+    const first = coverage.find((word) => body.startsWith(word, at) &&
+      wordBoundaryMatch(body, at, word, e.start, e.start + e.len))
+    if (!first) continue
+    hits.push(makeHit(id, pageOf(e, at), at, first.length))
     already.add(id)
     if (hits.length >= MAX_HITS) break
   }

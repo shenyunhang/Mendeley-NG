@@ -95,7 +95,7 @@ export function usePdfFind(o: {
    *  not ask pdf.js for the same page twice. Bounded by page count and by
    *  characters: a full-book Map kept every run of a thousand-page PDF in
    *  the renderer until the paper changed. Thrown away on a document change. */
-  const textCache = useRef(new BoundedPageTextCache<TextRun[]>(textRunChars))
+  const textCache = useRef<BoundedPageTextCache<TextRun[]> | null>(null)
   const findInput = useRef<HTMLInputElement>(null)
 
   /** The word the answer belongs to. The scan and this key must use the same
@@ -121,8 +121,10 @@ export function usePdfFind(o: {
   }
 
   useEffect(() => {
-    textCache.current.clear()
+    const cache = new BoundedPageTextCache<TextRun[]>(textRunChars)
+    textCache.current = cache
     scan.current?.cancel()
+    setAnswer(null)
     // Changing the paper closes the bar too, but the word is still worth
     // keeping: the same term often has to be checked in the next paper.
     // `closeFind` already returns the caret to the pane when it unmounts a
@@ -141,6 +143,10 @@ export function usePdfFind(o: {
     setFindAt(0)
     setFindOpen(false)
     if (returning) paneRef.current?.focus()
+    return () => {
+      cache.retire()
+      textCache.current = null
+    }
   }, [o.docKey])
 
   /**
@@ -272,8 +278,12 @@ export function usePdfFind(o: {
    * answers first still waits for its turn, so `publish` keeps the same
    * ascending rhythm and the first hits are not held back by the last page.
    */
+  const epoch = docEpoch.current
   const runFind = useCallback(
     async (q: string) => {
+      // 同一批的后续页可能在换文档后才分到通道，整次扫描只用启动时的缓存。
+      const cache = textCache.current
+      if (!cache || epoch !== docEpoch.current) return
       const needle = normaliseQuery(q)
       if (!pdf || needle.length < MIN_FIND_QUERY_LENGTH) {
         // No state write: the word in the box is now too short for the old
@@ -291,7 +301,7 @@ export function usePdfFind(o: {
         () => s.alive(),
         (batch) => readFindBatch(
           batch,
-          (n) => findInPage(pdf, textCache.current, n, needle),
+          (n) => findInPage(pdf, cache, n, needle),
           FIND_LANES
         ),
         (batch, rows) => {
@@ -326,7 +336,7 @@ export function usePdfFind(o: {
       if (!s.alive()) return
       s.finish(all)
     },
-    [pdf, numPages]
+    [pdf, numPages, epoch]
   )
 
   // a query is worth a scan once the typing pauses; the named debounce is long enough that
@@ -381,12 +391,8 @@ export function usePdfFind(o: {
   const focusFrame = useRef<number | null>(null)
   useEffect(() => () => {
     if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current)
-    // Closing the reader does not change `docKey`, and the debounce effect's
-    // cleanup only cancels when the word changes. Without this, a hundred-page
-    // walk keeps calling getTextContent on an unmounted pane, publishing
-    // hits to dead state and holding the whole paper's TextRuns in the cache.
+    // 缓存由文档 effect 回收，卸载时还要停止继续派发批次。
     scan.current?.cancel()
-    textCache.current.clear()
   }, [])
 
   useEffect(() => {

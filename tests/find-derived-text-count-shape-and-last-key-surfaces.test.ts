@@ -61,9 +61,10 @@ describe('a cached find page keeps its derived text', () => {
 
   it('the bounded LRU is still the only owner of the page window', () => {
     expect(read('src/lib/pdffind.ts')).toContain('cache: PageTextStore<TextRun[]>')
-    expect(read('src/lib/hooks/usePdfFind.ts')).toContain(
-      '(n) => findInPage(pdf, textCache.current, n, needle)'
-    )
+    const hook = read('src/lib/hooks/usePdfFind.ts')
+    expect(hook).toContain('const cache = textCache.current')
+    expect(hook).toContain('(n) => findInPage(pdf, cache, n, needle)')
+    expect(hook).not.toContain('findInPage(pdf, textCache.current,')
   })
 })
 

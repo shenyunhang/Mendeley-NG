@@ -17,7 +17,9 @@
  * the paging can be checked with fixed pages instead of a live account.
  */
 import { isCloudIdAllowed } from './ipcInputCaps'
-import { collectPaged, PagedCollectOverflowError, type PagedOptions } from './paged'
+import {
+  collectPaged, PagedCollectOverflowError, PagedCollectShapeError, type PagedOptions
+} from './paged'
 import { MAX_PAGED_ROWS, pagedPageRowsAllowed } from './readBudget'
 
 export interface FilePageRow {
@@ -38,6 +40,10 @@ export async function collectFileDocumentIds(
   // owns only the paging rule and this module keeps its old answer exactly.
   const observe: typeof fetchPage = async (marker) => {
     const rows = await fetchPage(marker)
+    // This observer is the walk's fetchPage, so it runs *before* the shared
+    // shape door too. Naming the same failure here keeps the `for` below and
+    // the two cumulative containers from walking an object's own keys.
+    if (rows && !Array.isArray(rows)) throw new PagedCollectShapeError()
     // This observer is the walk's fetchPage, so it runs *before*
     // collectPaged asks pagedPageRowsAllowed. `ids` is the third cumulative
     // container of the same walk (besides `out` and `seen`); without the

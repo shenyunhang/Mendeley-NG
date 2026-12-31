@@ -107,6 +107,32 @@ describe('buildRefsIndex', () => {
     expect(again.indexed).toBe(1)
   })
 
+  it('releases an opening task on timeout and leaves the paper eligible for retry', async () => {
+    const row = doc('delayed')
+    fs.writeFileSync(row.localPdf, 'fixture')
+    m.loadLibrary.mockReturnValue({ docs: [row], folders: [], syncedAt: '' })
+    let opened!: () => void
+    const started = new Promise<void>((resolve) => { opened = resolve })
+    const destroy = vi.fn(async () => { throw new Error('worker already stopped') })
+    m.getDocument.mockImplementationOnce(() => {
+      opened()
+      return { promise: new Promise(() => {}), destroy }
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const building = mod.buildRefsIndex()
+      await started
+      await vi.advanceTimersByTimeAsync(20_000)
+      const result = await building
+      expect(result.skipped).toContain('delayed: 读超时')
+      expect(destroy).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect((await mod.buildRefsIndex()).indexed).toBe(1)
+    expect(m.getDocument).toHaveBeenCalledTimes(2)
+  })
+
   it('skips an unchanged document and only reads the new one', async () => {
     const a = doc('d1')
     const b = doc('d2')

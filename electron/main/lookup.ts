@@ -106,6 +106,11 @@ function cloudId(value: unknown): string | undefined {
     : undefined
 }
 
+/** A Crossref `author` and a catalogue `authors` are typed as optional arrays,
+ *  but both answers are `JSON.parse` of a bounded body. An object or a string
+ *  with a `length` passes `?.length` and then fails on `.slice(...).map`, so
+ *  ask `Array.isArray` before the two array ceilings rather than letting a
+ *  TypeError escape an IPC handler that has no catch. */
 function fromCrossref(it: CrItem): Partial<Doc> {
   const title = cloudText(it.title?.[0])
   const source = cloudText(it['container-title']?.[0])
@@ -116,7 +121,7 @@ function fromCrossref(it: CrItem): Partial<Doc> {
   const url = cloudUrl(it.URL)
   const doi = cloudId(it.DOI)
   const year = answerYear(it.issued?.['date-parts']?.[0]?.[0])
-  const authors = (it.author ?? [])
+  const authors = (Array.isArray(it.author) ? it.author : [])
     .slice(0, MAX_CLOUD_BODY_ARRAY)
     .map((a) => {
       // The array door counts 1024 authors, never one name. An oversize
@@ -234,6 +239,11 @@ async function crossrefByTitle(title: string, year?: number | null): Promise<Can
     (isCrossrefYear(year) ? '&filter=from-pub-date:' + year + '-01-01,until-pub-date:' + year + '-12-31' : '')
   const j = (await getJson(u)) as { message?: { items?: CrItem[] } } | null
   const out: Candidate[] = []
+  // `/works` answers a `message.items` array. An object with numeric keys or
+  // a string has no `.slice`; with no catch around `Promise.all` in
+  // `resolveIdentifier` / `lookup`, that TypeError discards every lane's
+  // answer. Shape is a no-candidates answer, not a failed lookup.
+  if (j?.message && !Array.isArray(j.message.items)) return []
   for (const it of (j?.message?.items ?? []).slice(0, MAX_CROSSREF_ITEMS)) {
     // This title is not only the patch field fromCrossref() bounds: it also
     // feeds acceptable()/ratio() and becomes MetaCandidate.title across IPC.
@@ -371,7 +381,9 @@ interface CatalogItem {
 /** Mendeley's own catalogue, which has identifiers Crossref does not
  *  (scopus, pui) and a type already in Mendeley's vocabulary.  Only `doi` is
  *  trustworthy here: `?isbn=` and `?pmid=` happily return unrelated records.
- *  The endpoint refuses anonymous callers, so it needs a bearer token. */
+ *  The endpoint refuses anonymous callers, so it needs a bearer token.
+ *  `/catalog` answers an array, but `getJson` returns `unknown` from a
+ *  bounded `JSON.parse`; a legal 200 with an object body has no `.slice`. */
 async function catalogByDoi(
   doi: string,
   bearer?: string
@@ -383,6 +395,7 @@ async function catalogByDoi(
     bearer
   )) as CatalogItem[] | null
   const out: MetaCandidate[] = []
+  if (!Array.isArray(j)) return []
   // `resolveDoi` only reads cat[0], and `lookup()` caps the merged result at
   // 8, so anything past a small multiple of `limit` is pure main-process
   // allocation before being dropped. Refuse-by-window, not truncate-the-
@@ -402,7 +415,7 @@ async function catalogByDoi(
       title,
       patch: {
         title,
-        ...(it.authors?.length
+        ...(Array.isArray(it.authors) && it.authors.length
           ? {
               // The same array ceiling `isCloudPatchAllowed` reads before
               // this patch is sent to the cloud; a catalogue answer with a

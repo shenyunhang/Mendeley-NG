@@ -4,6 +4,8 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { patchedRow } from '../shared/patchedRow'
+import { reconcileSyncWrite } from '../shared/libraryReconcile'
+import { syncAnswerChanged } from '../shared/syncWriteChanged'
 
 /**
  * The 12 MB library write is now a single queue of async atomic renames.
@@ -177,6 +179,42 @@ describe('queued library writes', () => {
     expect(readFile().syncedAt).toBe(repaired)
     expect(write).toHaveBeenCalledTimes(1)
     expect(rename).toHaveBeenCalledTimes(1)
+  })
+
+  it('文件夹重取同值时不写库，真实移动才写一次并推进水位', async () => {
+    const before = mod.loadLibrarySnapshot()!
+    const write = vi.spyOn(fsp, 'writeFile')
+    const rename = vi.spyOn(fsp, 'rename')
+    const syncedAt = '2026-03-03T00:00:00.000Z'
+    const pull = (parent_id?: string) => mod.saveLibraryFromSync((current) => ({
+      docs: [...current.docs],
+      folders: reconcileSyncWrite({
+        started: before.folders, current: current.folders, trashedIds: new Set(),
+        proposed: [{ name: 'Folder', id: 'f1', parent_id }]
+      }),
+      trashedIds: ['gone'], syncedAt
+    }))
+    const quiet = await pull()
+    expect(quiet.folders[0]).toBe(before.folders[0])
+    expect(quiet.trashedIds).toEqual(['gone'])
+    expect(readFile().syncedAt).toBe(before.syncedAt)
+    expect(write).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+
+    await pull('parent')
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(rename).toHaveBeenCalledTimes(1)
+    expect(readFile()).toMatchObject({ folders: [{ id: 'f1', parent_id: 'parent' }], syncedAt })
+  })
+
+  it('文件夹增删、重排、嵌套值变动或超过比较深度均不能跳写', () => {
+    const a = { id: 'a', extra: { count: 1 } }, b = { id: 'b' }
+    const current = { docs: [], folders: [a, b] }
+    for (const folders of [[a], [a, b, { id: 'c' }], [b, a], [{ id: 'a', extra: { count: 2 } }, b]]) {
+      expect(syncAnswerChanged(current, { docs: [], folders })).toBe(true)
+    }
+    const deep = () => ({ docs: [], folders: [{ id: 'a', extra: { a: { b: { c: {} } } } }] })
+    expect(syncAnswerChanged(deep(), deep())).toBe(true)
   })
 
   it('a pull reconcile sees the local edit that landed while it waited in the queue', async () => {

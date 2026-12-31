@@ -1,9 +1,9 @@
 /**
  * Does a whole-library answer actually say something new?
  *
- * The main process already has `syncAnswerChanged`, but that one compares row
- * references: its answer and its read cache share the very same objects, so
- * handing back the current rows is enough. A renderer answer has crossed
+ * `syncAnswerChanged` can compare document references in the main process:
+ * an incremental pull retains unchanged document rows. Folders are fetched
+ * afresh and use the value gate here on both sides. A renderer answer has crossed
  * structured clone, so every row is a fresh object and a reference gate would
  * answer "changed" on every launch. `sameJsonValue` asks the question the
  * disk would ask instead, one row at a time, without building the 12 MB

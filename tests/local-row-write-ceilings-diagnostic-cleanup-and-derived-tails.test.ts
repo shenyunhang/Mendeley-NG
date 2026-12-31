@@ -52,14 +52,16 @@ describe('the three store write doors check the ceiling they used to cross', () 
   it('a new note key is refused at the ceiling, before the whole-table write', () => {
     const block = around(
       store,
-      'export async function setNoteAsync(',
+      'function updateNote(',
       'export async function loadReadingAsync('
     )
     expect(block).toContain('if (!tableEntryChanged(notes, docId, value || undefined)) return SKIP_JSON_WRITE')
     expect(block).toContain('if (value && !(docId in notes) && Object.keys(notes).length >= MAX_LOCAL_NOTES_ROWS)')
     expect(block.indexOf('MAX_LOCAL_NOTES_ROWS)'))
       .toBeLessThan(block.indexOf('if (value) notes[docId] = value'))
-    expect(block).toContain('return SKIP_JSON_WRITE')
+    expect(block).toContain("throw new Error('笔记条数超出上限，原文件未被替换。')")
+    expect(block).toContain('updateNote(loadNotes(), docId, value)')
+    expect(block).toContain('return updateNote(notes, docId, value)')
   })
 
   it('a new reading key is refused at the ceiling, before the write', () => {

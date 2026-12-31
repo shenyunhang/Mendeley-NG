@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { app } from 'electron'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { queueJsonWrite } from '../../shared/jsonWriteQueue'
-import { ignoreFailure, FAILURE } from '../../shared/failures'
+import { PdfIndexTask } from './pdfIndexTask'
 import { isWithinLength, MAX_SEARCH_QUERY } from '../../shared/ipcInputCaps'
 import { MAX_READING_PAGE } from '../../shared/readingPage'
 import { ipcErrorText } from '../../shared/errorAnswer'
@@ -244,8 +244,6 @@ function sortedDocIds(c: RefsCache): string[] {
   return ids
 }
 
-type PdfDoc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
-
 /**
  * pdf.js in the main process needs a real worker file next to the bundle (see
  * HANDOFF 8.1 / 4 and scripts/copy-worker.mjs).  fulltext.ts configures the
@@ -270,13 +268,6 @@ function ensureWorker() {
   } catch {
     /* no app yet / mocked pdf.js: the app's start-up config covers it */
   }
-}
-
-/** Destroying a pdf.js document is what actually stops its worker.  One door
- *  for the normal exit and for a document abandoned by the timeout, so neither
- *  path can leave a worker behind. */
-function cleanupDoc(doc: PdfDoc | null): Promise<void> | undefined {
-  return doc?.destroy().catch((e) => ignoreFailure(FAILURE.workerCleanup, e))
 }
 
 interface TextItem {
@@ -343,31 +334,19 @@ interface Extracted {
 async function extract(file: string, shouldStop: () => boolean): Promise<Extracted | null> {
   ensureWorker()
   const empty: Extracted = { text: '', page: 0, found: false }
-  // held in a box so TypeScript does not narrow it to null inside the timer.
-  const box: { doc: PdfDoc | null } = { doc: null }
+  const task = new PdfIndexTask()
   let stopped = false
   let timer: NodeJS.Timeout | undefined
 
   const parse = async (): Promise<Extracted> => {
     // pdf.js's Node stream reads a file:// URL straight off disk (PDFNodeStream),
     // so no whole-file read into memory is needed here.
-    const d = await pdfjs.getDocument({
+    const d = await task.open(pdfjs.getDocument({
       url: pathToFileURL(file).href,
       useSystemFonts: false,
       ...pdfFontOptions()
-    }).promise
-    // The timer may have fired while getDocument was still resolving.  By then
-    // finally has run against an empty box, so this document has to be
-    // destroyed here or a PDF that times out during open leaks its worker.
-    if (stopped) {
-      await cleanupDoc(d)
-      throw new Error('timed out')
-    }
-    if (shouldStop()) {
-      await cleanupDoc(d)
-      return empty
-    }
-    box.doc = d
+    }))
+    if (shouldStop()) return empty
     // `/Pages /Count` comes out of the file, not out of the app. The full-text
     // side already refuses a damaged count before Array.from allocates; the
     // tail loop below is synchronous, so Infinity here would keep the event
@@ -387,14 +366,14 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
         // A cancelled build is not a paper with no references. The caller
         // checks the same flag before it writes anything to the cache, so an
         // empty answer for the tail is safe on the way out.
-        if (shouldStop()) return []
+        if (stopped || shouldStop()) return []
         try {
           const p = await d.getPage(n)
+          if (stopped) return []
           const tc = await p.getTextContent()
-          // Same pdf.js answer as the full-text extractor: `linesOfPage`
-          // walks every run synchronously, so the parse clock cannot stop a
-          // damaged page. The page-level catch below turns this into the
-          // existing "one unreadable page is not carrying the list" answer.
+          if (stopped) return []
+          // As in fulltext, bound the synchronous walk before linesOfPage.
+          // A page-level failure leaves the other pages eligible.
           if (
             !pdfTextRunsAllowed(tc.items?.length) ||
             !pageTextCharsAllowed(tc.items as TextItem[])
@@ -443,8 +422,7 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
       new Promise<null>((resolve) => {
         timer = setTimeout(() => {
           stopped = true
-          void box.doc?.destroy().catch((e) => ignoreFailure(FAILURE.workerCleanupTimedOut, e))
-          box.doc = null // the normal exit must not destroy it a second time
+          void task.release(true)
           resolve(null)
         }, DOC_TIMEOUT_MS)
         // Same quit rule as fulltext's parse clock: a twenty-second timer
@@ -459,7 +437,7 @@ async function extract(file: string, shouldStop: () => boolean): Promise<Extract
     return got
   } finally {
     if (timer) clearTimeout(timer)
-    await cleanupDoc(box.doc)
+    await task.release()
   }
 }
 
@@ -812,6 +790,12 @@ export async function buildRefsIndex(
 }
 
 export function* searchRefsSteps(query: string): Generator<void, RefHit[], void> {
+  // The async doorway asked this ceiling before its own `loadCacheAsync`, but
+  // this generator is exported and `searchRefs()` drives it synchronously. One
+  // unbounded query used to normalise into an unbounded needle and then walk
+  // `hay.indexOf` over every indexed paper; put the door where the scan lives
+  // so both callers agree on the same empty answer.
+  if (!isWithinLength(query, MAX_SEARCH_QUERY)) return []
   const needle = normaliseQuery(query)
   if (needle.length < MIN_QUERY) return []
   // Hand control back before the first read of the table.

@@ -119,6 +119,19 @@ export class PagedCollectTimeoutError extends Error {
   }
 }
 
+/** `request<T>()` in electron/main/mendeley.ts returns `JSON.parse` of the
+ *  bounded body cast straight to `T`; a 200 whose body is `{}` or `"[]"` has
+ *  a `length` but no array methods. The walk's row, clock and text budgets
+ *  all assume a page of rows, so a differently shaped answer is a named
+ *  failure of the same kind instead of a TypeError or a silent prefix that
+ *  looks like the whole catalogue. */
+export class PagedCollectShapeError extends Error {
+  constructor() {
+    super('paged cloud answer was not a page of rows')
+    this.name = 'PagedCollectShapeError'
+  }
+}
+
 export class PagedCollectOverflowError extends Error {
   constructor(public readonly scope: 'page' | 'walk' | 'text', public readonly rows: number) {
     super(scope === 'text'
@@ -168,6 +181,11 @@ export async function collectPaged<T extends { id?: string | null }>(
     const rows = await fetchPage(marker)
     withinBudget(now, deadline, budget)
     if (!rows || rows.length === 0) break
+    // A legal JSON body is still an `unknown` at runtime: only the byte and
+    // clock doors have looked at it so far. Keep the empty/absent page answer
+    // above untouched, but refuse an answer that has a length without having
+    // the array methods `every`, `filter` and `push(...rows)` rely on.
+    if (!Array.isArray(rows)) throw new PagedCollectShapeError()
     // A named failure, never a truncated answer that looks like a catalogue.
     if (!pagedPageRowsAllowed(rows.length, limit)) {
       throw new PagedCollectOverflowError('page', rows.length)

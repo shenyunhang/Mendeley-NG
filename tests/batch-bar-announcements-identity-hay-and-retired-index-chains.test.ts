@@ -159,7 +159,8 @@ describe('read-modify-write chains have a ceiling', () => {
     expect(src).toContain("queueOverflowError('json-write-transform')")
     expect(src).toContain('const transformWaiting = new Map<string, number>()')
     expect(src).toContain('void run.then(retire, retire)')
-    expect(src).toContain('const run = enqueue(file, transform, space, tmpSuffix)')
+    // 变换写现在额外传递最终文本校验，普通写仍不占变换队列名额。
+    expect(src).toContain('const run = enqueue(file, transform, space, tmpSuffix, checkText)')
     expect(src).toContain('return enqueue(file, () => value, space, tmpSuffix)')
     expect(src).toContain('if (value === SKIP_JSON_WRITE) return')
     const cap = read('shared/workQueueCeiling.ts')

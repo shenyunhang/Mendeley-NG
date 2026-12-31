@@ -52,10 +52,24 @@ describe('the page the reader turned to is not lost', () => {
     const src = viewer()
     expect(src).toContain('const id = doc.id')
     expect(src).toContain('const at = page')
-    // idRef/pageRef still serve the keyboard handler and the exit save, but
-    // a delayed write must not resolve against the *next* document's values.
+    expect(src).toContain('if (!positionReady) return\n    const id = doc.id\n    const at = page')
+    expect(src).toContain('const positionReady = !!openingKey && openedAt === openingKey')
+    expect(src).toContain('exitPosition.current = positionReady ? { id: doc.id, at: page } : null')
+    expect(src).toMatch(/const position = exitPosition\.current\s+if \(position\) savePosition\(position\.id, position\.at\)/)
+    expect(src).not.toContain('savePosition(idRef.current, pageRef.current)')
     expect(src).not.toContain('const id = idRef.current')
     expect(src).not.toContain('const p = pageRef.current')
+  })
+
+  it('加载身份、页数和记忆位置就绪后才允许保存，笔记退出保存不受页码门控', () => {
+    const src = viewer()
+    expect(src).toContain('const currentPdf = loaded?.identity === readerIdentity ? loaded : null')
+    expect(src).toContain('const openingKey = resumeReady && doc.localPdf && pdf && numPages && !err')
+    expect(src).toContain('if (!openingKey || openingKey === openedAt) return')
+    const exit = src.slice(src.indexOf('const onExit = () => {'), src.indexOf("window.addEventListener('beforeunload'"))
+    expect(exit).toContain('if (position) savePosition(position.id, position.at)')
+    expect(exit).toContain('flushNoteRef.current()')
+    expect(exit).not.toContain('return')
   })
 
   it('the restore still reads the same resumeRef the writes keep current', () => {

@@ -180,7 +180,8 @@ describe('a timed-out parse is not a paper without references', () => {
     const raceArm = src.slice(src.indexOf('const got = await Promise.race(['), src.indexOf('function candidates()'))
     expect(raceArm).toMatch(/return got\s*\} finally \{/)
     expect(raceArm).toContain('clearTimeout(timer)')
-    expect(raceArm).toContain('await cleanupDoc(box.doc)')
+    expect(raceArm).toContain('void task.release(true)')
+    expect(raceArm).toContain('await task.release()')
     expect(src).not.toContain("return got ?? { text: '', page: 0, found: false }")
     const arm = src.slice(src.indexOf('const got = await extract(file, () => cancelled)'))
     expect(arm.slice(0, 700)).toContain('if (!got) {')
@@ -191,7 +192,14 @@ describe('a timed-out parse is not a paper without references', () => {
   })
 
   it('both worker cleanup doors are named and counted', () => {
-    const src = read('electron/main/refsindex.ts')
+    for (const file of ['electron/main/fulltext.ts', 'electron/main/refsindex.ts']) {
+      const index = read(file)
+      expect(index).toContain('const task = new PdfIndexTask()')
+      expect(index).toContain('void task.release(true)')
+      expect(index).toContain('await task.release()')
+      expect(index).not.toContain('catch(() => undefined)')
+    }
+    const src = read('electron/main/pdfIndexTask.ts')
     expect(src).toContain("import { ignoreFailure, FAILURE } from '../../shared/failures'")
     expect(src).toContain('ignoreFailure(FAILURE.workerCleanup, e)')
     expect(src).toContain('ignoreFailure(FAILURE.workerCleanupTimedOut, e)')

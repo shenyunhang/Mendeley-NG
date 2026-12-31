@@ -61,8 +61,11 @@ describe('a page count parsed out of a PDF cannot own the event loop', () => {
     const loop = refsindex.indexOf('for (let n = first; n <= d.numPages; n++)')
     expect(at).toBeGreaterThan(-1)
     expect(loop).toBeGreaterThan(at)
-    // box.doc is set first, so the existing finally still destroys the doc.
-    expect(refsindex.indexOf('box.doc = d')).toBeLessThan(at)
+    // The shared task owns the worker before the page count is checked.
+    const opened = refsindex.indexOf('const d = await task.open(')
+    expect(opened).toBeGreaterThan(-1)
+    expect(opened).toBeLessThan(at)
+    expect(refsindex.indexOf('await task.release()')).toBeGreaterThan(at)
     expect(refsindex.slice(at, at + 200)).toContain("throw new Error('页数异常')")
   })
 })

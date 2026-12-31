@@ -22,7 +22,7 @@ import { recordCitationCountsBatch, loadCitationCounts } from './citationCounts'
 import { fetchAnonymousCitationCounts, isCitationLookupDoi } from './citationCountSources'
 import { crossrefCitationCount } from './lookup'
 import { loadLibrarySnapshotAsync } from './store'
-import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling } from '../../shared/workQueueCeiling'
+import { DEFAULT_WORK_QUEUE_LIMIT, queueAtCeiling, queueOverflowError } from '../../shared/workQueueCeiling'
 import { FAILURE, ignoreFailure } from '../../shared/failures'
 
 /**
@@ -233,6 +233,18 @@ export function refreshCitationCounts(
       if (inFlight.lastProgress.done > 0 || inFlight.lastProgress.total > 0) {
         safeSend(() => sinks.onProgress?.(inFlight.lastProgress))
       }
+    } else {
+      // Every other `queueAtCeiling` in the app refuses the new request as a
+      // rejected promise. Joining past the ceiling used to answer a *successful*
+      // result whose progress and change sinks were silently dropped: the
+      // reader's bar jumped to the terminal beat with no failure line to retry.
+      const refused = Promise.reject(queueOverflowError('citation-count-refresh'))
+      // An unawaited joiner (the CLI owns no window) must not leave the
+      // refusal as an unhandled rejection in the main process. Attaching an
+      // arm changes nothing for a caller that awaits `refused`: it still sees
+      // the original error, exactly like the arm on active.promise below.
+      void refused.catch((e) => ignoreFailure(FAILURE.citationRefreshTail, e))
+      return refused
     }
     return activeRefresh.promise
   }

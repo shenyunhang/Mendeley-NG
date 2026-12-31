@@ -76,7 +76,8 @@ export function snippetAroundWithOffset(
   at: number,
   len: number,
   before: number,
-  after: number
+  after: number,
+  entry?: { start: number; len: number }
 ): SnippetCut {
   // The two callers pass `indexOf` results, which are in range by
   // construction. A cached or replayed offset can still be NaN, negative or
@@ -87,8 +88,16 @@ export function snippetAroundWithOffset(
       len < 0 || before < 0 || after < 0 || at < 0 || at > text.length) {
     return { text: '', offset: -1, length: 0 }
   }
-  const from = Math.max(0, Math.min(text.length, at - before))
-  const to = Math.min(text.length, Math.max(from, at + len + after))
+  // Bound the context before slicing, without copying an entire paper. Only
+  // omitted text in this entry warrants an ellipsis, not an adjacent paper.
+  const startOfText = entry?.start ?? 0
+  const endOfText = entry ? Math.min(text.length, entry.start + entry.len) : text.length
+  if (entry && (!Number.isSafeInteger(startOfText) || !Number.isSafeInteger(entry.len) ||
+      startOfText < 0 || at < startOfText || at + len > endOfText)) {
+    return { text: '', offset: -1, length: 0 }
+  }
+  const from = Math.max(startOfText, at - before)
+  const to = Math.min(endOfText, at + len + after)
   const raw = text.slice(from, to)
   let folded = ''
   const origins: number[] = []
@@ -119,8 +128,8 @@ export function snippetAroundWithOffset(
       last = i
     }
   }
-  const prefix = from > 0 ? '…' : ''
-  const suffix = to < text.length ? '…' : ''
+  const prefix = from > startOfText ? '…' : ''
+  const suffix = to < endOfText ? '…' : ''
   return {
     text: prefix + folded.slice(start, end) + suffix,
     offset: first < 0 ? -1 : prefix.length + first - start,

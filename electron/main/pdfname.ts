@@ -1,6 +1,8 @@
 import { DEFAULT_PDF_TEMPLATE } from '../../shared/types'
 import type { Doc } from '../../shared/types'
-import { isWithinLength, MAX_PDF_NAME_TEMPLATE } from '../../shared/ipcInputCaps'
+import {
+  isWithinLength, MAX_CLOUD_BODY_STRING, MAX_PDF_NAME_TEMPLATE
+} from '../../shared/ipcInputCaps'
 
 /** Name a downloaded PDF from a template.  Segments left empty by a missing
  *  field are dropped rather than leaving a run of dangling separators, so
@@ -15,8 +17,14 @@ export function pdfNameFor(
    *  downloaded name is what `作者 - 年份 - 标题.pdf` matching reads back, so
    *  letting `:` or a reserved name through on POSIX would give the same
    *  cloud document different filenames on different machines. */
+  /** `safe` runs three whole-string regexes, once per template segment, once
+   *  per imported or downloaded PDF; the result is sliced to 150 characters
+   *  at the end. Fields come from the tolerant library read, so a hand-edited
+   *  multi-megabyte title used to hold the main thread for six full passes
+   *  before producing the same short name. Bound the input at the same free-
+   *  text ceiling `isCloudPatchAllowed` uses on the way out. [推断] */
   const safe = (s: string) =>
-    (s || '')
+    (s || '').slice(0, MAX_CLOUD_BODY_STRING)
       .replace(/[\x00-\x1f\x7f]+/g, ' ')
       .replace(/[\\/:*?"<>|]+/g, ' ')
       .replace(/\s+/g, ' ')

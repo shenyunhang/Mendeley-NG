@@ -152,8 +152,14 @@ function acceptedRows(
   rows: readonly { docId: string; entries: readonly CitationCountEntry[] }[]
 ): Map<string, Map<CitationCountSource, CitationCountEntry>> {
   const accepted = new Map<string, Map<CitationCountSource, CitationCountEntry>>()
+  // `rows` crosses the module boundary from the refresh's write batch and from
+  // the `recordCitationCounts` IPC handler. Both are typed but neither parses
+  // the value, and `.slice` on an object answers a TypeError *outside* the
+  // queued transform's rejection arm. An unusable batch is empty, not failed.
+  if (!Array.isArray(rows)) return accepted
   for (const row of rows.slice(0, MAX_CITATION_COUNTS_BATCH)) {
-    if (!isCloudIdAllowed(row.docId)) continue
+    if (!row || !isCloudIdAllowed(row.docId)) continue
+    if (!Array.isArray(row.entries)) continue
     let slots = accepted.get(row.docId)
     if (!slots) {
       slots = new Map()

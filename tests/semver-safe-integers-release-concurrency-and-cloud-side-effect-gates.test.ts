@@ -278,8 +278,12 @@ describe('the short-word inner walk yields like its three siblings', () => {
   it('keeps the four occurrence checks and the other three walk yields', () => {
     const src = fulltext()
     expect((src.match(/occurrences\.length >= MAX_COVERAGE_OCCURRENCES/g) ?? [])).toHaveLength(4)
-    expect(src).toContain('if (++probes % CHUNK_OFFSETS === 0) yield')
-    expect(src).toContain('if (++phraseProbes % CHUNK_OFFSETS === 0) yield')
+    // Words and phrases now share a single scan; both must pass its yield gate.
+    const scan = src.indexOf('const at = body.indexOf(needle, cursor)')
+    const gate = src.indexOf('if (++probes % CHUNK_OFFSETS === 0) yield', scan)
+    expect(scan).toBeGreaterThan(-1)
+    expect(gate).toBeGreaterThan(scan)
+    expect(gate).toBeLessThan(src.indexOf('if (coverageWords.length === 1)'))
     expect(src).toContain('if (++candidatesSeen % CHUNK_DOCS === 0) yield')
   })
 

@@ -397,7 +397,7 @@ scripts/
   ...                   启动器、token、假库与截图、图标与星图、worker 拷贝、签名自查、钩子
 docs/screenshots/        README 的四张图，由 npm run demo 生成
 analysis/                三份分析报告（架构实现 / 演化 / 第一性原理与巧思，各含 md + 自包含 html）；
-                         端到端诊断与代码级重构：一份总报告 + 78 份分轮报告（仅 md）
+                         端到端诊断与代码级重构：一份总报告 + 79 份分轮报告（仅 md）
 .github/workflows/       ci.yml（三 runner 的类型 / 单测 / 构建 / 产物）、
                          release.yml（gate + 三平台打包 + 合并发布）
 vitest.config.ts         test 只收 tests/**/*.test.ts，环境为 node
@@ -535,7 +535,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   曾经缓存一份在 handler 闭包里，外部（第二个窗口、恢复、手改）一写就过期，
   下一次 set 会把旧页码写回去，而 `reading:load` 读的是文件、两边答案不一致。
   文件只有每篇一个页码，多读一次的成本可以忽略。
-- 渲染层的页码写入在 `PdfViewer.tsx` 的 `savePosition` 一处：翻页 600ms 后落盘；
+- 笔记同步写与异步写都在 `updateNote` 检查是否有改动和剩余条数。无变化跳写，超限明确报错。
+  `assertNotesBytes` 在创建临时文件前按最终 JSON 的 UTF-8 字节数核对读上限，校验与写盘共用一次序列化。
+- 页码只有当前 PDF 成功打开且恢复或跳转已提交后才允许写回；加载中的默认第一页不代表阅读进度。
+  渲染层的页码写入在 `PdfViewer.tsx` 的 `savePosition` 一处：翻页 600ms 后落盘；
   `doc.id` 变化时 effect cleanup 立即把**该次渲染闭包里**的 id 与 page 写下去，
   否则 debounce 窗口内刚翻到的那页既没进 `resumeRef` 也没进文件；翻页本身只重新
   计时，靠 `currentDocId` 与闭包 id 是否相等区分这两种 cleanup。关窗的
@@ -842,8 +845,11 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 ### 8.1 全文索引
 
 - `countEntries` 按 `entries` 对象缓存计数，真正新增文献时才递增。状态查询不排序；换表与回卷时
-  同步清掉计数和排序缓存。多词覆盖匹配时，短词只扫描候选文献，末尾多看 `词长 - 1` 个 UTF-16
-  码元以保留原来的起点判定。边界、页码和摘要仍用原语料的绝对偏移。
+  同步清掉计数和排序缓存。单词和短语共用一次精确扫描；每篇的结束偏移是下一次扫描的起点，
+  不能再加一。精确命中、长词、短词和摘要都限在所属文献的 `[start, start + len)` 内。
+  短词只扫描候选文献；页码和摘要仍用原语料的 UTF-16 绝对偏移，覆盖命中按实际最早的词标记。
+- 全文与参考文献索引共用 `electron/main/pdfIndexTask.ts`。打开时持有加载任务，成功后转交给
+  文档；超时只发起一次销毁，不等待清理完成，迟到的答复不得再派发页面。
 - `haystacks.ts` 先比有序 ID 与检索文本；打星、标已读等不改变文本的操作复用三张表和词集。
   有重复 ID 时不能仅凭 Map 比较跳过词集重建。篇内查找中，手动改词即接管自动带入的查询，
   旧扫描不再跳页，清空库搜索也不再关闭手动查找框。
@@ -3156,8 +3162,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `libraryPdfGuard()(p)`；`refsindex` 的 `skipped` 用 `MAX_REFS_SKIPPED = 30`
   截断（渲染端根本不消费它），保序不变。手动同步后的补齐 PDF 直接复用
   `doSync` 交回的 `r.docs`，只有启动静默路径仍读 `loadLibrary()`。
-- **卸载即停**：`usePdfFind` 的卸载 effect 与 `focusFrame` 清理放在一起，
-  取消在途扫描并清 `textCache`；`docKey` 变化和换词只管各自的场景。
+- **卸载即停**：`usePdfFind` 在卸载时取消扫描和 `focusFrame`。每个 `docKey` 有独立的页文本缓存，
+  一轮扫描始终捕获同一实例。换文献或卸载时清空并停用旧缓存，迟到的页文本不能重新写入。
   `readerOpenDoc` 把 `folderId` / `folders` 放进 `readerFolderRef`，依赖收窄到
   `[docs, openPaper]`，选文件夹不再重绘 memo 化的整个阅读器。
 - **放下查重组不再靠整组变淡**：`.dupe-gone` 去掉 `opacity`（浅色主题下
@@ -3258,9 +3264,10 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **三处「没变就别写盘」共用一条行身份规则**：`shared/rowIdentity.ts` 的
   `rowsIdentityChanged()` 比长度与逐项引用，被 `libraryWriteChanged` 用来识别
   `.filter()` / `.map()` 型 mutator 只换了数组没换行的情况；
-  `shared/syncWriteChanged.ts` 的 `syncAnswerChanged()` 让默认启动增量同步在
-  云端无改动时跳过 12MB 的 stringify、rename、缓存回填与 IPC 整车答复，但
-  `reconcile` 仍在写链头部对着新快照跑，拉取期间落地的本地编辑照旧被保住。
+  `shared/syncWriteChanged.ts` 的 `syncAnswerChanged()` 对文献逐行比引用，对每次重取的
+  文件夹按顺序逐行比值。无改动时跳过整库序列化、写盘和缓存回填，仍返回当前快照。
+  `reconcile` 在写链头部用新快照对账；拉取期间两边同时新增同 ID 时保留本地导入的
+  `localPdf`，其余元数据取云端答复。
   此时水印不前进是安全的：`since` 带 60 秒重叠，等真有改动落盘时一起前进，
   `tests/library-write-queue.test.ts` 已把这条行为写进断言。
   `shared/tableEntryChanged.ts` 的 `tableEntryChanged()` 让 `setNoteAsync` /
@@ -4954,7 +4961,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 - **渲染层的整库答复也认「没变」**：`shared/libraryAnswer.ts` 的
   `libraryAnswerChanged` / `libraryAnswerOrCurrent` 用逐值 `sameJsonValue` 比对两张表，
   接进 `useLibrary` 的 `applyPull` 与 `refreshLibraryFromCache`。主进程的
-  `syncAnswerChanged` 比的是引用，结构化克隆后的行恒为「变了」，所以这里另用逐值门；
+  `syncAnswerChanged` 对文献比引用，结构化克隆后的文献行恒为「变了」，所以渲染端对文献也逐值比；
   三段 `reconcileSyncWrite` 仍走在门前，本地编辑的地位不变。无变化时跳过 `setLib`，
   `setFolders` 仍拿自己的答复（文件夹列表由 App 就地编辑，可以领先 `lib.folders` 一格，
   下一节的 `folderAnswerOrCurrent` 再给它同一道值相等门），

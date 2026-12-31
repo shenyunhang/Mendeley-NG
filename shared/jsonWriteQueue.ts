@@ -51,15 +51,18 @@ function enqueue(
   file: string,
   makeValue: () => unknown | Promise<unknown>,
   space?: number | string,
-  tmpSuffix = '.tmp'
+  tmpSuffix = '.tmp',
+  checkText?: (text: string) => void
 ): Promise<void> {
   const previous = tails.get(file) ?? Promise.resolve()
   const run = previous.then(async () => {
     const value = await makeValue()
     if (value === SKIP_JSON_WRITE) return
+    const text = JSON.stringify(value, null, space)
+    checkText?.(text)
     const tmp = file + tmpSuffix
     try {
-      await fsp.writeFile(tmp, JSON.stringify(value, null, space), 'utf-8')
+      await fsp.writeFile(tmp, text, 'utf-8')
       await fsp.rename(tmp, file)
     } catch (error) {
       // A rename that fails (destination busy, permissions, different device)
@@ -108,14 +111,15 @@ export function queueJsonTransform(
   file: string,
   transform: () => unknown | Promise<unknown>,
   space?: number | string,
-  tmpSuffix = '.tmp'
+  tmpSuffix = '.tmp',
+  checkText?: (text: string) => void
 ): Promise<void> {
   const waiting = transformWaiting.get(file) ?? 0
   if (queueAtCeiling(waiting, DEFAULT_WORK_QUEUE_LIMIT)) {
     return Promise.reject(queueOverflowError('json-write-transform'))
   }
   transformWaiting.set(file, waiting + 1)
-  const run = enqueue(file, transform, space, tmpSuffix)
+  const run = enqueue(file, transform, space, tmpSuffix, checkText)
   const retire = () => {
     const left = transformWaiting.get(file) ?? 1
     if (left <= 1) transformWaiting.delete(file)

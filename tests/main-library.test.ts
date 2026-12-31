@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { mergeDocFields } from '../shared/libraryReconcile'
+import { MAX_EXPORT_PATH_LENGTH } from '../shared/ipcInputCaps'
 
 /**
  * Behaviour cover for the cloud pull, not for the pure merge rules it calls.
@@ -319,6 +321,38 @@ describe('incremental pull', () => {
     stub.state.changed = [{ id: 'd1', folder_uuids: [] }]
     const r = await sync(true)
     expect(r.docs[0]?.folder_uuids).toEqual([])
+  })
+
+  it.each([false, true])('拉取期间同 ID 导入只保留本机路径，元数据以云端为准，全量：%s', async (full) => {
+    await withTmpDir(async (dir) => {
+      const localPdf = path.join(dir, 'import.pdf')
+      fs.writeFileSync(localPdf, 'bytes')
+      const imported = Object.freeze({ id: 'new', title: '本地', starred: true, localPdf })
+      stub.state.library = { docs: [], folders: [], syncedAt: WATERMARK }
+      stub.state.changed = [{ id: 'new', title: '云端', folder_uuids: ['f1'] }]
+      stub.state.withFiles = ['new']
+      stub.state.trash = [{ id: 'new' }]
+      stub.state.onPull = () => {
+        stub.state.library = { docs: [imported], folders: [], syncedAt: WATERMARK }
+      }
+      const answer = await sync(full)
+      expect(answer.docs).toEqual([
+        { id: 'new', title: '云端', folder_uuids: ['f1'], file_attached: true, localPdf }
+      ])
+      expect(answer.trashedIds).toEqual([])
+      expect(stub.state.savedLibraries[0]?.docs).toEqual(answer.docs)
+    })
+  })
+
+  it('同 ID 的本地导入路径优先于匹配路径，无效值不覆盖也不改原行', () => {
+    const proposed = Object.freeze({ id: 'new', title: '云端', localPdf: '/matched.pdf' })
+    const merge = (localPdf: unknown) => mergeDocFields<{ id: string; localPdf: unknown }>(
+      undefined, { id: 'new', localPdf }, proposed
+    )
+    expect(merge('/import.pdf')).toEqual({ ...proposed, localPdf: '/import.pdf' })
+    for (const bad of [null, 1, '', '  ', 'a\0b.pdf', 'x'.repeat(MAX_EXPORT_PATH_LENGTH + 1)]) {
+      expect(merge(bad)).toBe(proposed)
+    }
   })
 
   it('keeps a resolved local PDF path when the file is still there', async () => {

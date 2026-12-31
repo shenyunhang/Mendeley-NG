@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { allDocumentFields, documentFieldsToPatch } from '../src/lib/allDocumentFields'
+import { allDocumentFields, documentFieldsToPatch, fieldEditsAfterSave } from '../src/lib/allDocumentFields'
+import { fieldInitialValue, fieldRowValue } from '../src/lib/detailsRowFacts'
 import type { Doc } from '../shared/types'
 
 const paper = (patch: Record<string, unknown>): Doc => ({ id: 'paper-1', ...patch } as Doc)
@@ -218,6 +219,40 @@ describe('edited rows become a patch body', () => {
   })
 })
 
+describe('全部字段的保存回包', () => {
+  it('只清除提交后没再变的输入，保留同字段新值、新增字段和清空操作', () => {
+    const submitted = Object.freeze({ city: '甲', month: '03', 'websites[0]': '旧' })
+    const current = Object.freeze({ ...submitted, city: '乙', 'websites[0]': '', 'identifiers.pmid': '42' })
+    expect(fieldEditsAfterSave(submitted, current)).toEqual({
+      city: '乙', 'websites[0]': '', 'identifiers.pmid': '42'
+    })
+    expect(fieldEditsAfterSave({}, { city: '' })).toEqual({ city: '' })
+  })
+
+  it('提交后改回旧值，回包改变基线后仍能按原类型再次提交', () => {
+    const before = paper({ month: 1 })
+    const submitted = { month: '2' }
+    const current = { month: '1' }
+    expect(current.month).toBe(fieldInitialValue(allDocumentFields(before)[0]!))
+    const saved = paper(documentFieldsToPatch(submitted, allDocumentFields(before), before))
+    const fields = allDocumentFields(saved)
+    const remaining = fieldEditsAfterSave(submitted, current)
+    const row = fields[0]!
+    expect(fieldInitialValue(row)).toBe('2')
+    expect(fieldRowValue(row, remaining, 'month')).toBe('1')
+    expect(documentFieldsToPatch(remaining, fields, saved)).toEqual({ month: 1 })
+  })
+
+  it('未继续编辑的字段显示云端归一化或拒绝后的实际值', () => {
+    const submitted = { month: '03', city: '请求值' }
+    const remaining = fieldEditsAfterSave(submitted, { ...submitted })
+    expect(remaining).toEqual({})
+    for (const row of allDocumentFields(paper({ month: 3, city: '原值' }))) {
+      expect(fieldRowValue(row, remaining, row.name)).toBe(fieldInitialValue(row))
+    }
+  })
+})
+
 describe('the details pane edits the full record', () => {
   const panel = () => read('src/components/DetailsPanel.tsx')
 
@@ -227,7 +262,17 @@ describe('the details pane edits the full record', () => {
     expect(panel()).toContain('className="all-fields"')
     expect(panel()).toContain('className="all-fields-input"')
     expect(panel()).toContain('className="all-fields-name" title={f.name}')
-    expect(panel()).toContain('setFieldEdits({})')
+    const reset = panel().split('const next = formFromDoc(doc)')[1]!.split('}, [doc])')[0]!
+    expect(reset).toContain('Object.keys(fieldEditsRef.current).length > 0')
+    expect(reset).toContain('if (hasLocalEdits) return')
+    expect(reset).toContain('if (owner?.id !== doc.id) setMsg(null)')
+    expect(reset).toContain('setFieldEdits({})')
+    const save = panel().split('const save = async')[1]!.split('const setFlags = async')[0]!
+    expect(save).toContain(`if (!scope.current.isCurrent(id, at)) return
+      onSaved(updated)
+      setFieldEdits((current) => fieldEditsAfterSave(fieldEdits, current))
+      setMsg({ text: t('已保存到云端'), kind: 'ok' })`)
+    expect(save).not.toContain('setFieldEdits({})')
     expect(panel()).toContain('fieldDirty')
     expect(panel()).toContain("t('{n} 项 · 可编辑 {m} 项', { n: allFields.length, m: editableCount })")
   })

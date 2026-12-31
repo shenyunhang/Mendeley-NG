@@ -257,8 +257,11 @@ describe('the find cache and the tab cap are wired at their real callers', () =>
     expect(read('src/lib/pdffind.ts')).toContain("import type { PageTextStore } from './pageTextCache'")
     const hook = read('src/lib/hooks/usePdfFind.ts')
     expect(hook).toContain('new BoundedPageTextCache<TextRun[]>(textRunChars)')
-    expect(hook).toContain('textCache.current.clear()')
-    expect(hook).toContain('(n) => findInPage(pdf, textCache.current, n, needle)')
+    expect(hook).toContain('textCache.current = cache')
+    expect(hook).toContain('cache.retire()')
+    expect(read('src/lib/pageTextCache.ts')).toMatch(/this\.retired = true\s+this\.clear\(\)/)
+    expect(hook).toContain('const cache = textCache.current')
+    expect(hook).toContain('(n) => findInPage(pdf, cache, n, needle)')
     expect(read('tsconfig.node.json')).toContain('"src/lib/pageTextCache.ts"')
   })
 

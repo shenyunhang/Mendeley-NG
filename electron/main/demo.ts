@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { setWin } from './window'
+import { raceWithTimeout } from '../../src/lib/ipcTimeout'
 /**
  * `--demo` runs the app against the invented library `scripts/demo.mjs` wrote
  * and captures the screenshots the README shows.
@@ -45,12 +46,21 @@ export async function runDemo() {
   })()`)
   const waitFor = async (step: string, body: string, timeout = 15_000) => {
     const end = Date.now() + timeout
+    // `end` only bounds the *polling* loop. `executeJavaScript` has no clock of
+    // its own: a renderer that never settles makes `await run(body)` hang, so
+    // the deadline is never checked again and `app.exit(1)` is never reached.
+    // Give every probe the remaining slice of the same budget; the loser keeps
+    // its handler through Promise.race, as every other timed channel does.
+    const probe = (script: string) => raceWithTimeout(
+      run(script), Math.max(1, end - Date.now()),
+      () => new Error(`${step}：等待界面应答超时`)
+    )
     do {
-      if (await run(body)) return
+      if (await probe(body)) return
       await new Promise((resolve) => setTimeout(resolve, 100))
     } while (Date.now() < end)
-    const state = await run(`return ['.pane-right .err', '.ft-err', '.ft-skipped', '.pane-mid .pane-head', '.pane-mid .empty']
-      .map(s => $(s)?.innerText?.trim()).filter(Boolean).join(' · ').slice(0, 400)`)
+    const state = await probe(`return ['.pane-right .err', '.ft-err', '.ft-skipped', '.pane-mid .pane-head', '.pane-mid .empty']
+      .map(s => $(s)?.innerText?.trim()).filter(Boolean).join(' · ').slice(0, 400)`).catch(() => '')
     throw new Error(`${step}：等待超时${state ? `；当前界面：${state}` : ''}`)
   }
   const click = (step: string, selector: string, text?: string) => waitFor(step, `

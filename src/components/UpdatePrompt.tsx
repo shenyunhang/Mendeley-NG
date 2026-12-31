@@ -31,6 +31,12 @@ export default function UpdatePrompt({ version, onLater, onRestart, onChangelog 
   const t = useI18n()
   const card = useRef<HTMLDivElement>(null)
   useUpdatePromptFocus(card)
+  // The title is a single ellipsised line in a narrow card. `aria-labelledby`
+  // gives assistive tech the whole sentence, but a mouse or a long press has
+  // no way to recover a clipped version; `TouchTooltip` reads `title`.
+  const titleLine = version
+    ? t('新版本 {version} 已就绪', { version })
+    : t('新版本已就绪')
   // role="dialog" plus the focus handed to this card already announces its
   // title and note. A polite live region on the same container read the whole
   // subtree again — including the three buttons — and re-read it on any later
@@ -63,10 +69,8 @@ export default function UpdatePrompt({ version, onLater, onRestart, onChangelog 
         <path d="M12 8C9 8 7 7 7 5.5A2.5 2.5 0 0 1 12 5a2.5 2.5 0 0 1 5 .5C17 7 15 8 12 8Z" />
       </svg>
       <div className="update-prompt-copy">
-        <div className="update-prompt-title" id="update-prompt-title">
-          {version
-            ? t('新版本 {version} 已就绪', { version })
-            : t('新版本已就绪')}
+        <div className="update-prompt-title" id="update-prompt-title" title={titleLine}>
+          {titleLine}
         </div>
         <div className="update-prompt-note" id="update-prompt-note">
           {t('已在后台下载完成。重启后完成安装；选「稍后」则退出时静默安装。')}

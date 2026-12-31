@@ -229,7 +229,7 @@ import { createAnnotationAnswerEpoch } from './lib/annotationAnswer'
 import { createNotesPaneSnapshot, notesPaneAnswer } from './lib/notesPaneAnswer'
 import { editAnnotations } from './lib/editAnnotations'
 import { replaceScopedRows } from './lib/scopedAnnotationAnswer'
-import { resolveSelected, stepIndex } from './lib/selectedDoc'
+import { resolveSelected, stepIndex, toggleRowSelection } from './lib/selectedDoc'
 import type { RowMenuAnchor } from './lib/contextMenuKey'
 import { describeLookupFailure, lookupWithTimeout } from './lib/localLookupTimeout'
 import { documentDoi } from './lib/documentSourceLinks'
@@ -2288,20 +2288,23 @@ export default function App() {
     // new `onSelect` on each keystroke; the live ref already carries the
     // same answer for the window listener (see `filteredRef` above).
     const rows = filteredRef.current
+    let active: Doc | undefined = d
     if (mod.shift && anchor != null && anchor >= 0 && anchor < rows.length) {
       const a = Math.min(anchor, index)
       const b = Math.max(anchor, index)
       setMulti(rows.slice(a, b + 1).map((x) => x.id))
     } else if (mod.add) {
-      setMulti((m) => (m.includes(d.id) ? m.filter((x) => x !== d.id) : [...m, d.id]))
+      const next = toggleRowSelection(multiRef.current, d, docsByIdRef.current)
+      multiRef.current = next.ids
+      setMulti(next.ids)
+      active = next.active
     } else {
       setMulti([d.id])
     }
+    // Shift 的锚点仍是点击行；预览和单篇复制、导出跟随活动行。
     lastIdx.current = index
-    // Clicking a row opens the paper, not just selects it: the right pane
-    // keeps a tab for it, so moving to another row does not close this one.
-    // Passing no page leaves the reader free to restore the last position.
-    openPaper(d, null)
+    if (active) openPaper(active, null)
+    else setSelId(null)
   }, [openPaper])
 
   /**

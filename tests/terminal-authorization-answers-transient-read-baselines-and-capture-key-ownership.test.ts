@@ -201,7 +201,9 @@ describe('parsed page counts are bounded before they size an array', () => {
 
   it('the full-text extractor refuses a damaged page tree before Array.from', () => {
     const src = read('electron/main/fulltext.ts')
-    const arm = src.slice(src.indexOf('box.doc = d'), src.indexOf('const pages = await parallelInOrder'))
+    const opened = src.indexOf('const d = await task.open(')
+    expect(opened).toBeGreaterThan(-1)
+    const arm = src.slice(opened, src.indexOf('const pages = await parallelInOrder'))
     expect(arm).toContain('!Number.isInteger(d.numPages) || d.numPages < 0 || d.numPages > MAX_READING_PAGE')
     expect(arm).toContain("throw new Error('页数异常')")
     expect(arm).toContain('const count = isFullTextAllPages(n) ? d.numPages : Math.min(n, d.numPages)')

@@ -57,6 +57,7 @@ export class BoundedPageTextCache<T> implements PageTextStore<T> {
    *  is the whole LRU rule, with no timestamps or second index to maintain. */
   private readonly pages = new Map<number, { value: T; cost: number }>()
   private chars = 0
+  private retired = false
   private readonly maxPages: number
   private readonly maxChars: number
 
@@ -90,6 +91,7 @@ export class BoundedPageTextCache<T> implements PageTextStore<T> {
   }
 
   set(page: number, value: T): void {
+    if (this.retired) return
     const measured = this.costOf(value)
     const cost = Math.max(0, Number.isFinite(measured) ? measured : 0)
     const old = this.pages.get(page)
@@ -114,5 +116,11 @@ export class BoundedPageTextCache<T> implements PageTextStore<T> {
   clear(): void {
     this.pages.clear()
     this.chars = 0
+  }
+
+  // 普通清空后仍可复用；离开文档后，在途的 getTextContent 也不能再填回缓存。
+  retire(): void {
+    this.retired = true
+    this.clear()
   }
 }

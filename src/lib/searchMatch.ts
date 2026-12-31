@@ -99,10 +99,14 @@ function isWordChar(ch: string | undefined): boolean {
  * start of a longer word. `text` is the original corpus, so the caller can
  * use `at` as an offset without translating it back from a folded copy.
  */
-export function wordBoundaryMatch(text: string, at: number, word: string): boolean {
-  if (isWordChar(text[at - 1])) return false
-  if (word.length < SHORT_WORD_LENGTH) return true
-  return !isWordChar(text[at + word.length])
+export function wordBoundaryMatch(
+  text: string, at: number, word: string, start = 0, end = text.length
+): boolean {
+  // A neighbouring paper is not part of this word, even without whitespace.
+  const after = at + word.length
+  if (at < start || after > end) return false
+  if (at > start && isWordChar(text[at - 1])) return false
+  return word.length < SHORT_WORD_LENGTH || after === end || !isWordChar(text[after])
 }
 
 /**
