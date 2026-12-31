@@ -382,7 +382,7 @@ export default memo(function FullTextView({
         >
           {t('清空')}
         </button>
-        <button className="pane-head-btn" onClick={onClose}>
+        <button className="pane-head-btn" aria-keyshortcuts="Escape" onClick={onClose}>
           {t('返回列表')}
         </button>
       </div>

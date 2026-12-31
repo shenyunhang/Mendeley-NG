@@ -334,6 +334,7 @@ export default memo(function ImportView({ entries, docs, onClose, onImported }: 
         </button>
         <button
           className="pane-head-btn"
+          aria-keyshortcuts="Escape"
           title={busy ? t('停止导入并关闭') : undefined}
           onClick={() => { stopRef.current = true; onClose() }}
         >

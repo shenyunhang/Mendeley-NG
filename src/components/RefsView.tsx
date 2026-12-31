@@ -285,7 +285,7 @@ export default memo(function RefsView({
         >
           {building ? t('索引中 {pct}%', { pct }) : t('建索引')}
         </button>
-        <button className="pane-head-btn" onClick={onClose}>
+        <button className="pane-head-btn" aria-keyshortcuts="Escape" onClick={onClose}>
           {t('返回列表')}
         </button>
       </div>

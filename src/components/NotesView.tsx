@@ -332,7 +332,7 @@ function NotesView({
         <span className="pane-head-stat" title={headStat} role="status" aria-live="off">
           {headStat}
         </span>
-        <button className="pane-head-btn" onClick={onClose}>
+        <button className="pane-head-btn" aria-keyshortcuts="Escape" onClick={onClose}>
           {tr('返回库')}
         </button>
       </div>

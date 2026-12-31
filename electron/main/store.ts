@@ -519,7 +519,7 @@ function rememberLibraryWrite(lib: Library): void {
 
 function writeLibrary(docs: Doc[], folders: Folder[], syncedAt: string) {
   const lib: Library = { docs, folders, syncedAt }
-  atomicWriteJson(libFile(), lib)
+  atomicWriteJson(libFile(), lib, undefined, assertLibraryBytes)
   rememberLibraryWrite(lib)
 }
 
@@ -589,8 +589,20 @@ async function atomicWriteLibraryAsync(lib: Library): Promise<void> {
   // Stringifying stays in this process — a worker thread would cost more than
   // the ten or so milliseconds it takes — but the two disk operations do not.
   const text = JSON.stringify(lib)
-  await fsp.writeFile(tmp, text, 'utf-8')
-  await fsp.rename(tmp, file)
+  // The library's own read door uses MAX_LOCAL_TABLE_BYTES. The synchronous
+  // writer above asks at `atomicWriteJson`; this queued writer has to ask on
+  // the same text or a legal large batch leaves an unreadable library.json.
+  assertLibraryBytes(text)
+  try {
+    await fsp.writeFile(tmp, text, 'utf-8')
+    await fsp.rename(tmp, file)
+  } catch (e) {
+    // The shared queue already owns this arm for its destinations. This
+    // writer has its own chain and its own `.tmp`, so a busy destination or
+    // a full disk must not leave a whole half-written library beside it.
+    await fsp.unlink(tmp).catch(() => undefined)
+    throw e
+  }
   rememberLibraryWrite(lib)
   await new Promise<void>((r) => setImmediate(r))
 }
@@ -1051,6 +1063,22 @@ function assertNotesBytes(text: string): void {
   }
 }
 
+/** One write-side door for every other table `readTableJson` can refuse.
+ *  Notes got `checkText` first; annotations, reading position and the library
+ *  are read through the same 64 MiB ceiling, but their writers could still
+ *  rename a file that the next read would reject — turning one legal large
+ *  write into a permanently unreadable table. `checkText` sees the exact
+ *  indented/escaped text at the chain head, before any IO. [推断] The label
+ *  only names the file in the failure the caller already reports. */
+function assertLocalTableBytes(text: string, label: string): void {
+  if (!isWithinByteCap(Buffer.byteLength(text, 'utf-8'), MAX_LOCAL_TABLE_BYTES)) {
+    throw new Error(`${label} 超出读取大小上限，原文件未被替换。`)
+  }
+}
+const assertLibraryBytes = (text: string) => assertLocalTableBytes(text, 'library.json')
+const assertAnnotationsBytes = (text: string) => assertLocalTableBytes(text, 'annotations.json')
+const assertReadingBytes = (text: string) => assertLocalTableBytes(text, 'reading.json')
+
 function noteValue(docId: string, text: string): string {
   if (typeof docId !== 'string' || !docId.trim() || typeof text !== 'string') {
     throw new Error('笔记需要有效的文献 ID 和文本。')
@@ -1196,7 +1224,7 @@ function assertReadingTable(): void {
 export function saveReading(m: Record<string, number>) {
   // 整表覆盖：已有但读不动、或含畸形行的文件不能被当成空表写回。
   assertReadingTable()
-  atomicWriteJson(readFile(), m)
+  atomicWriteJson(readFile(), m, undefined, assertReadingBytes)
 }
 
 /** One debounced page write, off the main thread and off the stale-snapshot
@@ -1227,7 +1255,7 @@ export async function setReadingAsync(docId: string, page: number): Promise<void
     }
     reading[docId] = next
     return reading
-  })
+  }, undefined, undefined, assertReadingBytes)
 }
 
 /** Synchronous whole-table write, kept for the write-guard self-checks. Every
@@ -1238,7 +1266,7 @@ export function saveAnnotations(list: Annotation[]) {
   // 守卫必须读真实文件，不能走 loadAnnotations 的缓存。
   assertAnnotationTable()
   if (!Array.isArray(list)) throw new Error('标注列表格式不正确，原文件未被替换。')
-  atomicWriteJson(annFile(), list, 1)
+  atomicWriteJson(annFile(), list, 1, assertAnnotationsBytes)
   annCache = null
   annHeadCache = null
 }
@@ -1483,7 +1511,7 @@ export async function queueAnnotationsTransform(
       : scopedChanged
     if (changed) written = next
     return changed ? next : SKIP_JSON_WRITE
-  }, 1, '.queue.tmp')
+  }, 1, '.queue.tmp', assertAnnotationsBytes)
   if (!changed) return
   annCache = null
   annHeadCache = null
@@ -1528,7 +1556,7 @@ export async function saveAnnotationsAsync(list: Annotation[]): Promise<void> {
     const { raw } = await annotationChainHead()
     changed = raw === undefined || annotationTableChanged(raw as unknown[], list)
     return changed ? list : SKIP_JSON_WRITE
-  }, 1, '.queue.tmp')
+  }, 1, '.queue.tmp', assertAnnotationsBytes)
   if (!changed) return
   annCache = null
   annHeadCache = null

@@ -47,6 +47,17 @@ export const MAX_CITATION_COUNTS_DOCS = 20_000
 export const MAX_CITATION_COUNTS_BATCH = 1024
 export const MAX_CITATION_COUNTS_ENTRIES = 32
 
+/** `readCacheForUpdate` refuses a file above the ceiling and answers null,
+ *  which makes every later write fail at the chain head ("暂时读不出来").
+ *  Writing past that same ceiling used to be permanent: one legal large
+ *  batch renamed a cache the next read could no longer trust. `checkText`
+ *  sees the exact text about to be renamed, at the chain head, before IO. */
+function assertCitationCountsBytes(text: string): void {
+  if (Buffer.byteLength(text, 'utf-8') > MAX_CITATION_COUNTS_BYTES) {
+    throw new Error('citationCounts.json 超出读取大小上限，本次被引次数未写入。')
+  }
+}
+
 /** Each slot has to agree with the source named inside the entry; a row that
  *  says `openalex` under the `crossref` key would mislabel the number. */
 function isEntryFor(x: unknown, source: CitationCountSource): x is CitationCountEntry {
@@ -223,7 +234,7 @@ export async function recordCitationCountsBatch(
       if (!known) docs++
     }
     return changed ? c : SKIP_JSON_WRITE
-  })
+  }, undefined, undefined, assertCitationCountsBytes)
   return recorded
 }
 

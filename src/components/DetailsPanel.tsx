@@ -859,6 +859,9 @@ export default memo(function DetailsPanel({
           <label>{t('标签（逗号分隔）')}</label>
           <input
             aria-label={t('标签（逗号分隔）')}
+            // Enter saves tags to the cloud; name that key on the control
+            // which owns it. Escape is not handled here.
+            aria-keyshortcuts="Enter"
             {...cappedTags}
             placeholder={t('to-read, 综述…')}
             onBlur={saveTags}

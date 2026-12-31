@@ -113,7 +113,7 @@ describe('the highlight table is written off the main thread', () => {
     expect(store).toContain('const raw = await readTableJsonAsync(annFile())')
     expect(store).toContain('assertAnnotationRaw(raw)')
     expect(store).toContain('annotationTableChanged(raw as unknown[], list)')
-    expect(store).toContain("}, 1, '.queue.tmp')")
+    expect((store.match(/}, 1, '\.queue\.tmp', assertAnnotationsBytes\)/g) ?? [])).toHaveLength(2)
     expect(store).toContain('export async function queueAnnotationsTransform(')
     expect(store).toContain('if (!changed) return')
     expect(store).toContain('annCache = null')

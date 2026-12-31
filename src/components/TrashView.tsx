@@ -214,7 +214,7 @@ export default memo(function TrashView({
             {t('清空回收站')}
           </button>
         )}
-        <button className="pane-head-btn" onClick={onClose}>
+        <button className="pane-head-btn" aria-keyshortcuts="Escape" onClick={onClose}>
           {t('返回库')}
         </button>
       </div>

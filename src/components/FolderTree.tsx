@@ -531,6 +531,9 @@ export default memo(function FolderTree({
                   className="rename"
                   autoFocus
                   aria-label={rowLabels.renameLabel}
+                  // F2 hands the caret to this inline field. It answers both
+                  // keys a dialog field answers, so say so in the tree too.
+                  aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogField}
                   // The dialog that named this folder stopped at MAX_DIALOG_TEXT;
                   // the inline box has to stop there too, or a long paste is
                   // refused at the cloud door with a generic failure line.

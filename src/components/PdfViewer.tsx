@@ -2793,6 +2793,9 @@ export default memo(function PdfViewer({
           <input
             aria-label={t('笔记…')}
             placeholder={t('笔记…')}
+            // Enter commits one annotation write; Escape is not this box's key,
+            // so announce only the key it really answers.
+            aria-keyshortcuts={SHORTCUT_ACCESSIBLE_KEYS.dialogSubmit}
             value={note}
             maxLength={MAX_NOTE_TEXT}
             aria-describedby={atInputCap(note, MAX_NOTE_TEXT) ? 'pdf-note-cap-hint' : undefined}

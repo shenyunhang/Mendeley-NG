@@ -13,6 +13,15 @@ export function atomicWriteJson(
   const text = JSON.stringify(value, null, space)
   checkText?.(text)
   const tmp = file + '.tmp'
-  fs.writeFileSync(tmp, text, 'utf-8')
-  fs.renameSync(tmp, file)
+  try {
+    fs.writeFileSync(tmp, text, 'utf-8')
+    fs.renameSync(tmp, file)
+  } catch (error) {
+    // The async queue owns this arm already (`jsonWriteQueue.ts`): a busy
+    // destination on Windows, a full disk or a failed rename leaves a whole
+    // half-written table at `<file>.tmp`. This is the synchronous half of
+    // the same tmp-then-rename contract, so it must not leave it either.
+    try { fs.unlinkSync(tmp) } catch { /* tmp already gone */ }
+    throw error
+  }
 }

@@ -408,11 +408,22 @@ const timer = setTimeout(() => {
   stop()
 }, 180000)
 timer.unref()
-const code = await new Promise((resolve, reject) => {
-  child.once('error', reject)
+const code = await new Promise((resolve) => {
+  // A spawn that fails (an --executable path removed after existsSync, or a
+  // permission refusal) used to reject here: `clearTimeout` was skipped, the
+  // two signal listeners stayed registered, and Node printed an unnamed
+  // unhandled rejection. The update-schedule smoke resolves on its error
+  // arm for the same reason; a launch failure is an interrupted run.
+  child.once('error', (e) => {
+    console.error('[demo] could not launch:', String(e))
+    interrupted = true
+    resolve(1)
+  })
   child.once('close', (code, signal) => resolve(signal || interrupted ? 1 : (code ?? 1)))
 })
 clearTimeout(timer)
+process.off('SIGINT', stop)
+process.off('SIGTERM', stop)
 if (code !== 0) {
   process.exitCode = code
 } else {

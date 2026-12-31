@@ -194,7 +194,7 @@ export default memo(function DupesView({
             {counts.dismissed(put.length)}
           </button>
         )}
-        <button className="pane-head-btn" onClick={onClose}>
+        <button className="pane-head-btn" aria-keyshortcuts="Escape" onClick={onClose}>
           {labels.back}
         </button>
       </div>

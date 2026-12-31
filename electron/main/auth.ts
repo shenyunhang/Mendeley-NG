@@ -264,7 +264,15 @@ function openAuthorizationWindow(id: string, secret: string): Promise<AuthResult
       // burst of opens can all pass it. The second gate is at the point the
       // window actually exists, so the ceiling cannot be raced.
       if (popups.size >= MAX_AUTH_POPUPS) {
-        if (!child.isDestroyed()) child.close()
+        // `finish()` wraps the same `close()` in this named arm: the window
+        // can be destroyed between `isDestroyed()` and `close()`. An escape
+        // from an event listener leaves the attempt unsettled until the
+        // 10-minute clock, with its timer and four listeners still live.
+        try {
+          if (!child.isDestroyed()) child.close()
+        } catch (e) {
+          ignoreFailure(FAILURE.workerCleanup, e)
+        }
         return
       }
       popups.add(child)
