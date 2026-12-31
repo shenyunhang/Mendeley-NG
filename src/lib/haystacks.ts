@@ -125,6 +125,7 @@ export function createHayCache(): HayCache {
   let corpusVersion = 0
   let lastWords = new Set<string>()
   let lastAnswer: HayDerived | null = null
+  let previousRowCount = 0
 
   const formsFor = (d: Doc, scope: SearchScope, note?: string): HayForms => {
     const hit = cache.get(d)
@@ -143,20 +144,39 @@ export function createHayCache(): HayCache {
   return {
     formsFor,
     build(docs, scope, noteFor) {
+      // The other three tables are deterministic functions of the ordered
+      // hay strings. Check those first: toggling a star need not reinsert
+      // every word of every abstract into a new Set. Resolve notes once,
+      // including when a late mismatch forces the full build below.
+      const formsByRow: HayForms[] = []
+      const previous = lastAnswer?.haystack
+      // Duplicate ids collapse in a Map but both rows contribute words.
+      let keys = previousRowCount === docs.length && previous?.size === docs.length
+        ? previous.keys() : undefined
+      for (const d of docs) {
+        const forms = formsFor(d, scope, noteFor(d.id))
+        formsByRow.push(forms)
+        if (keys && (keys.next().value !== d.id || previous!.get(d.id) !== forms.hay)) {
+          keys = undefined
+        }
+      }
+      if (keys && lastAnswer) return lastAnswer
+      previousRowCount = docs.length
+
       const haystack = new Map<string, string>()
       const foldedHay = new Map<string, string>()
       const compactFoldedHay = new Map<string, string>()
       const corpusWords = new Set<string>()
-      for (const d of docs) {
-        const forms = formsFor(d, scope, noteFor(d.id))
+      for (let i = 0; i < docs.length; i++) {
+        const d = docs[i]!
+        const forms = formsByRow[i]!
         haystack.set(d.id, forms.hay)
         foldedHay.set(d.id, forms.folded)
         compactFoldedHay.set(d.id, forms.compact)
         for (const word of forms.words) corpusWords.add(word)
       }
-      // The word set is what gates near matches in `queryMatches`. Compare
-      // it with the previous build rather than bumping on every recompute:
-      // a star toggle takes this path only for one row, with identical words.
+      // A reorder or a text edit may still leave the corpus vocabulary intact.
+      // Only changes to membership affect the near-match gate in queryMatches.
       if (corpusWordsChanged(corpusWords, lastWords)) corpusVersion++
       const next: HayDerived = {
         haystack, foldedHay, compactFoldedHay, corpusWords, corpusVersion

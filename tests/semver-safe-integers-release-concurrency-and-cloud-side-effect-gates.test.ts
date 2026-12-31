@@ -268,7 +268,7 @@ afterEach(() => {
 describe('the short-word inner walk yields like its three siblings', () => {
   it('places a probe gate inside the per-document indexOf loop', () => {
     const src = fulltext()
-    const loop = src.indexOf('for (let at = body.indexOf(t, e.start)')
+    const loop = src.indexOf('for (let local = piece.indexOf(t);')
     expect(loop).toBeGreaterThan(-1)
     expect(src.slice(loop, loop + 500)).toContain('if (++wordProbes % CHUNK_OFFSETS === 0) yield')
     expect(src.indexOf('let wordProbes = 0')).toBeLessThan(loop)

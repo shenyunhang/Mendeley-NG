@@ -260,11 +260,8 @@ describe('a reporting arm cannot reject into the global banner', () => {
       () => { throw boom },
       2
     )).rejects.toBe(boom)
-    // Two lanes may claim three batches before the finally arm sets `stopped`
-    // (one worker finishes its read and claims the next while the other is
-    // still in flight). Without that arm they would claim all four and keep
-    // reading after the consumer had already given up on the walk.
-    expect(reads).toBeLessThan(4)
+    // The failed consumer never hands its slot to a third batch.
+    expect(reads).toBe(2)
     expect(read('src/lib/orderedBatchLanes.ts')).toContain('} finally {')
   })
 })

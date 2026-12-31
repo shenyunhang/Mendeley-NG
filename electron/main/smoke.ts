@@ -5141,7 +5141,8 @@ export async function runSmoke() {
       (libSrc.match(/listTrash\(\)/g) ?? []).length === 1 &&
         libSrc.includes('回收站对账') &&
         !libSrc.includes('删除只在全量同步时发现') &&
-        /Date\.parse\(prev\.syncedAt\) > 0/.test(libSrc),
+        libSrc.includes('const futureWatermark = previousMs > pullStartedAt') &&
+        libSrc.includes('!full && previousMs > 0 && !futureWatermark'),
       { trashCalls: (libSrc.match(/listTrash\(\)/g) ?? []).length }
     )
     expect(
@@ -5152,7 +5153,8 @@ export async function runSmoke() {
         libSrc.includes('current: current.docs') &&
         libSrc.includes('current: current.folders') &&
         fromSyncCalls(libSrc) === 1 &&
-        libSrc.includes('syncWatermark(pullStartedAt, current.syncedAt, Date.now())') &&
+        libSrc.includes('futureWatermark && current.syncedAt === prev?.syncedAt ? undefined : current.syncedAt') &&
+        libSrc.includes('syncWatermark(pullStartedAt, floor, Date.now())') &&
         libSrc.includes('return { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash }'),
       { reconcile: (libSrc.match(/reconcileSyncWrite\(/g) ?? []).length }
     )
@@ -13250,16 +13252,12 @@ export async function runSmoke() {
         docsWithAllWords(occurrences(9).filter((o) => o.word !== 4), 9).size === 0,
         {}
       )
-      // The old guard looked for `docsWithAllWords(occurrences, tokens.length)`.
-      // That string died when the query was split once into coverageWords and
-      // nearWords: the coverage pass now counts longWords first and then
-      // checks the full coverageWords set, and exact phrase hits are appended
-      // rather than returned early.  All three facts are asserted here, so
-      // the guard is stricter than it was, not weaker.
+      // The coverage set has an explicit budget, not the old 32-bit limit.
       expect(
-        'full-text search uses the unbounded rule and no bitmask',
-        ftSrc.includes('docsWithAllWords(occurrences, longWords.length)') &&
-          ftSrc.includes('docsWithAllWords(occurrences, coverageWords.length)') &&
+        'full-text search uses the bounded word list and no bitmask',
+        ftSrc.includes('const coverage = coverageWords.slice(0, MAX_COVERAGE_WORDS)') &&
+          ftSrc.includes('docsWithAllWords(occurrences, longWords.length)') &&
+          ftSrc.includes('docsWithAllWords(occurrences, coverage.length)') &&
           !ftSrc.includes('if (phrase.length) return phrase') &&
           !ftSrc.includes('rec.mask') &&
           !ftSrc.includes('1 << w'),
@@ -13380,7 +13378,10 @@ export async function runSmoke() {
           filesSrc.includes('const names = listing.names') &&
           filesSrc.includes('const listingError = reattachListingError(listing)') &&
           filesSrc.includes('const listing = await readPdfNamesStrict(pdfDir)') &&
-          filesSrc.includes('matchPdfFiles(rows, pdfDir, names)') &&
+          filesSrc.includes('const projection = reattachProjection(lib.docs)') &&
+          filesSrc.includes('matchPdfFiles(projection, pdfDir, names)') &&
+          filesSrc.includes('const changes = reattachChanges(lib.docs, projection)') &&
+          filesSrc.includes('rows = reattachAnswerRows(changes)') &&
           filesSrc.includes('queueLibraryWrite(') &&
           preloadSrc.includes('reattachPdfs') &&
           globalsSrc.includes('reattachPdfs'),
@@ -13496,7 +13497,8 @@ export async function runSmoke() {
         (ftSrc.match(/saveMeta\(fresh\)/g) ?? []).length === 2 &&
           (ftSrc.match(/saveMeta\(m\)/g) ?? []).length === 1 &&
           ftSrc.includes('clearedWhileBuilding = await applyDeferred()') &&
-          ftSrc.includes("deferred = 'clear'"),
+          ftSrc.includes('deferred.clear = true') &&
+          ftSrc.includes('const wasClear = deferred.clear'),
         {}
       )
     }

@@ -11,11 +11,11 @@
  * still awaited one batch before starting the next, and a hundred-page paper
  * paid the sum of every batch's worker round trip.
  *
- * This is the two-sided shape: up to `ORDERED_BATCH_LANES` batches are read
- * ahead on bounded workers, each answer is written into a pre-sized slot, and
- * the consumer walks the slots from zero in order. A batch that lands early
- * waits for its turn rather than being delivered. `keepGoing` is asked before
- * a worker claims a new batch and again before an answer is consumed, so an
+ * The ring holds at most `lanes` batches (default `ORDERED_BATCH_LANES`), including answers
+ * waiting for an earlier read or for the consumer. Only consuming the oldest
+ * answer frees its slot. A fast lane cannot run ahead through an entire PDF
+ * while the first page stalls. `keepGoing` is asked before starting a read
+ * and again before an answer is consumed, so an
  * unmount, a document swap or a replaced find word stops new work; reads
  * already in flight settle and their promises keep a handler attached.
  * `consume` answers true to stop the walk, which is what the reference-list
@@ -52,51 +52,35 @@ export async function consumeOrderedBatches<T, R>(
   consume: (batch: T, rows: R[]) => boolean | Promise<boolean>,
   lanes: number = ORDERED_BATCH_LANES
 ): Promise<boolean> {
-  const slots: Array<R[] | undefined> = new Array(batches.length)
-  const wake: Array<() => void> = new Array(batches.length)
-  const ready = batches.map((_batch, i) => new Promise<void>((resolve) => { wake[i] = resolve }))
-  let next = 0
-  let stopped = false
-  const worker = async (): Promise<void> => {
-    for (;;) {
-      if (stopped || !keepGoing()) return
-      const i = next++
-      if (i >= batches.length) return
-      let rows: R[] = []
-      try {
-        rows = await read(batches[i]!)
-      } catch {
-        /* a batch that will not give up its text costs a hit, not the walk */
-      }
-      slots[i] = rows
-      wake[i]!()
+  const width = orderedBatchWorkers(batches.length, lanes)
+  const pending: Promise<R[]>[] = []
+  const readSlot = async (batch: T): Promise<R[]> => {
+    try {
+      return await read(batch)
+    } catch {
+      // One unreadable batch costs only its own hits.
+      return []
     }
   }
-  const workers = Array.from({ length: orderedBatchWorkers(batches.length, lanes) }, () => worker())
-  // Workers never reject, so this is both the "no more slots will be filled"
-  // signal and the wait for the reads already in flight.
-  const settled = Promise.all(workers).then(() => undefined)
-  let hit = false
   try {
+    for (let i = 0; i < Math.min(width, batches.length); i++) {
+      if (!keepGoing()) return false
+      pending.push(readSlot(batches[i]!))
+    }
     for (let i = 0; i < batches.length; i++) {
-      if (stopped || !keepGoing()) break
-      await Promise.race([ready[i]!, settled])
-      if (slots[i] === undefined || !keepGoing()) break
-      if (await consume(batches[i]!, slots[i]!)) {
-        hit = true
-        stopped = true
-        break
+      const slot = i % width
+      const rows = await pending[slot]!
+      if (!keepGoing()) return false
+      if (await consume(batches[i]!, rows)) return true
+      const next = i + width
+      if (next < batches.length) {
+        if (!keepGoing()) return false
+        pending[slot] = readSlot(batches[next]!)
       }
     }
+    return false
   } finally {
-    // `consume` is injected and may throw (a malformed reference line, or a
-    // publish callback). Leaving `stopped` false in that case let the workers
-    // keep claiming and reading batches after the consumer had given up, and
-    // `settled` -- the only promise that says every read in flight is done --
-    // lost its only waiter. `settled` is derived from workers that never
-    // reject, so awaiting it here cannot mask the original failure.
-    stopped = true
-    await settled
+    // Even if consume throws, drain only the bounded reads already started.
+    await Promise.all(pending)
   }
-  return hit
 }

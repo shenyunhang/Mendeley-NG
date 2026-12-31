@@ -14,6 +14,33 @@ import { setWin } from './window'
  *  start of every experiment; this caps the gap between two resets. */
 const MAX_PERF_SAMPLES = 4096
 
+/** Sample between experiments, never inside the IPC timer or the frame loop.
+ * Electron reports working sets in KiB, Node reports bytes. Shared pages can
+ * appear in several processes, so do not sum them or call them JS heap. */
+export async function samplePerfMemory(js: (script: string) => Promise<unknown>) {
+  const mainBytes = process.memoryUsage()
+  let processes: { pid: number; type: string; workingSetBytes: number }[] | null = null
+  let renderer: unknown = null
+  try {
+    processes = app.getAppMetrics().map(({ pid, type, memory }) => ({
+      pid, type, workingSetBytes: memory.workingSetSize * 1024
+    }))
+  } catch (error) {
+    console.warn('[perf] process memory unavailable', error)
+  }
+  try {
+    renderer = await js(`({
+      estimatedHeapBytes: performance.memory?.usedJSHeapSize ?? null,
+      textSpans: document.querySelectorAll('.tx-layer span').length,
+      pageWrappers: document.querySelectorAll('.pg-wrap, .pdf-scroll:not(.pdf-cont) > div').length,
+      canvases: document.querySelectorAll('.pdf-scroll canvas').length
+    })`)
+  } catch (error) {
+    console.warn('[perf] renderer sample unavailable', error)
+  }
+  return { mainBytes, processes, renderer }
+}
+
 /**
  * `--perf` measures the same interactions the reader complains about, on the
  * real library, and prints the numbers.  It is how "it feels slow" becomes a
@@ -125,6 +152,10 @@ export async function runPerf() {
   await reset()
   await wait(6000)
   const idle = await report('idle for six seconds')
+  const memory = {
+    idle: await samplePerfMemory(js),
+    afterPaging: null as Awaited<ReturnType<typeof samplePerfMemory>> | null
+  }
 
   /**
    * How long one keystroke costs, measured as the time the event itself takes
@@ -293,6 +324,7 @@ export async function runPerf() {
     }
     await wait(1200)
     paging = await report('turning eight pages')
+    memory.afterPaging = await samplePerfMemory(js)
   }
 
   // -- selecting everything: the multi-selection is an array, and every row
@@ -347,6 +379,7 @@ export async function runPerf() {
   //    corpus. The library search box above never leaves the renderer, so
   //    none of the earlier experiments exercised the one remaining block.
   //    Each word resets the clock, so the number belongs to that word alone.
+  const beforeSearch = await samplePerfMemory(js)
   const ftMain: Record<string, unknown> = {}
   for (const q of ['qwen3 te', 'network', 'zzzzqqq']) {
     resetIpcTimings()
@@ -368,8 +401,11 @@ export async function runPerf() {
     ftMain[q] = { ...probe, ...summariseIpcTimings(getIpcTimings()) }
   }
   log('full-text search in the main process', ftMain)
+  const samples = { ...memory, beforeSearch, afterSearch: await samplePerfMemory(js) }
+  log('memory', JSON.stringify(samples))
 
   log('summary', {
+    memory: samples,
     idle,
     typingNone,
     typingSome,

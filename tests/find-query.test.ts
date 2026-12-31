@@ -1,8 +1,130 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { usePdfFind } from '../src/lib/hooks/usePdfFind'
+import { findInPage } from '../src/lib/pdffind'
+import { FIND_QUERY_DEBOUNCE_MS } from '../src/lib/timing'
 import fs from 'node:fs'
 import path from 'node:path'
 
 import { MIN_FIND_QUERY_LENGTH, normaliseQuery } from '../src/lib/searchScope'
+
+vi.mock('../src/lib/pdffind', () => ({ findInPage: vi.fn() }))
+
+describe('PDF 查找词的来源', () => {
+  let root: ReturnType<typeof createRoot>
+  let find: ReturnType<typeof usePdfFind>
+
+  afterEach(() => {
+    act(() => root.unmount())
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    vi.mocked(findInPage).mockReset()
+  })
+
+  function mount(waitForPage?: Promise<void>) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    // 探针不渲染元素，只提供 React 根节点和 hook 监听事件所需的接口。
+    const doc = Object.assign(new EventTarget(), { documentElement: { dataset: {} } })
+    vi.stubGlobal('document', doc)
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { document: doc, HTMLIFrameElement: class {} }))
+    root = createRoot(Object.assign(new EventTarget(), {
+      nodeType: 1, tagName: 'DIV', ownerDocument: doc
+    }) as unknown as HTMLDivElement)
+
+    vi.mocked(findInPage).mockImplementation(async (_pdf, _cache, page) => {
+      await waitForPage
+      return [{ page, rects: [] }]
+    })
+    const options = {
+      pdf: {} as NonNullable<Parameters<typeof usePdfFind>[0]['pdf']>,
+      numPages: 2, docKey: 'paper', pageRef: { current: 2 }, paneRef: { current: null },
+      onJump: vi.fn()
+    }
+    function Probe({ hitQuery }: { hitQuery: string }) {
+      find = usePdfFind({ ...options, hitQuery })
+      return null
+    }
+    const render = (hitQuery: string) => root.render(createElement(Probe, { hitQuery }))
+    act(() => render('  Alpha  '))
+    return { render, onJump: options.onJump }
+  }
+
+  async function scan() {
+    await act(async () => { await vi.advanceTimersByTimeAsync(FIND_QUERY_DEBOUNCE_MS) })
+  }
+
+  it('自动带词只定位当前页；手动改词和外部清空同批提交时保留查找并跳到首个命中', async () => {
+    const { render, onJump } = mount()
+    await scan()
+    expect(find.findQ).toBe('Alpha')
+    expect(find.findOpen).toBe(true)
+    expect(find.findAt).toBe(1)
+    expect(onJump).not.toHaveBeenCalled()
+
+    act(() => {
+      find.setFindQ('Beta')
+      render('')
+    })
+    expect(find.findQ).toBe('Beta')
+    expect(find.findOpen).toBe(true)
+    await scan()
+    expect(find.findAt).toBe(0)
+    expect(onJump.mock.calls).toEqual([[1]])
+  })
+
+  it('手动改词时旧扫描即刻失效，即使页面早于 effect 清理返回', async () => {
+    let release!: () => void
+    const { render, onJump } = mount(new Promise<void>((resolve) => { release = resolve }))
+    act(() => find.setFindOpen(true))
+    await scan()
+    expect(find.findBusy).toBe(true)
+    await act(async () => {
+      find.setFindQ('Beta')
+      release()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(onJump).not.toHaveBeenCalled()
+    expect(find.findAt).toBe(0)
+    await scan()
+    expect(vi.mocked(findInPage).mock.calls.map((call) => call[3])).toEqual([
+      'alpha', 'alpha', 'beta', 'beta'
+    ])
+    expect(onJump.mock.calls).toEqual([[1]])
+    act(() => render(''))
+    expect(find.findOpen).toBe(true)
+    expect(find.findQ).toBe('Beta')
+    expect(find.findHits).toHaveLength(2)
+  })
+
+  it('改词后即使旧防抖计时器先于 effect 清理到期，也不再开始旧扫描', async () => {
+    const { onJump } = mount()
+    act(() => find.setFindOpen(true))
+    await act(async () => {
+      find.setFindQ('Beta')
+      await vi.advanceTimersByTimeAsync(FIND_QUERY_DEBOUNCE_MS)
+    })
+    expect(findInPage).not.toHaveBeenCalled()
+    await scan()
+    expect(onJump.mock.calls).toEqual([[1]])
+  })
+
+  it('重复输入相同值不打断自动扫描，也不接管外部查找', async () => {
+    let release!: () => void
+    const { render, onJump } = mount(new Promise<void>((resolve) => { release = resolve }))
+    await scan()
+    expect(find.findBusy).toBe(true)
+    act(() => find.setFindQ('Alpha'))
+    await act(async () => { release() })
+    expect(find.findBusy).toBe(false)
+    expect(find.findAt).toBe(1)
+    expect(onJump).not.toHaveBeenCalled()
+    act(() => render(''))
+    expect(find.findOpen).toBe(false)
+    expect(find.findQ).toBe('')
+  })
+})
 
 /**
  * Finding a word inside one PDF walks every page through pdf.js. Its word,

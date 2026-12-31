@@ -36,14 +36,14 @@ const BODY = FIRST + SECOND
 // 'first page words here. ' is 23 characters, so the Qwen hit falls on page 2.
 const PAGE_BREAK = FIRST.length + 22
 
-function writeIndex(body: string, entries: Record<string, TestEntry>) {
-  fs.writeFileSync(path.join(dir, 'fulltext.dat'), body, 'utf8')
+function writeIndex(body: string, entries: Record<string, TestEntry>, target = dir) {
+  fs.writeFileSync(path.join(target, 'fulltext.dat'), body, 'utf8')
   const full: Record<string, unknown> = {}
   for (const [id, e] of Object.entries(entries)) {
     full[id] = { ...e, mtime: 1, size: 1, file: id + '.pdf' }
   }
   fs.writeFileSync(
-    path.join(dir, 'fulltext.json'),
+    path.join(target, 'fulltext.json'),
     JSON.stringify({
       version: 2,
       // An index whose budget differs from the one the module is using is
@@ -221,6 +221,47 @@ describe('ftSearch near fallback', () => {
     // to count as a hit there, leaving the other word to decide the list.
     const hits = mod.ftSearch('model te')
     expect(hits.map((h) => h.docId)).toEqual(['d2'])
+  })
+
+  it('keeps short-word matches in document order with absolute UTF-16 offsets', async () => {
+    const entries: Record<string, TestEntry> = {}
+    let body = ''
+    const expected: string[] = []
+    for (let i = 0; i < 320; i++) {
+      const start = body.length
+      body += '中文𠮷 attention state '
+      const split = body.length
+      const id = `row-${i}`
+      if (i % 5 === 0) {
+        body += 'technical '
+        expected.push(id)
+      }
+      body += 'independent passage about a model '
+      entries[id] = { start, len: body.length - start, bounds: [split, body.length] }
+    }
+    writeIndex(body, entries)
+    const hits = mod.ftSearch('model te')
+    expect(hits.map(h => h.docId)).toEqual(expected)
+    expect(hits.every(h => h.page === 2 && !h.near)).toBe(true)
+    expect(await mod.ftSearchAsync('model te')).toEqual(hits)
+    expect(mod.ftSearch('model zz')).toEqual([])
+  })
+
+  it('drops the old ordering and count when opening a different index of equal size', () => {
+    twoPaperIndex()
+    expect(mod.ftStatus([]).indexed).toBe(2)
+    expect(mod.ftSearch('alpha')[0]?.docId).toBe('d1')
+    const other = path.join(dir, 'other')
+    mod.initFullText(other)
+    expect(mod.ftVoid()).toBe(true)
+    expect(mod.ftStatus([]).indexed).toBe(0)
+    writeIndex('alpha beta', {
+      x: { start: 0, len: 6, bounds: [6] }, y: { start: 6, len: 4, bounds: [10] }
+    }, other)
+    mod.initFullText(other)
+    expect(mod.ftStatus([]).indexed).toBe(2)
+    expect(mod.ftVoid()).toBe(false)
+    expect(mod.ftSearch('alpha')[0]?.docId).toBe('x')
   })
 
   it('a version number stays one coverage word', () => {

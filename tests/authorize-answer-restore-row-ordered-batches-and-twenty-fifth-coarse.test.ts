@@ -206,6 +206,31 @@ describe('read-ahead batches are consumed in the order they were asked for', () 
     expect(seen).toEqual([[10], [20], [30]])
   })
 
+  it('counts completed but unconsumed answers against the read-ahead window', async () => {
+    const first = deferred<number[]>()
+    const consuming = deferred<boolean>()
+    const started: number[] = []
+    const seen: number[] = []
+    const plan = Array.from({ length: 100 }, (_, i) => i)
+    const run = consumeOrderedBatches(plan, () => true, async (i) => {
+      started.push(i)
+      return i === 0 ? first.promise : [i]
+    }, async (i, rows) => {
+      seen.push(rows[0]!)
+      return i === 0 ? consuming.promise : false
+    })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const beforeRead = started.slice()
+    first.resolve([0])
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const beforeConsume = started.slice()
+    consuming.resolve(false)
+    expect(await run).toBe(false)
+    expect(beforeRead).toEqual([0, 1])
+    expect(beforeConsume).toEqual([0, 1])
+    expect(seen).toEqual(plan)
+  })
+
   it('no more than the requested number of reads are in flight', async () => {
     const slots = Array.from({ length: 6 }, () => deferred<number[]>())
     let inFlight = 0
@@ -243,15 +268,11 @@ describe('read-ahead batches are consumed in the order they were asked for', () 
     expect(started).toEqual([0, 1])
     slots[0]!.resolve([])
     await tick()
-    // Reads already in flight settle before the walk answers. A worker can
-    // claim one more batch in the same turn as its wake, so resolve every
-    // slot and check the lookahead stayed bounded rather than assuming no
-    // claim at all; nothing past that turn is started.
-    for (const s of slots) s.resolve([])
+    // A stop on the first answer drains the second read without refilling.
+    slots[1]!.resolve([])
     expect(await running).toBe(true)
     expect(seen).toEqual([0])
-    expect(started.length).toBeLessThanOrEqual(3)
-    expect(started.every((i) => i <= 2)).toBe(true)
+    expect(started).toEqual([0, 1])
   })
 
   it('keepGoing going false stops the walk without hanging on a missing slot', async () => {

@@ -8,12 +8,9 @@
  * on the main process event loop. Reads of the cache are already O(1) through
  * the renderer's `docsById`; writes were the last place still walking rows.
  *
- * The draft keeps one `id -> row number` Map for the whole batch and rebuilds
- * it only when the array identity changes (an ordering or shape edit), which
- * is exactly when it can no longer be trusted. `replaceDoc` writes one cell
- * in place and records an O(1) undo entry, so a mutator that throws halfway
- * still cannot leave a half-applied edit behind: `rollback` restores those
- * cells, and the queue restores the array references around them.
+ * 队列已浅拷贝 docs，草稿只改私有数组，不能原地修改与读快照共享的行。
+ * 替换、追加各记录一条 O(1) 撤销信息；换数组后仍按操作时的数组逆序恢复。
+ * 索引按需构建，追加只维护已有索引，删除或有歧义的改名才需重新定位。
  *
  * This module is deliberately pure: no Electron, no filesystem, no clock.
  * The queue decides when to yield and when to persist; the draft only decides
@@ -140,7 +137,15 @@ export function createLibraryWriteDraft<T extends IndexedRow>(
   let builds = 0
   let writes = 0
   let writesAtBegin = 0
-  let undo: { array: T[]; at: number; row: T }[] = []
+  let docsAtBegin = lib.docs
+  type Undo = { array: T[]; at: number; row: T } | { array: T[]; length: number }
+  let undo: Undo[] = []
+
+  const checkpoint = (): void => {
+    docsAtBegin = lib.docs
+    writesAtBegin = writes
+    undo = []
+  }
 
   /** First occurrence wins, exactly like `findIndex` on duplicate ids. */
   const index = (): Map<string, number> => {
@@ -183,8 +188,13 @@ export function createLibraryWriteDraft<T extends IndexedRow>(
       if (after !== before) writes++
       lib.docs[at] = after
       if (after.id !== id) {
-        map.delete(id)
-        if (!map.has(after.id)) map.set(after.id, at)
+        // 有重复行时，改名可能暴露旧 id 的下一行，也可能成为新 id 的首行。
+        if (map.size !== lib.docs.length || map.has(after.id)) {
+          invalidate()
+        } else {
+          map.delete(id)
+          map.set(after.id, at)
+        }
       }
       return after
     },
@@ -199,28 +209,22 @@ export function createLibraryWriteDraft<T extends IndexedRow>(
       return true
     },
     addDoc: (row) => {
-      const map = index()
-      const next = lib.docs.slice()
-      next.push(row)
-      lib.docs = next
-      if (!map.has(row.id)) map.set(row.id, next.length - 1)
-      indexed = next
+      const array = lib.docs
+      const at = array.length
+      undo.push({ array, length: at })
+      array.push(row)
+      if (indexed === array && byId && !byId.has(row.id)) byId.set(row.id, at)
       writes++
     },
-    begin: () => {
-      undo = []
-      writesAtBegin = writes
-    },
-    commit: () => {
-      undo = []
-    },
+    begin: checkpoint,
+    commit: checkpoint,
     rollback: () => {
       for (let i = undo.length - 1; i >= 0; i--) {
         const step = undo[i]!
-        step.array[step.at] = step.row
+        if ('row' in step) step.array[step.at] = step.row
+        else step.array.length = step.length
       }
-      // A mutator that threw must not count as a write, including the cell
-      // writes it made before throwing.
+      lib.docs = docsAtBegin
       writes = writesAtBegin
       undo = []
       invalidate()

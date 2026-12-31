@@ -149,6 +149,17 @@ export function usePdfFind(o: {
    */
   const queryDriven = useRef(false)
 
+  // 只在输入框改词时接管。不能等 effect 清理：旧扫描可能先返回，
+  // 同一批更新里的 hitQuery 清空也必须看到查找已由用户接管。
+  const setManualFindQ = useCallback<typeof setFindQ>((next) => {
+    const value = typeof next === 'function' ? next(findTerm.current) : next
+    if (value === findTerm.current) return
+    scan.current?.cancel()
+    queryDriven.current = false
+    findTerm.current = value
+    setFindQ(value)
+  }, [])
+
   /** Shutting the box takes its marks with it: an blue box left on the page
    *  with nothing saying which word it belongs to is worse than none.
    *
@@ -321,6 +332,8 @@ export function usePdfFind(o: {
     // banner, with the find bar left mid-scan. Name the swallowed failure and
     // retire the walk so its terminal state cannot be forgotten.
     const t = setTimeout(() => {
+      // 改词后、清理前到期的旧计时器还没有可取消的扫描句柄。
+      if (findTerm.current !== findQ) return
       void runFind(findQ).catch((e) => {
         ignoreFailure(FAILURE.findScanOptional, e)
         scan.current?.cancel()
@@ -468,7 +481,7 @@ export function usePdfFind(o: {
     findOpen,
     setFindOpen,
     findQ,
-    setFindQ,
+    setFindQ: setManualFindQ,
     findRecent,
     findHits,
     findAt,

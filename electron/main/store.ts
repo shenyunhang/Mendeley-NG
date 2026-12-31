@@ -756,7 +756,11 @@ export async function saveLibraryFromSync(
     // that case keeps a quiet launch from paying a twelve-megabyte
     // stringify, rename, cache refill and IPC answer for no change at all.
     if (!syncAnswerChanged(current, answer)) {
-      return { docs: current.docs, folders: current.folders, trashedIds: answer.trashedIds }
+      // 正常前进的水位可以不写，但未来水位必须回退落盘，否则空库也会反复全量拉取。
+      const repairsWatermark = Date.parse(answer.syncedAt) < Date.parse(current.syncedAt)
+      if (!repairsWatermark) {
+        return { docs: current.docs, folders: current.folders, trashedIds: answer.trashedIds }
+      }
     }
     await atomicWriteLibraryAsync({
       docs: answer.docs,

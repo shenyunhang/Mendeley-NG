@@ -114,6 +114,14 @@ describe('per-document hay cache', () => {
     expect(after.every((f, i) => f === before[i])).toBe(true)
   })
 
+  it('does not reuse words contributed by a duplicate row after that row is removed', () => {
+    const cache = createHayCache()
+    const duplicate = { ...docs[0]!, title: 'retiredword' }
+    const before = cache.build([duplicate, ...docs], 'title', noteFor)
+    expect(before.corpusWords.has('retiredword')).toBe(true)
+    expect(cache.build(docs, 'title', noteFor).corpusWords.has('retiredword')).toBe(false)
+  })
+
   it('a single-row edit recomputes only that row', () => {
     const cache = createHayCache()
     cache.build(docs, 'all', noteFor)
@@ -125,6 +133,35 @@ describe('per-document hay cache', () => {
     expect(cache.formsFor(changed[1]!, 'all', noteFor('b'))).not.toBe(before[1])
     // A flag does not change the haystack text, only the object identity.
     expect(cache.formsFor(changed[1]!, 'all', noteFor('b')).hay).toBe(before[1]!.hay)
+  })
+
+  it('skips the full word walk on a flag edit and rechecks late notes and row order', () => {
+    const cache = createHayCache()
+    const first = cache.build(docs, 'all', noteFor)
+    const untouched = cache.formsFor(docs[0]!, 'all', noteFor('a'))
+    const words = untouched.words
+    let walks = 0
+    untouched.words = new Proxy(words, {
+      get(target, key, receiver) {
+        if (key === Symbol.iterator) walks++
+        return Reflect.get(target, key, receiver)
+      }
+    })
+    const flags = docs.map((d, i) => i === 1 ? { ...d, starred: true } : d)
+    expect(cache.build(flags, 'all', noteFor)).toBe(first)
+    expect(walks).toBe(0)
+    const reads: string[] = []
+    const changed = cache.build(flags, 'all', id => {
+      reads.push(id)
+      return id === 'c' ? 'newword' : noteFor(id)
+    })
+    expect(reads).toEqual(['a', 'b', 'c'])
+    expect(changed.corpusWords.has('newword')).toBe(true)
+    expect(first.corpusWords.has('newword')).toBe(false)
+    expect(changed.corpusVersion).toBe(first.corpusVersion + 1)
+    const reversed = cache.build([...docs].reverse(), 'all', noteFor)
+    expect([...reversed.haystack.keys()]).toEqual(['c', 'b', 'a'])
+    expect(reversed.corpusWords).toEqual(first.corpusWords)
   })
 
   it('a note or scope change still invalidates the same row', () => {

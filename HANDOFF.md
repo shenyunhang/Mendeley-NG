@@ -482,6 +482,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   写是同一条链上的一步，不存在「对账读完、上一次本地写盘完成」之间的 IO 窗口。
   回调要返回 `docs` / `folders` / `trashedIds` / `syncedAt`，store 把真正写入的答案
   回给调用方，状态行与渲染端拿到的就是落盘的那一份，不能各说各话。
+  如果已有 `syncedAt` 晚于本次拉取开始时间，不能把它用作增量起点。先全量拉取，成功后
+  即便行没有变化也要把异常水位回退落盘；请求失败不提前推进。正常增量仍保留一分钟重叠。
 - `saveConfig()` 写完显式作废 `configCache`：本进程一次同尺寸的原子改名可能落在
   同一个文件系统时间戳刻度上，`mtimeNs:ctimeNs:size` 三元组不变时，只靠戳判断的
   `loadConfig()` 会把刚写的新设置说成旧的；外部手改仍由戳兜住。
@@ -838,6 +840,13 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 ## 8. 改这些地方之前先读
 
 ### 8.1 全文索引
+
+- `countEntries` 按 `entries` 对象缓存计数，真正新增文献时才递增。状态查询不排序；换表与回卷时
+  同步清掉计数和排序缓存。多词覆盖匹配时，短词只扫描候选文献，末尾多看 `词长 - 1` 个 UTF-16
+  码元以保留原来的起点判定。边界、页码和摘要仍用原语料的绝对偏移。
+- `haystacks.ts` 先比有序 ID 与检索文本；打星、标已读等不改变文本的操作复用三张表和词集。
+  有重复 ID 时不能仅凭 Map 比较跳过词集重建。篇内查找中，手动改词即接管自动带入的查询，
+  旧扫描不再跳页，清空库搜索也不再关闭手动查找框。
 
 - 索引错了比没有索引更糟：建完直接审索引文件本身——一条 entry 一篇不重复、无空文本、
   `entry.file` 还在且大小对、每个命中能在所属那篇的文本里找到、页码落在该篇页数内。
@@ -1543,9 +1552,9 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `src/lib/emptyIds.ts` 的 `NO_IDS`，别把内联箭头和 `: new Set()` 写回来。
 
 - **一批本地编辑共用一份带索引的草稿，不再每行扫全库**：`shared/libraryWriteDraft.ts`
-  的 `createLibraryWriteDraft()` 一次建 `id -> 行号` Map，只有数组身份变了才重建；
-  `replaceDoc()` 写单格并记一条 O(1) 撤销项，`begin`/`commit`/`rollback` 让抛错的
-  mutator 仍只撤回自己那一步，`addDoc` 复用索引、`removeDoc` 主动失效。`store.ts` 的
+  的 `createLibraryWriteDraft()` 按需建 `id -> 行号` Map，换数组、回滚或存在重复 ID 的改名会使索引失效。
+  `replaceDoc()` 记旧行，`addDoc()` 在队列私有数组上追加、记旧长度并维护已有索引，不能改共享行对象。
+  `begin`/`commit`/`rollback` 让抛错的 mutator 只逆序撤回自己的修改。`store.ts` 的
   `queueLibraryWrite()` 现在把 `(lib, draft)` 交给每个 mutator，按
   `writeYieldPoints()` 每 8 个（`WRITE_BATCH_YIELD_EVERY`）用一次 `setImmediate`，
   并在 `atomicWriteLibraryAsync()` 的 stringify 之前与 rename 之后各让出一次，
@@ -4200,8 +4209,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `ORDERED_BATCH_LANES` / `orderedBatchWorkers` / `consumeOrderedBatches` 接进
   `pdfrefs.ts` 的 `findRefList` 与 `usePdfFind` 的 `runFind`。两者批内早已是四条
   泳道，但批与批之间仍是 `for ... await`：百页论文的查找与末六十页的参考文献倒走
-  仍要付每一批的 worker 往返之和。现在最多两批预读，答案写进预分配槽位、按计划
-  顺序交给消费端；`createRefListDecider` 的 `later` 累积与 `publish` 的上升节奏
+  仍要付每一批的 worker 往返之和。现在用两格环形队列，正在读取和已完成但未消费的批次
+  共用这两个槽位，消费完成才补下一批，首批慢时不会预读整本。按计划顺序交给消费端；`createRefListDecider` 的 `later` 累积与 `publish` 的上升节奏
   逐字不变，`alive()` 在发起与消费前各问一次，在飞读照旧落地、不取消也不重抛，
   坏批只丢自己那一份命中。`findRefList` 仍每批让出一个事件循环回合。
 - **第二十五批 coarse 触控**：第二十四批长高了所有 `.ft-empty-action`，但主库空态卡片
@@ -4503,8 +4512,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   `.col-head > div.col-sorted[tabindex]:focus-visible` 同时保留 2px 环与下划线，
   高对比模式下 `base.css` 的 `outline: Highlight` 仍接管。
 - **第三条页遍历的批间等待也走小泳道**：`src/lib/pageWalk.ts` 的 `createPageWalk`
-  用 `orderedBatchLanes.ts` 的 `consumeOrderedBatches` 把最多两批放在飞，答案写进
-  预分配槽位、按批序消费。连续页的链接与引文标记原本一批八个页读完才起下一批，
+  用 `orderedBatchLanes.ts` 的 `consumeOrderedBatches` 让读取中和等待消费的结果合计不超过两批，
+  复用环形槽位、按批序消费。连续页的链接与引文标记原本一批八个页读完才起下一批，
   每页两三次 pdf.js worker 往返首尾相接；批内四泳道、一批一次 publish、保序发布、
   坏页回空数组与 `isDead` 门都不变。另两条页遍历（参考文献列表、在 PDF 里查找）
   早已用同一条小泳道。claim 放在 worker 真正起批时、而不是做计划时，另一路 `ensure`
@@ -5383,7 +5392,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ## 10. 长期目标：内存占用
 
-状态：尚未开始。以下是一轮只读审查加本机实测的结论，作为后续改动的目标、顺序与验收口径，不是已完成的优化清单。
+状态：部分完成。下表保留历史基线；已落地的限制与待测项分别列出。历史读数不代表当前进程的内存占用。
 
 ### 10.1 实测基线（本机，2026-12-18）
 
@@ -5400,7 +5409,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 ### 10.2 两个结构性缺口
 
 - 现有命名预算全是时间、并发、结果数、输入字节：`src/lib/budgets.ts`、`shared/ipcInputCaps.ts`、`fulltext.ts` 的 `MAX_*`。没有一条是常驻内存上限。
-- 没有内存指标：全仓库搜不到 `process.memoryUsage` / `app.getAppMetrics` / heap snapshot / `max-old-space-size` / `appendSwitch`。`npm run perf`（`electron/main/perf.ts:21-99, 363-380`）只报 `longtask`、rAF 帧间隔与 IPC 时长（环形 4000 条，`ipc/timing.ts:24`）；`pdfcache.ts:136-143` 的 `PrefetchSnapshot` 只有条目数。`ci.yml` 与 `release.yml` 都不测内存。
+- `npm run perf` 除长任务、帧间隔和 IPC 用时外，还输出 `[perf] memory` JSON，分别采样空闲、翻页后（有 PDF 时）、全文查询前后。`mainBytes` 来自 `process.memoryUsage()`；`processes` 是各进程工作集，已从 KiB 换成字节，因存在共享页不可直接相加。`renderer` 包含可选的 Chromium 堆估计与文本 span、页面容器、画布计数。不可用的样本为 `null`。这些是阶段快照，不是峰值或 GC 后存活量，CI 不设内存阈值。
 
 ### 10.3 常驻与瞬时项（按收益排序）
 
@@ -5420,7 +5429,7 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
 
 ### 10.4 阶段路线
 
-**阶段 0，先测量**：`perf.ts` 的 summary 加主进程 `process.memoryUsage()` 与 `app.getAppMetrics()`（按进程），渲染侧用 CDP `Performance.getMetrics`，`smoke.ts:8264` 附近的 `src()` 补 span / wrapper / canvas 计数。没有基线不评估收益，也不判断 GC 后是否回落。
+**阶段 0，先测量**：`perf.ts` 已加入 §10.2 所述采样与页面元素计数。渲染进程堆估计不依赖调试器，不能替代 CDP 堆快照。真实库的前后对照与 GC 后回落仍待测量。
 
 **阶段 1，低风险且收益可证**：
 - ~~`blob` 空闲淘汰~~ 已落地：`shared/corpusIdle.ts` 的十分钟钟接进 `fulltext.ts`，主机只持一枚 `unref` 定时器，读命中与填满都重新装甲，作废仍走唯一的 `invalidateCorpus()` 门；建索引或在飞读只重装甲，不碰 `corpusGeneration`。不动搜索算法；代价是空闲后首次搜索重读 367 MB（libuv 异步，数百 ms 量级）。

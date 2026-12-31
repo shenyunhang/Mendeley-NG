@@ -141,6 +141,25 @@ describe('queued library writes', () => {
     expect(readFile().docs.map((d) => d.id)).toEqual(['pulled'])
   })
 
+  it.each([true, false])('只为修正未来水位整写一次，空库：%s', async (empty) => {
+    const rows = empty ? { docs: [], folders: [] } : readFile()
+    fs.writeFileSync(file, JSON.stringify({ ...rows, syncedAt: '2099-02-01T00:00:00.000Z' }))
+    const write = vi.spyOn(fsp, 'writeFile')
+    const rename = vi.spyOn(fsp, 'rename')
+    const pull = (syncedAt: string) => mod.saveLibraryFromSync((current) => ({
+      docs: [...current.docs], folders: [...current.folders], trashedIds: ['gone'], syncedAt
+    }))
+    const repaired = '2026-01-01T00:00:00.000Z'
+    expect((await pull(repaired)).trashedIds).toEqual(['gone'])
+    expect(readFile()).toEqual({ ...rows, syncedAt: repaired })
+    expect(mod.loadLibrarySnapshot()?.syncedAt).toBe(repaired)
+
+    await pull('2026-01-01T00:10:00.000Z')
+    expect(readFile().syncedAt).toBe(repaired)
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(rename).toHaveBeenCalledTimes(1)
+  })
+
   it('a pull reconcile sees the local edit that landed while it waited in the queue', async () => {
     const first = mod.queueLibraryWrite((lib) => { lib.docs = [...lib.docs, doc('local')] })
     let seen: string[] = []

@@ -357,6 +357,7 @@ export function initFullText(baseDir: string) {
 /** The one door for replacing the table a run or a reader owns. */
 function replaceMeta(next: Meta | null) {
   metaGeneration++
+  resetEntryCaches()
   meta = next
 }
 
@@ -533,8 +534,22 @@ let sortedCache: SortedEntryCache<Meta['entries'][string]> | null = null
 let entryCountOwner: Meta['entries'] | null = null
 let entryCount = 0
 
+function countEntries(m: Meta): number {
+  if (entryCountOwner !== m.entries) {
+    entryCountOwner = m.entries
+    entryCount = Object.keys(m.entries).length
+  }
+  return entryCount
+}
+
+function resetEntryCaches(): void {
+  sortedCache = null
+  entryCountOwner = null
+  entryCount = 0
+}
+
 function sortedEntries(m: Meta): [string, Meta['entries'][string]][] {
-  const count = Object.keys(m.entries).length
+  const count = countEntries(m)
   if (sortedCache && sortedCache.owner === m && sortedCache.count === count) {
     return sortedCache.list
   }
@@ -676,7 +691,7 @@ function statusWithTotal(total: number): FtStatus {
   // table already knows was pure syscall overhead; the entry count comes
   // from the same owner-checked cache the search side uses.
   return {
-    indexed: sortedEntries(m).length,
+    indexed: countEntries(m),
     total,
     building,
     done: progress.done,
@@ -704,7 +719,7 @@ function statusWithTotal(total: number): FtStatus {
  */
 export function ftVoid(): boolean {
   const m = loadMeta()
-  return legacy || Object.keys(m.entries).length === 0
+  return legacy || countEntries(m) === 0
 }
 
 type PdfDoc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
@@ -766,10 +781,7 @@ async function appendEntry(
   anchor: Anchor
 ): Promise<Anchor> {
   const isNewEntry = !(d.id in m.entries)
-  if (entryCountOwner !== m.entries) {
-    entryCountOwner = m.entries
-    entryCount = Object.keys(m.entries).length
-  }
+  countEntries(m)
   // `isFullTextMetaShape` refuses a table past MAX_FULLTEXT_META_ENTRIES, and
   // `adoptMeta` treats such a table as an empty index. One more key at that
   // ceiling used to write a meta the next launch discarded, together with the
@@ -1078,6 +1090,7 @@ export async function ftBuild(
       at = endOf(fresh)
     } else {
       // no file, or one whose table cannot be trusted: start again
+      resetEntryCaches()
       fresh.entries = {}
       fresh.bytes = 0
       out = await fsp.open(dataFile(), 'w')
@@ -1275,6 +1288,7 @@ export async function ftAdd(docs: Doc[], ids: string[]): Promise<number> {
     out = await fsp.open(dataFile(), had && m.bytes <= size ? 'r+' : 'w')
     if (had && m.bytes <= size) await out.truncate(m.bytes)
     else {
+      resetEntryCaches()
       m.entries = {}
       m.bytes = 0
       at = 0
@@ -1530,12 +1544,9 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
   // Exact phrase hits come first, then the coverage answers, then the near
   // ones; every paper is listed at most once.
   //
-  // The coverage pass used to slice out each document and search the slices.
-  // That is 5245 slices of a 60 MB string per keystroke, which is 60 MB of
-  // copying and a few hundred million character comparisons — enough to
-  // stall the main process for seconds on every letter typed. Walking the
-  // whole string once per word instead, and asking `docAt` which document
-  // each offset belongs to, does the same job with no copying at all.
+  // Long terms scan the corpus once per word, using docAt to identify each
+  // hit. Short terms then search bounded slices of candidate papers only;
+  // the reported offsets and boundary checks always use the original text.
   let phraseProbes = 0
   for (let at = body.indexOf(needle); at !== -1; at = body.indexOf(needle, at + 1)) {
     if (++phraseProbes % CHUNK_OFFSETS === 0) yield
@@ -1600,12 +1611,13 @@ export function* ftSearchSteps(q: string): Generator<void, FtHit[], void> {
       if (++candidatesSeen % CHUNK_DOCS === 0) yield
       const e = m.entries[id]!
       const end = e.start + e.len
-      for (let at = body.indexOf(t, e.start); at !== -1 && at < end; at = body.indexOf(t, at + 1)) {
-        // The other three indexOf walks count probes and yield every chunk;
-        // this inner one only yielded at document boundaries. A short word
-        // repeated across a large paper could keep one generator step on the
-        // main process until the whole document had been scanned.
+      // An absent token must not rescan the rest of the corpus once per
+      // candidate. Keep the old start < end rule, including the tiny tail
+      // needed for a match starting at the last code unit of this entry.
+      const piece = body.slice(e.start, end + t.length - 1)
+      for (let local = piece.indexOf(t); local !== -1; local = piece.indexOf(t, local + 1)) {
         if (++wordProbes % CHUNK_OFFSETS === 0) yield
+        const at = e.start + local
         if (!wordBoundaryMatch(body, at, t)) continue
         occurrences.push({ docId: id, word, at })
         break

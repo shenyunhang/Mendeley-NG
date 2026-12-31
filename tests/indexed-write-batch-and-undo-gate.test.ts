@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   createLibraryWriteDraft,
+  libraryWriteChanged,
   WRITE_BATCH_YIELD_EVERY,
   WRITE_PHASE_YIELDS,
   writeYieldPoints,
@@ -68,6 +69,121 @@ describe('one indexed draft replaces a full-table scan per queued edit', () => {
     expect(store.docs[36]?.starred).toBeUndefined()
     expect(store.docs).toHaveLength(5700)
     expect(draft.indexOfDoc('d5699')).toBe(5699)
+  })
+
+  it('批量追加复用队列私有数组，不扫描已有行，也不修改读快照', () => {
+    const snapshot = Object.freeze(lib(5700).docs.map((row) => Object.freeze(row)))
+    let reads = 0
+    const docs = new Proxy<Row[]>([...snapshot], {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+        return Reflect.get(target, key, receiver)
+      }
+    })
+    const store = { docs, folders: [] }
+    const draft = createLibraryWriteDraft(store)
+    expect(draft.indexOfDoc('d0')).toBe(0)
+    reads = 0
+    for (let i = 0; i < 100; i++) {
+      const before = { ...store }
+      const writes = draft.writes()
+      draft.begin()
+      draft.addDoc({ id: `new${i}`, title: 'Added' })
+      draft.commit()
+      expect(store.docs === docs).toBe(true)
+      expect(draft.indexOfDoc(`new${i}`)).toBe(snapshot.length + i)
+      expect(libraryWriteChanged(before, store, writes, draft.writes())).toBe(true)
+    }
+    expect(reads).toBe(0)
+    expect(draft.rebuilds()).toBe(1)
+    expect(draft.writes()).toBe(100)
+    expect(docs).toHaveLength(5800)
+    draft.begin()
+    draft.replaceDoc('d0', (d) => ({ ...d, starred: true }))
+    draft.commit()
+    expect(docs[0]?.starred).toBe(true)
+    expect(snapshot[0]?.starred).toBeUndefined()
+    expect(snapshot).toHaveLength(5700)
+  })
+
+  it('失败时逆序撤销追加和连续替换，保留已提交行并允许重试', () => {
+    const store = { ...lib(1), folders: [] }
+    const draft = createLibraryWriteDraft(store)
+    const kept = { id: 'kept', title: 'Committed' }
+    draft.begin()
+    draft.addDoc(kept)
+    draft.commit()
+    expect(draft.rebuilds()).toBe(0)
+    const before = { ...store }
+    const writes = draft.writes()
+    draft.begin()
+    draft.replaceDoc('kept', (d) => ({ ...d, title: 'First' }))
+    draft.replaceDoc('kept', (d) => ({ ...d, title: 'Second' }))
+    draft.addDoc({ id: 'temp', title: 'Temporary' })
+    draft.replaceDoc('temp', (d) => ({ ...d, id: 'renamed' }))
+    draft.addDoc({ id: 'kept', title: 'Duplicate' })
+    expect(draft.indexOfDoc('kept')).toBe(1)
+    expect(draft.indexOfDoc('renamed')).toBe(2)
+    expect(draft.writes()).toBe(6)
+    draft.rollback()
+    expect(store.docs).toBe(before.docs)
+    expect(store.docs).toHaveLength(2)
+    expect(draft.docById('kept')).toBe(kept)
+    expect(draft.hasDoc('temp')).toBe(false)
+    expect(draft.hasDoc('renamed')).toBe(false)
+    expect(draft.writes()).toBe(1)
+    expect(libraryWriteChanged(before, store, writes, draft.writes())).toBe(false)
+    draft.begin()
+    draft.addDoc({ id: 'temp', title: 'Retry' })
+    draft.commit()
+    expect(draft.indexOfDoc('temp')).toBe(2)
+    expect(draft.writes()).toBe(2)
+  })
+
+  it('removeDoc 换数组前后的追加与替换分别撤销，不污染下一次提交', () => {
+    const store = lib(2)
+    const original = store.docs
+    const first = original[0]!
+    const draft = createLibraryWriteDraft(store)
+    draft.begin()
+    draft.addDoc({ id: 'd0', title: 'Duplicate' })
+    draft.addDoc({ id: 'left', title: 'Before removal' })
+    expect(draft.removeDoc('d0')).toBe(true)
+    const next = store.docs
+    expect(next).not.toBe(original)
+    expect(draft.indexOfDoc('d0')).toBe(1)
+    draft.replaceDoc('d0', (d) => ({ ...d, title: 'Changed' }))
+    draft.addDoc({ id: 'right', title: 'After removal' })
+    expect(draft.indexOfDoc('right')).toBe(3)
+    draft.rollback()
+    expect(original).toHaveLength(2)
+    expect(next.map((d) => d.title)).toEqual(['Paper 1', 'Duplicate', 'Before removal'])
+    expect(store.docs).toBe(original)
+    expect(draft.docById('d0')).toBe(first)
+    expect(draft.indexOfDoc('d1')).toBe(1)
+    expect(draft.hasDoc('left')).toBe(false)
+    expect(draft.hasDoc('right')).toBe(false)
+    expect(draft.writes()).toBe(0)
+    draft.begin()
+    draft.removeDoc('d0')
+    const remaining = store.docs
+    draft.addDoc(first)
+    draft.commit()
+    expect(store.docs).toBe(remaining)
+    expect(draft.indexOfDoc('d0')).toBe(1)
+    expect(draft.writes()).toBe(2)
+  })
+
+  it('重复 id 改名后，旧 id 和目标 id 都命中第一行', () => {
+    const store = lib(2)
+    const draft = createLibraryWriteDraft(store)
+    draft.begin()
+    draft.addDoc({ id: 'd0', title: 'Duplicate' })
+    expect(draft.indexOfDoc('d0')).toBe(0)
+    draft.replaceDoc('d0', (d) => ({ ...d, id: 'd1' }))
+    expect(draft.indexOfDoc('d0')).toBe(2)
+    expect(draft.indexOfDoc('d1')).toBe(0)
+    draft.commit()
   })
 
   it('keeps the index honest across shape edits and direct array replacements', () => {

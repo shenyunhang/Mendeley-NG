@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { performance } from 'node:perf_hooks'
+import { runInNewContext } from 'node:vm'
 import { ipcMain } from 'electron'
 
 /**
@@ -13,10 +14,13 @@ import { ipcMain } from 'electron'
  */
 const stub = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
-  return { handlers }
+  return { handlers, getAppMetrics: vi.fn() }
 })
 
+vi.mock('../electron/main/store', () => ({ loadLibrarySnapshot: vi.fn() }))
+vi.mock('../electron/main/window', () => ({ setWin: vi.fn() }))
 vi.mock('electron', () => ({
+  app: { getAppMetrics: stub.getAppMetrics },
   ipcMain: {
     handle: (channel: string, fn: (...args: unknown[]) => unknown) => {
       stub.handlers.set(channel, fn)
@@ -61,6 +65,38 @@ beforeAll(() => {
   ipcMain.handle('test:slow', () => {
     spin(5)
     return 'slow'
+  })
+})
+
+describe('perf memory checkpoints', () => {
+  it('keeps working sets separate and reports bytes, not KiB', async () => {
+    const { samplePerfMemory } = await import('../electron/main/perf')
+    stub.getAppMetrics.mockReturnValueOnce([
+      { pid: 1, type: 'Browser', memory: { workingSetSize: 1024 } },
+      { pid: 2, type: 'Tab', memory: { workingSetSize: 320 } }
+    ])
+    const data = await samplePerfMemory(async script => {
+      const elements = { querySelectorAll: (s: string) => ({ length: s.includes('span') ? 10 : 1 }) }
+      return runInNewContext(script, { performance: {}, document: elements })
+    })
+    expect(data.mainBytes.rss).toBeGreaterThan(0)
+    expect(data.processes).toEqual([
+      { pid: 1, type: 'Browser', workingSetBytes: 1048576 },
+      { pid: 2, type: 'Tab', workingSetBytes: 327680 }
+    ])
+    expect(data.renderer).toEqual({ estimatedHeapBytes: null, textSpans: 10, pageWrappers: 1, canvases: 1 })
+  })
+
+  it('reports unavailable samples as null without discarding main-process memory', async () => {
+    const { samplePerfMemory } = await import('../electron/main/perf')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      stub.getAppMetrics.mockImplementationOnce(() => { throw new Error('no metrics') })
+      const sample = await samplePerfMemory(async () => { throw new Error('closed') })
+      expect(sample).toMatchObject({ processes: null, renderer: null })
+      expect(sample.mainBytes.heapUsed).toBeGreaterThan(0)
+      expect(warn).toHaveBeenCalledTimes(2)
+    } finally { warn.mockRestore() }
   })
 })
 

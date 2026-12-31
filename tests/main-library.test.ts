@@ -435,18 +435,56 @@ describe('the incremental watermark', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('pulls an already-future watermark back to the current time', async () => {
+  it.each(['2026-02-01T00:00:00.000Z', '2026-01-01T00:00:00.001Z'])(
+    '水位 %s 晚于开始时间时先全量，再从开始时间回退一分钟增量拉取', async (syncedAt) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        const start = '2026-01-01T00:00:00.000Z'
+        vi.setSystemTime(new Date(start))
+        const docs = [{ id: 'stale' }]
+        stub.state.library = { docs, folders: [], syncedAt }
+        stub.state.changed = [{ id: 'cloud' }]
+        stub.state.trash = [{ id: 'restored' }]
+        stub.state.onPull = () => {
+          vi.setSystemTime(new Date('2026-01-01T00:10:00.000Z'))
+          stub.state.library = { docs: [...docs, { id: 'restored' }], folders: [], syncedAt }
+        }
+        const first = await sync(false)
+        expect(stub.state.sinceCalls).toEqual([undefined])
+        expect(first.docs.map((d) => d.id)).toEqual(['cloud', 'restored'])
+        expect(first.trashedIds).toEqual([])
+        expect(stub.state.statuses.at(-1)).toMatchObject({ phase: 'done', summary: { kind: 'full' } })
+        expect(stub.state.library?.syncedAt).toBe(start)
+
+        stub.state.onPull = null
+        stub.state.trash = []
+        stub.state.changed = [{ id: 'late' }]
+        const second = await sync(false)
+        expect(stub.state.sinceCalls).toEqual([undefined, '2025-12-31T23:59:00.000Z'])
+        expect(stub.state.statuses.at(-1)).toMatchObject({ summary: { kind: 'incremental' } })
+        expect(second.docs.map((d) => d.id).sort()).toEqual(['cloud', 'late', 'restored'])
+      } finally { vi.useRealTimers() }
+    }
+  )
+
+  it('全量恢复遇到网络失败时保留未来水位，重试仍完整拉取空库', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
-      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
-      stub.state.library = {
-        docs: [{ id: 'd1' }],
-        folders: [],
-        syncedAt: '2026-02-01T00:00:00.000Z'
-      }
+      const start = '2026-01-01T00:00:00.000Z'
+      vi.setSystemTime(new Date(start))
+      const future = '2026-02-01T00:00:00.000Z'
+      stub.state.library = { docs: [], folders: [], syncedAt: future }
+      stub.state.folders = []
+      stub.state.fail = 'network down'
+      await expect(sync(false)).rejects.toThrow('network down')
+      expect(stub.state.calls).toEqual([])
+      expect(stub.state.library.syncedAt).toBe(future)
+
+      stub.state.fail = null
       await sync(false)
-      expect(stub.state.library?.syncedAt).toBe('2026-01-01T00:00:00.000Z')
-      expect(stub.state.sinceCalls[0]).toBe('2026-01-31T23:59:00.000Z')
+      expect(stub.state.library.syncedAt).toBe(start)
+      await sync(false)
+      expect(stub.state.sinceCalls).toEqual([undefined, undefined, '2025-12-31T23:59:00.000Z'])
     } finally { vi.useRealTimers() }
   })
 })

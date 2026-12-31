@@ -55,23 +55,18 @@ export const sync = createSyncQueue(pull)
  * change until the clock caught up — an incremental sync that silently never
  * sees anything again.
  *
- * So the stamp is clamped: never before the watermark already on disk, never
- * after the time at the moment of writing, and otherwise the start of the
- * pull. A watermark that somehow already sits in the future is brought back
- * to now rather than kept: the upper bound is what restores the sync window.
+ * 已判定为未来的旧水位不能作为下限；写入时若时钟回拨，仍以当时的时间为上限。
  */
-function syncWatermark(pullStartedAt: string, previous: string | undefined, now: number): string {
-  const started = Date.parse(pullStartedAt)
+function syncWatermark(started: number, previous: string | undefined, now: number): string {
   const prev = previous === undefined ? NaN : Date.parse(previous)
-  const floor = Number.isFinite(prev) ? Math.min(prev, now) : 0
-  const ms = Math.min(Math.max(Number.isFinite(started) ? started : now, floor), now)
-  return new Date(ms).toISOString()
+  const floor = Number.isFinite(prev) ? prev : 0
+  return new Date(Math.min(Math.max(started, floor), now)).toISOString()
 }
 
 async function pull(full: boolean) {
   // Pages can take minutes to arrive. A change to an already-read page must
   // fall inside the next pull's window, however long this pull takes.
-  const pullStartedAt = new Date().toISOString()
+  const pullStartedAt = Date.now()
   const c = ensureClient()
   const cfg = loadConfig()
   // `library:load` already uses the async door, so a first-run or a hand edit
@@ -81,12 +76,12 @@ async function pull(full: boolean) {
   // keeps the same "missing is a first run, unreadable is an error" answer.
   const prev = await readLibraryForUpdateAsync()
 
-  // Incremental needs both a cache to merge into and a watermark.  The cache
-  // timestamp is already a "before the request" stamp, which is exactly what
-  // a since filter wants.
+  // 先检查原始水位，再扣除重叠窗口；未来水位无法保证覆盖上次漏掉的改动。
+  const previousMs = prev?.syncedAt ? Date.parse(prev.syncedAt) : NaN
+  const futureWatermark = previousMs > pullStartedAt
   const since =
-    !full && prev?.syncedAt && Date.parse(prev.syncedAt) > 0
-      ? new Date(Date.parse(prev.syncedAt) - SYNC_OVERLAP_MS).toISOString()
+    !full && previousMs > 0 && !futureWatermark
+      ? new Date(previousMs - SYNC_OVERLAP_MS).toISOString()
       : undefined
 
   // Folders, trash and documents are three independent paged GETs. Awaiting
@@ -211,15 +206,13 @@ async function pull(full: boolean) {
       current: current.folders,
       trashedIds: new Set<string>()
     })
-    // `current.syncedAt` is the stamp of the file about to be overwritten; it
-    // is the one a "never go backwards" rule must protect (a local edit
-    // during the pull keeps the old stamp, but a queued pull may have
-    // advanced it).
+    // 只忽略开始时已判定异常的旧水位，仍保护排队期间更新的水位。
+    const floor = futureWatermark && current.syncedAt === prev?.syncedAt ? undefined : current.syncedAt
     return {
       docs: finalDocs,
       folders: finalFolders,
       trashedIds: [...reconcileTrash],
-      syncedAt: syncWatermark(pullStartedAt, current.syncedAt, Date.now())
+      syncedAt: syncWatermark(pullStartedAt, floor, Date.now())
     }
   })
   const { docs: finalDocs, folders: finalFolders, trashedIds: reconcileTrash } = written
