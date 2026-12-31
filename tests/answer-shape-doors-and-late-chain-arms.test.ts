@@ -85,6 +85,21 @@ describe('a paged cloud answer has to be a page of rows', () => {
     expect(new PagedCollectShapeError().message).toContain('not a page of rows')
   })
 
+  it.each([
+    { page: false }, { page: 0 }, { page: '' }, { page: { length: 0 } },
+    { page: [null] }, { page: [{ id: 'valid' }, null] }, { page: [[]] }, { page: ['row'] }
+  ])('rejects malformed second page $page rather than returning a partial catalogue', async ({ page }) => {
+    const fetchPage = async (marker?: string) => marker
+      ? page as never
+      : [{ id: 'first', document_id: 'paper' }]
+    const progress = vi.fn()
+    const observe = vi.fn()
+    await expect(collectPaged(fetchPage, 1, 3, progress, {}, observe)).rejects.toBeInstanceOf(PagedCollectShapeError)
+    expect(progress.mock.calls).toEqual([[1]])
+    expect(observe.mock.calls).toEqual([[[{ id: 'first', document_id: 'paper' }]]])
+    await expect(collectFileDocumentIds(fetchPage, 1, 3)).rejects.toBeInstanceOf(PagedCollectShapeError)
+  })
+
   it('keeps the empty and absent page answers unchanged', async () => {
     await expect(collectPaged(async () => [], 200, 4)).resolves.toEqual([])
     await expect(collectPaged(async () => null, 200, 4)).resolves.toEqual([])
@@ -101,8 +116,12 @@ describe('a paged cloud answer has to be a page of rows', () => {
   })
 
   it('keeps the door at the shared walk and its observer', () => {
-    expect(read('shared/paged.ts')).toContain('if (!Array.isArray(rows)) throw new PagedCollectShapeError()')
-    expect(read('shared/filePages.ts')).toContain('if (rows && !Array.isArray(rows)) throw new PagedCollectShapeError()')
+    const walk = read('shared/paged.ts')
+    const shape = walk.indexOf('if (!Array.isArray(rows)) throw new PagedCollectShapeError()')
+    expect(shape).toBeGreaterThan(-1)
+    expect(shape).toBeLessThan(walk.indexOf('if (rows.length === 0) break'))
+    expect(walk.indexOf('observePage?.(rows)')).toBeGreaterThan(walk.indexOf('Array.isArray(row)'))
+    expect(read('shared/filePages.ts')).toContain('collectPaged<FilePageRow>(fetchPage, limit, maxPages, undefined, options, observe)')
     expect(read('shared/paged.ts').indexOf('export class PagedCollectShapeError'))
       .toBeLessThan(read('shared/paged.ts').indexOf('export class PagedCollectOverflowError'))
   })

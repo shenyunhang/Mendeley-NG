@@ -187,11 +187,16 @@ describe('the paging observer is inside the walk budget too', () => {
     expect(pagedPageRowsAllowed(65, 2)).toBe(false)
     expect(pagedPageRowsAllowed(64, 2)).toBe(true)
     const arm = filePages.slice(filePages.indexOf('const observe:'), filePages.indexOf('await collectPaged'))
-    expect(arm).toContain('if (!pagedPageRowsAllowed(count, limit))')
-    expect(arm).toContain("throw new PagedCollectOverflowError('page', count)")
+    // /files now observes validated rows inside the shared walk, not raw fetches.
+    const walk = read('shared/paged.ts')
+    const guard = walk.indexOf('if (!pagedPageRowsAllowed(rows.length, limit))')
+    const observe = walk.indexOf('observePage?.(rows)')
+    expect(guard).toBeGreaterThan(-1)
+    expect(observe).toBeGreaterThan(guard)
+    expect(walk.slice(guard, observe)).toContain("throw new PagedCollectOverflowError('page', rows.length)")
+    expect(filePages).toContain('collectPaged<FilePageRow>(fetchPage, limit, maxPages, undefined, options, observe)')
     expect(arm).toContain('if (ids.size >= MAX_PAGED_ROWS)')
-    expect(arm.indexOf('pagedPageRowsAllowed(count, limit)'))
-      .toBeLessThan(arm.indexOf('ids.add(row.document_id)'))
+    expect(arm.indexOf('ids.size >= MAX_PAGED_ROWS')).toBeLessThan(arm.indexOf('ids.add(row.document_id)'))
   })
 
   it('an oversized page is a named overflow, not a half-filled Set', async () => {

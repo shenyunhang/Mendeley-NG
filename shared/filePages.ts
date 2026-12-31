@@ -17,10 +17,8 @@
  * the paging can be checked with fixed pages instead of a live account.
  */
 import { isCloudIdAllowed } from './ipcInputCaps'
-import {
-  collectPaged, PagedCollectOverflowError, PagedCollectShapeError, type PagedOptions
-} from './paged'
-import { MAX_PAGED_ROWS, pagedPageRowsAllowed } from './readBudget'
+import { collectPaged, PagedCollectOverflowError, type PagedOptions } from './paged'
+import { MAX_PAGED_ROWS } from './readBudget'
 
 export interface FilePageRow {
   id?: string
@@ -38,22 +36,8 @@ export async function collectFileDocumentIds(
   // on such a row is still a fact about the library. Observe the page as it
   // arrives rather than reading the collected rows back, so the shared walk
   // owns only the paging rule and this module keeps its old answer exactly.
-  const observe: typeof fetchPage = async (marker) => {
-    const rows = await fetchPage(marker)
-    // This observer is the walk's fetchPage, so it runs *before* the shared
-    // shape door too. Naming the same failure here keeps the `for` below and
-    // the two cumulative containers from walking an object's own keys.
-    if (rows && !Array.isArray(rows)) throw new PagedCollectShapeError()
-    // This observer is the walk's fetchPage, so it runs *before*
-    // collectPaged asks pagedPageRowsAllowed. `ids` is the third cumulative
-    // container of the same walk (besides `out` and `seen`); without the
-    // same gate here, one oversized answer fills an unbounded Set on the
-    // main process before the named overflow error is raised.
-    const count = (rows ?? []).length
-    if (!pagedPageRowsAllowed(count, limit)) {
-      throw new PagedCollectOverflowError('page', count)
-    }
-    for (const row of rows ?? []) {
+  const observe: (rows: readonly FilePageRow[]) => void = (rows) => {
+    for (const row of rows) {
       if (!row.document_id) continue
       // `MAX_PAGED_ROWS` bounds how many ids the Set holds, not how long one
       // id is. These strings come from GET /files and are kept for the whole
@@ -64,12 +48,7 @@ export async function collectFileDocumentIds(
       if (ids.size >= MAX_PAGED_ROWS) throw new PagedCollectOverflowError('walk', ids.size)
       ids.add(row.document_id)
     }
-    return rows
   }
-  // The same whole-walk clock as the four other paged endpoints. A timed-out
-  // walk rejects instead of handing back a prefix of the attachment list:
-  // in `pull()` that prefix would mark every later paper as having no cloud
-  // PDF, which is a silent answer about data the reader does have.
-  await collectPaged<FilePageRow>(observe, limit, maxPages, undefined, options)
+  await collectPaged<FilePageRow>(fetchPage, limit, maxPages, undefined, options, observe)
   return ids
 }

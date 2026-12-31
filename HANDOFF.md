@@ -2189,6 +2189,8 @@ electron.vite.config.ts  main / preload / renderer 三段构建配置
   去做三方对账。现在查询前后各问一次注入的时钟，超出预算抛
   `PagedCollectTimeoutError`（带 ASCII `timeout` 标记，分类器给「检查连接」），
   绝不回一份看起来完整的前缀；`Infinity` 是纯规则与自检的显式豁免。
+  只有 `null`、`undefined` 和空数组表示空页。分页器先检查数组、行数和行结构，再把未去重的
+  有效页交给 `/files` 收集文献 ID；非数组或非对象行抛 `PagedCollectShapeError`，不能当成目录结束。
 - **后台到达的卡片不抢焦点**：`src/lib/updatePromptFocus.ts` 的
   `shouldTakePromptFocus` 只在焦点属于 body 或已卸载节点时把焦点交给更新卡片，
   `useUpdatePromptFocus` 在卸载时只把焦点还给仍连接的 anchor；卡片本身

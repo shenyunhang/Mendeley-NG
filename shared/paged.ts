@@ -119,12 +119,8 @@ export class PagedCollectTimeoutError extends Error {
   }
 }
 
-/** `request<T>()` in electron/main/mendeley.ts returns `JSON.parse` of the
- *  bounded body cast straight to `T`; a 200 whose body is `{}` or `"[]"` has
- *  a `length` but no array methods. The walk's row, clock and text budgets
- *  all assume a page of rows, so a differently shaped answer is a named
- *  failure of the same kind instead of a TypeError or a silent prefix that
- *  looks like the whole catalogue. */
+/** `request<T>()` casts parsed JSON to `T`. A malformed page must fail the
+ *  walk, not turn a partial catalogue into the result of a full sync. */
 export class PagedCollectShapeError extends Error {
   constructor() {
     super('paged cloud answer was not a page of rows')
@@ -150,7 +146,10 @@ export async function collectPaged<T extends { id?: string | null }>(
   limit: number,
   maxPages = 200,
   onPage?: (count: number) => void,
-  options: PagedOptions = {}
+  options: PagedOptions = {},
+  // File associations need even duplicate file ids, but must never inspect
+  // an unchecked page or see rows from a request that missed its deadline.
+  observePage?: (rows: readonly T[]) => void
 ): Promise<T[]> {
   const {
     timeoutMs = PAGED_COLLECT_TIMEOUT_MS, now = Date.now, textCap = MAX_PAGED_WALK_TEXT
@@ -180,12 +179,11 @@ export async function collectPaged<T extends { id?: string | null }>(
     withinBudget(now, deadline, budget)
     const rows = await fetchPage(marker)
     withinBudget(now, deadline, budget)
-    if (!rows || rows.length === 0) break
-    // A legal JSON body is still an `unknown` at runtime: only the byte and
-    // clock doors have looked at it so far. Keep the empty/absent page answer
-    // above untouched, but refuse an answer that has a length without having
-    // the array methods `every`, `filter` and `push(...rows)` rely on.
+    // Only an absent page or a real empty array ends a walk. A falsey JSON
+    // scalar or { length: 0 } is not evidence that the catalogue is complete.
+    if (rows == null) break
     if (!Array.isArray(rows)) throw new PagedCollectShapeError()
+    if (rows.length === 0) break
     // A named failure, never a truncated answer that looks like a catalogue.
     if (!pagedPageRowsAllowed(rows.length, limit)) {
       throw new PagedCollectOverflowError('page', rows.length)
@@ -193,9 +191,16 @@ export async function collectPaged<T extends { id?: string | null }>(
     if (!pagedTotalRowsAllowed(out.length + rows.length, MAX_PAGED_ROWS)) {
       throw new PagedCollectOverflowError('walk', out.length + rows.length)
     }
-    // An endpoint that does not give ids at all still deserves its one page.
-    // There is nothing to page with in that case, so stop after taking it.
-    if (rows.every((r) => !r.id)) {
+    // Check every row before an observer reads document_id or the walk reads
+    // the marker. An early valid id must not hide a later malformed row.
+    let hasIds = false
+    for (const row of rows) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) throw new PagedCollectShapeError()
+      if (row.id) hasIds = true
+    }
+    observePage?.(rows)
+    // An endpoint without ids has no paging marker; keep its single page.
+    if (!hasIds) {
       collectText(rows)
       out.push(...rows)
       onPage?.(out.length)
