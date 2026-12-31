@@ -99,7 +99,7 @@ describe('lookup free-text fields answer the same cap the write door reads', () 
     expect(lookup).toContain('function cloudText(value: unknown): string | undefined')
     expect(lookup).toContain('isWithinLength(value, MAX_CLOUD_BODY_STRING)')
     expect((lookup.match(/\.slice\(0, MAX_CLOUD_BODY_ARRAY\)/g) ?? [])).toHaveLength(2)
-    const crossref = around(lookup, 'function fromCrossref(', 1900)
+    const crossref = around(lookup, 'function fromCrossref(', 2000)
     for (const line of [
       'const title = cloudText(it.title?.[0])',
       'const source = cloudText(it[\'container-title\']?.[0])',
@@ -117,7 +117,7 @@ describe('lookup free-text fields answer the same cap the write door reads', () 
   })
 
   it('the catalogue arm gates its title, source and link at the same door', () => {
-    const catalog = around(read('electron/main/lookup.ts'), 'async function catalogByDoi(', 2200)
+    const catalog = around(read('electron/main/lookup.ts'), 'async function catalogByDoi(', 2350)
     expect(catalog).toContain('const title = cloudText(it.title)')
     expect(catalog).toContain('if (!title) continue')
     expect(catalog).toContain('const source = cloudText(it.source)')

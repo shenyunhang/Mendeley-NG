@@ -114,7 +114,7 @@ describe('candidate answers and their patches use one free-text ceiling', () => 
 
   it('Crossref author names keep both the array and the string door', () => {
     const lookup = read('electron/main/lookup.ts')
-    const crossref = around(lookup, 'function fromCrossref(', 1900)
+    const crossref = around(lookup, 'function fromCrossref(', 2000)
     expect(crossref).toContain('const given = cloudText(a.given)')
     expect(crossref).toContain('const family = cloudText(a.family)')
     expect(crossref).toContain('return splitPersonName(cloudText(a.name)')
@@ -125,7 +125,7 @@ describe('candidate answers and their patches use one free-text ceiling', () => 
 
   it('the catalogue author names use the same door', () => {
     const lookup = read('electron/main/lookup.ts')
-    const catalog = around(lookup, 'async function catalogByDoi(', 2200)
+    const catalog = around(lookup, 'async function catalogByDoi(', 2350)
     expect(catalog).toContain('authors: it.authors.slice(0, MAX_CLOUD_BODY_ARRAY)')
     expect(catalog).toContain("first_name: cloudText(a.first_name) ?? ''")
     expect(catalog).toContain("last_name: cloudText(a.last_name) ?? ''")

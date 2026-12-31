@@ -83,6 +83,17 @@ function cloudText(value: unknown): string | undefined {
   return isWithinLength(value, MAX_CLOUD_BODY_STRING) ? (value as string) : undefined
 }
 
+/** The `Array.isArray` doors say nothing about what is *inside* those arrays.
+ *  `getJson` returns `unknown` from a bounded `JSON.parse`, so a legal 200 can
+ *  answer `[null, "oops"]` or an `authors` array of numbers. `it.title` and
+ *  `a.given` on such an element throw out of a `Promise.all` that has no
+ *  catch, discarding every lane's answer. A non-record element is "no
+ *  candidate", exactly like an empty record; a boolean keeps the typed shape
+ *  of the surrounding loops unchanged. */
+function isCloudRecord(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 /** A link is a destination, not prose. `cloudText` deliberately accepts any
  *  string up to 256 KiB, but `patch.url` is later written back to the cloud
  *  and put in library.json, while the renderer's `documentSourceLinks` and
@@ -123,6 +134,7 @@ function fromCrossref(it: CrItem): Partial<Doc> {
   const year = answerYear(it.issued?.['date-parts']?.[0]?.[0])
   const authors = (Array.isArray(it.author) ? it.author : [])
     .slice(0, MAX_CLOUD_BODY_ARRAY)
+    .filter(isCloudRecord)
     .map((a) => {
       // The array door counts 1024 authors, never one name. An oversize
       // name used to reach isCloudPatchAllowed as an oversize patch field,
@@ -245,6 +257,7 @@ async function crossrefByTitle(title: string, year?: number | null): Promise<Can
   // answer. Shape is a no-candidates answer, not a failed lookup.
   if (j?.message && !Array.isArray(j.message.items)) return []
   for (const it of (j?.message?.items ?? []).slice(0, MAX_CROSSREF_ITEMS)) {
+    if (!isCloudRecord(it)) continue
     // This title is not only the patch field fromCrossref() bounds: it also
     // feeds acceptable()/ratio() and becomes MetaCandidate.title across IPC.
     // One Crossref answer therefore needs the same free-text ceiling on both
@@ -401,6 +414,7 @@ async function catalogByDoi(
   // allocation before being dropped. Refuse-by-window, not truncate-the-
   // answer: the first records are the endpoint's own ordering.
   for (const it of (j ?? []).slice(0, MAX_CATALOG_ITEMS)) {
+    if (!isCloudRecord(it)) continue
     const title = cloudText(it.title)
     if (!title) continue
     const source = cloudText(it.source)
@@ -421,7 +435,7 @@ async function catalogByDoi(
               // this patch is sent to the cloud; a catalogue answer with a
               // thousand authors is not a thousand-author paper. Each name
               // keeps that door's per-string ceiling too.
-              authors: it.authors.slice(0, MAX_CLOUD_BODY_ARRAY).map((a) => ({
+              authors: it.authors.slice(0, MAX_CLOUD_BODY_ARRAY).filter(isCloudRecord).map((a) => ({
                 first_name: cloudText(a.first_name) ?? '',
                 last_name: cloudText(a.last_name) ?? ''
               }))

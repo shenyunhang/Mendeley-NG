@@ -151,9 +151,15 @@ const FoundGroup = memo(function FoundGroup({
             // A disabled control leaves the tab order: without a busy state
             // on this button, 「重试中…」 was invisible to a screen reader.
             aria-busy={retrying === qi || undefined}
-            title={t('只重新查这一个标识符，其它结果和勾选都会保留')}
+            // `busy` covers the whole lookup phase too: a disabled control
+            // leaves the tab order, so swap the functional tooltip for the
+            // reason and put the same sentence in the accessible name.
+            title={busy
+              ? t('查询中…')
+              : t('只重新查这一个标识符，其它结果和勾选都会保留')}
             onClick={() => void retryOne(qi)}
           >
+            <span className="sr-only">{busy && t('查询中…')}</span>
             {t(retrying === qi ? '重试中…' : '重试这一条')}
           </button>
         </div>

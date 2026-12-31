@@ -452,6 +452,13 @@ for (const variant of SKIES) {
       // Git 在 Windows 检出时可能把 LF 换成 CRLF；生成器本身总是写 LF。
       let current
       try {
+        // The character ceiling below only runs after the whole file has been
+        // read and decoded. Refuse an inflated or replaced asset by its stat
+        // first; UTF-8 can use up to twice the byte count in the worst case,
+        // so this is a read budget, not the exact drift test. [推断]
+        if (fs.statSync(file).size > MAX_STARFIELD_TEXT_CHARS * 2) {
+          throw new Error('文件过大')
+        }
         current = fs.readFileSync(file, 'utf8')
       } catch (e) {
         throw new Error(`生成内容与 ${file} 不一致：${String(e)}`)

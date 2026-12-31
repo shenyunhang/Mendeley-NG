@@ -266,7 +266,13 @@ export function useExport({
       if (!runLife.current.mayReport()) return
       const pickedIds = new Set(target.map((d) => d.id))
       const allIds = new Set(docs.map((d) => d.id))
-      const picked = all.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
+      // `annotations:load` answers the whole local table across IPC. The main
+      // process reads it through `annotationRowsFromRaw`, but an answer that
+      // lost its shape on the way here would escape as a TypeError from
+      // `.filter` with no export and no error banner. No rows is the honest
+      // answer for a shape error, not a failed export. [推断]
+      const rows = Array.isArray(all) ? all : []
+      const picked = rows.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
       if (!picked.length) return
       const r = await askSaveText(
         'annotations.md',
@@ -357,8 +363,12 @@ export function useExport({
     ])
     const allIds = new Set(docs.map((d) => d.id))
     const pickedIds = new Set(target.map((d) => d.id))
-    const annsOut = fresh.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
-    const notesOut = target.filter((d) => (freshNotes[d.id] ?? '').trim())
+    // The same two local answers are typed on the IPC boundary but arrive as
+    // unknown at runtime. Gate both before this export plan dereferences them.
+    const anns: Annotation[] = Array.isArray(fresh) ? fresh : []
+    const notes: Record<string, string> = freshNotes && typeof freshNotes === 'object' ? freshNotes : {}
+    const annsOut = anns.filter((a) => pickedIds.has(a.docId) || !allIds.has(a.docId))
+    const notesOut = target.filter((d) => (notes[d.id] ?? '').trim())
     const files = [
       { name: 'library.bib', text: toBibtex(target) },
       { name: 'library.ris', text: toRis(target) },

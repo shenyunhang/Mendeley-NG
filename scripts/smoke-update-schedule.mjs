@@ -110,6 +110,13 @@ try {
   console.error('[update-smoke] missing or invalid result JSON ' + resultFile + ': ' + e.message)
   process.exit(1)
 }
+// `JSON.parse` of "null" or "42" is a legal bounded text; the field checks
+// below dereference the answer and would escape as a raw TypeError instead of
+// the named acceptance failure.
+if (!result || typeof result !== 'object' || Array.isArray(result)) {
+  console.error('[update-smoke] result JSON is not an object ' + resultFile)
+  process.exit(1)
+}
 const required = {
   ok: result.ok === true,
   startupDelayMs: result.startupDelayMs === 4000,

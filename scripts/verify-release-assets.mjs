@@ -27,10 +27,11 @@ const directory = directoryArg || path.join(root, 'dist')
 const displayDir = (directoryArg || 'dist').replace(/[\\/]+$/, '')
 const rel = (name) => `${displayDir}/${name}`
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
-/** exists() answers from one cached stat, but the manifest's *contents* are a
+/** exists() answers from one cached stat, and the manifest's *contents* are a
  *  second read: matchAll and manifestEntries parse whatever is there at that
  *  moment. A replaced or inflated latest*.yml would otherwise be parsed in
- *  full by the publish gate. One buffered read answers both the size door and
+ *  full by the publish gate. The cached stat refuses the inflated file before
+ *  the read, and one buffered read answers both the post-read size check and
  *  the text, so no third stat is added. [推断] */
 const MAX_ASSET_MANIFEST_BYTES = 1024 * 1024
 const wanted = platform === 'all' ? platforms : [platform]
@@ -80,6 +81,11 @@ for (const item of wanted) {
   const assets = expectedAssets(item, version)
   exists(assets.manifest)
   expectedFiles.push(assets.manifest)
+  // exists() already answered this stat into the cache. Ask it before the
+  // read so an inflated manifest is refused without decoding it or running
+  // matchAll on it; the buffered check below closes the window where the file
+  // grows between the stat and the read. No second syscall is added. [推断]
+  if (statOf(assets.manifest).size > MAX_ASSET_MANIFEST_BYTES) fail(`${assets.manifest} is too large`)
   const manifestBytes = fs.readFileSync(path.join(directory, assets.manifest))
   if (manifestBytes.length > MAX_ASSET_MANIFEST_BYTES) fail(`${assets.manifest} is too large`)
   const text = manifestBytes.toString('utf8')
