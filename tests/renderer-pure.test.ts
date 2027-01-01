@@ -376,7 +376,8 @@ describe('columns: sort, columns and widths are normalised by one registry', () 
   })
 
   it('normaliseCols returns the eight defaults for undefined or empty input', () => {
-    expect(DEFAULT_COLS).toHaveLength(8)
+    expect(DEFAULT_COLS).toEqual(['star', 'pdf', 'title', 'year', 'source', 'citation_key', 'citation_count', 'created'])
+    expect(COL_BY_KEY.has('authors')).toBe(true)
     expect(normaliseCols(undefined)).toEqual(DEFAULT_COLS)
     expect(normaliseCols([])).toEqual(DEFAULT_COLS)
   })
@@ -389,7 +390,11 @@ describe('columns: sort, columns and widths are normalised by one registry', () 
   it('migrateCols upgrades a layout equal to the previous default', () => {
     const prev = ['star', 'pdf', 'authors', 'title', 'year', 'source', 'citation_key']
     expect(migrateCols(prev)).toEqual(DEFAULT_COLS)
-    expect(migrateCols(prev)).toContain('created')
+    expect(migrateCols([...prev, 'created'])).toEqual(DEFAULT_COLS)
+    expect(migrateCols(DEFAULT_COLS)).toEqual(DEFAULT_COLS)
+    const custom = [...prev.filter(k => k !== 'authors'), 'created', 'authors']
+    expect(migrateCols(custom)).toEqual(custom)
+    expect(migrateCols(['authors', 'unknown', 'authors', 'title'])).toEqual(['authors', 'title'])
   })
 
   it('migrateCols leaves a customised layout alone', () => {

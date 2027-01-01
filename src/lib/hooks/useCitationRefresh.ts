@@ -1,5 +1,5 @@
 import { ignoreFailure, FAILURE } from '../../../shared/failures'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CitationCountsTable, CitationRefreshProgress } from '../../../shared/types'
 import { createCitationCountValuesCache } from '../citationCountValues'
 import { createThemeAnswer } from '../themeAnswer'
@@ -20,9 +20,12 @@ import type { useBatchFeedback } from './useBatchFeedback'
 export function useCitationRefresh(
   { viewRef, translator, setErr }: ReturnType<typeof useWindowSession>,
   { lib }: Pick<ReturnType<typeof useLibrary>, 'lib'>,
-  { flashBatch }: ReturnType<typeof useBatchFeedback>
+  { flashBatch }: ReturnType<typeof useBatchFeedback>,
+  startupReady: boolean
 ) {
   const [citationCounts, setCitationCounts] = useState<CitationCountsTable>({})
+  const [countsReady, setCountsReady] = useState(false)
+  const startupClaimed = useRef(false)
   /** The full-library refresh owns its own bar, outside the action gate: the
    *  run writes only the local counts table and can last several minutes. */
   const [citationRefreshRun, setCitationRefreshRun] = useState<CitationRefreshProgress | null>(null)
@@ -48,6 +51,8 @@ export function useCitationRefresh(
       if (dead) return
       const accepted = countsAnswer.read(counts)
       if (accepted) setCitationCounts(accepted)
+      // Finish the initial snapshot before startup changes can supersede it.
+      setCountsReady(true)
     }).catch((e: unknown) => ignoreFailure(FAILURE.optionalReadTail, e))
     const offCounts = window.api.onCitationCountsChanged((change) => {
       if (dead) return
@@ -69,24 +74,24 @@ export function useCitationRefresh(
       offCountsProgress()
     }
   }, [])
-  /** The full-library count refresh is an explicit press, never a start-up
-   *  pull. Its three sources are anonymous, but a large library still needs a
-   *  narrow pool, a bounded progress stream and a real stop. */
-  const refreshCitationCounts = async () => {
+  // Manual and startup passes share the stop button and the in-flight guard.
+  const refreshCitationCounts = useCallback(async (reason?: 'startup') => {
     if (citationRefreshActive.current) return
+    startupClaimed.current = true
     const from = viewRef.current.read()
     citationRefreshActive.current = true
-    setCitationRefreshRun({ done: 0, total: 0, recorded: 0 })
+    // Wait for a nonempty plan before showing a background progress bar.
+    if (!reason) setCitationRefreshRun({ done: 0, total: 0, recorded: 0 })
     setCitationRefreshStopping(false)
     citationProgress.current.reset()
     citationProgress.current.accept({ done: 0, total: 0 })
     const budgetMs = citationRefreshBudgetMs(lib?.docs?.length ?? 0)
     try {
       const result = await raceWithTimeout(
-        window.api.refreshCitationCounts(), budgetMs,
+        window.api.refreshCitationCounts(reason), budgetMs,
         () => unresponsiveIpcError(budgetMs)
       )
-      if (!viewRef.current.still(from)) return
+      if (reason === 'startup' || !viewRef.current.still(from)) return
       const line = result.stopped
         ? translator('已停止，记录了 {n} 个来源的被引次数', { n: result.recorded })
         : result.failed
@@ -103,14 +108,20 @@ export function useCitationRefresh(
       void runBoundCancel(() => window.api.stopCitationRefresh(), (cancelError) =>
         ignoreFailure(FAILURE.citationRefreshStopAfterTimeout, cancelError)
       )
-      if (!viewRef.current.still(from)) return
+      if (reason === 'startup' || !viewRef.current.still(from)) return
       setErr(friendlyError(e, translator('刷新被引次数失败'), translator))
     } finally {
       citationRefreshActive.current = false
       setCitationRefreshRun(null)
       setCitationRefreshStopping(false)
     }
-  }
+  }, [lib?.docs?.length, viewRef, translator, setErr, flashBatch])
+
+  useEffect(() => {
+    if (!startupReady || !countsReady || !lib?.docs.length || startupClaimed.current) return
+    void refreshCitationCounts('startup')
+  }, [startupReady, countsReady, lib?.docs.length, refreshCitationCounts])
+
   const stopCitationRefresh = async () => {
     if (!citationRefreshActive.current || citationRefreshStopping) return
     if (!citationStopClaim.current.claim()) return
@@ -134,7 +145,7 @@ export function useCitationRefresh(
   }
 
   return {
-    citationCounts, citationRefreshRun, citationRefreshStopping, citationRefreshActive,
+    citationCounts, citationRefreshRun, citationRefreshStopping,
     citationCountValues, refreshCitationCounts, stopCitationRefresh
   }
 }

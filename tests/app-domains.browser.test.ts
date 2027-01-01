@@ -1,7 +1,10 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { CitationCountsChanged, CitationCountsTable, FtStatus, Language, UpdateState } from '../shared/types'
+import type {
+  CitationCountsChanged, CitationCountsTable, CitationRefreshProgress, CitationRefreshResult,
+  FtStatus, Language, UpdateState
+} from '../shared/types'
 import { useWindowSession } from '../src/lib/hooks/useWindowSession'
 import { useSelection } from '../src/lib/hooks/useSelection'
 import { useOverlayStack } from '../src/lib/hooks/useOverlayStack'
@@ -32,6 +35,9 @@ async function mount() {
   let publishUpdate!: (s: UpdateState) => void
   let publishProgress!: (s: FtStatus) => void
   let finishCounts!: (table: CitationCountsTable) => void
+  let publishRefresh!: (p: CitationRefreshProgress) => void
+  let finishRefresh!: (r: CitationRefreshResult) => void
+  let ready = false
   let finishStatus!: (status: FtStatus) => void
   const api = {
     loadNotes: vi.fn(async () => ({})), loadAnnotations: vi.fn(async () => []),
@@ -40,7 +46,9 @@ async function mount() {
     onAnnotationsChanged: () => off.notes,
     onUpdateState: (push: typeof publishUpdate) => { publishUpdate = push; return off.updates },
     onCitationCountsChanged: (push: typeof publishCounts) => { publishCounts = push; return off.counts },
-    onCitationCountsRefreshProgress: () => off.refresh,
+    onCitationCountsRefreshProgress: (push: typeof publishRefresh) => { publishRefresh = push; return off.refresh },
+    refreshCitationCounts: vi.fn((_reason?: 'startup') => new Promise<CitationRefreshResult>(resolve => { finishRefresh = resolve })),
+    stopCitationRefresh: vi.fn(async () => ({ ok: true })),
     onFtProgress: (push: typeof publishProgress) => { publishProgress = push; return off.fullText }
   }
   vi.stubGlobal('document', doc)
@@ -59,7 +67,8 @@ async function mount() {
     const search = useSearchControls(config, selection, overlays, session)
     const feedback = useBatchFeedback(session)
     const updates = useAppUpdates(session)
-    const citations = useCitationRefresh(session, { lib: null }, feedback)
+    const lib = { docs: [{ id: 'a', doi: '10.1000/example' }], folders: [], syncedAt: '' }
+    const citations = useCitationRefresh(session, { lib }, feedback, ready)
     const notes = useLibraryNotes(session)
     return { session, selection, search, updates, citations, notes, feedback }
   }
@@ -72,7 +81,9 @@ async function mount() {
   await act(async () => render('zh'))
   return {
     get state() { return state }, api, off, render, publishCounts, publishUpdate, publishProgress,
-    finishCounts, finishStatus: (status: FtStatus) => finishStatus(status)
+    finishCounts, finishStatus: (status: FtStatus) => finishStatus(status),
+    ready: () => { ready = true; render('zh') }, publishRefresh,
+    finishRefresh: (result: CitationRefreshResult) => finishRefresh(result)
   }
 }
 
@@ -128,6 +139,72 @@ it('切换语言不重读笔记或重建订阅，启动快照不得覆盖较新�
   unmount()
   for (const off of Object.values(app.off)) expect(off).toHaveBeenCalledTimes(1)
   expect(vi.getTimerCount()).toBe(0)
+})
+
+const finished = { done: 1, total: 1, recorded: 1, failed: 0, stopped: false }
+
+it('等本地被引记录读完再启动，保留旧记录并合并新数据，完成后不重复补查', async () => {
+  const app = await mount()
+  act(app.ready)
+  expect(app.api.refreshCitationCounts).not.toHaveBeenCalled()
+  const old = { count: 0, source: 'crossref' as const, doi: '10.1000/old', fetchedAt: '2026-01-01' }
+  await act(async () => app.finishCounts({ old: { crossref: old } }))
+  expect(app.api.refreshCitationCounts.mock.calls).toEqual([['startup']])
+  act(() => app.publishRefresh({ done: 0, total: 0, recorded: 0 }))
+  expect(app.state.citations.citationRefreshRun).toBeNull()
+  act(() => {
+    app.publishRefresh({ done: 0, total: 1, recorded: 0 })
+    app.publishCounts({ changes: [{ docId: 'a', entries: [{ ...old, doi: '10.1000/example', count: 7 }] }] })
+  })
+  expect(app.state.citations.citationRefreshRun?.total).toBe(1)
+  expect(app.state.citations.citationCountValues.get('old')).toBe(0)
+  expect(app.state.citations.citationCountValues.get('a')).toBe(7)
+  await act(async () => app.state.citations.refreshCitationCounts())
+  await act(async () => app.finishRefresh(finished))
+  act(() => app.render('en'))
+  expect(app.api.refreshCitationCounts).toHaveBeenCalledOnce()
+  expect(app.state.citations.citationRefreshRun).toBeNull()
+  expect(app.state.feedback.batchMsg).toBeFalsy()
+})
+
+it('等文献库就绪再补查，停止后不自动重跑，仍可手动刷新', async () => {
+  const app = await mount()
+  await act(async () => app.finishCounts({}))
+  expect(app.api.refreshCitationCounts).not.toHaveBeenCalled()
+  act(app.ready)
+  act(() => app.publishRefresh({ done: 0, total: 2, recorded: 0 }))
+  await act(async () => app.state.citations.stopCitationRefresh())
+  expect(app.api.stopCitationRefresh).toHaveBeenCalledOnce()
+  await act(async () => app.finishRefresh({ ...finished, total: 2, stopped: true }))
+  expect(app.state.citations.citationRefreshStopping).toBe(false)
+  app.api.refreshCitationCounts.mockResolvedValueOnce(finished)
+  await act(async () => app.state.citations.refreshCitationCounts())
+  expect(app.api.refreshCitationCounts.mock.calls).toEqual([['startup'], [undefined]])
+  expect(app.state.feedback.batchMsg).toContain('记录了 1 个来源')
+})
+
+it('离线启动不显示错误，手动重试失败仍有提示', async () => {
+  const app = await mount()
+  app.api.refreshCitationCounts.mockRejectedValue(new Error('offline'))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    act(app.ready)
+    await act(async () => app.finishCounts({}))
+    expect(app.api.refreshCitationCounts).toHaveBeenCalledOnce()
+    expect(app.state.session.err).toBeNull()
+    expect(app.state.citations.citationRefreshRun).toBeNull()
+    await act(async () => app.state.citations.refreshCitationCounts())
+    expect(app.state.session.err).toBeTruthy()
+  } finally { warn.mockRestore() }
+})
+
+it('手动补查早于启动就绪时只运行一次', async () => {
+  const app = await mount()
+  app.api.refreshCitationCounts.mockResolvedValueOnce(finished)
+  await act(async () => app.state.citations.refreshCitationCounts())
+  await act(async () => app.finishCounts({}))
+  act(app.ready)
+  expect(app.api.refreshCitationCounts.mock.calls).toEqual([[undefined]])
 })
 
 it('连续确认依次显示，卸载时拒绝所有未回答的请求', async () => {

@@ -71,7 +71,7 @@ export function AppHeader(props: Props) {
     clearSearch, setFtStat, statusReadEpoch, filters, clearFilters, folderId
   } = props.searchControls
   const { upd, showUpdatePrompt, restartUpdate, retryUpdate, deferUpdatePrompt } = props.updates
-  const { citationRefreshActive } = props.citations
+  const { citationRefreshRun } = props.citations
   const { importMsg, retryImport, importRun, setRetryImport, importPdfFiles, dropping } = props.imports
   const { docs, selected, filtered, deferredQuery, filterCounts } = props.catalog
   const { sortBy, changeCols } = props.presets
@@ -158,7 +158,7 @@ export function AppHeader(props: Props) {
           onTrash={chrome.onTrash}
           canSaveSearch={!!(query.trim() || folderId || filters.length)}
           onSaveSearch={chrome.onSaveSearch}
-          citationRefreshBusy={citationRefreshActive.current}
+          citationRefreshBusy={citationRefreshRun !== null}
           onRefreshCitationCounts={chrome.onRefreshCitationCounts}
           onErr={setErr}
           fontSize={fontSize}

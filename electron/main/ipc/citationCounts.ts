@@ -15,23 +15,27 @@ import { safeSend } from '../../../shared/safeSend'
  * carries at most twenty beats so a long run does not redraw the window per
  * paper either.
  *
- * Registered in demo mode too, so a demo library can draw whatever counts
- * were recorded on this machine.
+ * The process (not a React mount) owns the startup claim. A reloaded or
+ * reopened window must not repeat a stopped run. Demo data never goes online.
  */
-export function registerCitationCountsIpc() {
+export function registerCitationCountsIpc(desktop: boolean) {
+  let started = false
   ipcMain.handle('citationCounts:load', async () => loadCitationCounts())
-  ipcMain.handle('citationCounts:refresh', async () => refreshCitationCounts({
-    // This run can last minutes, so closing the window mid-run is ordinary.
-    // A destroyed webContents must not turn an accepted, already written
-    // answer into a reported failure. See shared/safeSend.ts.
-    onProgress: (progress) => safeSend(
-      () => getWin()?.webContents.send('citationCounts:progress', progress)
-    ),
-    onChanges: (changes) => safeSend(
-      () => getWin()?.webContents.send(
-        'citationCounts:changed', { changes }
+  ipcMain.handle('citationCounts:refresh', async (_event, reason?: 'startup') => {
+    if (!desktop || (reason === 'startup' && started)) {
+      return { done: 0, total: 0, recorded: 0, failed: 0, stopped: false }
+    }
+    // A manual pass that beat the startup read also satisfies this launch.
+    started = true
+    return refreshCitationCounts({
+      // Closing a window must not turn a successful write into a failure.
+      onProgress: (progress) => safeSend(
+        () => getWin()?.webContents.send('citationCounts:progress', progress)
+      ),
+      onChanges: (changes) => safeSend(
+        () => getWin()?.webContents.send('citationCounts:changed', { changes })
       )
-    )
-  }))
+    })
+  })
   ipcMain.handle('citationCounts:refreshStop', async () => ({ ok: stopCitationRefresh() }))
 }

@@ -5,7 +5,7 @@ import {
 } from './types'
 
 /**
- * A full-library refresh is a bounded background job, not a start-up pull.
+ * Startup, manual and CLI refreshes share one bounded, missing-only plan.
  *
  * The three anonymous services rate-limit shared callers, so the pool stays
  * as narrow as the other three-lane batches. A source that already answered
@@ -33,7 +33,7 @@ export interface CitationRefreshTarget {
 }
 
 export function citationRefreshTargets(
-  documents: readonly CitationRefreshDocument[],
+  documents: Iterable<CitationRefreshDocument>,
   counts: CitationCountsTable
 ): CitationRefreshTarget[] {
   const targets: CitationRefreshTarget[] = []

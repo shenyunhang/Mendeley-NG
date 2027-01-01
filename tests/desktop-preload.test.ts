@@ -33,6 +33,14 @@ it('只暴露白名单方法，保持参数位置、默认值、返回对象和�
   expect(api.pdfUrl('a #/文.pdf')).toBe('mendeley://pdf/a%20%23%2F%E6%96%87.pdf')
 })
 
+it('被引补查区分每次启动和用户手动刷新', () => {
+  api.refreshCitationCounts('startup')
+  api.refreshCitationCounts()
+  expect(ipc.invoke.mock.calls).toEqual([
+    ['citationCounts:refresh', 'startup'], ['citationCounts:refresh', undefined]
+  ])
+})
+
 const events = {
   onSyncStatus: 'sync:status', onLeaveProgress: 'leave:progress', onRenameProgress: 'rename:progress',
   onFtProgress: 'ft:progress', onRefsProgress: 'refs:progress', onAnnotationsChanged: 'annotations:changed',

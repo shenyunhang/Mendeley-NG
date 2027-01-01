@@ -352,6 +352,7 @@ export function useLibrary(
    * kind of error that gets read.
    */
   const startedSync = useRef(false)
+  const [startupPullFinished, setStartupPullFinished] = useState(false)
   const startupAlive = useRef(true)
   useEffect(() => {
     if (!syncOnStart || hasToken !== true || startedSync.current) return
@@ -414,6 +415,9 @@ export function useLibrary(
         '[mendeley-ng] quiet start-up pull did not finish:',
         e instanceof Error ? e.message : String(e)
       )
+    }).finally(() => {
+      // Include new papers on success, or use the local library if the pull failed.
+      if (startupAlive.current) setStartupPullFinished(true)
     })
   }, [syncOnStart, hasToken, applyPull])
 
@@ -423,12 +427,15 @@ export function useLibrary(
   const markToken = useCallback(() => {
     // 接入成功后调用方会立即手动同步，不再为同一次接入排一次启动同步。
     startedSync.current = true
+    setStartupPullFinished(true)
     setHasToken(true)
   }, [])
 
   const localPhase: LocalLibraryRead['phase'] = lib === null ? cachePhase : 'ready'
+  // A disabled or unavailable cloud pull must not block work on local papers.
+  const startupReady = lib !== null && (!syncOnStart || hasToken === false || startupPullFinished)
   return {
-    lib, setLib: commitLib, folders, setFolders, status, busy, hasToken, version, sync, markToken,
+    lib, setLib: commitLib, folders, setFolders, status, busy, hasToken, version, sync, markToken, startupReady,
     cachePhase: localPhase, retryLocalRead: readLocal, refreshLibraryFromCache
   }
 }

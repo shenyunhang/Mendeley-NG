@@ -4,7 +4,7 @@ import { initUpdater } from '../electron/main/updater'
 
 const stub = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
-  findToken: vi.fn(() => ({ tok: {} })), sync: vi.fn(),
+  findToken: vi.fn(() => ({ tok: {} })), sync: vi.fn(), refresh: vi.fn(),
   library: { docs: [{ id: 'demo-001' }], folders: [] }
 }))
 vi.mock('electron', () => ({
@@ -14,6 +14,7 @@ vi.mock('electron', () => ({
 vi.mock('electron-updater', () => ({ get autoUpdater(): never { throw Error('demo 初始化了真实更新器') } }))
 vi.mock('../electron/main/mendeley', () => ({ findToken: stub.findToken }))
 vi.mock('../electron/main/library', () => ({ sync: stub.sync }))
+vi.mock('../electron/main/citationRefresh', () => ({ refreshCitationCounts: stub.refresh }))
 vi.mock('../electron/main/store', () => ({ readLibraryForUpdate: () => stub.library }))
 vi.mock('../electron/main/fulltext', () => ({}))
 vi.mock('../electron/main/refsindex', () => ({}))
@@ -34,6 +35,35 @@ it('成品 demo 不探测 token，不向验收窗口开放云端或个人数据�
     'pdf:download', 'auth:authorize', 'dialog:importToken', 'shell:openExternal', 'clipboard:read']) {
     expect(stub.handlers.has(key), key).toBe(false)
   }
+})
+
+it.each(['demo', 'smoke', 'perf', 'schedule', 'citation'] as const)('%s 模式不通过窗口联网补查被引', async mode => {
+  registerIpc(mode === 'demo', { mode, measure: false, singleInstance: false })
+  const invoke = stub.handlers.get('citationCounts:refresh')!
+  expect(await invoke(null, 'startup')).toMatchObject({ total: 0 })
+  expect(await invoke(null)).toMatchObject({ total: 0 })
+  expect(stub.refresh).not.toHaveBeenCalled()
+})
+
+it('重载和重开窗口不重跑启动补查，手动刷新仍可用，新进程能再次补查', async () => {
+  registerIpc(false)
+  const invoke = stub.handlers.get('citationCounts:refresh')!
+  await Promise.all([invoke(null, 'startup'), invoke(null, 'startup')])
+  await invoke(null, 'startup')
+  expect(stub.refresh).toHaveBeenCalledTimes(1)
+  await invoke(null)
+  expect(stub.refresh).toHaveBeenCalledTimes(2)
+  registerIpc(false)
+  await stub.handlers.get('citationCounts:refresh')!(null, 'startup')
+  expect(stub.refresh).toHaveBeenCalledTimes(3)
+})
+
+it('先手动刷新后不再自动重跑', async () => {
+  registerIpc(false)
+  const invoke = stub.handlers.get('citationCounts:refresh')!
+  await invoke(null)
+  await invoke(null, 'startup')
+  expect(stub.refresh).toHaveBeenCalledOnce()
 })
 
 it('成品 demo 的静默检查、手动检查、下载和安装都不接触更新器', async () => {

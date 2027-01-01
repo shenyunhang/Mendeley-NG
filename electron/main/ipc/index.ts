@@ -15,12 +15,12 @@ import { installIpcTiming } from './timing'
 const localOnly = [registerFullTextIpc, registerLocalMarksIpc]
 const full = [registerDocsIpc, registerMarksIpc, registerFilesIpc]
 
-export function registerIpc(demoMode: boolean, measure = selectLaunch(demoMode).measure) {
-  if (measure) installIpcTiming()
+export function registerIpc(demoMode: boolean, launch = selectLaunch(demoMode)) {
+  if (launch.measure) installIpcTiming()
   registerLibraryIpc(demoMode)
   registerSystemIpc(demoMode)
   registerRefsIpc()
-  registerCitationCountsIpc()
+  registerCitationCountsIpc(launch.mode === 'desktop')
   for (const register of demoMode ? localOnly : full) register()
 }
 
@@ -31,7 +31,7 @@ export function installAppIpc(
 ) {
   const demoMode = launch.mode === 'demo'
   initFt()
-  registerIpc(demoMode, launch.measure)
+  registerIpc(demoMode, launch)
   initUpdater(emitUpdate, demoMode)
   registerDesktopEvents()
 }

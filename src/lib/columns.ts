@@ -268,31 +268,13 @@ export const COLUMNS: ColumnDef[] = [
 
 export const COL_BY_KEY = new Map(COLUMNS.map((c) => [c.key, c]))
 
-/** What a fresh install shows; Mendeley's own default, roughly.  When is the
- *  one question the other seven cannot answer — a library is read in the order
- *  it was built, not in the order it was published. */
+/** Fresh installs and the column picker's reset action share this layout. */
 export const DEFAULT_COLS: ColKey[] = [
-  'star',
-  'pdf',
-  'authors',
-  'title',
-  'year',
-  'source',
-  'citation_key',
-  'created'
+  'star', 'pdf', 'title', 'year', 'source', 'citation_key', 'citation_count', 'created'
 ]
 
-/** The default before `created` joined it.  Kept only so that a layout which
- *  still matches it can be told apart from one somebody arranged themselves. */
-const PREV_DEFAULT_COLS: ColKey[] = [
-  'star',
-  'pdf',
-  'authors',
-  'title',
-  'year',
-  'source',
-  'citation_key'
-]
+// Both historical defaults were persisted, first without and later with 添加时间.
+const LEGACY_COLS: ColKey[] = ['star', 'pdf', 'authors', 'title', 'year', 'source', 'citation_key']
 
 /** Drop unknown keys and enforce the registry order, so a view saved by an
  *  older build cannot produce a table with holes in it. */
@@ -305,21 +287,14 @@ export function normaliseCols(cols: string[] | undefined): ColKey[] {
   return seen.size ? [...seen] : [...DEFAULT_COLS]
 }
 
-/**
- * Carry a layout that was never customised over to the current default.
- *
- * Adding a column to the default does nothing for anybody whose `cols` was
- * written the first time the app started: it still names the old seven, and
- * the new column never appears.  So a layout that is exactly the previous
- * default follows the new one, and anything else is left alone — quietly
- * adding back a column somebody took out is worse than not adding it.
- */
+/** Compare before sorting: a drag or re-adding authors at the end is a custom layout. */
 export function migrateCols(cols: string[] | undefined): ColKey[] {
-  const cur = normaliseCols(cols)
-  if (!cols?.length) return cur
-  const prev = normaliseCols(PREV_DEFAULT_COLS)
-  const same = cur.length === prev.length && cur.every((k, i) => k === prev[i])
-  return same ? [...DEFAULT_COLS] : cur
+  if (!Array.isArray(cols) || !cols.length) return [...DEFAULT_COLS]
+  const legacyLength = cols.length === LEGACY_COLS.length ||
+    (cols.length === LEGACY_COLS.length + 1 && cols[LEGACY_COLS.length] === 'created')
+  if (legacyLength && LEGACY_COLS.every((key, i) => key === cols[i])) return [...DEFAULT_COLS]
+  const kept = [...new Set(cols.filter((key): key is ColKey => COL_BY_KEY.has(key as ColKey)))]
+  return kept.length ? kept : [...DEFAULT_COLS]
 }
 
 /** The named aliases the rest of the renderer uses; the range itself lives in

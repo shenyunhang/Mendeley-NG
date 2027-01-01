@@ -135,6 +135,15 @@ export async function runDemo() {
   await showDetails('01-library-dark')
   // Exercise both projections with the same selection, without touching saved columns.
   const tableKeys = await run(`return [...document.querySelectorAll('.col-head [data-col]')].map(el => el.dataset.col)`)
+  if (!tableKeys.includes('citation_count') || tableKeys.includes('authors')) {
+    throw new Error('默认表格应显示被引并隐藏作者：' + JSON.stringify(tableKeys))
+  }
+  await waitFor('默认被引列未区分零、已查数字和缺失值', `
+    const index = ${tableKeys.indexOf('citation_count') + 1};
+    const count = id => $('.doc-row[data-id="' + id + '"] [aria-colindex="' + index + '"]')?.textContent;
+    return count('demo-001') === '0' && count('demo-002') === '37' && count('demo-003') === '—';
+  `)
+  log('verified default citation column: 0, 37, missing; author column hidden')
   await click('切换双行列表', '.list-switch')
   await waitFor('双行列表未保留标题、作者和选中项', `
     const selected = $('.doc-grid[data-layout="summary"] .doc-row[aria-selected="true"]');

@@ -175,7 +175,7 @@ export interface Api {
   /** One bounded full-library pass over the papers whose source slots are
    *  still empty. The answer belongs to the run already in flight if pressed
    *  twice, and a stop keeps every answer that has already landed. */
-  refreshCitationCounts: () => Promise<CitationRefreshResult>
+  refreshCitationCounts: (reason?: 'startup') => Promise<CitationRefreshResult>
   stopCitationRefresh: () => Promise<{ ok: boolean }>
   onCitationCountsRefreshProgress: (cb: (progress: CitationRefreshProgress) => void) => () => void
   importPdf: (

@@ -113,14 +113,15 @@ describe('the citation refresh collects no more rows than its plan asks for', ()
     expect(citationRefreshTargets(docs, {})).toHaveLength(CITATION_REFRESH_MAX_DOCUMENTS)
   })
 
-  it('the collecting loop carries the same break before it returns', () => {
-    const src = refresh()
-    expect(src).toContain('CITATION_REFRESH_MAX_DOCUMENTS,')
-    expect(src).toContain('if (out.length >= CITATION_REFRESH_MAX_DOCUMENTS) break')
-    const loop = src.slice(src.indexOf('async function documentsWithDoi('), src.indexOf('function readRefreshInputs('))
-    expect(loop.indexOf('if (out.length >= CITATION_REFRESH_MAX_DOCUMENTS) break'))
-      .toBeLessThan(loop.indexOf('return out'))
-    expect(src).toContain('documentsWithDoi(), loadCitationCounts()')
+  it('stops consuming DOI candidates as soon as the missing-row budget is full', () => {
+    function* candidates() {
+      for (let i = 0; i < CITATION_REFRESH_MAX_DOCUMENTS; i++) {
+        yield { id: `doc-${i}`, doi: `10.1000/${i}` }
+      }
+      throw new Error('read beyond the target ceiling')
+    }
+    expect(citationRefreshTargets(candidates(), {})).toHaveLength(CITATION_REFRESH_MAX_DOCUMENTS)
+    expect(refresh()).toContain('documentsWithDoi(), loadCitationCounts()')
   })
 })
 

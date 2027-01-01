@@ -56,7 +56,7 @@ interface Props {
   fontSize: number
   /** which columns to show, in order */
   cols: ColKey[]
-  /** Local Crossref citation counts by document id. This is not on `Doc`:
+  /** Preferred local citation counts by document id. This is not on `Doc`:
    *  the citation-count column reads it instead of the cached cloud row. */
   citationCounts?: ReadonlyMap<string, number>
   /** Widths the reader has dragged to, in CSS px, keyed by column.  Only the

@@ -63,7 +63,7 @@ export default function App() {
   const searchControls = useSearchControls(config, selection, overlays, session)
   const references = useReferenceSearch(session, searchControls)
   const updates = useAppUpdates(session)
-  const citations = useCitationRefresh(session, library, feedback)
+  const citations = useCitationRefresh(session, library, feedback, configHydrated && library.startupReady)
   const annotations = useLibraryNotes(session)
   const imports = useLibraryImport(session, library)
   const catalog = useCatalog({

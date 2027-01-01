@@ -339,6 +339,14 @@ fs.writeFileSync(
   JSON.stringify({ docs, folders, syncedAt: '2024-12-01T09:00:00.000Z' })
 )
 fs.writeFileSync(path.join(libDir, 'annotations.json'), JSON.stringify(annotations))
+// Synthetic counts only. Keep zero and missing distinct without any network access.
+const citationEntries = Object.fromEntries(docs.flatMap(({ id, identifiers }, i) => {
+  if (i % 5 === 2) return []
+  const count = i === 0 ? 0 : (i * 37) % 211
+  const crossref = { count, source: 'crossref', doi: identifiers.doi, fetchedAt: '2024-12-01T09:00:00.000Z' }
+  return [[id, { crossref }]]
+}))
+fs.writeFileSync(path.join(libDir, 'citationCounts.json'), JSON.stringify({ version: 2, entries: citationEntries }))
 fs.writeFileSync(
   path.join(libDir, 'notes.json'),
   JSON.stringify({

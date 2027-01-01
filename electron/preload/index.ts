@@ -64,7 +64,7 @@ const api: Api = {
   lookupMeta: (docId) => ipcRenderer.invoke('meta:lookup', docId),
   resolveIdentifier: (value) => ipcRenderer.invoke('meta:resolve', value),
   loadCitationCounts: () => ipcRenderer.invoke('citationCounts:load'),
-  refreshCitationCounts: () => ipcRenderer.invoke('citationCounts:refresh'),
+  refreshCitationCounts: (reason) => ipcRenderer.invoke('citationCounts:refresh', reason),
   stopCitationRefresh: () => ipcRenderer.invoke('citationCounts:refreshStop'),
 
   importPdf: (name, bytes, ids) => ipcRenderer.invoke('doc:importPdf', name, bytes, ids),

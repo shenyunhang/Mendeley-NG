@@ -156,6 +156,38 @@ describe('start-up pull and the local cache read', () => {
     app.unmount()
   })
 
+  it('waits for the token and launch pull before making new papers available for citation lookup', async () => {
+    const token = deferred<boolean>()
+    const pull = deferred<ReturnType<typeof library>>()
+    env.hasToken = () => token.promise
+    env.pull = () => pull.promise
+    const app = mount(true)
+    await flush()
+    expect(app.result.lib?.docs[0].id).toBe('local')
+    expect(app.result.startupReady).toBe(false)
+    token.resolve(true)
+    await flush()
+    expect(app.result.startupReady).toBe(false)
+    pull.resolve(library([doc('cloud')]))
+    await flush()
+    expect(app.result.startupReady).toBe(true)
+    expect(app.result.lib?.docs[0].id).toBe('cloud')
+    app.unmount()
+  })
+
+  it.each(['disabled', 'signed out', 'token error', 'sync error'])('allows local citation lookup: %s', async mode => {
+    if (mode === 'signed out') env.hasToken = async () => false
+    if (mode === 'token error') env.hasToken = async () => { throw Error('token unavailable') }
+    env.pull = async () => ({ error: 'offline' })
+    const app = mount(mode !== 'disabled')
+    expect(app.result.startupReady).toBe(false)
+    await flush()
+    expect(app.result.startupReady).toBe(true)
+    expect(app.result.lib?.docs[0].id).toBe('local')
+    expect(env.syncCalls).toEqual(mode === 'sync error' ? [false] : [])
+    app.unmount()
+  })
+
   it('a pull that wins the race still cancels the late cache answer', async () => {
     const cache = deferred<ReturnType<typeof library>>()
     env.load = () => cache.promise

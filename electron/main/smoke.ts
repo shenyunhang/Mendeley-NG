@@ -2083,16 +2083,11 @@ export async function runSmoke() {
       return []
     }
   }
-  const setColsAndReload = async (cols: string[] | null) => {
-    // written straight to the config rather than through setConfig, which can
-    // only merge: a layout the user never had would come back as a null
-    //
-    // The migration may add a column, so what is waited for is that every
-    // column asked for is on screen, not that the list is exactly it.
-    const want = cols ?? atStart
+  const setColsAndReload = async (cols: string[] | null, want: string[] = atStart) => {
+    // The expected layout can differ from the stored keys after migration.
     const has = (v: unknown) => {
       const k = keysOf(v)
-      return k.length > 0 && want.every((x) => k.includes(x))
+      return k.length > 0 && JSON.stringify(k) === JSON.stringify(want)
     }
     for (let i = 0; i < 3; i++) {
       const cfg = loadConfig()
@@ -2108,22 +2103,22 @@ export async function runSmoke() {
     }
     await new Promise((r) => setTimeout(r, 400))
   }
-  await setColsAndReload(OLD_DEFAULT)
-  const migrated = await headKeys()
-  log('columns after migration', migrated)
-  expect(
-    'a layout that was never customised picks up 添加时间',
-    migrated.includes('created') && migrated.length === OLD_DEFAULT.length + 1,
-    migrated
-  )
+  const expectedDefault = ['star', 'pdf', 'title', 'year', 'source', 'citation_key', 'citation_count', 'created']
+  for (const legacy of [OLD_DEFAULT, [...OLD_DEFAULT, 'created']]) {
+    await setColsAndReload(legacy, expectedDefault)
+    const migrated = await headKeys()
+    log('columns after migration', migrated)
+    expect('default layout shows 被引 instead of 作者 and keeps 添加时间',
+      JSON.stringify(migrated) === JSON.stringify(expectedDefault), { legacy, migrated })
+  }
   // and one the reader arranged themselves is left exactly as it was
   const mine = ['star', 'title', 'created', 'year']
-  await setColsAndReload(mine)
+  await setColsAndReload(mine, mine)
   const kept = await headKeys()
   log('columns after a custom layout', kept)
   expect(
     'a layout somebody arranged is left alone',
-    JSON.stringify(kept) === JSON.stringify(['star', 'title', 'year', 'created']),
+    JSON.stringify(kept) === JSON.stringify(mine),
     { kept, mine }
   )
   // back to whatever the reader had, which for most is the default itself

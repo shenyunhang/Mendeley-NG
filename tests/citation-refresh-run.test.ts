@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { BATCH_PROGRESS_STEPS } from '../src/lib/budgets'
 import { CITATION_WRITE_BATCH_SIZE } from '../src/lib/citationCountBatch'
-import { CITATION_REFRESH_LANES } from '../shared/citationRefreshPlan'
+import { CITATION_REFRESH_LANES, CITATION_REFRESH_MAX_DOCUMENTS } from '../shared/citationRefreshPlan'
 import type { CitationCountEntry, CitationRefreshProgress } from '../shared/types'
 
 /**
@@ -119,6 +119,20 @@ describe('one bounded pass over the library', () => {
     expect(row?.['semantic-scholar']?.count).toBe(29)
     expect(beats.length).toBeLessThanOrEqual(BATCH_PROGRESS_STEPS + 1)
     expect(beats[beats.length - 1]).toEqual({ done: 1, total: 1, recorded: 3 })
+  })
+
+  it('does not let 6,000 fully cached papers hide the next missing DOI', async () => {
+    const docs = dois(CITATION_REFRESH_MAX_DOCUMENTS + 1)
+    stub.snapshot.mockReturnValue({ docs, folders: [] })
+    const entries = Object.fromEntries(docs.slice(0, -1).map(({ id, identifiers }) => [id,
+      Object.fromEntries(['crossref', 'openalex', 'semantic-scholar'].map(source => [source, {
+        source, count: 0, doi: identifiers.doi, fetchedAt: '2026-12-19T12:00:00.000Z'
+      }]))
+    ]))
+    fs.writeFileSync(path.join(dir, 'citationCounts.json'), JSON.stringify({ version: 2, entries }))
+    expect(await refresh.refreshCitationCounts()).toMatchObject({ done: 1, total: 1 })
+    expect(stub.crossref.mock.calls).toEqual([[docs[docs.length - 1].identifiers.doi]])
+    expect(stub.anonymous).toHaveBeenCalledOnce()
   })
 
   it('asks only the slots the local table has not answered yet', async () => {

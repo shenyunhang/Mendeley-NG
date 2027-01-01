@@ -8,7 +8,7 @@ import { progressEvery, shouldPublishProgress } from '../../shared/progressSteps
 import { safeSend } from '../../shared/safeSend'
 import {
   CITATION_REFRESH_LANES,
-  CITATION_REFRESH_MAX_DOCUMENTS,
+  type CitationRefreshDocument,
   citationRefreshTargets,
   type CitationRefreshTarget
 } from '../../shared/citationRefreshPlan'
@@ -28,7 +28,7 @@ import { FAILURE, ignoreFailure } from '../../shared/failures'
 /**
  * One bounded refresh of the local citation-count table.
  *
- * A press in 更多 and the command-line pass enter through the same function,
+ * Startup, a press in 更多 and the CLI enter through the same function,
  * so they cannot disagree about which papers are asked about, how many
  * requests are in flight, what is written, or what a stop means. Only the
  * caller's progress and change sinks differ: one goes to the window, the
@@ -88,18 +88,17 @@ async function answersFor(
 /** Through the libuv door: this is the first read of a 12 MB table after a
  *  cold start, and the IPC handler used to parse it synchronously before the
  *  awaited count-table read and before the network pool even started. */
-async function documentsWithDoi(): Promise<{ id: string; doi?: string | null }[]> {
-  const out: { id: string; doi?: string | null }[] = []
-  for (const document of (await loadLibrarySnapshotAsync())?.docs ?? []) {
-    const doi = documentDoi(document)?.id
-    if (doi && isCitationLookupDoi(doi)) out.push({ id: document.id, doi })
-    // `citationRefreshTargets` stops at the same ceiling, but it only sees
-    // the array after this whole read has materialised it. A hand-edited
-    // library used to pay for every extra row twice: once here in the main
-    // process and again in the plan that discarded it.
-    if (out.length >= CITATION_REFRESH_MAX_DOCUMENTS) break
+async function documentsWithDoi(): Promise<Iterable<CitationRefreshDocument>> {
+  const docs = (await loadLibrarySnapshotAsync())?.docs ?? []
+  // Let the plan stop iteration after 6,000 *missing* rows. A fully cached
+  // prefix must not hide the rest of the library on every subsequent launch.
+  function* candidates() {
+    for (const document of docs) {
+      const doi = documentDoi(document)?.id
+      if (doi && isCitationLookupDoi(doi)) yield { id: document.id, doi }
+    }
   }
-  return out
+  return candidates()
 }
 
 /** Both reads are independent and both are on the libuv path: the library
